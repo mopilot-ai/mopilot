@@ -57,7 +57,7 @@ mock.module(new URL(randomPath, import.meta.url).href, { namedExports: { randomI
 const platformPath = '../mobile/src/platform/keptFiles.ts';
 const keptPath = '../mobile/src/keptFiles.ts';
 const { createProductionKeptFiles, keepFilesOn } = await import(platformPath);
-const { createKeptFiles, MAX_KEPT_CHARS, provideKeptFiles, queuedRequest } = await import(keptPath);
+const { createKeptFiles, keptFiles, MAX_KEPT_CHARS, provideKeptFiles, queuedRequest } = await import(keptPath);
 // loaded after the registration that stands Expo in
 const outboxPath = '../mobile/src/outbox.ts';
 const storePath = '../mobile/src/outboxStore.ts';
@@ -70,13 +70,14 @@ const PHOTO = { name: 'a.png', mime: 'image/png', base64: Buffer.from('secret pi
 const tick = () => new Promise((r) => setImmediate(r));
 const SEND = 'send-id-1';
 
-test('a build keeps files only when it says so', () => {
+test('a build keeps files unless it says that it keeps none', () => {
   const was = process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES;
-  process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES = '';
-  assert.equal(keepFilesOn(), false);
-  process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES = '1';
+  delete process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES;
   assert.equal(keepFilesOn(), true);
-  process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES = was;
+  process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES = '0';
+  assert.equal(keepFilesOn(), false);
+  if (was === undefined) delete process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES;
+  else process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES = was;
 });
 
 test('files are kept sealed under their send id, only when every one of a message is known and they fit', async () => {
@@ -245,8 +246,8 @@ test('queue dispatch waits for the durable in-flight mark and refuses before tou
   let finish!: (ok: boolean) => void;
   const asked: string[] = [];
   const deliver = queuedDelivery({
-    current: () => ({ selectedPair: 'p', generation: 1 }),
-    request: async (method: string) => void asked.push(method),
+    generation: () => 1,
+    request: async (method: string, _params: unknown, pair: string) => void asked.push(`${method} ${pair}`),
     supportsImages: () => true,
     sendIds: new Map([['p', true]]),
     readyToSend: () => new Promise<boolean>((resolve) => (finish = resolve)),
@@ -261,7 +262,7 @@ test('queue dispatch waits for the durable in-flight mark and refuses before tou
   const accepted = deliver(item);
   finish(true);
   await accepted;
-  assert.deepEqual(asked, ['chat.send']);
+  assert.deepEqual(asked, ['chat.send p'], 'to its own computer, whichever is on screen');
 });
 
 test('dropping a pair leaves the other pair’s cached file, but retirement before sealing never writes it', async (t) => {
@@ -384,7 +385,7 @@ test('a refusal from the computer uploads again on Retry', async () => {
   const b = box(kept, (method) => {
     if (method !== 'chat.send' || !refuse) return undefined;
     refuse = false;
-    throw Object.assign(new Error('Attach that file again from this device.'), { code: 'forbidden' });
+    throw Object.assign(new Error('The chat is busy.'), { code: 'failed' });
   });
   b.outbox.restore(back([saved()]));
   await b.outbox.flush('p');
@@ -466,6 +467,7 @@ test('files of a message that no longer waits are removed, and never before what
     items: () => live,
     restore: () => {},
     clear: () => void cleared.push('queue'),
+    files: keptFiles,
   });
   store.persist([]);
   assert.deepEqual(pruned, []);

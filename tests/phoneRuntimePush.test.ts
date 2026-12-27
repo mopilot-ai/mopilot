@@ -1,89 +1,66 @@
-// Push token registration rides the runtime's one relay socket, connecting it first when it is not up.
+// Push token registration rides the runtime's one relay socket, opened for it when none is open and shared with whatever else uses it.
 import assert from 'node:assert/strict';
-import { TEST_RELAY } from './support/phone/testRelay.ts';
-import { mock, test } from 'node:test';
-import { withRelay } from './support/phoneAuthFake.ts';
-const runtimeModulePath = '../mobile/src/runtime.ts';
+import { test } from 'node:test';
+import { rig } from './support/phone/runtime-rig.ts';
 
-const log: string[] = [];
-let open = false;
-let connectError: Error | null = null;
-mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
-mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
-mock.module('../mobile/src/platform/auth.ts', { namedExports: { authorize: async () => ({}), refresh: async () => ({}) } });
-mock.module('../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => ({}) } });
-mock.module('../shared/remote/phoneVault.mjs', {
-  namedExports: { createPhoneVault: () => ({ pairs: async () => [], getPending: async () => null, claimCleanup: async () => null }) },
-});
-mock.module('../shared/remote/phoneAuth.mjs', {
-  namedExports: {
-    createPhoneAuth: () =>
-      withRelay({
-        restore: async () => ({ user: { id: 'user' } }),
-        token: async () => 'token',
-        expiresAt: () => Date.now() + 900000,
-        signOut: async () => {},
-      }),
-  },
-});
-mock.module('../shared/remote/phonePairing.mjs', {
-  namedExports: { createPhonePairing: () => ({ status: () => 'idle', cancel: () => {} }) },
-});
-mock.module('../shared/remote/phoneSession.mjs', { namedExports: { createPhoneSession: () => ({ close() {} }) } });
-mock.module('../shared/remote/phoneRelay.mjs', {
-  namedExports: {
-    createPhoneRelay: () => ({
-      close: () => void (open = false),
-      connected: () => open,
-      connect: async () => {
-        if (connectError) throw connectError;
-        open = true;
-        log.push('connect');
-        return { pairs: [] };
-      },
-      registerPush: async (platform: string, token: string) => void log.push(`register:${platform}:${token}`),
-      unregisterPush: async () => void log.push('unregister'),
-      registerActivity: async (token: string) => void log.push(`activity:${token}`),
-      unregisterActivity: async () => void log.push('activity.unregister'),
-    }),
-  },
-});
-const { createMobileRuntime } = await import(runtimeModulePath);
+const S = rig.state;
 
-test('register and unregister connect the relay once when it is down and reuse it when it is up', async () => {
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
+test('register and unregister open the relay socket when it is down and let it go when nothing else wants it', async () => {
+  rig.reset();
+  const runtime = await rig.ready();
+  assert.equal(S.sockets, 0, 'nothing wants the relay yet');
   await runtime.pushRegister('apns', 'tok');
+  assert.equal(S.sockets, 1);
+  assert.deepEqual(S.drops, [{ code: 1000, reason: 'not wanted' }]);
   await runtime.pushUnregister();
-  assert.deepEqual(log, ['connect', 'register:apns:tok', 'unregister']);
-  runtime.disconnect();
-  await runtime.pushUnregister();
-  assert.deepEqual(log.slice(3), ['connect', 'unregister']);
+  assert.deepEqual(S.registrations, ['register:apns:tok', 'unregister']);
+  assert.equal(S.sockets, 2);
+  assert.equal(S.socketOpen, false);
   runtime.disconnect();
 });
 
-test('the Live Activity token rides the same socket, connecting it first when it is down', async () => {
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
-  log.length = 0;
+test('registrations made together share one socket', async () => {
+  rig.reset();
+  const runtime = await rig.ready();
+  await Promise.all([runtime.pushRegister('apns', 'tok'), runtime.activityRegister('ab')]);
+  assert.equal(S.sockets, 1);
+  assert.deepEqual([...S.registrations].sort(), ['activity:ab', 'register:apns:tok']);
+  runtime.disconnect();
+});
+
+test('a socket that is already open for the chosen computer carries the registration without another dial and stays open', async () => {
+  rig.reset();
+  const runtime = await rig.online();
+  const before = S.sockets;
+  await runtime.pushRegister('fcm', 'abc');
+  assert.deepEqual(S.registrations, ['register:fcm:abc']);
+  assert.equal(S.sockets, before);
+  assert.equal(runtime.snapshot().phase, 'online');
+  assert.equal(S.socketOpen, true);
+  runtime.disconnect();
+});
+
+test('the Live Activity token rides the relay socket too, opening it first when it is down', async () => {
+  rig.reset();
+  const runtime = await rig.ready();
   await runtime.activityRegister('ab');
+  assert.equal(S.sockets, 1);
   await runtime.activityUnregister();
-  assert.deepEqual(log, ['connect', 'activity:ab', 'activity.unregister']);
-  runtime.disconnect();
-  await runtime.activityUnregister();
-  assert.deepEqual(log.slice(3), ['connect', 'activity.unregister']);
-  connectError = new Error('relay connection failed');
-  runtime.disconnect();
-  await assert.rejects(runtime.activityRegister('cd'), /connection failed/);
-  connectError = null;
+  assert.deepEqual(S.registrations, ['activity:ab', 'activity.unregister']);
   runtime.disconnect();
 });
 
 test('a relay that cannot be reached rejects the registration so the next sync retries it', async () => {
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
-  connectError = new Error('relay connection failed');
+  rig.reset();
+  const runtime = await rig.ready();
+  S.dial = 'fail';
   await assert.rejects(runtime.pushRegister('fcm', 'tok'), /connection failed/);
   await assert.rejects(runtime.pushUnregister(), /connection failed/);
-  connectError = null;
+  await assert.rejects(runtime.activityRegister('cd'), /connection failed/);
+  await assert.rejects(runtime.activityUnregister(), /connection failed/);
+  assert.deepEqual(S.registrations, []);
+  S.dial = 'open';
+  await runtime.pushRegister('fcm', 'tok');
+  assert.deepEqual(S.registrations, ['register:fcm:tok'], 'the retry goes through');
+  runtime.disconnect();
 });

@@ -8,7 +8,7 @@ test.use({ harnesses: 'claude' });
 
 test('a phone following a Claude turn keeps replies, tools and two steers in order across history catch-up', async ({ harness }) => {
   const result = await harness.app.evaluate(phoneLiveSteer, path.resolve(__dirname, '../..'));
-  const expected = ['A', 'T1', 'step one', 'T2', 'step two', 'B', 'T3', 'step three', 'C', 'T4'];
+  const expected = ['A', 'T1', 'Running step one', 'T2', 'Running step two', 'B', 'T3', 'Running step three', 'C', 'T4'];
   for (const value of [result.live, result.caughtUp]) {
     const thread = snapshot({ ...value, rev: 1, session: { turn: 'running' } });
     expect(displayRows(thread).map((r) => r.text)).toEqual(expected);

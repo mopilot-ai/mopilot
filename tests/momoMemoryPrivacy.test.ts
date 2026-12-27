@@ -16,7 +16,7 @@ const filesOf = (dir: string) => fs.readdirSync(dir).map((f) => fs.readFileSync(
 test('every document and fact is encrypted on disk and reads back as written', async () => {
   const { s, safe } = momoStore();
   await s.save({ text: 'Allergic to peanuts', source: src, confidence: 'sure' });
-  await s.writeFile('aboutYou', 'Du, Berlin');
+  await s.writeFile('aboutYou', 'Jo, Berlin');
   await s.writeFile('persona', 'Warm and brief');
   for (const text of filesOf(s.dir))
     for (const secret of ['peanuts', 'Berlin', 'Warm', 'momo-main']) assert.ok(!text.includes(secret), secret);
@@ -24,7 +24,7 @@ test('every document and fact is encrypted on disk and reads back as written', a
   const line = fs.readFileSync(path.join(s.dir, FACTS_FILE), 'utf8').trim();
   assert.equal(JSON.parse(safe.decryptString(Buffer.from(line, 'base64'))).text, 'Allergic to peanuts');
   assert.equal(s.list().facts[0].text, 'Allergic to peanuts');
-  assert.equal(s.readFile('aboutYou'), 'Du, Berlin');
+  assert.equal(s.readFile('aboutYou'), 'Jo, Berlin');
   assert.equal(s.readFile('persona'), 'Warm and brief');
   await s.writeFile('persona', '');
   assert.equal(s.readFile('persona'), '', 'an emptied document reads as empty');

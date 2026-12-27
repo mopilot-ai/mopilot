@@ -42,7 +42,7 @@ const enabledFlags = new Set<string>();
 
 function reset(over: any = {}) {
   state = {
-    route: { name: 'home' },
+    ...{ route: { name: 'home' }, back: [], forward: [] },
     ...shellPanels({ summaryOpen: false }),
     diffPanel: { open: false },
     bottomPanelOpen: false,
@@ -97,16 +97,15 @@ stubStore({
   threadTitle: (t: any) => t?.name ?? 'Chat',
   renameThread: rec('renameThread', Promise.resolve()),
   projectForThread: (t: any, projects: any[]) => projects.find((p) => p.id === t.projectId),
-  closePaneTab: rec('closePaneTab'),
   toastFailure: (message: string) => (e: unknown) => calls.push(['error', message, e]),
   setState,
   getState: () => state,
   navigate: (r: any) => (calls.push(['navigate', r]), setState({ route: r })),
   goBack: rec('back'),
   goForward: rec('forward'),
-  leaveSettings: rec('leaveSettings'),
-  cycleSplitFocus: rec('cycleSplitFocus'),
-  closeFocusedSplit: rec('closeFocusedSplit'),
+  ...Object.fromEntries(
+    ['closePaneTab', 'closeOtherPaneTabs', 'leaveSettings', 'cycleSplitFocus', 'closeFocusedSplit'].map((name) => [name, rec(name)]),
+  ),
   createProject: async (p: string) => (calls.push(['createProject', p]), projectResult ?? projectId),
   currentCwdForNewChat: () => '/new',
   newChatHostPick: () => state.newChatHost ?? null,
@@ -141,8 +140,7 @@ installNativeStub({
   },
   dialog: { openFolder: async () => folderResult ?? folder },
   app: { onCommand: (cb: any) => ((onCommand = cb), () => calls.push(['offCommand'])) },
-  // a flag switch reads the set above; the app only needs reading for the page its route shows
-  flags: { isEnabled: (key: string) => enabledFlags.has(key), all: () => ({}), onChanged: () => () => {} },
+  flags: { isEnabled: (key: string) => enabledFlags.has(key), all: () => ({}), onChanged: () => () => {} }, // a flag switch reads the set above; the app only needs reading for the page its route shows
   momo: { access: async () => true, onAccess: () => () => {} },
 });
 const envReads = controlledReads<any>();
@@ -155,7 +153,7 @@ mock.module('../src/lib/environments.ts', {
     },
   },
 });
-mock.module('../src/session/voice.ts', { namedExports: { startVoiceChat: rec('voice') } });
+mock.module('../src/session/voice.ts', { namedExports: { startVoiceChat: rec('voice'), useVoice: () => false } });
 // copying confirms only after the write (src/session/clipboard.ts, tests/clipboard.test.ts); here it records the copy and its toast
 const writes: string[] = [];
 mock.module('../src/session/clipboard.ts', {
@@ -166,7 +164,7 @@ mock.module('../src/session/harness/select.ts', {
 });
 // how new chats start is its own (tests/newChatStart.test.ts): here only that the tray's New Chat starts from it
 mock.module('../src/session/newChatStart.ts', { namedExports: { applyNewChatDefault: rec('applyNewChatDefault') } });
-mock.module('../src/session/updates.ts', { namedExports: { useUpdatePrefsSync: () => {} } });
+mock.module('../src/session/updates.ts', { namedExports: { useUpdatePrefsSync: () => {}, useAgentUpdatesSync: () => {} } });
 let resizeProps: any = null;
 mock.module('../src/components/sidebar/SidebarResize.tsx', {
   namedExports: {
@@ -200,7 +198,7 @@ mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: stubs(
 const Settings = Object.assign(stub('Settings'), { Nav: stub('SettingsNav') });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: { Settings, SHORTCUT_ACTIONS } });
 mock.module('../src/components/harness/codex/Plugins.tsx', { namedExports: stubs('Plugins', 'PluginsNav') });
-for (const n of ['Scheduled', 'Review']) mock.module(`../src/components/pages/${n}.tsx`, { namedExports: stubs(n, `${n}Nav`) });
+for (const n of ['Scheduled', 'Review', 'Issues']) mock.module(`../src/components/pages/${n}.tsx`, { namedExports: stubs(n, `${n}Nav`) });
 mock.module('../src/components/pages/CloudTask.tsx', { namedExports: stubs('CloudTask') });
 mock.module('../src/components/search/SearchPalette.tsx', { namedExports: stubs('SearchPalette') });
 mock.module('../src/components/tasks/RunningTaskPollers.tsx', { namedExports: stubs('RunningTaskPollers') });
@@ -320,15 +318,15 @@ test('each route shows its page', async () => {
   assert.match(await page({ name: 'thread', id: 'a' }), /ErrorBoundary ThreadView SummarySlot SummaryPanel/);
   assert.equal(props('ThreadView').threadId, 'a');
   assert.match(await page({ name: 'plugins', tab: 'x', plugin: 'p' }), /PageNavColumn PluginsNav .*Plugins SummarySlot/);
-  assert.match(await page({ name: 'scheduled' }), /PageNavColumn ScheduledNav .*Scheduled SummarySlot/);
-  assert.match(await page({ name: 'review' }), /PageNavColumn ReviewNav .*Review SummarySlot/);
+  for (const view of ['Scheduled', 'Review', 'Issues'])
+    assert.match(await page({ name: view.toLowerCase() }), new RegExp(`PageNavColumn ${view}Nav .*${view} SummarySlot`));
   assert.match(await page({ name: 'momo', tab: 'memory' }), /PageNavColumn MomoNav/);
   assert.equal(props('MomoNav').tab, 'memory');
-  // the Bots page's own nav column shows while the bots are turned on; off, the page keeps no rail
+  // the Bots page's own nav column shows while the bots are turned on; off, the window goes Home instead of an empty page
   enabledFlags.add('molly');
   assert.match(await page({ name: 'bots' }), /PageNavColumn BotsNav .*BotsRoute/);
   enabledFlags.delete('molly');
-  assert.doesNotMatch(await page({ name: 'bots' }), /PageNavColumn BotsNav/);
+  assert.match(await page({ name: 'bots' }), /SplitFrame AccountExpiredBanner Home /);
   assert.doesNotMatch(await page({ name: 'review' }, { sidebarOpen: false }), /ReviewNav/);
   assert.match(shown(), /Review/);
   assert.match(await page({ name: 'projects' }, { sidebarOpen: true }), /Projects/);
@@ -397,19 +395,19 @@ test('menu commands', async () => {
     reset({ route: { name: 'thread', id: 'a' }, unread: { b: true } });
     await mount();
     await cmd('settings', 5);
+    await cmd('settings', 'reveal'); // a window brought up for Settings keeps it open
     assert.deepEqual(state.route, { name: 'settings', section: undefined });
     await cmd('settings', 'general');
     assert.deepEqual(state.route, { name: 'settings', section: 'general' });
     calls.length = 0;
     await cmd('new-chat-default');
     assert.equal(state.newChatTemporary, false);
-    // the draft starts over, from Settings' fixed default when new chats use one
     assert.deepEqual(
+      // the draft starts over, from Settings' fixed default when new chats use one
       calls.slice(0, 2).map((c) => c[0]),
       ['resetDefaults', 'applyNewChatDefault'],
     );
-    // refused, with why, when the harness it would run on can't run here
-    state.tempBlocked = 'Sign in first';
+    state.tempBlocked = 'Sign in first'; // refused, with why, when the harness it would run on can't run here
     await cmd('new-temp-chat');
     assert.deepEqual([state.newChatTemporary, calls.at(-1)], [false, ['toast', 'Sign in first', 'error']]);
     state.tempBlocked = null;
@@ -421,16 +419,14 @@ test('menu commands', async () => {
       calls.filter((c) => c[0] === 'resetDefaults' || c[0] === 'clearProject'),
       [['resetDefaults'], ['clearProject', true]],
     );
-    // the Chrome extension's Try it: a new chat with the task drafted, not sent; no text, no draft
-    await cmd('new-chat-draft', 'Open news.ycombinator.com');
+    await cmd('new-chat-draft', 'Open news.ycombinator.com'); // the Chrome extension's Try it: a new chat with the task drafted, not sent; no text, no draft
     mock.timers.tick(100);
     assert.deepEqual(calls.at(-1), ['giveBack', null, 'Open news.ycombinator.com']);
     await cmd('new-chat-draft', 7);
     assert.notDeepEqual(calls.at(-1)?.[0], 'giveBack');
     await cmd('scheduled'); // Chrome's side panel opening the Scheduled page
     assert.deepEqual(state.route, { name: 'scheduled' });
-    // open folder: cancelled, new project, project not created
-    await cmd('open-folder');
+    await cmd('open-folder'); // cancelled, new project, project not created
     folder = '/picked';
     await cmd('open-folder');
     assert.equal(state.newChatProjectId, 'p1');
@@ -445,6 +441,7 @@ test('menu commands', async () => {
     assert.equal(state.sidebarOpen, false);
     await cmd('toggle-bottom-panel');
     assert.equal(state.bottomPanelOpen, true);
+    await cmd('open-terminal', 'reveal');
     await cmd('open-terminal');
     assert.equal(state.bottomPanelOpen, false);
     await set({ prefs: { ...state.prefs, defaultTerminal: 'right' }, route: { name: 'thread', id: 'a' } });
@@ -455,18 +452,20 @@ test('menu commands', async () => {
       ['openPaneTab', 'terminal', { cwd: '/a', title: 'term:/a' }],
       ['openPaneTab', 'terminal', { cwd: '/new', title: 'term:/new' }],
     ]);
-    await cmd('toggle-summary');
-    assert.equal(state.summaryOpen, true);
+    for (const c of ['toggle-summary', 'toggle-private-details']) await cmd(c);
+    assert.deepEqual([state.summaryOpen, calls.filter((c) => c[0] === 'setPrefs').at(-1)?.[1]], [true, { hidePrivateDetails: true }]);
     await cmd('search');
     await cmd('shortcut', 'command-menu');
-    assert.equal(state.searchOpen, true);
     await cmd('search-files');
-    assert.equal(state.searchMode, 'files');
+    assert.deepEqual([state.searchOpen, state.searchMode], [true, 'files']);
+    await set({ sidebarOpen: false }); // closed, the key opens the sidebar on the view rather than switching it unseen; open, it switches
     await cmd('toggle-activity');
-    assert.equal(state.activityView, true);
-    // prev/next chat wrap around the sidebar order; from a non-thread page they start at the ends
-    await set({ route: { name: 'home' } });
-    await cmd('next-chat');
+    assert.deepEqual([state.sidebarOpen, state.activityView], [true, true]);
+    await cmd('toggle-activity');
+    await set({ route: { name: 'scheduled' } });
+    await cmd('toggle-activity'); // a page with its own side column: Home, with the view on
+    assert.deepEqual([state.route.name, state.activityView], ['home', true]);
+    await cmd('next-chat'); // prev/next chat wrap around the sidebar order, from the ends elsewhere
     assert.equal(state.route.id, 'a');
     await cmd('prev-chat');
     assert.equal(state.route.id, 'c');
@@ -540,8 +539,7 @@ test('menu commands', async () => {
         ['openPaneTab', 'browser', {}],
       ],
     );
-    // with no chats, stepping does nothing
-    groupsValue = { groups: [], recents: [] };
+    groupsValue = { groups: [], recents: [] }; // with no chats, stepping does nothing
     await act(async () => root.render(h(App)));
     const before = state.route;
     await cmd('next-chat');
@@ -565,8 +563,7 @@ test('the agent-tab commands reach the store as agentTabRequest reads them (test
     await cmd('select-agent-browser-tab', { chatId: 'chat1' });
     await cmd('open-agent-browser-tab', { chatId: 'chat1', tabKey: 'tab_aa1111', focus: true, auto: true });
     await cmd('select-agent-browser-tab', { chatId: 'chat1', tabKey: 'tab_aa1111', auto: true });
-    // a view tab's popup main opened: the store checks the request
-    await cmd('open-browser-view', { paneId: 'browser-p', url: 'https://a.test/' });
+    await cmd('open-browser-view', { paneId: 'browser-p', url: 'https://a.test/' }); // a view tab's popup main opened: the store checks the request
     assert.deepEqual(
       calls.filter((c) => c[0] === 'browserViewTab'),
       [['browserViewTab', { paneId: 'browser-p', url: 'https://a.test/' }]],
@@ -590,11 +587,10 @@ test('the agent-tab commands reach the store as agentTabRequest reads them (test
   }
 });
 
-registerTerminalPaneCases({ reset, mount, cmd, unmount });
+registerTerminalPaneCases({ reset, mount, cmd, unmount, state: () => state });
 registerShortcutDispatchCases({
-  setGroups: (value: any) => {
-    groupsValue = value;
-  },
+  props,
+  setGroups: (value: any) => void (groupsValue = value),
   reset,
   mount,
   cmd,

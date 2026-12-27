@@ -48,6 +48,17 @@ test('a request queued for another computer is refused rather than sent to the n
   await assert.rejects(other, /computer changed/);
 });
 
+test('letting go after another computer was chosen tells the one it was followed on', async () => {
+  const m = momoRuntime({ 'momo.chat.unfollow': () => ({}) });
+  const asked: unknown[] = [];
+  const { request } = m.runtime;
+  m.runtime.request = (method: string, params: object, pair?: string) => (asked.push([method, params, pair]), request(method, params));
+  const pair = m.runtime.snapshot().selectedPair;
+  m.set({ selectedPair: 'q', generation: 2 });
+  await momoFollow(m.runtime, 'momo.chat.unfollow', 'ch1', pair);
+  assert.deepEqual(asked, [['momo.chat.unfollow', { channelId: 'ch1' }, pair]]);
+});
+
 test('a failure is shown by its message, else as text', () => {
   assert.equal(messageOf(new Error('boom')), 'boom');
   assert.equal(messageOf('plain'), 'plain');

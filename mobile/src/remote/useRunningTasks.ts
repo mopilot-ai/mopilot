@@ -1,6 +1,7 @@
 // A chat's running sub-agents and background commands, read from the computer every few seconds while the chat is open (chat.tasks), only from a computer that says it lists them; nothing is shown that was not just read.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { afterTransition } from '../transition';
 import { bad, capabilities, explain, list, num, type Owned, rec, str } from './client';
 
 export type RunningTask = {
@@ -56,6 +57,8 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
   const [read, setRead] = useState<Tasks>(NONE);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
+  // the computer has said (tasks, none, or that it lists none): until then a screen may show what the chat last had
+  const [answered, setAnswered] = useState(false);
   const asked = useRef(detail);
   asked.current = detail;
   const again = useRef<(() => void) | null>(null);
@@ -63,8 +66,10 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
     setRead(NONE);
     setError(null);
     setStopping(null);
+    setAnswered(false);
     if (!on) return;
     let live = true;
+    let waiting: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // one read at a time: a timer is only ever set while none is out, and a refresh asked for meanwhile waits in `more`
     let out = false;
@@ -81,10 +86,16 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
         const reply = await request('chat.tasks', { chatId, ...(asked.current ? { taskId: asked.current } : {}) });
         const answer = readTasks(reply, Date.now());
         running = answer.tasks.length;
-        if (live) setRead(answer);
+        if (live) {
+          setRead(answer);
+          setAnswered(true);
+        }
       } catch {
         // a count that could not be read again is not shown
-        if (live) setRead(NONE);
+        if (live) {
+          setRead(NONE);
+          setAnswered(true);
+        }
       }
       out = false;
       if (!live) return;
@@ -94,19 +105,22 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
     capabilities(request).then(
       (caps) => {
         // an older computer, or one with the lists off, says nothing: nothing is asked of it
-        if (!live || caps.runningTasks !== true) return;
+        if (!live) return;
+        if (caps.runningTasks !== true) return setAnswered(true);
         // a refresh asked for while a read is out is made right after it, whichever ends first
         again.current = () => {
           if (out) more = true;
           else next(0);
         };
-        next(0);
+        // the first read waits for the screen to have slid in
+        waiting = afterTransition(() => next(0));
       },
       () => undefined,
     );
     return () => {
       live = false;
       again.current = null;
+      waiting?.();
       clearTimeout(timer);
     };
   }, [request, chatId, on]);
@@ -130,5 +144,5 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
     },
     [request, chatId],
   );
-  return { ...read, error, stopping, stop };
+  return { ...read, answered, error, stopping, stop };
 }

@@ -10,6 +10,8 @@ import { errorText, noteIgnored } from '../lib/ignored';
 import type { ChatConfig } from '../lib/chatMeta';
 import { basename, isUnder, samePath, sameDirectory, splitPath } from '../lib/paths';
 import { machineFolderKey } from '../lib/machineFolder';
+import { withoutProjectMarks } from '../lib/projectMarks';
+import { withoutMachines } from '../lib/machineFilter';
 import { resolveEnvironment, type ResolvedEnvironment } from '../lib/environments';
 import { isEnabled } from '../lib/flags';
 import { runWorktreeScript } from './worktreeScripts';
@@ -22,6 +24,8 @@ import { autoModeOf } from '../../shared/autoRoute.mjs';
 import { permissionParams, rememberRunOn } from './chats';
 import { held } from './threads';
 import { dropNewChatHost } from './repositoryDraft';
+import { newChatHostPick } from './newChatRunOn';
+export { newChatHostPick };
 
 /**
  * Where the next new chat goes: a folder on another machine, a folder picked outside any project, else a saved project
@@ -56,14 +60,9 @@ export function newChatFolderKey(s = get()): string | null {
   return pick ? (pick.path ? machineFolderKey(pick.id, pick.path) : null) : newChatTarget()?.path || null;
 }
 
-/** The folder on a remote machine picked for the next new chat, while nothing else was picked after it (a project or a local folder replaces it). */
-export function newChatHostPick(s = get()): NonNullable<AppState['newChatHost']> | null {
-  return s.newChatProjectId === null && s.newChatCwd === null ? s.newChatHost : null;
-}
-
 /**
  * Choose the next chat's device. Reselecting a machine preserves its draft. Another machine recalls its last folder.
- * This Mac clears the machine pick and returns null. A machine picked, from anywhere, drops a Codex Cloud environment.
+ * This Mac clears the machine pick and returns null. A machine picked, from anywhere, drops a Codex Cloud environment; one the person picks is no longer only the default, so it stays while away.
  */
 export function pickNewChatHost(m: { id: string; name: string }): NonNullable<AppState['newChatHost']> | null {
   const s = get();
@@ -73,12 +72,15 @@ export function pickNewChatHost(m: { id: string; name: string }): NonNullable<Ap
     if (kept) dropNewChatHost(kept);
     return null;
   }
-  const pick = kept?.id === m.id ? kept : { id: m.id, name: m.name, path: s.prefs.hostFolders[m.id] ?? '', before: targetBefore(s, kept) };
+  const pick =
+    kept?.id === m.id
+      ? { ...kept, remembered: undefined }
+      : { id: m.id, name: m.name, path: s.prefs.hostFolders[m.id] ?? '', before: targetBefore(s, kept) };
   setHostPick(pick);
   return pick;
 }
 
-/** The folder picked on `host` for the next new chat; its agent stays when the machine is the one already picked. */
+/** The folder picked on `host` for the next new chat: the person's pick, not just the default; the same machine keeps its agent. */
 export function setNewChatHostFolder({ id, name, scope }: { id: string; name: string; scope?: string }, path: string) {
   const s = get();
   const kept = newChatHostPick(s);
@@ -86,7 +88,7 @@ export function setNewChatHostFolder({ id, name, scope }: { id: string; name: st
   setHostPick({ ...(sameHost ? kept : {}), id, name, path, ...(scope !== undefined && { scope }), before: targetBefore(s, kept) });
 }
 
-function setHostPick(newChatHost: NonNullable<AppState['newChatHost']>) {
+function setHostPick({ remembered: _default, ...newChatHost }: NonNullable<AppState['newChatHost']>) {
   set({ newChatProjectId: null, newChatCwd: null, newChatHost, newChatCloudEnv: null, newChatRepositoryGroup: undefined });
 }
 
@@ -104,12 +106,20 @@ export function forgetHostMachine(id: string) {
   }
   const kept = newChatHostPick(s);
   if (kept?.id === id) dropNewChatHost(kept);
+  showMachinesAgain([id]);
+}
+
+/** A machine that is gone is no longer hidden: one added again shows. */
+function showMachinesAgain(gone: readonly string[]) {
+  const hidden = get().prefs.hiddenMachines;
+  if (hidden?.some((id) => gone.includes(id))) setPrefs({ hiddenMachines: withoutMachines(hidden, gone) });
 }
 
 /** Machines that were listed and are gone (removed elsewhere): a new chat's pick of one goes, as when it was removed here. */
 export function dropGoneHostPick(gone: readonly string[]) {
   const kept = newChatHostPick();
   if (kept && gone.includes(kept.id)) dropNewChatHost(kept);
+  showMachinesAgain(gone);
 }
 
 /**
@@ -283,6 +293,9 @@ export async function deleteProject(projectId: string) {
   const codexId = codexIdOf(projectId);
   await native.projects.remove(projectId);
   await loadProjects();
+  const before = get().prefs.projectMarks;
+  const marks = withoutProjectMarks(before, [projectId]);
+  if (before && marks !== before) setPrefs({ projectMarks: marks });
   if (codexId && codexProjectsReady())
     // Codex's copy is a one-way mirror; the project itself is removed
     codexApi.projectDelete(codexId).catch((error) => noteIgnored('delete the matching Codex project', error));

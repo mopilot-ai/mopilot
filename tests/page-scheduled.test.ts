@@ -80,7 +80,7 @@ test('the empty page offers templates and the scheduler switch, which is on unle
   store.setState({ prefs: {} });
   const v = await render(h(Scheduled));
   assert.match(v.host.textContent!, /Schedule a task/);
-  assert.match(v.host.textContent!, /Codex, Claude Code or another harness/);
+  assert.match(v.host.textContent!, /Codex, Claude Code or another agent/);
   assert.match(v.host.querySelector('.sched-notice')!.textContent!, /Each time runs once/);
   calls.length = 0;
   await click(byText(v.host.querySelector('.sched-notice')!, 'Turn off'));
@@ -161,7 +161,7 @@ test('new task: only Claude Code installed runs with it; the name comes from the
   assert.equal(sel(d, 'Run with'), 'Claude Code');
   assert.equal(sel(d, 'Model'), 'Opus');
   assert.equal(sel(d, 'Reasoning'), 'E:max');
-  await click(d.querySelector('[role=switch][aria-label="Run on this computer"]'));
+  await click(d.querySelector('[role=switch][aria-label="Run in a new worktree"]'));
   calls.length = 0;
   await click(byText(d, 'Create'));
   assert.equal(savedTask().execution_environment, 'worktree');
@@ -361,7 +361,7 @@ test('advanced: run with, environment, new chat, model, effort, computer control
   const d = dialog(v.host)!;
   await click(byText(d, 'Advanced'));
   const sw = (label: string) => d.querySelector(`[role=switch][aria-label="${label}"]`)!;
-  assert.equal(sw('Run on this computer').getAttribute('aria-checked'), 'false');
+  assert.equal(sw('Run in a new worktree').getAttribute('aria-checked'), 'true');
   assert.equal(sw('Start each run in new chat').getAttribute('aria-checked'), 'true');
   assert.equal(sw('Allow computer control').getAttribute('aria-checked'), 'true');
   assert.equal(sel(d, 'Model'), 'M:GPT-4');
@@ -369,7 +369,7 @@ test('advanced: run with, environment, new chat, model, effort, computer control
   assert.equal(sel(d, 'When approval is needed'), 'Skip this run');
   await pick(d, 'Model', 'M:GPT-5');
   await pick(d, 'Reasoning', 'E:high');
-  await click(sw('Run on this computer'));
+  await click(sw('Run in a new worktree'));
   await click(sw('Start each run in new chat'));
   await click(sw('Allow computer control'));
   await pick(d, 'When approval is needed', 'Wait and notify');
@@ -404,12 +404,12 @@ test('advanced: run with, environment, new chat, model, effort, computer control
     ['Codex', 'Claude Code', 'opencode', 'Kimi Code'],
     'an installed harness that needs a sign-in is listed too (disabled, with why)',
   );
-  assert.match(d3.querySelector('.sched-where-note')!.textContent!, /MoPilot or Claude Desktop is open/);
+  assert.match([...d3.querySelectorAll('.sched-where-note')].at(-1)!.textContent!, /MoPilot or Claude Desktop is open/);
   await click(byText(v.host, 'opencode', '[role=menuitem]'));
   assert.equal(d3.querySelector('[aria-label="Model"]'), null);
   assert.equal(d3.querySelector('[aria-label="Reasoning"]'), null);
   assert.match(d3.querySelector('.sched-field-note')!.textContent!, /Uses the model set in opencode/);
-  assert.match(d3.querySelector('.sched-where-note')!.textContent!, /only while MoPilot is open: opencode has no scheduler/);
+  assert.match([...d3.querySelectorAll('.sched-where-note')].at(-1)!.textContent!, /only while MoPilot is open: opencode has no scheduler/);
   await click(byText(d3, 'Save'));
   assert.deepEqual([savedTask().harness, savedTask().model, savedTask().reasoning_effort], ['acp:opencode', undefined, undefined]);
   await v.unmount();
@@ -683,7 +683,7 @@ test('task detail: meta, where it runs, recent runs from the ledger with attenti
   await flush();
   fx.runsFail = false;
   assert.ok(byText(v.host.querySelector('.task-actions')!, 'Pause') && meta().at(-1) === 'No next run', 'pill agrees with Pause (#1862)');
-  assert.match(v.host.textContent!, /No runs yet/);
+  assert.match(v.host.textContent!, /Couldn’t read the runs: no ledger/);
   assert.equal(maybeText(v.host, 'Set up in', '.task-run'), null, 'a chat that is gone is not linked');
 
   fx.confirmAnswer = false;

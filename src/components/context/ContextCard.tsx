@@ -7,6 +7,7 @@ import { useEffectOn } from '../../lib/effects';
 import { noteIgnored } from '../../lib/ignored';
 import type { ContextSnapshot } from '../../../shared/contextSnapshot.mjs';
 import { CategoryRows, TokenTable } from './ContextLists';
+import { ChatScope } from '../thread/ChatScope';
 import { cellsOf, contextMeter, type ContextMeterModel } from './contextMeter';
 import { timeOf } from './ContextBreakdown';
 import { useCompact } from './useCompact';
@@ -100,7 +101,11 @@ export function ContextCard({ threadId, onClose }: { threadId: string; onClose: 
         {model && <Grid model={model} />}
         {snapshot && counting && <p className="ctx-note">Counting every category…</p>}
         {failed && <p className="ctx-note">Couldn't count every category; this is the last breakdown.</p>}
-        {model && snapshot && <CategoryRows model={model} lists={snapshot.lists} details={snapshot.details} />}
+        {model && snapshot && (
+          <ChatScope threadId={threadId}>
+            <CategoryRows model={model} lists={snapshot.lists} details={snapshot.details} />
+          </ChatScope>
+        )}
         {snapshot && <TokenTable lastRequest={snapshot.lastRequest} session={snapshot.session} cost={snapshot.cost} />}
       </div>
       <div className="ctx-card-foot">

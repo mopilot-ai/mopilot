@@ -113,6 +113,7 @@ test("a chat on a machine says so in the Changes, Files and file tabs instead of
   await lazyFlush();
   assert.deepEqual(stubs(r.host), ['remote-file']);
   assert.deepEqual(JSON.parse(one(r.host, '[data-stub="remote-file"]').getAttribute('data-props')!), {
+    chatId: 't1',
     machineId: 'ssh:me@box',
     path: '/srv/app/src/a.ts',
     reload: 'auto:3',

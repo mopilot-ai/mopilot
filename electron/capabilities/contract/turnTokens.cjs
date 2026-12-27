@@ -6,7 +6,10 @@
 // its own thread (a Codex sub-agent sharing its parent's tool session, on a Codex that names none): retiring it might
 // refuse another thread's call (../turnEnd.cjs threadTurns). The helper, Your Chrome, the in-app browser's action queue and the
 // desktop and app locks refuse a token that is no longer current; locks are granted per token.
+// What an ended turn held is let go of while the chat's next turn may already run: that turn's calls wait for it (afterLetGo).
 const { noteIgnored } = require('../../ignored.cjs');
+const { checkAct } = require('./actionGuard.cjs');
+const { span } = require('./callPhases.cjs');
 
 /** @typedef {{ chat: string, thread?: string, turn: number }} TurnToken thread: the Codex thread, when turns are per thread */
 
@@ -23,6 +26,8 @@ class TurnTokens {
      * thread: it may be another thread's (a sub-agent sharing the session), riding on this one's turn (ridden)
      */
     this.riders = new Map();
+    /** @type {Map<string, Promise<unknown>>} chat -> what its ended turn held being let go of, until all of it is done */
+    this.goings = new Map();
     /** @type {Set<(chat: string, turn: number, thread: string | null) => void>} */
     this.listeners = new Set();
   }
@@ -109,6 +114,41 @@ class TurnTokens {
     riders?.delete(thread);
     if (riders && !riders.size) this.riders.delete(chat);
     this.#tell(chat, turn, thread);
+  }
+
+  /**
+   * What the chat's ended turn held is being let go of until `done` settles, besides what already was: the turn ledger's
+   * surfaces (../turnEnd.cjs) and a Host's desktop (../hostDesktop.cjs) each hand theirs over.
+   * @param {string} chat
+   * @param {Promise<unknown>} done never rejects, and each surface has a time limit (../targetLeases.cjs RELEASE_MS): one that
+   *   hangs is waited for no longer than that
+   */
+  lettingGo(chat, done) {
+    const all = Promise.all([this.goings.get(chat), done]);
+    this.goings.set(chat, all);
+    void all.then(() => {
+      if (this.goings.get(chat) === all) this.goings.delete(chat);
+    });
+  }
+
+  /**
+   * Runs `act`, what a call does, once the chat's ended turn let go of what it held; at once when nothing is being let go of.
+   * Side by side, the let-go would cut the call's commands off, close the tab it opens or give away the desktop it takes. A
+   * call stopped while it waits does nothing.
+   * @template T
+   * @param {string} chat
+   * @param {() => T} act
+   * @returns {T | Promise<T>}
+   */
+  afterLetGo(chat, act) {
+    const going = this.goings.get(chat);
+    if (!going) return act();
+    const after = async () => {
+      await span('letGo', () => going);
+      checkAct('it ran');
+      return await act();
+    };
+    return after();
   }
 
   #tell(/** @type {string} */ chat, /** @type {number} */ turn, /** @type {string | null} */ thread) {

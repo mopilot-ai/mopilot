@@ -77,6 +77,8 @@ export function parseDiffComments(section) {
     const hunk = /^Diff hunk:\n(`{3,})diff\n([\s\S]*?)\n\1$/m.exec(block)?.[2] ?? '';
     const comment = commentAt ? unescapeComment(block.slice(commentAt.index + commentAt[0].length).replace(/\n+$/, '')) : '';
     const lines = field('Lines') ?? '';
-    return [{ text: hunk, annotation: comment || undefined, file: { path, lines, side: field('Side') ?? 'R' } }];
+    const workspace = field('Workspace');
+    const file = { path, lines, side: field('Side') ?? 'R', ...(workspace && { workspace }) };
+    return [{ text: hunk, annotation: comment || undefined, file }];
   });
 }

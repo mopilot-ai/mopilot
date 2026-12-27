@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { MAX_TABS, drive, setup, tabOf } from './support/browser-host-kit.ts';
 
+const { doing } = createRequire(import.meta.url)('../electron/capabilities/browser/pageProblems.cjs');
+
 /* ------------------------------------------------------------------ */
 /* tabs: attach, popups, selection, the pane's take over and reveal   */
 /* ------------------------------------------------------------------ */
@@ -74,7 +76,10 @@ test('popups join the chat of the tab that opened them, chain to its root tab an
   tab.created = true;
   assert.equal(h.tabs.adoptPopup(h.newWC(), h.popupWC()), null, 'an opener that is no tab');
   const popupWc = h.popupWC();
+  tab.takenOver = true;
   const popup = h.tabs.adoptPopup(tab.wc, popupWc);
+  tab.takenOver = false;
+  assert.equal(doing(popup), 'user', 'opened while the user had the tab');
   assert.equal(popup.kind, 'popup');
   assert.equal(popup.root, tab);
   assert.equal(popup.created, true);

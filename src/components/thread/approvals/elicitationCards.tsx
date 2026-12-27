@@ -6,6 +6,7 @@ import { MessageCircleQuestion, ExternalLink, MousePointerClick, AlertTriangle }
 import { elicitationAnswer, nativeAppAnswer, type NativeAppApproval as NativeAppGrant } from '../../../harness/elicitation';
 import { withKeys } from '../../../lib/listKeys';
 import type { ElicitationRequest, ElicitationView } from './shared';
+import { cardAutoFocus } from '../approvalLogic';
 /** A form field of an MCP elicitation's requested schema, as the card reads it (Codex and Claude alike). */
 type ElicitationField = { title?: string; type?: string; enum?: string[] };
 type ElicitationValue = string | number | boolean;
@@ -146,7 +147,7 @@ export function NativeAppApproval({ req, approval }: { req: ElicitationRequest; 
           <button
             key={s.value}
             className={`btn ${i === lead ? 'primary' : 'ghost'} sm`}
-            autoFocus={i === lead}
+            ref={i === lead ? cardAutoFocus : undefined}
             onClick={() => answer(s.value)}
           >
             {s.label}

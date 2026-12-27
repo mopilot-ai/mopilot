@@ -136,3 +136,12 @@ test('with Reply off, a quote is only a quote', async () => {
   assert.equal(v.$('[aria-label="Reply"]'), null);
   await v.unmount();
 });
+
+test("the message's copy button shows its check once the text is copied", async () => {
+  native.clipboard = { write: async () => {} };
+  const v = await render(message('plain words'));
+  const copy = [...v.host.querySelectorAll('button')].find((b) => b.querySelector('.lucide-copy'))!;
+  await settle(() => copy.click());
+  assert.ok(v.$('.copy-check'));
+  await v.unmount();
+});

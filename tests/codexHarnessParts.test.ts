@@ -18,6 +18,7 @@ let billing: any;
 stubStore({
   addCodexApiKey: rec('addKey'),
   login: rec('login'),
+  toast: rec('toast'),
   navigate: rec('navigate'),
   refreshAccountsUsage: rec('refreshUsage', Promise.resolve()),
   removeAccount: rec('remove'),
@@ -28,7 +29,10 @@ stubStore({
   useStore: store.useStore,
   get: store.getState,
 });
+// the names the user gave logins, as main keeps them
+let noted: Record<string, { name?: string }> = {};
 installNativeStub({
+  accountMeta: { list: async () => noted, onChanged: () => () => undefined },
   fs: { exists: (p: string) => (calls.push(['exists', p]), new Promise((r, j) => ((exists = r), (existsFailed = j)))) },
 });
 let codexBins: any = { bins: null, error: null };
@@ -162,7 +166,23 @@ test('static parts, sign in, usage refresh and auto switch', async () => {
   await P.refreshUsage();
   // Re-check starts its app-server again only when it is down, so a running one keeps its chats
   await P.recheck();
-  assert.deepEqual(calls, [['login'], ['refreshUsage', 'surface'], ['restartIfDown']]);
+  // and says what it found, since a healthy one changes nothing on the page
+  assert.deepEqual(calls.slice(0, 3), [['login'], ['refreshUsage', 'surface'], ['restartIfDown']]);
+  assert.equal(calls[3][0], 'toast');
+  for (const [state, said] of [
+    [{ conn: 'ready', requiresAuth: false }, 'Codex is ready.'],
+    [{ conn: 'ready', requiresAuth: true }, 'Codex isn’t signed in.'],
+    [{ conn: 'connecting', requiresAuth: false }, 'Codex isn’t ready yet.'],
+  ] as const) {
+    store.set(state);
+    await P.recheck();
+    assert.deepEqual(calls.at(-1), ['toast', said]);
+  }
+  // the login in use lapsed while the app-server runs on
+  store.set({ conn: 'ready', requiresAuth: false, accounts: { accounts: [{ id: 'x', status: 'expired' }], active: 'x' } });
+  await P.recheck();
+  assert.deepEqual(calls.at(-1), ['toast', 'Codex isn’t signed in.']);
+  store.set({ accounts: { accounts: [], active: null, autoSwitch: true } });
   let pair: any;
   store.set({ accounts: { accounts: [], active: null, autoSwitch: true } });
   const r2 = await mount(h(() => ((pair = P.useAutoSwitch()), null)));
@@ -206,4 +226,17 @@ test("the binary the header names is the one Codex's Version row reads, and the 
 
 test('This Mac missing-agent hint keeps its wording (the machine picker shares the function, #5072)', () => {
   assert.equal(P.missingHint, 'Install Codex, or set its path in Settings → Codex.');
+});
+
+test('billing calls the ChatGPT login by the name the user gave it', async () => {
+  noted = { '["codex","g"]': { name: 'Work' } };
+  const reset = (await import('../src/session/harness/accountMeta.ts')).resetAccountMeta;
+  reset();
+  store.set({ accounts: { accounts: [{ id: 'g', kind: 'chatgpt', email: 'g@x' }], active: 'g', autoSwitch: false } });
+  const r = await mount(h(BillingView));
+  await flush(2);
+  assert.equal(r.host.querySelector('#billing')?.textContent, 'ChatGPT · Work');
+  noted = {};
+  reset();
+  await r.unmount();
 });

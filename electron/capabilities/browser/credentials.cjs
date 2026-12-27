@@ -20,6 +20,7 @@ const { originOf } = require('./origins.cjs');
 const { chord } = require('./keys.cjs');
 const { stale, oneLine } = require('./hostUtil.cjs');
 const { withCredentialDocument } = require('./credentialDocument.cjs');
+const { sheetNeeds } = require('../../session/needsYou.cjs');
 
 const KINDS = ['username', 'password', 'otp'];
 const MAX_VALUE = 4096;
@@ -37,14 +38,17 @@ const NEXT = {
 
 /** The open sheets, one per waiting browser_request_credentials call, and the user's answers to them. */
 class CredentialHandoff {
-  /** @param {{ store?: InstanceType<typeof import('./credentialStore.cjs').CredentialStore> | null, onChange?: (list: any[]) => void }} [o] */
+  /** @param {{ store?: InstanceType<typeof import('./credentialStore.cjs').CredentialStore> | null, storeFor?: ((wc: any) => any) | null, onChange?: (list: any[]) => void }} [o] */
   constructor({
     store = null,
+    storeFor = null,
     onChange = () => {
       /* nobody shows the sheets */
     },
   } = {}) {
     this.store = store;
+    /** the logins of a page's profile; without one, `store` */
+    this.storeFor = storeFor ?? (() => this.store);
     this.onChange = onChange;
     /** id -> { view, resolve } */
     this.pending = new Map();
@@ -54,8 +58,8 @@ class CredentialHandoff {
   list() {
     return [...this.pending.values()].map((p) => ({
       ...p.view,
-      saved: this.store?.list(p.view.origin) ?? [],
-      canSave: !!this.store?.available(),
+      saved: p.store?.list(p.view.origin) ?? [],
+      canSave: !!p.store?.available(),
     }));
   }
 
@@ -69,12 +73,13 @@ class CredentialHandoff {
    * @param {AbortSignal | null} [signal]
    * @returns {{ id: string, answer: Promise<any> }}
    */
-  ask(view, signal = null) {
+  ask(view, signal = null, store = this.store) {
     const id = crypto.randomUUID();
     const answer = new Promise((resolve) => {
       const stop = () => this.finish(id, { action: 'stopped' });
       this.pending.set(id, {
         view: { id, ...view },
+        store,
         resolve: (a) => {
           signal?.removeEventListener('abort', stop);
           resolve(a);
@@ -117,7 +122,7 @@ class CredentialHandoff {
 
   /** Forgets a saved login (from the sheet). */
   forget(savedId) {
-    const ok = !!this.store?.remove(String(savedId));
+    const ok = [this.store, ...[...this.pending.values()].map((p) => p.store)].some((s) => !!s?.remove(String(savedId)));
     if (ok) this.#changed();
     return ok;
   }
@@ -273,6 +278,8 @@ async function requestOnDocument({ tabs, handoff }, tab, args, ctx, phase) {
     );
   ctx.checkOwner();
   const frameOrigin = found.origin === origin ? '' : found.origin;
+  // the logins of the page's own profile, kept with the sheet
+  const store = handoff.storeFor(tab.backend);
   const { id, answer } = handoff.ask(
     {
       chatId: ctx.chatId,
@@ -283,6 +290,7 @@ async function requestOnDocument({ tabs, handoff }, tab, args, ctx, phase) {
       fields: found.fields.map((f) => ({ kind: f.kind, label: f.label })),
     },
     ctx.signal,
+    store,
   );
   // the page leaving the site the sheet names ends the sheet: nothing is filled
   const moved = () => {
@@ -308,13 +316,13 @@ async function requestOnDocument({ tabs, handoff }, tab, args, ctx, phase) {
   if (a.action === 'takeover') return TAKEOVER;
   const values = { ...a.values };
   if (a.savedId) {
-    const saved = handoff.store?.get(a.savedId, origin);
+    const saved = store?.get(a.savedId, origin);
     if (!saved) return 'submission_failed';
     values.username ??= saved.username;
     values.password ??= saved.password;
   }
   phase.save = () => {
-    if (a.save && !a.savedId && values.password) handoff.store?.save(origin, values.username ?? '', values.password);
+    if (a.save && !a.savedId && values.password) store?.save(origin, values.username ?? '', values.password);
   };
   return fillFields(tabs, tab, ctx, found, origin, values, args.submit === true, () => {
     phase.submitted = true;
@@ -334,4 +342,4 @@ function registerCredentialIpc({ ipcMain, handoff }) {
   };
 }
 
-module.exports = { CredentialHandoff, requestCredentials, registerCredentialIpc, detectFields, cleanAnswer };
+module.exports = { sheetNeeds, CredentialHandoff, requestCredentials, registerCredentialIpc, detectFields, cleanAnswer };

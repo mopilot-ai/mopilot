@@ -8,6 +8,7 @@ const { MobileRemote } = await import('../src/components/pages/settings/MobileRe
 await import('../src/lib/native/remoteSettings.ts');
 const { closeConnectPhone, isConnectPhoneOpen, pairingDialog } = await import('../src/lib/phoneEntry.ts');
 
+const entry = await import('../src/lib/phoneEntry.ts');
 const base = { visible: true, signedIn: true, enabled: true, running: true, locked: false, pairing: null, devices: [] as any[] };
 const count = (name: string) => calls.filter((c) => c[0] === name).length;
 
@@ -24,7 +25,7 @@ test('hidden until main says visible; the opt-in starts nothing, and Connect ope
     return true;
   };
   const v = await render(h(MobileRemote));
-  assert.equal(buttons(v.host, 'Add').length, 0, 'no Add while connections are off');
+  assert.equal(buttons(v.host, 'Add').length, 1, 'Add shows while connections are off: it allows them first');
   await toggle(v.host, 'Allow connections');
   await flush(100);
   assert.equal(count('remoteSettings.begin'), 0, 'no pairing starts behind the page');
@@ -226,8 +227,12 @@ test('a Mac the relay is turning away says why above its phones, and nothing whe
   assert.match(text(v.host), /Couldn't save this setting/);
   state = { ...base, signedIn: false, refusal: 'capacity' };
   await flush(1100);
-  assert.match(text(v.host), /Sign in to MoPilot to connect a phone/);
-  assert.doesNotMatch(text(v.host), /can't reach this Mac/);
+  assert.match(text(v.host), /Connect your phoneSign in to MoPilot and scan a code\. Works with every agent\./);
+  assert.doesNotMatch(text(v.host), /can't reach this Mac|Allow connections/);
+  assert.equal(v.host.querySelector('[role=switch]'), null, 'no switch that cannot be used');
+  await click(button(v.host, 'Connect'));
+  assert.equal(entry.isConnectPhoneOpen(), true);
+  entry.closeConnectPhone();
   await v.unmount();
 });
 

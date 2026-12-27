@@ -34,3 +34,17 @@ test('ordinary update states keep honest progress, failures and platform-specifi
   assert.match(desc({ status: 'downloading', progress: { version: '2.1.0', received: 2, total: 10 } }), /20%/);
   assert.match(desc({ status: 'downloading', progress: { version: '2.1.0', received: 2, total: null } }), /Downloading version 2.1.0/);
 });
+
+test('a waiting download names its version and what it waits for', () => {
+  const at = (waiting: 'wifi' | 'power') =>
+    updateDescription({
+      status: 'waiting',
+      waiting,
+      version: '1.0.0',
+      available: { version: '2.0.0', notes: '' },
+      error: null,
+      checkedAt: 1,
+    });
+  assert.equal(at('wifi'), 'Version 2.0.0 · Waiting for Wi-Fi');
+  assert.equal(at('power'), 'Version 2.0.0 · Waiting for power');
+});

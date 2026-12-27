@@ -24,7 +24,8 @@
   background: var(--accent);
 }
 .priority-word.approval,
-.priority-word.question {
+.priority-word.question,
+.priority-word.handoff {
   color: var(--accent);
 }
 .priority-word.failed {

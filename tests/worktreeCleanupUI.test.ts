@@ -18,6 +18,7 @@ let onRun: () => void = () => {};
 let flagOn = true;
 let resolveAs: () => any = () => resolvedEnvironment({ source: 'environment', cleanup: cleanupScript ?? '' });
 let listHold: Promise<void> | null = null;
+let [byRules, cleaned]: [any, () => void] = [[], () => {}];
 installNativeStub({
   platform: 'darwin',
   flags: { isEnabled: () => flagOn, onChanged: () => () => {} },
@@ -29,6 +30,8 @@ installNativeStub({
       if (listHold) await listHold;
       return rows;
     },
+    worktreeRemovals: async () => ({ removals: byRules, blocked: null }),
+    onWorktreesCleaned: (cb: () => void) => ((cleaned = cb), () => {}),
     worktreeCleanupRead: async (_root: string, path: string) => readAs(path),
     worktreeCleanupRemove: async (_root: string, path: string, confirmed: string[]) => {
       calls.push(['remove', path, confirmed]);
@@ -100,6 +103,7 @@ beforeEach(() => {
   ];
   listFails = null;
   listHold = null;
+  byRules = [];
   readAs = (path) => rows.find((r) => r.path === path) ?? null;
   removeAs = () => 'removed';
   cleanupScript = null;
@@ -163,6 +167,31 @@ test('the list shows what each deletion would lose and why some cannot be delete
   await press(button('Refresh'));
   assert.equal(calls.filter((c) => c[0] === 'list').length, 2);
   await press(button('Open'));
+});
+
+test('what a cleanup rule removes leaves the list at once, also one being read; an older removal of a folder there again does not', async () => {
+  const el = await show();
+  await press(button('Select all safe'));
+  const removed = async (id: string, at = Date.now()) => {
+    byRules = id ? [{ path: `/t/${id}/demo`, at }] : null;
+    cleaned();
+    await settle();
+  };
+  await removed('3fa1');
+  assert.match(el.textContent!, /3 worktrees(?!.*3fa1)/);
+  assert.equal(button('Delete…').disabled, true, 'nor is it picked any more');
+  await removed('');
+  assert.match(el.textContent!, /3 worktrees/, 'a log that cannot be read changes nothing');
+  await removed('3fa1', 1);
+  await press(button('Refresh'));
+  assert.match(el.textContent!, /4 worktrees/);
+  let go = () => {};
+  listHold = new Promise((r) => (go = r));
+  await press(button('Refresh'));
+  await removed('9c02');
+  go();
+  await settle();
+  assert.match(el.textContent!, /3 worktrees(?!.*9c02)/);
 });
 
 test('reading, an empty root and a list that cannot be read each say so', async () => {

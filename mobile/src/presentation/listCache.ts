@@ -8,6 +8,9 @@ export const LIST_KEPT = 50;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** Whose list it is: the account and the computer. */
+export const listKeyOf = (user: string | undefined, pairId: string | null) => JSON.stringify([user, pairId]);
+
 const usable = (c: unknown): c is ChatListItem => !!c && typeof (c as ChatListItem).id === 'string';
 
 export function createListCache({ store, crypto }: { store: ChatStore; crypto: ChatCrypto }) {

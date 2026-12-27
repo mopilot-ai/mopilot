@@ -60,6 +60,7 @@ function localHostFor({ live, controller, sessions, claudeTurns }) {
  * @param {() => { hostFor: (id: string) => any, row: (id: string) => any, onRowChange: (fn: () => void) => () => void }} o.machines main's machines service
  * @param {() => any} o.state the sessions' state, where a chat's queue is shown
  * @param {(item: any, origin: number | null) => any} o.tray
+ * @param {(text: string) => void} [o.left] a machine took a message (remoteSend.cjs)
  * @param {(chatId: string) => void} [o.paused]
  * @param {() => boolean} [o.unattended] the app flag host.unattended (default: the flag)
  * @param {number} [o.approvalMs] how long an approval card may wait before a timeout counts (remoteSend's default when not given)
@@ -82,6 +83,7 @@ function remoteSendFor({
   machines,
   state,
   tray,
+  left,
   paused,
   approvalMs,
   unattended = () => isEnabled('host.unattended'),
@@ -118,6 +120,7 @@ function remoteSendFor({
       onRowChange: (fn) => machines().onRowChange(fn),
       state,
       tray,
+      left,
       paused,
       ...(approvalMs === undefined ? {} : { approvalMs }),
       engineOwns: (hostId) => unattended() && machines().hostFor(hostId)?.speaks?.('approvals2') === true,
@@ -318,13 +321,15 @@ function hostOfChat(live, chat) {
 }
 
 /**
- * The routes main hands the controller and the ACP IPC for a chat that runs on another machine: Stop, a permission card's answer, the person's name for the chat, and whether a chat runs on a machine. Stop, the name and the answer are null for a chat or card of this Mac, or while Host is off.
+ * The routes main hands the controller and the ACP IPC for a chat that runs on another machine: Stop, a permission card's answer, the person's name for the chat, and whether a chat runs on a machine, or on a paired device that uses this Mac. Stop, the name and the answer are null for a chat or card of this Mac, or while Host is off.
  * @param {any} live main's `live`, whose `remoteSend` and `remoteChats` (electron/app/ipc/host.cjs) are set up with Host
  */
 function remoteRoutes(live) {
   return {
     stop: (/** @type {string} */ chatId, /** @type {unknown} */ turnId) => live.remoteSend?.()?.stop(chatId, turnId) ?? null,
     owns: (/** @type {string} */ chatId) => live.remoteSend?.()?.owns(chatId) === true,
+    // its harness runs on the device; with no chat here, its id would be taken for a Codex thread's
+    device: (/** @type {string} */ chatId) => !!live.remoteOwners?.get(chatId),
     moving: (/** @type {string} */ chatId) => live.remoteSend?.()?.moving(chatId) === true,
     hold: (/** @type {string} */ chatId, /** @type {any} */ item, /** @type {number | null} */ origin) =>
       live.remoteSend?.()?.hold(chatId, item, origin) ?? null,

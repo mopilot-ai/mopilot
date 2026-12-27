@@ -50,7 +50,7 @@ function reset() {
     fact('fx', 'Plays chess', { origin: 'extracted' }),
   ];
   f.listAnswer = async (q: string) => ok({ facts: q ? f.facts.filter((x: any) => x.text.includes(q)) : f.facts, unreadable: 0, now: 100 });
-  f.filesAnswer = async () => ok({ aboutYou: 'Du', persona: '', unreadable: [] });
+  f.filesAnswer = async () => ok({ aboutYou: 'Jo', persona: '', unreadable: [] });
   f.addAnswer = async (text: string) => {
     const added = fact(`f${f.facts.length}`, text, { source: 'user', confidence: 'sure' });
     f.facts = [added, ...f.facts];
@@ -113,14 +113,14 @@ test('About you and the persona save on Save; Save waits for a change; a failed 
   reset();
   const v = await mount();
   const about = v.q('textarea[aria-label="About you"]');
-  assert.equal(about.value, 'Du');
+  assert.equal(about.value, 'Jo');
   const saveOf = (el: any) => v.button('Save', el.parentElement);
   assert.equal(saveOf(about).disabled, true, 'nothing changed yet');
-  await v.type(about, 'Du, Berlin');
+  await v.type(about, 'Jo, Berlin');
   f.writeAnswer = async () => ({ ok: false, error: 'EROFS' });
   await v.click(saveOf(about));
   assert.match(v.q('[role="alert"]').textContent, /Couldn't save: EROFS/);
-  assert.equal(about.value, 'Du, Berlin', 'the draft stays');
+  assert.equal(about.value, 'Jo, Berlin', 'the draft stays');
   f.writeAnswer = async () => {
     throw new Error('IPC gone');
   };
@@ -128,7 +128,7 @@ test('About you and the persona save on Save; Save waits for a change; a failed 
   assert.match(v.q('[role="alert"]').textContent, /IPC gone/);
   f.writeAnswer = async () => ok();
   await v.click(saveOf(about));
-  assert.deepEqual(f.calls.filter((c: any) => c[0] === 'writeFile').at(-1), ['writeFile', 'aboutYou', 'Du, Berlin']);
+  assert.deepEqual(f.calls.filter((c: any) => c[0] === 'writeFile').at(-1), ['writeFile', 'aboutYou', 'Jo, Berlin']);
   assert.equal(v.q('[role="alert"]'), null);
   assert.equal(saveOf(about).disabled, true, 'saved: nothing new to save');
   const persona = v.q('textarea[aria-label="MoMo\'s persona"]');
@@ -254,11 +254,11 @@ test('everything is read again when main says the memory changed, and the tab st
   const v = await mount();
   assert.equal(f.listeners.size, 6, 'the documents, the facts, the open loops, the recent changes, what MoMo wrote and the past facts');
   f.facts = [...f.facts, fact('f3', 'Saved by MoMo just now')];
-  f.filesAnswer = async () => ok({ aboutYou: 'Du, Berlin', persona: 'Brief.', unreadable: [] });
+  f.filesAnswer = async () => ok({ aboutYou: 'Jo, Berlin', persona: 'Brief.', unreadable: [] });
   await changed();
   await flush();
   assert.ok(v.factRow('f3'), 'the fact MoMo saved shows without a search');
-  assert.equal(v.q('textarea[aria-label="About you"]').value, 'Du, Berlin', 'an unedited document follows');
+  assert.equal(v.q('textarea[aria-label="About you"]').value, 'Jo, Berlin', 'an unedited document follows');
   assert.equal(v.q('textarea[aria-label="MoMo\'s persona"]').value, 'Brief.');
   await v.close();
   assert.equal(f.listeners.size, 0);
@@ -269,29 +269,29 @@ test('a draft whose document changed elsewhere says so, and Save replaces it; th
   const v = await mount();
   const about = v.q('textarea[aria-label="About you"]');
   const foot = about.parentElement;
-  await v.type(about, 'Du, mine');
-  f.filesAnswer = async () => ok({ aboutYou: 'Du, theirs', persona: '', unreadable: [] });
+  await v.type(about, 'Jo, mine');
+  f.filesAnswer = async () => ok({ aboutYou: 'Jo, theirs', persona: '', unreadable: [] });
   await changed();
   await flush();
-  assert.equal(about.value, 'Du, mine', 'the draft stays');
+  assert.equal(about.value, 'Jo, mine', 'the draft stays');
   assert.equal(v.q('.config-warning', foot).textContent, 'Changed elsewhere. Saving replaces it.');
   // a slow save is busy, and its button says so
   let done!: () => void;
   f.writeAnswer = () => new Promise((r) => (done = () => r(ok())));
   await act(async () => v.button('Save', foot).click());
   assert.equal(v.button('Saving…', foot).disabled, true);
-  f.filesAnswer = async () => ok({ aboutYou: 'Du, mine', persona: '', unreadable: [] });
+  f.filesAnswer = async () => ok({ aboutYou: 'Jo, mine', persona: '', unreadable: [] });
   await act(async () => done());
   await flush();
   assert.equal(v.q('.config-warning', foot), null, 'saved: no notice while main reads it back');
   await changed();
   await flush();
-  assert.equal(about.value, 'Du, mine');
+  assert.equal(about.value, 'Jo, mine');
   assert.equal(v.q('.config-warning', foot), null);
   assert.equal(v.button('Save', foot).disabled, true);
   // the user edits it back to what is saved: nothing to save, nothing stale
-  await v.type(about, 'Du, other');
-  await v.type(about, 'Du, mine');
+  await v.type(about, 'Jo, other');
+  await v.type(about, 'Jo, mine');
   assert.equal(v.button('Save', foot).disabled, true);
   await v.close();
 });
@@ -303,10 +303,10 @@ test("a document that can't be decrypted says saving replaces it, until it is sa
   const about = v.q('textarea[aria-label="About you"]');
   const warnings = () => v.all('.config-warning').map((w: any) => w.textContent);
   assert.deepEqual(warnings(), ["Couldn't decrypt this. Saving replaces it."]);
-  await v.type(about, 'Du');
+  await v.type(about, 'Jo');
   await v.click(v.button('Save', about.parentElement));
   assert.deepEqual(warnings(), [], 'saved: the notice goes before main reads it back');
-  f.filesAnswer = async () => ok({ aboutYou: 'Du', persona: 'Brief.', unreadable: [] });
+  f.filesAnswer = async () => ok({ aboutYou: 'Jo', persona: 'Brief.', unreadable: [] });
   await changed();
   await flush();
   assert.deepEqual(warnings(), []);
@@ -340,7 +340,7 @@ test('Delete asks in place first; Cancel keeps it; a delete that fails says why'
 test('a read that fails says so with Retry, for the documents and the facts; unreadable lines are counted', async () => {
   reset();
   let fail = true;
-  f.filesAnswer = async () => (fail ? { ok: false, error: 'EIO' } : ok({ aboutYou: 'Du', persona: '', unreadable: [] }));
+  f.filesAnswer = async () => (fail ? { ok: false, error: 'EIO' } : ok({ aboutYou: 'Jo', persona: '', unreadable: [] }));
   f.listAnswer = async () => (fail ? { ok: false, error: 'EACCES' } : ok({ facts: [], unreadable: 2, now: 1 }));
   const v = await mount();
   assert.match(v.host.textContent, /Couldn't read: EIO/);
@@ -348,7 +348,7 @@ test('a read that fails says so with Retry, for the documents and the facts; unr
   assert.match(v.host.textContent, /Couldn't read the facts: EACCES/);
   fail = false;
   for (const b of v.all('button').filter((b: any) => b.textContent === 'Retry')) await v.click(b);
-  assert.equal(v.q('textarea[aria-label="About you"]').value, 'Du');
+  assert.equal(v.q('textarea[aria-label="About you"]').value, 'Jo');
   assert.match(v.host.textContent, /2 saved lines couldn't be read/);
   await v.close();
   reset();

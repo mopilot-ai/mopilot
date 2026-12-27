@@ -79,6 +79,12 @@ for (const family of [
       await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
       await reply.getByRole('link', { name: 'Notes', exact: true }).click();
       await expect(page.locator('.file-markdown-preview')).toContainText('Preview recovered');
+      // the preview's text can be selected, to copy it
+      await page
+        .locator('.file-markdown-preview')
+        .getByText('Preview recovered')
+        .dblclick({ position: { x: 20, y: 15 } });
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim())).toBe('Preview');
       await sendAppCommand(harness, 'toggle-files');
       await expect(page.locator('.files-tree')).toBeVisible();
       await page.locator('.files-tree').getByRole('button', { name: coverName, exact: true }).click();

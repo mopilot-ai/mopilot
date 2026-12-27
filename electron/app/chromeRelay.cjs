@@ -25,20 +25,15 @@ const { ChromePairing } = require('../capabilities/browser/chromePairing.cjs');
 const { chromeRelayNotices } = require('./chromeAskNotice.cjs');
 const { sageMcpPath } = require('../capabilities/mcp/socket.cjs');
 const { STORE_EXTENSION_ID, storeUrl, extensionIds, extensionInProfileOf } = require('../capabilities/browser/chromeExtensionIds.cjs');
-const {
-  ChromeNativeHostServer,
-  hostFolders,
-  hostManifest,
-  installHost,
-  launcherScript,
-} = require('../capabilities/browser/chromeNativeHost.cjs');
+const { ChromeNativeHostServer, hostFolders, serveNativeHost } = require('../capabilities/browser/chromeNativeHost.cjs');
 const { linuxHostEnabled } = require('../capabilities/browser/chromeHostLinux.cjs');
-const { extensionInProfile } = require('../capabilities/browser/chromeProfileExtension.cjs');
+const { extensionInProfile, extensionProfile } = require('../capabilities/browser/chromeProfileExtension.cjs');
 const { syncExternalInstall, externalFile, profileFolders } = require('../capabilities/browser/chromeExternalInstall.cjs');
 const { servedChromeKind, chromeToolsOn, codexChromeOn } = require('../capabilities/browser/chromeControl.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { chromeBrowserTabs } = require('../capabilities/browser/chromeHost.cjs');
-const { downloadsDirOf } = require('../capabilities/browser/chromeDownloadSave.cjs');
+const { isDraft } = require('../capabilities/browser/chromeTabDrafts.cjs');
+const { chromeFolders, downloadsDirOf } = require('../capabilities/browser/chromeDownloadSave.cjs');
 const { registerChromeTools } = require('../capabilities/browser/chromeTools.cjs');
 const { chromeScreenshots } = require('../capabilities/browser/chromeScreenshots.cjs');
 const { ScreenshotShelf } = require('../capabilities/browser/hostScreenshots.cjs');
@@ -93,7 +88,7 @@ function chromeRelayFacts({ isFlagEnabled, setup, installedVersion, extensionUrl
   if (kind === 'extension') {
     const status = running ? /** @type {any} */ (setup).relay.status() : { paired: false, connected: false, asking: false };
     // the profile is read only while it matters: a connected extension is on wherever it runs
-    const installed = running && !status.connected ? /** @type {any} */ (setup.inProfile?.().state ?? null) : null;
+    const inProfile = running && !status.connected ? /** @type {any} */ (setup).inProfile?.() : null;
     const installUrl = storeUrl({ storeId });
     // the name the user gave this Chrome (Name this Chrome), which Settings shows
     const name = running ? chromeName(setup.pairing) : null;
@@ -106,7 +101,9 @@ function chromeRelayFacts({ isFlagEnabled, setup, installedVersion, extensionUrl
       connected: status.connected,
       asking: !!status.asking,
       ...(name ? { name } : {}),
-      installed,
+      ...(status.host === false ? { host: false } : {}),
+      installed: inProfile?.state ?? null,
+      ...(inProfile?.enhanced ? { enhanced: true } : {}),
       installUrl,
     };
   }
@@ -116,7 +113,8 @@ function chromeRelayFacts({ isFlagEnabled, setup, installedVersion, extensionUrl
 /**
  * Which extension ids the native host is installed for (#1632), or null where it isn't: a packaged build once the Web
  * Store's id is configured (that id only), or a run pointed at a scratch Chrome folder that asks for it
- * (MOPILOT_CHROME_NATIVE_HOST=1 with MOPILOT_CHROME_RELAY_USER_DATA_DIR: both ids, written into that folder only).
+ * (MOPILOT_CHROME_NATIVE_HOST=1 with MOPILOT_CHROME_RELAY_USER_DATA_DIR: both ids, written into that folder only, or on
+ * Windows into the user's registry, chromeHostWindows.cjs).
  * A developer build never writes into the user's own browsers.
  * @param {{ dir?: string, storeId?: string | null, env?: Record<string, string | undefined>, platform?: string, packaged?: boolean }} [o]
  * @returns {string[] | null}
@@ -164,20 +162,8 @@ function offerChromeExtension({
 }
 
 /**
- * Serves the native host and installs it for `ids`: the launcher on the socket's path, the manifest in each browser.
- * Resolves with whether a manifest was written (the pairing page then opens without the claim code).
- * @param {{ server: InstanceType<typeof ChromeNativeHostServer>, ids: string[], launcher: string, binary: string,
- *           folders?: string[], install?: typeof installHost }} o
- */
-async function serveNativeHost({ server, ids, launcher, binary, folders = hostFolders(), install = installHost }) {
-  const socket = await server.start();
-  const written = install({ launcher, script: launcherScript({ binary, socket }), manifest: hostManifest({ launcher, ids }), folders });
-  return written.length > 0;
-}
-
-/**
  * The extension's files in main's capabilities folder: its saved pairing (encrypted), and its native host's launcher
- * with sage-mcp's path (#1632).
+ * with sage-mcp's path (#1632); on Windows the launcher is the note sage-mcp.exe reads beside its manifest (chromeHostWindows.cjs).
  * @param {{ dir: string, safeStorage: ConstructorParameters<typeof ChromePairing>[0]['safeStorage'], packaged: boolean,
  *           platform?: string, env?: Record<string, string | undefined> }} o
  *   packaged: app.isPackaged (browserTools.cjs); platform and env: the process's, given by a test
@@ -186,8 +172,10 @@ function extensionFiles({ dir, safeStorage, packaged, platform = process.platfor
   return {
     pairing: new ChromePairing({ file: path.join(dir, 'chrome-extension-pairing.json'), safeStorage }),
     nativeHost: {
-      launcher: path.join(dir, 'chrome-native-host', 'mopilot-chrome-host'),
+      launcher: path.join(dir, 'chrome-native-host', platform === 'win32' ? 'run.json' : 'mopilot-chrome-host'),
       binary: sageMcpPath({ packaged }),
+      // what "Open MoPilot" in Chrome starts on Windows; a Mac's host opens the app it is in, and a developer's build opens none
+      app: packaged ? process.execPath : null,
       // Linux hosts only in an unpackaged E2E run (chromeHostLinux.cjs); a packaged build never
       linuxE2E: linuxHostEnabled({ packaged, platform, env }),
     },
@@ -197,7 +185,7 @@ function extensionFiles({ dir, safeStorage, packaged, platform = process.platfor
 /**
  * Settings → Browser's Pair (#1632): opens MoPilot's own extension's pairing page now, where main serves it.
  * @param {ReturnType<typeof setupChromeRelay> | null | undefined} setup
- * @returns {Promise<'opened' | 'connected' | 'missing' | 'off' | 'unreadable' | 'unavailable'>}
+ * @returns {Promise<Awaited<ReturnType<InstanceType<typeof ChromeExtensionChannel>['pair']>> | 'unavailable'>}
  */
 async function pairChromeExtension(setup) {
   if (setup?.kind !== 'extension') return 'unavailable';
@@ -257,19 +245,6 @@ function chromeName(pairing) {
 }
 
 /**
- * The chat's folders as the chrome_* tools name them: its upload folder, and its downloads folder only where MoPilot
- * saves the agent's downloads there (`saves`: its own extension); else Chrome saves where it always does (#1570).
- * @param {((chatId: string) => { uploads: string, downloads: string | null } | null) | null | undefined} folders
- */
-const chromeFolders = (folders, saves = false) =>
-  folders
-    ? (chatId) => {
-        const f = folders(chatId);
-        return f && { uploads: f.uploads, downloads: saves ? f.downloads : null };
-      }
-    : null;
-
-/**
  * The channel, its browser host and the chrome_* tools, on the user's Chrome's site table.
  * @param {{ registry: { register: (t: any) => () => void },
  *           grants: InstanceType<typeof import('../capabilities/browser/origins.cjs').OriginGrants>,
@@ -277,15 +252,15 @@ const chromeFolders = (folders, saves = false) =>
  *           images: { fromBuffer: (buf: Buffer) => any }, modelOf?: (chatId: string) => any,
  *           confirm?: any, folders?: any, isFlagEnabled: (key: string) => boolean,
  *           kind?: 'relay' | 'extension', pairing?: ConstructorParameters<typeof ChromeExtensionChannel>[0]['pairing'],
- *           onStatus?: () => void, onAsk?: (asking: boolean) => void,
+ *           onStatus?: () => void, onAsk?: (asking: boolean, pressed?: boolean) => void,
  *           onOpen?: (what: unknown) => boolean | Promise<boolean>, openChat?: (chatId: string) => unknown, open?: typeof openInChrome, busy?: (chatId: string) => boolean,
  *           panel?: (m: any, reply: (message: object) => void) => unknown,
  *           controller?: { stopChat: (chatId: string) => unknown, onFinished?: (e: { chatId: string, text?: unknown }) => unknown } | null,
  *           chatTitle?: (chatId: string) => string | null,
- *           nativeHost?: { launcher: string, binary: string, ids?: string[] | null, folders?: string[], linuxE2E?: boolean,
+ *           nativeHost?: { launcher: string, binary: string, app?: string | null, ids?: string[] | null, folders?: string[], linuxE2E?: boolean,
  *                          verify?: typeof import('../capabilities/browser/chromeNativeHost.cjs').verifyHostPeer } | null,
  *           files?: Parameters<typeof extensionFiles>[0],
- *           traces?: InstanceType<typeof import('../capabilities/browser/devtools/turnTrace.cjs').TurnTraces> | null }} o
+ *           traces?: InstanceType<typeof import('../capabilities/browser/devtools/turnTrace.cjs').TurnTraces> | null, onChange?: (chatId: string) => void }} o
  *   kind: the channel (chromeControl.cjs); pairing: the extension's saved pairing (browser/chromePairing.cjs), for 'extension';
  *   onStatus: the extension connected or went away (the capability-health record changed); busy: whether the chat's
  *   turn runs now (an idle chat lets go of its Chrome tabs, never one whose turn runs); controller: the chat controller (the
@@ -293,7 +268,7 @@ const chromeFolders = (folders, saves = false) =>
  *   Chrome host the agent's reply, whose named tabs stay when the chat lets go); chatTitle: the chat's title, for its tab group; nativeHost: where the launcher
  *   goes and sage-mcp's path, for the extension's native host where this build installs one (nativeHostIds); files:
  *   main's capabilities folder, where both of those are when they aren't given (extensionFiles); traces: the app's one turn trace
- *   (devtools/turnTrace.cjs, G5), which records the chat's Chrome tabs and chrome_* steps as the built-in browser's
+ *   (devtools/turnTrace.cjs, G5), which records the chat's Chrome tabs and chrome_* steps as the built-in browser's; onChange: a chat's tabs changed (the strip)
  */
 function setupChromeRelay({
   registry,
@@ -319,6 +294,7 @@ function setupChromeRelay({
   pairing: givenPairing,
   files,
   traces = null,
+  onChange,
 }) {
   const own = files ? extensionFiles(files) : null;
   // a build that installs the native host also offers the extension to Google Chrome, or takes the offer back (#1632)
@@ -331,7 +307,6 @@ function setupChromeRelay({
   const pairing = givenPairing ?? own?.pairing;
   /** @type {NonNullable<Parameters<typeof setupChromeRelay>[0]['nativeHost']> | null} */
   const nativeHost = givenHost ?? own?.nativeHost ?? null;
-  const openPage = (url) => open(url, { profileDir: profileDir() });
   // what a chat's Chrome tab group is called while the chat has no title yet: the app's name, as Claude in Chrome's is "Claude (MCP)"; never an id
   const clientName = () => 'MoPilot';
   /** @type {InstanceType<typeof ChromeRelay>} */
@@ -341,16 +316,16 @@ function setupChromeRelay({
   let hostInstalled = false;
   /** @type {(() => { send: (m: object) => void } | null)} the extension's connection, for the side panel's updates */
   let panelPeer = () => null;
-  // the extension's ids in the profile it pairs in, the store's or the dev key's (#1632)
-  const inProfile = () => extensionInProfileOf((id) => extensionInProfile(id, { profileDir: profileDir() }));
+  // the profile the extension pairs in, and its id there, the store's or the dev key's (#1632)
+  const inProfile = () => extensionProfile({ profileDir: profileDir(), paired: /** @type {any} */ (relay).status().paired });
   if (kind === 'extension') {
     // the pairing page opens only in a profile that has the extension on (#1319 G29), and it is the page of the id
     // installed there: the Web Store's or the dev key's (#1632)
     const channel = new ChromeExtensionChannel({
       pairing: /** @type {any} */ (pairing),
-      openPage,
+      openPage: (url) => open(url, { profileDir: inProfile().profileDir }),
       // the chat's group is titled for the chat, as ChatGPT's is for its session
-      clientName: (chatId) => chatTitle(chatId) || clientName(),
+      clientName: (chatId) => (isDraft(chatId) ? 'New chat' : chatTitle(chatId) || clientName()),
       installHint: installHint(),
       installed: () => inProfile().state,
       pageId: () => inProfile().id,
@@ -366,14 +341,18 @@ function setupChromeRelay({
       : null;
     if (nativeHost && ids) {
       host = new ChromeNativeHostServer({
-        claim: (o) => channel.hostClaim(o),
+        claim: (o) => {
+          // it passed the checks: whatever failed them once (Windows may be slow to answer) is over
+          hostInstalled = true;
+          return channel.hostClaim(o);
+        },
         // the extension's page asks MoPilot to open what it names (Try it: a chat with a sample task)
         open: onOpen,
         ids: () => ids,
         binary: nativeHost.binary,
         verify: nativeHost.verify,
         linuxE2E: nativeHost.linuxE2E === true,
-        // a host that fails the checks (Chrome updated on disk, a manifest pointed elsewhere): pages carry the code again
+        // a host that fails the checks (Chrome updated on disk, a manifest pointed elsewhere): pages carry the code until one passes
         onRefused: () => {
           hostInstalled = false;
         },
@@ -383,7 +362,8 @@ function setupChromeRelay({
         ids,
         launcher: nativeHost.launcher,
         binary: nativeHost.binary,
-        folders: nativeHost.folders ?? hostFolders({ linuxE2E: nativeHost.linuxE2E === true }),
+        app: nativeHost.app,
+        folders: nativeHost.folders ?? hostFolders({ linuxE2E: nativeHost.linuxE2E === true, own: path.dirname(nativeHost.launcher) }),
       }).then(
         (written) => {
           hostInstalled = written;
@@ -395,13 +375,15 @@ function setupChromeRelay({
     channel.start().catch((error) => noteIgnored("serve MoPilot's Chrome extension", error));
     channel.on('peer', onStatus);
     channel.on('peerGone', onStatus);
+    // no native host answers, so the user goes on in Chrome: Settings says so (chromePairPage.cjs)
+    channel.on('silent', onStatus);
     // "Allow Chrome to connect?" raised or answered (chromePairOffers.cjs)
-    channel.on('ask', (asking) => {
+    channel.on('ask', (asking, pressed) => {
       onStatus();
-      onAsk(asking);
+      onAsk(asking, pressed);
     });
     relay = channel;
-  } else relay = new ChromeRelay({ openPage, token, clientName });
+  } else relay = new ChromeRelay({ openPage: (url) => open(url, { profileDir: profileDir() }), token, clientName });
   // the agent's pointer and the control frame on the chat's Chrome tabs; the frame's Stop is the chat's Esc
   const cursor = new AgentCursor({
     enabled: () => isFlagEnabled('shared.browser.agentCursor'),
@@ -411,7 +393,17 @@ function setupChromeRelay({
     onReview: (tab) => openChat(tab.chatId),
   });
   const saves = kind === 'extension'; // MoPilot's own extension saves an agent's download in the chat's folder
-  const tabs = chromeBrowserTabs({ relay, images, modelOf, busy, cursor, downloadsDir: downloadsDirOf(folders, saves) });
+  const tabs = chromeBrowserTabs({
+    relay,
+    images,
+    modelOf,
+    // the tabs waiting for a window's new chat are no chat's: nothing shows them but their chips
+    onChange: onChange && ((chatId) => void (isDraft(chatId) || onChange(chatId))),
+    busy,
+    cursor,
+    downloadsDir: downloadsDirOf(folders, saves),
+    titleOf: (chatId) => (isDraft(chatId) ? 'a new chat' : chatTitle(chatId)),
+  });
   if (traces) {
     // the turn trace takes this host's page gates and ends with a chat's turn here too (an ended trace is not ended twice)
     tabs.traces = traces;
@@ -432,6 +424,7 @@ function setupChromeRelay({
     shelf,
     enabled: () => (toolsOn() ? true : OFF),
     pageTree: isFlagEnabled.bind(null, 'shared.browser.chromePageTree'),
+    pageDiff: isFlagEnabled.bind(null, 'shared.browser.chromePageDiff'),
     pageText: isFlagEnabled.bind(null, 'shared.browser.chromePageText'),
   });
   // browser_save_screenshot on a Chrome tab of a native Codex thread's plugin, served while either path is on (#1539)
@@ -492,7 +485,6 @@ module.exports = {
   chromeRelayNotices,
   nativeHostIds,
   offerChromeExtension,
-  serveNativeHost,
   installHint,
   extensionShipped,
   EXTENSION_DIR,

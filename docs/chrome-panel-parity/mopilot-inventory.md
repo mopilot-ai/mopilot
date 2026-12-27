@@ -139,6 +139,9 @@ Coverage:
 | updateApp | no | "MoPilot Update Required" | "Update MoPilot to keep using this extension." | "Download MoPilot" (`download`) |
 | updating | yes | "Updating…" | "Chrome is installing the new version." | none |
 | missing | no | "Get MoPilot" | "Install MoPilot, or open it once, to chat from Chrome." | "Download MoPilot" |
+| stopped | no | "The extension didn't start" | "Restart it to chat from Chrome." | "Restart extension" (the page itself, `statusFollow.mjs`) |
+
+A question about the connection has a second; one without an answer is asked again a second later, and what the panel shows stays meanwhile (a panel that shows nothing yet says "Connecting…"). An answer that comes later still counts. After five in a row without an answer the extension's background counts as not started (`stopped`). The settings page follows the same rule.
 
 If the background answer carries `error` and the state has no spinner, the error replaces the text (`sidePanel.mjs:211`). A failed button press shows the error in the text slot (`415`). No illustration, no link to help, no explanation of what the extension does here. Related pages: `blocked.html` ("This site is blocked", "Your browser's administrator doesn't allow MoPilot's agents on this site. Your own browsing isn't affected.", Go back) and `mic.html` (section 6.9).
 

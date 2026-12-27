@@ -158,8 +158,8 @@ test('Back leaves the rename field for the actions, and a chat with no title is 
   await click('Rename');
   await click('Back');
   assert.ok(labels().includes('Archive'), 'back to the actions');
-  await hold(v.host, 'Untitled chat');
-  assert.match(document.body.textContent!, /Untitled chat/);
+  await hold(v.host, 'New chat');
+  assert.match(document.body.textContent!, /New chat/);
   await v.done();
 });
 

@@ -26,7 +26,7 @@ test('a quota alert retains its classification when the next live turn starts', 
     items: [{ type: 'statusNote', kind: 'limit', text: 'Usage limit reached.', id: 'quota-t' }],
   });
   const after = update(before, { ev: 'turn.state', status: 'inProgress', turnId: 'next', started: true, feedSeq: 2 });
-  assert.equal(displayRows(after)[0]?.usageLimit, true);
+  assert.equal(displayRows(after)[0]?.role, 'limit');
 });
 
 test('live and reopened quota notes show recovery, but an ACP short throttle keeps its retry time', async () => {
@@ -42,7 +42,7 @@ test('live and reopened quota notes show recovery, but an ACP short throttle kee
       await act(async () =>
         root.render(createElement(RowBlock, { row: value, fade: false, hold: false, still: true, reportsTop: false, streaming: false })),
       );
-      assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Usage limit reached\. Switch agents/);
+      assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Usage limit reached/);
       assert.doesNotMatch(host.textContent ?? '', /400/);
     }
     const throttle = 'Too many requests. Please retry in 60s.';
@@ -71,7 +71,7 @@ test('a routine’s note is never read as a usage-limit note, even when its own 
   const quotaLikeText = 'API Error: 400 {"code":"usage_limit_reached"}';
   const routine = { name: 'Bills', completed: true, chatId: null, reason: null };
   assert.deepEqual(row({ role: 'note', routine, text: quotaLikeText }, 'rows'), { role: 'note', text: quotaLikeText });
-  assert.equal('usageLimit' in row({ type: 'statusNote', kind: 'routine', routine, text: quotaLikeText }, 'items'), false);
+  assert.notEqual(row({ type: 'statusNote', kind: 'routine', routine, text: quotaLikeText }, 'items').role, 'limit');
 });
 
 test('a send tap that races the switch state render leaves the draft and never reaches the old agent', async () => {
@@ -301,7 +301,7 @@ test('buffer overflow and malformed live events show retry while preserving read
   await wait(400);
   // each row says who it is from to a screen reader
   assert.ok(host.querySelector('[aria-label^="You, live:"]'));
-  assert.ok(host.querySelector('[aria-label^="Live activity:"]'));
+  assert.ok(host.querySelector('button[aria-label="Ran Command"]'));
   // a reply reads as its own text, not as one element labelled with its source (#4259)
   assert.ok([...host.querySelectorAll('span')].some((n) => n.textContent === 'Saved'));
   assert.equal(host.querySelector('[aria-label^="MoPilot:"]'), null);

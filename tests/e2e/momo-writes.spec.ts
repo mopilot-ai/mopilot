@@ -89,6 +89,20 @@ for (const harnesses of ['claude', 'codex'] as const) {
       await card.getByRole('button', { name: 'Deny', exact: true }).click();
       expect(helper.eventkit.items.map((i) => i.title)).toEqual(['Dentist', 'Dentist', 'Dentist']);
 
+      // More options › Always deny: the same event is then refused with no card
+      const BARRED = 'CUCALL momo_calendar_create_event {"title":"Standup","start":"2026-11-14T09:00"}';
+      await send(BARRED);
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      await card.getByText('More options').click();
+      await card.getByRole('button', { name: 'Always deny', exact: true }).click();
+      await expect(card).toHaveCount(0);
+      const declined = chat.getByText(/declined/);
+      const seen = await declined.count();
+      await send(BARRED);
+      await expect.poll(() => declined.count(), { timeout: 30_000 }).toBeGreaterThan(seen);
+      await expect(card).toHaveCount(0);
+      expect(helper.eventkit.items.map((i) => i.title)).toEqual(['Dentist', 'Dentist', 'Dentist']);
+
       // Undo removes the item MoMo made (the id comes from the write's own answer) and nothing else
       const last = await chat
         .getByText(/call momo_undo_write with id/)

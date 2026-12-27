@@ -203,7 +203,8 @@ export function registeredTools() {
       new GatewayOffer({ upstreams, registry: g, ask: async () => null, owner: () => null, visible: () => false });
     }),
     boot('electron/capabilities/browser/chromeTools.cjs', (g) =>
-      r('electron/capabilities/browser/chromeTools.cjs').registerChromeTools(g, any()),
+      // a real object: the registration spreads its dependencies, and a stand-in has no own keys to spread
+      r('electron/capabilities/browser/chromeTools.cjs').registerChromeTools(g, { tabs: any(), grants: any() }),
     ),
     boot('electron/app/ipc/prMonitor.cjs', (g) =>
       r('electron/app/ipc/prMonitor.cjs').register(any(), {

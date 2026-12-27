@@ -122,6 +122,10 @@ function chatFolderGuard({
     const target = folderOf(store?.records.get(chatId));
     const cwd = await chatProject(chatId);
     if (chats() !== store || folderOf(store?.records.get(chatId)) !== target) throw changedFolder();
+    // a cleanup rule removing this folder right now finishes first: then it is restored below
+    const held = cwd && live?.worktreeRules?.settled(cwd);
+    // awaited only when there is one: a send with nothing to wait for keeps its order with the writes around it
+    if (held) await held;
     if (!cwd || (exists(cwd) && !restoring.has(cwd))) return;
     if (!exists(cwd) && rebuild(chatId, cwd)) return;
     const { repo, current } = await repositoryOf(chatId, cwd);

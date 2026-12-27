@@ -29,9 +29,9 @@ test('the line stays through a refusal, Retry and the Mac taking it, and goes on
   await click('Send');
   await flush();
   assert.equal(once(view, 'plan my day'), 1);
-  assert.match(view.text(), /Not sent: Mac is busy/);
+  assert.match(view.text(), /Not sent\. Mac is busy/);
   refuse = false;
-  await click('Retry');
+  await click('Send again');
   await flush();
   assert.equal(once(view, 'plan my day'), 1, 'taken after the retry: kept, once');
   assert.doesNotMatch(view.text(), /Not sent/);
@@ -63,10 +63,10 @@ test('cancelling a refused message forgets it, and a cancel the runtime refuses 
   assert.equal(once(view, 'for later'), 1);
   const cancel = m.runtime.cancelSend;
   m.runtime.cancelSend = () => false;
-  await click('Cancel this message');
+  await click('Delete this message');
   assert.equal(once(view, 'for later'), 1, 'the runtime kept it, so does the page');
   m.runtime.cancelSend = cancel;
-  await click('Cancel this message');
+  await click('Delete this message');
   assert.equal(once(view, 'for later'), 0, 'no ghost line left behind');
   await view.unmount();
 });
@@ -107,4 +107,46 @@ test('another computer starts with no kept lines of the first', async () => {
   await flush();
   assert.equal(once(view, 'to the first'), 0);
   await view.unmount();
+});
+
+test('a line sent while MoMo works is followed at the end, before and after the home takes it; in an idle chat it goes to the top', async () => {
+  const g = globalThis as any;
+  const running = { turn: 'idle' };
+  const m = momoRuntime(
+    base({
+      'momo.chat.follow': () => ({
+        ...snapshotOf([], [{ id: 'm1', type: 'agentMessage', text: 'Good morning' }]),
+        session: { turn: running.turn, cards: [] },
+      }),
+    }),
+  );
+  /** What the page asks of its list while the content grows from 500 to 900 points in a view of 600. */
+  const asked = async (view: { text: () => string }, then?: () => Promise<void>) => {
+    const grow = (height: number) => act(async () => g.__scrollEvents.onContentSizeChange(390, height));
+    await act(async () => g.__scrollEvents.onLayout({ nativeEvent: { layout: { height: 600 } } }));
+    await grow(500);
+    await inputText('Ask MoMo anything', 'and tomorrow');
+    g.__scrolledTo = [];
+    g.__scrolledToEnd = [];
+    await click('Send');
+    await flush();
+    await then?.();
+    await grow(900);
+    await flush();
+    assert.equal(once(view, 'and tomorrow'), 1);
+    return { top: g.__scrolledTo.length > 0, end: g.__scrolledToEnd.length > 0, room: g.__scrollEvents.contentContainerStyle.minHeight };
+  };
+  const idle = await mountMomo(m);
+  const first = await asked(idle);
+  assert.equal(first.end, false, 'pinned: the end is not followed');
+  assert.ok(first.room > 600, `room under the message, so that it reaches the top: ${first.room}`);
+  await idle.unmount();
+  running.turn = 'running';
+  const busy = await mountMomo(m);
+  const second = await asked(busy, async () => {
+    await act(async () => m.emit(record('and tomorrow')));
+    await flush();
+  });
+  assert.deepEqual(second, { top: false, end: true, room: undefined });
+  await busy.unmount();
 });

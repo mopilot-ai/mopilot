@@ -1,5 +1,6 @@
 // Opening a page in the user's Chrome or default browser: Chrome's executable, `openInChrome`, and `userShell`, Electron's shell with the one way main hands a URL to the system. A run pinned to a scratch Chrome folder (MOPILOT_CHROME_RELAY_USER_DATA_DIR) opens web pages only there, never in the default folder (#1535).
 const path = require('node:path');
+const { fs } = require('../../platform/ports/fs.cjs');
 const { proc } = require('../../platform/ports/proc.cjs');
 
 /** The variable a bench or contract run names its real Chrome with, behind bench/scratch-chrome.mjs (chromeGuard). */
@@ -20,12 +21,18 @@ function pinnedChrome(env = process.env) {
   return null;
 }
 
+/** Chrome's program on Windows: installed for everyone, for everyone and 32-bit, or for this user alone (without an administrator's yes); the first place when it is in none. */
+function windowsChrome(env, exists) {
+  const roots = [env.ProgramFiles || 'C:\\Program Files', env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter((root) => !!root);
+  const places = roots.map((root) => path.win32.join(/** @type {string} */ (root), 'Google', 'Chrome', 'Application', 'chrome.exe'));
+  return places.find((file) => exists(file)) ?? places[0];
+}
+
 /** Chrome's executable on this platform (an override wins). */
-function chromeExecutable({ platform = process.platform, env = process.env } = {}) {
+function chromeExecutable({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
   if (env.MOPILOT_CHROME_RELAY_EXECUTABLE) return env.MOPILOT_CHROME_RELAY_EXECUTABLE;
   if (platform === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  if (platform === 'win32')
-    return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe');
+  if (platform === 'win32') return windowsChrome(env, exists);
   return 'google-chrome';
 }
 

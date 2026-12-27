@@ -70,6 +70,7 @@ function fakeRuntime(initial: any) {
       snapshot: () => state,
       subscribe: (f: any) => (subs.add(f), () => void subs.delete(f)),
       start: async () => {},
+      connect: async () => {},
       onEvent: () => () => {},
       signOut: async () => void (globalThis as any).__signedOut++,
       request: async () => ({
@@ -86,7 +87,13 @@ test('the card explains before anything is asked, offers two choices, and render
   const rig = fakePush();
   const view = await mount(createElement(NotificationsCard, { push: rig.push, step: 'explain', busy: false }));
   assert.match(view.host.textContent!, /Know when a chat needs you/);
-  assert.match(view.host.textContent!, /never what a chat wrote/);
+  assert.match(view.host.textContent!, /says only that, never what a chat wrote/);
+  // one row, the main choice at its end; where large text leaves no room for both, the main one is the upper
+  const names = [...view.host.querySelectorAll('button')].map((b) => b.textContent);
+  assert.deepEqual(names, ['Not now', 'Turn on notifications']);
+  const pair = view.host.querySelector('button')!.closest('[data-style*="wrap-reverse"]') as HTMLElement;
+  assert.equal(JSON.parse(pair.dataset.style!).flexDirection, 'row');
+  assert.equal(pair.querySelectorAll('button').length, 2);
   await click('Turn on notifications');
   await click('Not now');
   assert.deepEqual(rig.log, ['accept', 'later']);
@@ -243,12 +250,12 @@ test('a tapped notification takes the person out of Settings and into the chat i
   const rt = fakeRuntime(snapshot({ phase: 'offline', selectedPair: null }));
   const view = await mount(createElement(MobileApp, { runtime: rt.runtime, push: rig.push }));
   await click('Settings');
-  assert.match(view.host.textContent!, /MoPilot account/);
+  assert.match(view.host.textContent!, /Delete account/);
   await act(async () => rt.set(snapshot()));
   await act(async () => rig.set({ step: 'granted', busy: false, prefs: DEFAULTS, target: { pairId: 'p', chatId: 'c7' } }));
   await flush();
   assert.ok(rig.log.includes('consume'));
-  assert.doesNotMatch(view.host.textContent!, /MoPilot account/, 'Settings is closed');
+  assert.doesNotMatch(view.host.textContent!, /Delete account/, 'Settings is closed');
   assert.doesNotMatch(view.host.textContent!, /Connected/, 'the chat is open');
   assert.equal(rig.log.at(-1), 'open:p|c7', 'the push controller is told which chat is on screen');
   await view.unmount();

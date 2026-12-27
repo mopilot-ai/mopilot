@@ -39,6 +39,30 @@ test('Plan keeps the mode the chat was in, the turn runs in plan, and a CLI that
   }
 });
 
+test('a mode picked after a plan turn leaves Plan for the next message, also where the CLI has said nothing of it', async () => {
+  const h = setup();
+  try {
+    const key = keyOf();
+    const { chatRuntime } = h.sessions;
+    await chatRuntime.prepare({ chatId: key, harness: 'claude', cwd: h.dir });
+    await chatRuntime.setMode({ chatId: key, value: 'plan' });
+    await chatRuntime.send({ key, text: 'plan it', cwd: h.dir });
+    await idle(h, key);
+    status(h, key, 'plan');
+    await chatRuntime.setMode({ chatId: key, value: 'default' });
+    assert.equal(h.state(key).plan, false);
+    await chatRuntime.send({ key, text: 'go ahead', cwd: h.dir });
+    await until(() => h.of('turnEnd', key).length === 2);
+    assert.deepEqual(h.fake.queries[0].controls.filter(([name]: [string]) => name === 'setPermissionMode').at(-1), [
+      'setPermissionMode',
+      'default',
+    ]);
+    assert.equal(h.state(key).plan, false);
+  } finally {
+    await h.close();
+  }
+});
+
 test('Plan from a chat with no mode picked returns to Ask for approval, and a mode the Host does not know is still refused', async () => {
   const h = setup();
   try {

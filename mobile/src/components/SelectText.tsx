@@ -1,6 +1,6 @@
 // A message's long-press menu and its "Select Text" sheet: Copy takes the whole message, Select Text opens it as read-only text the system selects any range of (handles, Copy, Look Up, Translate, Share), as Claude for iOS does.
-import { useContext, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, Modal, Platform, Text, TextInput, View } from 'react-native';
+import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Modal, Text, TextInput, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
@@ -9,6 +9,7 @@ import { ownWords } from '../../../shared/quotedReply.mjs';
 import { ReplyContext } from '../replyContext';
 import { replyOn } from '../replyFlag';
 import { useTranslation } from '../ui/i18n';
+import { showActionMenu } from './ActionMenu';
 
 function Sheet({ text, close }: { text: string; close: () => void }) {
   const theme = useTheme();
@@ -62,40 +63,47 @@ export function useMessageMenu(copy: string, plain: () => string, allowReply = t
   const [selecting, setSelecting] = useState(false);
   // the chat's composer takes a quote: a code block, table or quote can be asked about whole, as selected words can (#5359)
   const ask = useContext(ReplyContext);
-  const select = () => setSelecting(true);
-  const copyAll = () => void copyText(copy);
+  const replies = !!ask && allowReply && replyOn();
+  // What the menu does reads the latest copy, composer and words through this ref, so the functions below keep one identity for as long as the
+  // message lives: a reply that streams hands them to every block, and a block is drawn again only when one of them changes.
+  const latest = useRef({ copy, plain, ask, t });
+  latest.current = { copy, plain, ask, t };
+  const select = useCallback(() => setSelecting(true), []);
+  const copyAll = useCallback(() => void copyText(latest.current.copy), []);
   // the whole message quoted into the composer, by its own words (not the quotes it replied with)
-  const reply = ask && allowReply && replyOn() ? () => ask(ownWords(copy)) : null;
+  const reply = useMemo(() => (replies ? () => latest.current.ask?.(ownWords(latest.current.copy)) : null), [replies]);
   /** `block`: the code block or table that was pressed, which the menu then offers to copy alone. */
-  const show = (block?: { kind: 'code' | 'table' | 'block'; text: string }) => {
-    // Android has no system menu here: it goes straight to the selectable text
-    if (Platform.OS !== 'ios') return select();
-    const actions = [
-      ...(block && ask ? [{ label: t('message.ask'), run: () => ask(block.text) }] : []),
-      ...(!block && reply ? [{ label: t('message.reply'), run: reply }] : []),
-      ...(block && block.kind !== 'block'
-        ? [{ label: t(block.kind === 'code' ? 'message.copyCode' : 'message.copyTable'), run: () => void copyText(block.text) }]
-        : []),
-      { label: t('message.copy'), run: copyAll },
-      { label: t('message.selectText'), run: select },
-    ];
-    ActionSheetIOS.showActionSheetWithOptions(
-      { options: [...actions.map((a) => a.label), t('message.cancel')], cancelButtonIndex: actions.length },
-      (index) => actions[index]?.run(),
-    );
-  };
-  const onBlock = (kind: 'code' | 'table' | 'block', text: string) => show({ kind, text });
-  const a11y = {
-    accessibilityActions: [
-      ...(reply ? [{ name: 'reply', label: t('message.reply') }] : []),
-      { name: 'copy', label: t('message.copy') },
-      { name: 'selectText', label: t('message.selectText') },
-    ],
-    onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) =>
-      e.nativeEvent.actionName === 'reply' ? reply?.() : e.nativeEvent.actionName === 'copy' ? copyAll() : select(),
-  };
-  const sheet: ReactNode = selecting ? <Sheet text={plain()} close={() => setSelecting(false)} /> : null;
+  const show = useCallback(
+    (block?: { kind: 'code' | 'table' | 'block'; text: string }) => {
+      const { ask: asked, t: say } = latest.current;
+      const actions = [
+        ...(block && asked ? [{ label: say('message.ask'), run: () => asked(block.text) }] : []),
+        ...(!block && reply ? [{ label: say('message.reply'), run: reply }] : []),
+        ...(block && block.kind !== 'block'
+          ? [{ label: say(block.kind === 'code' ? 'message.copyCode' : 'message.copyTable'), run: () => void copyText(block.text) }]
+          : []),
+        { label: say('message.copy'), run: copyAll },
+        { label: say('message.selectText'), run: select },
+      ];
+      showActionMenu({ actions, cancel: say('message.cancel') });
+    },
+    [reply, copyAll, select],
+  );
+  const onBlock = useCallback((kind: 'code' | 'table' | 'block', text: string) => show({ kind, text }), [show]);
+  const a11y = useMemo(
+    () => ({
+      accessibilityActions: [
+        ...(replies ? [{ name: 'reply', label: t('message.reply') }] : []),
+        { name: 'copy', label: t('message.copy') },
+        { name: 'selectText', label: t('message.selectText') },
+      ],
+      onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) =>
+        e.nativeEvent.actionName === 'reply' ? reply?.() : e.nativeEvent.actionName === 'copy' ? copyAll() : select(),
+    }),
+    [replies, reply, copyAll, select, t],
+  );
+  const sheet: ReactNode = selecting ? <Sheet text={latest.current.plain()} close={() => setSelecting(false)} /> : null;
   /** the whole message's menu (a long press hands over an event, which `show` must not take for a block) */
-  const open = () => show();
+  const open = useCallback(() => show(), [show]);
   return { open, onBlock, sheet, a11y, copyAll, select };
 }

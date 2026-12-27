@@ -1,7 +1,8 @@
 // Mobile Remote end to end: a socket that dies without a close (a Wi-Fi switch, a NAT that forgot it, a short background) is found by an answer-based probe, and a close under an online pair is reopened quietly: the phone never flashes offline and the followed chat keeps flowing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRelay, startMac, startPhone, until } from './support/mobileStack.ts';
+import { startRelay, startMac, startPhone, until, sleep } from './support/mobileStack.ts';
+import { listenForGaps, reachable } from './support/phoneGap.ts';
 
 async function connected(relay: Awaited<ReturnType<typeof startRelay>>) {
   const mac = await startMac(relay);
@@ -16,39 +17,18 @@ async function connected(relay: Awaited<ReturnType<typeof startRelay>>) {
 }
 const turns = (phone: any) => phone.eventsOf('turn.state').map((e: any) => e.turnId);
 const turn = (mac: any, n: number) => mac.service.onFeedEvent({ ev: 'turn.state', chatId: 'c1', turnId: `t${n}`, status: 'running' });
-/** A request that goes through: asked again while the socket is being replaced, which fails the ones that meet it half way. */
-async function reachable(phone: any) {
-  await until(
-    () =>
-      phone.ask('machine.hello').then(
-        () => true,
-        () => false,
-      ),
-    'a request to go through the new socket',
-    15_000,
-  );
-}
-/** Every phase the phone passes through from now on. */
-const watchPhases = (phone: any) => {
-  const phases: string[] = [];
-  phone.runtime.subscribe(() => {
-    const phase = phone.snap().phase;
-    if (phases.at(-1) !== phase) phases.push(phase);
-  });
-  return phases;
-};
 
-test('a socket that goes half open is found when the network changes: asked with a token-free ping, replaced quietly, never offline', async () => {
+test('a socket that goes half open is found when the network says something moved: asked with a token-free ping, replaced quietly, never offline', async () => {
   const relay = await startRelay();
   const { mac, phone } = await connected(relay);
-  const phases = watchPhases(phone);
+  const gap = listenForGaps(phone);
   const opened = phone.opened();
   const before = phone.sent().length;
   phone.halfOpen();
-  phone.networkChanged();
+  phone.networkChanged('wifi'); // the same network, as far as the system can tell: the socket is asked
   await until(() => phone.opened() > opened, 'the silent socket to be replaced', 12_000);
   await until(() => phone.snap().phase === 'online', 'the phone to stay online');
-  assert.ok(!phases.includes('offline'), `phases: ${phases.join(' > ')}`);
+  assert.deepEqual(gap.early(), []);
   const asked = phone.sent().slice(before);
   assert.ok(asked.includes('ping'), 'the probe is a ping');
   assert.ok(!asked.includes('auth'), 'the probe sends no token');
@@ -57,16 +37,31 @@ test('a socket that goes half open is found when the network changes: asked with
   await until(() => turns(phone).includes('t1'), 'the followed chat to keep flowing on the new socket');
 });
 
+test('another network takes the connection with it at once, without asking the old socket', async () => {
+  const relay = await startRelay();
+  const { phone } = await connected(relay);
+  const gap = listenForGaps(phone);
+  const opened = phone.opened();
+  await sleep(1100); // the relay lets a phone dial once a second
+  const before = phone.sent().length;
+  phone.networkChanged('cellular');
+  await until(() => phone.opened() > opened, 'the socket on the new network', 1000);
+  await until(() => phone.sent().slice(before).length > 0 || phone.snap().phase === 'online', 'the phone to go on');
+  assert.ok(!phone.sent().slice(before).includes('ping'), 'the old socket was not asked');
+  await reachable(phone);
+  assert.deepEqual(gap.early(), []);
+});
+
 test('a short background over a half-open socket: coming back checks the socket and replaces it without a visible drop', async () => {
   const relay = await startRelay();
   const { mac, phone } = await connected(relay);
-  const phases = watchPhases(phone);
+  const gap = listenForGaps(phone);
   const opened = phone.opened();
   phone.halfOpen();
-  phone.foreground(30_000);
+  phone.leaveFor(30_000);
   await until(() => phone.opened() > opened, 'the silent socket to be replaced', 12_000);
   await until(() => phone.snap().phase === 'online', 'the phone to stay online');
-  assert.ok(!phases.includes('offline'));
+  assert.deepEqual(gap.early(), []);
   await reachable(phone);
   turn(mac, 2);
   await until(() => turns(phone).includes('t2'), 'the chat to flow again');
@@ -75,12 +70,12 @@ test('a short background over a half-open socket: coming back checks the socket 
 test('a close under an online pair reopens quietly: no offline flash, the session and the chat stay', async () => {
   const relay = await startRelay();
   const { mac, phone, pairId } = await connected(relay);
-  const phases = watchPhases(phone);
+  const gap = listenForGaps(phone);
   const opened = phone.opened();
   for (const ws of phone.env.sockets.splice(0)) ws.terminate();
   await until(() => phone.opened() > opened, 'the phone to reopen the relay socket');
   await until(() => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId, 'the pair to stay online');
-  assert.ok(!phases.includes('offline'), `phases: ${phases.join(' > ')}`);
+  assert.deepEqual(gap.early(), []);
   assert.equal(phone.snap().reconnect, null);
   await reachable(phone);
   turn(mac, 3);

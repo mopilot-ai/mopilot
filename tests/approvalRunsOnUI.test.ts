@@ -31,7 +31,7 @@ const { ApprovalFolder, thisComputer } = await import('../src/components/thread/
 
 let root: ReturnType<typeof createRoot> | null = null;
 let box: HTMLElement;
-async function render(card: any, props: any, folder = '/Users/du/code/api') {
+async function render(card: any, props: any, folder = '/Users/jo/code/api') {
   box = document.createElement('div');
   document.body.append(box);
   root = createRoot(box);
@@ -47,13 +47,13 @@ afterEach(async () => {
 const lines = () => [...box.querySelectorAll('.approval-cwd')].map((el) => el.textContent);
 const codex = (params: any) => ({
   req: { id: 1, threadId: 'c', method: 'item/commandExecution/requestApproval', params: { command: 'npm test', ...params } },
-  cwd: '/Users/du/code/api',
+  cwd: '/Users/jo/code/api',
   more: 0,
   agent: 'Codex',
 });
 
 test('a Codex command names this computer and its own folder, once', async () => {
-  await render(CommandApproval, codex({ cwd: '/Users/du/code/web' }));
+  await render(CommandApproval, codex({ cwd: '/Users/jo/code/web' }));
   assert.deepEqual(lines(), ['This Mac · ~/code/web']);
 });
 
@@ -91,7 +91,7 @@ test('while the chat machine is not known yet, no computer is named', async () =
 test("MoPilot's own cards and a Claude Code MCP tool carry no line", async () => {
   await render(ClaudeToolApproval, {
     req: { id: 'cperm-2', method: 'claude/toolApproval', params: { toolName: 'mcp__sage__this_mac_control', input: {} } },
-    cwd: '/Users/du/code/api',
+    cwd: '/Users/jo/code/api',
   });
   assert.deepEqual(lines(), []);
 });
@@ -105,14 +105,14 @@ test("an older folder line is not lost while the machine is unknown: the request
 test('Claude Code and ACP cards carry the same line', async () => {
   await render(ClaudeToolApproval, {
     req: { id: 'cperm-1', method: 'claude/toolApproval', params: { toolName: 'Bash', input: { command: 'ls' } } },
-    cwd: '/Users/du/code/api',
+    cwd: '/Users/jo/code/api',
   });
   assert.deepEqual(lines(), [`${thisComputer(true)} · ~/code/api`]);
   await act(async () => root!.unmount());
   box.remove();
   await render(AcpPermission, {
     req: { id: 'a', threadId: 'c', method: 'acp/permission', params: { toolCall: { title: 'ls' }, options: [] } },
-    cwd: '/Users/du/code/api',
+    cwd: '/Users/jo/code/api',
     agent: 'Gemini',
     host: false,
   });
@@ -121,8 +121,8 @@ test('Claude Code and ACP cards carry the same line', async () => {
 
 test('off, the card keeps its older folder line only', async () => {
   f.on = false;
-  await render(CommandApproval, codex({ cwd: '/Users/du/code/web' }));
-  assert.deepEqual(lines(), ['in /Users/du/code/web']);
+  await render(CommandApproval, codex({ cwd: '/Users/jo/code/web' }));
+  assert.deepEqual(lines(), ['in /Users/jo/code/web']);
 });
 
 test('off a Mac the computer is "This computer"', () => assert.equal(thisComputer(false), 'This computer'));

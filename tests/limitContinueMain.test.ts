@@ -19,7 +19,7 @@ test('a turn that ended on the limit switches to the other harness and sends Con
   assert.equal(t.sent.length, 1);
   assert.equal(t.sent[0].item.text, 'Continue');
   assert.equal(t.sent[0].item.id, 'authored-1');
-  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: 'opus', modelLabel: 'Opus', mode: 'auto', auto: true });
+  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: 'opus', modelLabel: 'Opus', mode: 'auto', auto: 'step' });
   assert.deepEqual(t.limit.own.size, 0, 'the item is only its own while it is being sent');
 });
 
@@ -27,7 +27,7 @@ test('an older continuation caller with no preference reader captures the destin
   const t = await rig({ prefs: false });
   await t.limited();
   await t.settle();
-  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: null, modelLabel: '', mode: 'auto', auto: true });
+  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: null, modelLabel: '', mode: 'auto', auto: 'step' });
   assert.equal(t.sent[0].item.text, 'Continue');
 });
 
@@ -236,6 +236,24 @@ test('a wait longer than a timer can hold is armed again until its time', async 
   clock.advance(10 * day + RESET_GRACE_MS - SETTLE_MS);
   await tick();
   assert.equal(t.sent.length, 1);
+});
+
+test("the wait's timer firing while main's own silent compaction runs waits for it instead of dropping the person's Continue", async () => {
+  const t = await rig({ to: null, resetAt: () => BASE + 10 * 60_000 });
+  await t.limited();
+  await t.settle();
+  // the compaction is running when the quota is back
+  t.c.rts.set(CHAT, { ...(t.c.rts.get(CHAT) ?? {}), silent: true });
+  clock.advance(10 * 60_000 + RESET_GRACE_MS);
+  await tick();
+  assert.deepEqual(t.sent, [], 'not sent over the compaction');
+  assert.equal(clock.pending, 1, 'and not dropped: armed again');
+  // the compaction ends; the next look sends it
+  t.c.rts.get(CHAT).silent = false;
+  clock.advance(SETTLE_MS);
+  await tick();
+  assert.equal(t.sent.length, 1);
+  assert.equal((t.sent as any[])[0].item.text, 'Continue');
 });
 
 test('a quota that is back but whose reset is already past is read as back', async () => {

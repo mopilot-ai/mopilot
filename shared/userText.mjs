@@ -3,8 +3,11 @@
 import { maskMarkdownCode } from './markdownProse.mjs';
 import { parseJson } from './jsonRecord.mjs';
 import { parseDiffComments } from './diffComments.mjs';
+import { parseFileQuotes } from './fileQuotes.mjs';
 import { hiddenBlockSource } from './hiddenBlock.mjs';
 import { ATTACHED_FILES_TAG } from './attachedFiles.mjs';
+import { CLI_MARK_RE } from './cliMark.mjs';
+import { givenSecrets } from './secretShape.mjs';
 
 const HIDDEN_BLOCK_TAGS = [
   'sage-chat-context',
@@ -94,6 +97,18 @@ export function parseUserText(raw) {
     out.text = out.text.slice(0, tab.index) + out.text.slice(tab.index + tab[0].length);
     out.chromeTab = tab[1];
   }
+  // the line main adds to a message the `mopilot` command line sent (electron/cli/server.cjs)
+  const cli = CLI_MARK_RE.exec(out.text);
+  if (cli) {
+    out.text = out.text.slice(0, cli.index) + out.text.slice(cli.index + cli[0].length);
+    out.viaCli = true;
+  }
+  // the lines that tell the agent where a secret's file is (shared/secretShape.mjs secretNote)
+  const given = givenSecrets(out.text);
+  if (given) {
+    out.text = given.text;
+    out.secrets = given.names;
+  }
   return out;
 }
 
@@ -142,7 +157,9 @@ function parseContextSections(raw) {
   const preamble = header ? raw.slice(0, header.index).trim() : '';
   if (
     header &&
-    /^(<[\w-]+-context\b|# (Response annotations|Files mentioned by the user|Chrome tabs|Diff comments|Selected text):)/.test(preamble)
+    /^(<[\w-]+-context\b|# (Response annotations|Files mentioned by the user|Chrome tabs|Diff comments|File quotes|Selected text):)/.test(
+      preamble,
+    )
   ) {
     const request = raw.slice(header.index + header[0].length);
     const requestMarkers = maskMarkdownCode(request);
@@ -163,10 +180,12 @@ function parseContextSections(raw) {
         contextSection(
           preamble,
           /^# Diff comments:\n/m,
-          /^# (?:Response annotations|Files mentioned by the user|Chrome tabs|Selected text|Browser comments|Failing PR checks):/m,
+          /^# (?:Response annotations|Files mentioned by the user|Chrome tabs|File quotes|Selected text|Browser comments|Failing PR checks):/m,
         ),
       ),
     );
+    const quotes = parseFileQuotes(preamble);
+    if (quotes.length) out.quotes = quotes;
     const files = contextSection(preamble, /^# Files mentioned by the user:\n/m, /^# /m);
     const fileMarkers = maskMarkdownCode(files);
     for (const m of files.matchAll(/^## (.+?): ((?:\/|[A-Za-z]:[\\/]).+)$/gm))
@@ -175,7 +194,7 @@ function parseContextSections(raw) {
     const selected = contextSection(
       preamble,
       /^# Selected text:\n/m,
-      /^# (?:Response annotations|Files mentioned by the user|Chrome tabs|Diff comments|Browser comments|Failing PR checks):/m,
+      /^# (?:Response annotations|Files mentioned by the user|Chrome tabs|Diff comments|File quotes|Browser comments|Failing PR checks):/m,
     );
     const payload = /^\s*<selected-text>\s*([\s\S]*?)\s*<\/selected-text>\s*$/.exec(selected);
     if (payload) {
@@ -212,7 +231,7 @@ function contextSection(text, heading, nextHeading) {
 /** Metadata payloads are JSON, so their backticks cannot open Markdown code across a transport separator. */
 function maskContextPayloads(text) {
   return text.replace(
-    /<(response-annotations|selected-text)>([\s\S]*?)<\/\1>/g,
+    /<(response-annotations|selected-text|file-quotes)>([\s\S]*?)<\/\1>/g,
     (_block, tag, payload) => `<${tag}>${payload.replace(/[^\r\n]/g, ' ')}</${tag}>`,
   );
 }

@@ -18,6 +18,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* a path that doesn't fit loses its beginning; the <bdi> inside keeps its own direction, or its first slash would be drawn last */
   direction: rtl;
   text-align: left;
 }

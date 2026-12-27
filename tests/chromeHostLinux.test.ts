@@ -249,7 +249,6 @@ test('the Linux host folder: only a gated run’s scratch folder, never the user
   assert.deepEqual(nh.hostFolders({ platform: 'linux', env, exists: () => false, linuxE2E: true }), []);
   assert.deepEqual(nh.hostFolders({ platform: 'linux', env, exists: all }), [], 'no gate');
   assert.deepEqual(nh.hostFolders({ platform: 'linux', env: {}, home: '/h', exists: all, linuxE2E: true }), [], 'no scratch folder');
-  assert.deepEqual(nh.hostFolders({ platform: 'win32', env, exists: all, linuxE2E: true }), []);
 });
 
 test('on macOS the folder, the core and codesign decide, and the Linux gate is not consulted', async () => {

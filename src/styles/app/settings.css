@@ -9,7 +9,9 @@
 .settings-nav .sidebar-header.settings-back {
   padding: 0 8px;
 }
-.settings-back .side-row {
+/* the way back out of a page that replaces the chats' column: Settings, and the pages with a nav of their own */
+.settings-back .side-row,
+.page-nav-back .side-row {
   color: var(--text);
   font-weight: 500;
 }
@@ -132,9 +134,10 @@
     background: var(--accent-soft);
   }
 }
+/* a row's words never get narrower than about 220px: a control that does not fit goes under them */
 .settings-row-text {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 220px;
+  min-width: min(220px, 100%);
 }
 .settings-row-title {
   font-size: var(--fs-ui);
@@ -155,6 +158,8 @@
 .settings-row-control {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
 }
@@ -320,4 +325,48 @@
   text-align: left;
   font-weight: 600;
   padding-bottom: 4px;
+}
+.model-price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.model-price-own {
+  color: var(--text-2);
+}
+/* a button in a table stands on the line of the words beside it, and makes its row no taller */
+:is(.model-price, .estimated-cost-table) .link-muted {
+  padding: 0;
+  line-height: inherit;
+}
+.model-price-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.model-price-form label {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 2px 8px;
+  align-items: center;
+}
+.model-price-hint {
+  margin: 0;
+  color: var(--text-2);
+}
+.model-price-bad {
+  grid-column: 2;
+  color: var(--red-text);
+}
+.link-muted.estimated-cost-chat {
+  display: inline-block;
+  max-width: 320px;
+  color: inherit;
+  vertical-align: bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }

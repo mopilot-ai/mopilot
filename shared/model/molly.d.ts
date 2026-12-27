@@ -11,6 +11,10 @@ export interface MollyItem {
   status: 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
   ask: { text: string; options: string[]; recommended: number | null } | null;
   closeNote: string | null;
+  /** the item's worker stopped when MoPilot closed: it waits for Continue */
+  cutOff?: boolean;
+  /** only in the answer to opening an item: why the bot could not be told to start on it */
+  notStarted?: string;
   version: number;
   lastEventId: number;
   lastActivityAt: number;
@@ -73,7 +77,7 @@ export interface MollyWait {
   maxAttempts: number;
   status: 'open' | 'fired' | 'canceled';
   itemNumber?: number | null;
-  spec?: Record<string, unknown>;
+  spec?: { undelivered?: { cause: string; at: number } } & Record<string, unknown>;
   outcome?: string | null;
   createdAt: number;
   updatedAt: number;
@@ -114,6 +118,8 @@ export interface MollySettings {
   tidyUp: { on: boolean; hour: number };
   asks: { mode: 'off' | 'observe' | 'on'; github: string[]; linear: string[]; slack: string[]; fullAccess: boolean };
   events: { id: string; source: string; event: string; prompt: string }[];
+  /** folders the owner named to this bot */
+  folders?: string[];
   tools: string[];
   template?: string;
   [key: string]: unknown;
@@ -128,6 +134,8 @@ export interface MollyChat {
   item: number | null;
   at: number;
   kind: string | null;
+  /** what the chat waits on its owner for */
+  needs?: 'approval' | 'question' | null;
 }
 
 export interface MollyBot {
@@ -160,6 +168,10 @@ export interface MollyBot {
   memoryHistory: MollyHistory[];
   runs: MollyRun[];
   asks: MollyAsk[];
+  /** why a send to the bot's agent failed lately: it is signed out or out of usage */
+  agentProblem?: 'signed-out' | 'usage-limit' | null;
+  /** Where the Home Chat goes after the agent was changed: at its next message (`pending`), or why it stays */
+  homeMove?: { pending: boolean; error: string | null } | null;
   held?: MollyHeld[];
   /** whether this bot's harness can answer requests from outside (its request chats are kept apart) */
   answersRequests?: boolean;
@@ -187,6 +199,16 @@ export interface MollyGroup {
   members: { botId: string; name: string; chatId: string | null }[];
   messages: { id: number; groupId: string; author: string; text: string; depth: number; paused: boolean; at: number }[];
   items: { botId: string; botName: string; number: number; title: string; status: string }[];
+  /** what came of the latest message meant for each member: answering, waiting on an approval or an answer, paused, not reached (`cause` says why), turn failed, or finished without posting */
+  listening?: {
+    botId: string;
+    name: string;
+    chatId: string | null;
+    state: 'answering' | 'approval' | 'question' | 'paused' | 'missed' | 'failed' | 'silent';
+    cause?: string | null;
+    /** the member is paused, whatever its state: one that waits on its owner says both */
+    paused?: boolean;
+  }[];
   held?: MollyHeld[];
 }
 

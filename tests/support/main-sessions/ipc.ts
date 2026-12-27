@@ -205,6 +205,9 @@ export function registerIpc() {
     assert.equal(await h.invoke('session:removeQueued', 'c', 'q'), false);
     await h.invokeFrom(w.webContents, 'session:sendNow', 'c', 'q');
     assert.deepEqual(calls(ctl.sendNow), [['c', 'q', w.webContents.id, true]]);
+    ctl.sendAllQueued = mock.fn(() => ({ status: 'sent' }));
+    assert.deepEqual(await h.invokeFrom(w.webContents, 'session:sendAllQueued', 'c'), { status: 'sent' });
+    assert.deepEqual(calls(ctl.sendAllQueued), [['c', w.webContents.id]]);
     ctl.moveQueued = mock.fn(() => true);
     await h.invoke('session:moveQueued', 'c', 'q', 'r');
     await h.invoke('session:moveQueued', 'c', 'q', { not: 'an id' });

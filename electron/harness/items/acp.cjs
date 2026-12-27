@@ -5,6 +5,7 @@ const { AcpTranslator, openHistory, settleHistory, historyPage, releaseHistory, 
 const { AcpTokenUsage } = require('../../../shared/acpTokenUsage.mjs');
 const { TEXT_METHODS } = require('../../../shared/streamDelta.mjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { observeItem } = require('../../platform/mcpApps.cjs');
 
 /** Events a session's retired segment still sends after a switch: they belong to it, never to the chat's current turn. */
 const LIVE = new Set(['turnStart', 'update', 'turnEnd', 'steered', 'providerError', 'unattended']);
@@ -310,7 +311,11 @@ class AcpItems {
  * @param {(chatId: string) => void} [flush] sends on what the stream batcher still holds of a chat
  */
 function acpSender(live, sendToWindows, flush) {
-  const items = AcpItems.of(live, (chatId, key, method, params) => sendToWindows('acp:items', { chatId, key, method, params }), flush);
+  const emit = (chatId, key, method, params) => {
+    sendToWindows('acp:items', { chatId, key, method, params });
+    if (method === 'item/completed') observeItem(chatId, params.turnId, params.item);
+  };
+  const items = AcpItems.of(live, emit, flush);
   /** @param {any} event @param {any} [target] @param {any} [scope] @returns {boolean} */
   function send(event, target, scope) {
     const following = items.following.get(event?.key);

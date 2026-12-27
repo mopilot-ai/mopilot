@@ -206,6 +206,7 @@ const state = (phase = 'online') => ({
 const runtime = (machines: unknown[]) => ({
   request: async (method: string) =>
     method === 'machine.hello' ? { capabilities: { machines: true } } : method === 'machines.list' ? { machines } : undefined,
+  snapshot: () => ({ phase: 'online', relinks: 0 }),
   onEvent: () => () => undefined,
 });
 const header = (reqs: any) =>

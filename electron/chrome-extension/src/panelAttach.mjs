@@ -23,6 +23,8 @@ export class PanelAttach {
     this.list = [];
     /** uploads under way */
     this.busy = 0;
+    /** which message's files these are: one still on its way for an earlier message is dropped */
+    this.round = 0;
     const $ = (/** @type {string} */ id) => o.document.getElementById(id);
     this.$ = $;
     $('plus').addEventListener('click', () => {
@@ -79,19 +81,32 @@ export class PanelAttach {
   /** One file read and kept by MoPilot; its chip shows once it is there. */
   async add(/** @type {() => Promise<string>} */ read, /** @type {string} */ name) {
     if (this.list.length + this.busy >= MAX_FILES) return this.o.onError(`Add up to ${MAX_FILES} files.`);
+    const { round } = this;
     this.busy++;
     this.o.onChange();
+    /** @type {any} */
+    let f = null;
+    let failed = '';
     try {
       const dataUrl = await read();
-      const f = await this.o.request('attach', { dataUrl, name });
-      this.list.push({ id: String(f.id), name: String(f.name), kind: String(f.kind) });
+      f = await this.o.request('attach', { dataUrl, name });
     } catch (e) {
-      this.o.onError(String(/** @type {Error} */ (e).message));
-    } finally {
-      this.busy--;
-      this.render();
-      this.o.onChange();
+      failed = String(/** @type {Error} */ (e).message);
     }
+    if (round !== this.round) return;
+    this.busy--;
+    if (failed) this.o.onError(failed);
+    else this.list.push({ id: String(f.id), name: String(f.name), kind: String(f.kind) });
+    this.render();
+    this.o.onChange();
+  }
+
+  /** A new chat: no file of the last one's, nor one still on its way for it. */
+  reset() {
+    this.round++;
+    this.busy = 0;
+    this.list = [];
+    this.render();
   }
 
   /** Sent: those chips go; one added while the message was on its way stays for the next. */

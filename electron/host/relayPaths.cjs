@@ -174,7 +174,7 @@ function createRelayPaths({
     },
     /**
      * The tunnel pool machines.cjs uses: each machine's SSH tunnel from `ssh`, joined with its relay tunnel when it has one.
-     * @param {{ get: (t: any) => any, closeAll?: () => void }} ssh @param {string} socketDir
+     * @param {{ get: (t: any) => any, closeAll?: () => void, end?: () => void }} ssh @param {string} socketDir
      */
     pool(ssh, socketDir) {
       /** @type {Map<string, ReturnType<typeof createPathTunnel>>} */
@@ -200,6 +200,12 @@ function createRelayPaths({
           for (const t of joined.values()) t.close();
           for (const t of tunnels.values()) t.close();
           ssh.closeAll?.();
+        },
+        /** The app is quitting: every path ends for good, and the SSH pool's tunnels with them (a path tunnel only leases them). */
+        end() {
+          for (const t of joined.values()) t.end();
+          joined.clear();
+          ssh.end?.();
         },
       };
     },

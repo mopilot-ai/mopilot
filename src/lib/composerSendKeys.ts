@@ -42,3 +42,8 @@ export function composerSendHint(sendWith: SendWith, followUp: FollowUp, steers:
     ? t('{0} to queue for later, {1} to send now', [submit, alternate])
     : t('{0} to send now, {1} to queue for later', [submit, alternate]);
 }
+
+/** The empty composer's hint while a turn runs and a message waits in the queue: what the submit chord does now. */
+export function composerQueuedHint(sendWith: SendWith, mac = isMac): string {
+  return t('{0} to send the first queued message', [composerSendShortcuts(sendWith, mac).submit]);
+}

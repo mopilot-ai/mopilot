@@ -1,10 +1,13 @@
 // Read-only review of a chat's work on the Mac: the changed files by scope, a word-marked diff of one, and a viewer for any file.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import type { MobileRuntime } from '../contracts';
 import { Button, Card, ErrorLine, useStyles } from '../components/ui';
 import { ScreenHeader } from '../components/ChatHeader';
+import { BackDisc } from '../components/BackDisc';
+import { PageHeader } from '../components/PageHeader';
+import { Glass } from '../ui/ds/Glass';
 import { Segmented } from '../components/Segmented';
 import { monoFamily } from '../fonts';
 import { useTheme } from '../theme';
@@ -14,18 +17,31 @@ import { DiffView } from '../components/DiffView';
 import { FileView } from '../components/FileView';
 import { capabilities, explain, type Capabilities } from '../remote/client';
 import { useOwnedRequest } from '../remote/useOwnedRequest';
+import { useFollowedAgain } from '../remote/relinked';
 import { useReviewEvents } from '../remote/useReviewEvents';
-import { keepNotes, keptNotes, listChanges, notesMessage, type Change, type Changes, type Note, type Scope } from '../remote/review';
+import {
+  keepNotes,
+  keptNotes,
+  listChanges,
+  notesMessage,
+  readDiff,
+  readFile,
+  type Change,
+  type Changes,
+  type Note,
+  type Scope,
+} from '../remote/review';
 import { useHardwareBack } from '../useHardwareBack';
+import { useKeyboardUp } from '../useKeyboardUp';
 import { typo } from '../typography';
 
 /** `at`: the change count when the page was loaded, to tell when the Mac has changed it since. */
 type Page = { kind: 'list' } | { kind: 'diff'; change: Change; at: number } | { kind: 'file'; path: string; at: number };
 
 const SCOPES: { id: Scope; label: string }[] = [
-  { id: 'uncommitted', label: 'Uncommitted' },
+  { id: 'uncommitted', label: 'All changes' },
+  { id: 'turn', label: 'This turn' },
   { id: 'branch', label: 'Branch' },
-  { id: 'turn', label: 'Last turn' },
 ];
 type Target = { kind: 'diff'; change: Change } | { kind: 'file'; path: string };
 
@@ -42,7 +58,7 @@ function Counts({ change }: { change: Change }) {
   const mono = { fontFamily: monoFamily(), ...typo.caption } as const;
   return (
     <Text style={mono}>
-      {!!change.added && <Text style={{ color: theme.ok }}>{`+${change.added}`}</Text>}
+      {!!change.added && <Text style={{ color: theme.ink }}>{`+${change.added}`}</Text>}
       {!!change.added && !!change.removed && ' '}
       {!!change.removed && <Text style={{ color: theme.bad }}>{`−${change.removed}`}</Text>}
     </Text>
@@ -64,7 +80,8 @@ function List({ changes, scope, open }: { changes: Changes; scope: Scope; open: 
       <View>
         {changes.files.map((c, i) => {
           const { name, dir } = split(c.path);
-          const status = c.status !== 'modified' ? c.status : c.binary ? 'binary' : '';
+          // the counts say a new file is new; a word beside them would only repeat it
+          const status = c.status === 'added' && c.added ? '' : c.status !== 'modified' ? c.status : c.binary ? 'binary' : '';
           return (
             <Tap
               key={c.path}
@@ -80,14 +97,14 @@ function List({ changes, scope, open }: { changes: Changes; scope: Scope; open: 
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 10,
-                minHeight: 52,
+                minHeight: 56,
                 paddingVertical: 6,
                 borderTopWidth: i === 0 ? 0 : 1,
                 borderTopColor: theme.line,
               }}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={{ ...typo.subheadSemibold, color: theme.ink }}>
+                <Text numberOfLines={1} style={{ ...typo.body, color: theme.ink }}>
                   {name}
                 </Text>
                 <Text numberOfLines={1} ellipsizeMode="head" style={{ ...typo.caption, color: theme.ink3 }}>
@@ -135,9 +152,28 @@ export function Review({
   // a diff or file goes back to the changes list, as its own Back does; the list itself goes back to the chat through its header
   useHardwareBack(() => setPage({ kind: 'list' }), page.kind !== 'list');
   const [scope, setScope] = useState<Scope>('uncommitted');
-  const version = useReviewEvents(runtime, chatId);
+  const events = useReviewEvents(runtime, chatId);
   // the Mac's method list is asked once per screen; a Mac that does not answer is treated as unknown and requests are tried
   const caps = useMemo<Promise<Capabilities | null>>(() => capabilities(request).catch(() => null), [request]);
+  // a change made while the connection was away came with no event: the list is read again, and of an open diff or file the first page, which tells whether to say that it changed
+  const [missed, setMissed] = useState(0);
+  const version = events + missed;
+  const read = useRef<string | null>(null);
+  const onRead = (first: unknown) => {
+    read.current = JSON.stringify(first);
+  };
+  useFollowedAgain(runtime, chatId, () => {
+    const count = () => setMissed((n) => n + 1);
+    if (page.kind === 'list') return count();
+    const before = read.current;
+    void (async () => {
+      const now =
+        page.kind === 'diff'
+          ? await readDiff(request, chatId, page.change, scope, 0, await caps)
+          : await readFile(request, chatId, page.path, 0, await caps);
+      if (before !== null && before === read.current && before !== JSON.stringify(now)) count();
+    })().catch(() => undefined); // the next change says it
+  });
   const theme = useTheme();
   // notes on diff lines wait here, and in memory, until sent as one message
   const [held, setHeld] = useState({ chatId, notes: keptNotes(runtime, chatId) });
@@ -145,6 +181,8 @@ export function Review({
   const [sendError, setSendError] = useState<string | null>(null);
   // a note being written is not among the notes yet, so Send waits for it; Discard asks twice
   const [drafting, setDrafting] = useState(false);
+  // while it is typed the bar at the bottom steps aside: on a small phone it lay over the field's own Save note and Cancel
+  const aside = useKeyboardUp() && drafting;
   const [sure, setSure] = useState(false);
   const changeNotes = (next: Note[]) => {
     keepNotes(runtime, chatId, next);
@@ -169,45 +207,32 @@ export function Review({
       {page.kind === 'list' ? (
         <ScreenHeader title="Changes" subtitle={title ?? subtitle} back={back} />
       ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8 }}>
-          <Tap
-            accessibilityRole="button"
-            accessibilityLabel="Back to changes"
-            onPress={() => setPage({ kind: 'list' })}
-            style={{ minWidth: 88, minHeight: 44, justifyContent: 'center' }}
-          >
-            <Text style={{ ...typo.calloutMedium, color: theme.ink }}>‹ Changes</Text>
-          </Tap>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text accessibilityRole="header" numberOfLines={1} style={{ ...typo.subheadSemibold, color: theme.ink }}>
-              {file?.name}
-            </Text>
-            {!!file?.dir && (
-              <Text numberOfLines={1} style={{ ...typo.caption, color: theme.ink3 }}>
-                {file.dir}
-              </Text>
-            )}
-          </View>
-          {page.kind === 'diff' && page.change.status !== 'deleted' && !page.change.binary ? (
-            <Tap
-              accessibilityRole="button"
-              accessibilityLabel="Open file"
-              onPress={() => setPage({ kind: 'file', path: page.change.path, at: version })}
-              style={{ minWidth: 88, minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' }}
-            >
-              <Text style={{ ...typo.calloutMedium, color: theme.ink }}>File</Text>
-            </Tap>
-          ) : (
-            <View style={{ minWidth: 88 }} />
-          )}
-        </View>
+        <PageHeader
+          title={file?.name}
+          subtitle={file?.dir || undefined}
+          left={<BackDisc label="Back to changes" onPress={() => setPage({ kind: 'list' })} />}
+          right={
+            page.kind === 'diff' && page.change.status !== 'deleted' && !page.change.binary ? (
+              <Tap
+                accessibilityRole="button"
+                accessibilityLabel="Open file"
+                onPress={() => setPage({ kind: 'file', path: page.change.path, at: version })}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Glass shape="capsule" size={44} text interactive style={{ paddingHorizontal: 16 }}>
+                  <Text style={{ ...typo.callout, color: theme.ink }}>Open</Text>
+                </Glass>
+              </Tap>
+            ) : undefined
+          }
+        />
       )}
       <ScrollView contentContainerStyle={[styles.body, { padding: 16, gap: 10 }]}>
         <Followed runtime={runtime} chatId={chatId}>
           {page.kind === 'list' && (
             <>
               <Segmented items={SCOPES.map((s) => ({ key: s.id, label: s.label, onPress: () => setScope(s.id) }))} selected={scope} />
-              <Loadable key={`${scope}:${version}`} what="changes" load={async () => listChanges(request, chatId, scope, await caps)}>
+              <Loadable key={scope} again={version} what="changes" load={async () => listChanges(request, chatId, scope, await caps)}>
                 {(changes) => <List changes={changes} scope={scope} open={(target) => setPage({ ...target, at: version })} />}
               </Loadable>
             </>
@@ -230,12 +255,15 @@ export function Review({
               notes={notes}
               onNotes={changeNotes}
               onDrafting={setDrafting}
+              onRead={onRead}
             />
           )}
-          {page.kind === 'file' && <FileView key={page.at} request={request} chatId={chatId} path={page.path} caps={caps} />}
+          {page.kind === 'file' && (
+            <FileView key={page.at} request={request} chatId={chatId} path={page.path} caps={caps} onRead={onRead} />
+          )}
         </Followed>
       </ScrollView>
-      {!!notes.length && (
+      {!!notes.length && !aside && (
         <View style={{ gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: theme.line, backgroundColor: theme.surface }}>
           <ErrorLine text={sendError} />
           {drafting && <Text style={styles.muted}>Save or cancel the open note first.</Text>}

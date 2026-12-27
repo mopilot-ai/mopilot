@@ -216,6 +216,10 @@ test('the app’s composition gives admission, and the AcpHost built from the sa
   const admission = openAdmission({ common, app, killed: () => null, broadcastAll: () => {} });
   t.after(() => admission.registry.dispose());
   assert.equal(admission.o.network, common.network);
-  const env = { A: '1' };
-  assert.equal(await common.network(env), env, 'acp.proxy is off by default');
+  // acp.proxy ships on: the environment comes back with loopback kept off any proxy (an exported proxy of its own is left as set)
+  const env = { A: '1', HTTP_PROXY: 'http://exported:1' };
+  const out = await common.network(env);
+  assert.equal(out.A, '1');
+  assert.equal(out.HTTP_PROXY, 'http://exported:1');
+  assert.match(out.NO_PROXY, /127\.0\.0\.1/);
 });

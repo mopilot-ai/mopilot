@@ -323,8 +323,8 @@ test('main’s handle for the routines IPC: a value, or the error with its code'
 test('MoMo’s main chat is held while its brain is known to be out and its rule is Pause (#2306)', async () => {
   const w = world({ allowed: true });
   w.m.mainChat.current = () => 'mc';
-  w.prefs.momo = { ...w.prefs.momo, brain: { main: { harness: 'claude', account: 'du@work', model: null } }, atLimit: 'pause' };
-  const out = [{ account: 'du@work', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: true }];
+  w.prefs.momo = { ...w.prefs.momo, brain: { main: { harness: 'claude', account: 'jo@work', model: null } }, atLimit: 'pause' };
+  const out = [{ account: 'jo@work', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: true }];
   assert.equal(w.live.heldChat('mc'), null, 'not known to be out');
   w.live.identity.instances = (h: string) => (h === 'claude' ? out : []);
   assert.equal(w.live.heldChat('mc'), 'MoMo is paused: Claude Code is at its limit.');

@@ -24,14 +24,14 @@ const { TERMINAL_TURNS } = require('../harness/terminalTurns.cjs');
 const { STOP } = require('./controllerStop.cjs');
 const { noteIgnored, ignoring } = require('../ignored.cjs');
 const { queueItem } = require('./queueItem.cjs');
-const { inputIsGuarded } = require('./contract/inputGuard.cjs');
-const { endedTurn } = require('./userTurn.cjs');
+const { inputIsGuarded, assertInputCurrent } = require('./contract/inputGuard.cjs');
+const { endedTurn, finishTurn } = require('./userTurn.cjs');
 const { completePromptSuggestion } = require('./promptSuggestions.cjs');
 const { activeCompaction, retireCompaction, guardCompaction, suspendCompactionStart } = require('./compactionQueue.cjs');
 const { ControllerApprovals } = require('./controllerApprovals.cjs');
 const { folderMutation } = require('./folderMutation.cjs');
 const { settleSwitch, beforeStart } = require('./controllerSwitch.cjs');
-const { turnPlanFor } = require('./planTurn.cjs');
+const { beginTurnPlan, waitingItem } = require('./planTurn.cjs');
 const {
   LABEL,
   crashText,
@@ -71,7 +71,7 @@ class ChatController extends ControllerApprovals {
    *   ({ready, prefix?, note?, after?}): the new segment and the handoff record
    * @param o.claude - { send(key, opts, message, priority, meta) }
    * @param [o.acp] - { send(key, payload, meta) } (electron/harness/acp.cjs)
-   * @param [o.remote] - { stop(chatId, turnId) => Promise | null, owns?(chatId) => boolean }: Stop for a chat on another machine, and whether a chat runs on one, so its queue is never drained here (electron/host/remoteSend.cjs); null for a chat that runs here
+   * @param [o.remote] - { stop(chatId, turnId) => Promise | null, owns?(chatId) => boolean, device?(chatId) => boolean }: Stop for a chat on another machine, whether a chat runs on one, so its queue is never drained here (electron/host/remoteSend.cjs), and whether it is a paired device's; null for a chat that runs here
    * @param [o.onCrash] (chatId) => void: the chat's harness quit mid-turn
    * @param [o.onSkipped] (chatId) => void: a scheduled run was skipped because it needed approval
    * @param [o.notify] (kind, chatId, opts) => void: the main Notifier
@@ -88,6 +88,7 @@ class ChatController extends ControllerApprovals {
    * @param [o.onStopped] (chatId) => void: a stop was accepted
    * @param [o.onInterrupt] (chatId, segmentId?) => void: the chat's turn (or one ACP segment's) is stopped: let go of its calls now
    * @param [o.onFinished] ({chatId}) => void: a turn finished
+   * @param [o.onFreed] (chatId) => void: a silent turn (main's own compaction of an idle chat) ended; onFinished is not told of it
    * @param [o.onLimit] (chatId, info?) => void: the running turn is ending on its harness's usage limit (before onFinished)
    * @param [o.parents] the Codex sub-agent map main shares with the tool injection and the plugin lifecycle
    *   (capabilities/contract/codexParents.cjs)
@@ -160,6 +161,8 @@ class ChatController extends ControllerApprovals {
       (() => {
         /* no finish hook */
       });
+    /** a silent turn (main's own compaction) ended: what waited for the chat to be free goes on; nothing else is told */
+    this.onFreed = o.onFreed ?? (() => undefined);
     this.onLimit = o.onLimit ?? (() => undefined);
     this.onInterrupt =
       o.onInterrupt ??
@@ -298,11 +301,20 @@ class ChatController extends ControllerApprovals {
     if (mutation) {
       const stops = this.rt(chatId).stops ?? 0;
       await mutation;
-      if ((this.rt(chatId).stops ?? 0) !== stops || this.state.get(chatId).turn !== 'idle')
+      if ((this.rt(chatId).stops ?? 0) !== stops || busy(this.state.get(chatId)))
         return { started: false, error: 'The chat changed while waiting for its folder.' };
     }
     if (require('./voice.cjs').voiceWriter(this, chatId)) return { started: false, error: 'Voice conversation is still active' };
     if (this.obsoleteGoalCommand(chatId, item)) return { started: false, discarded: true };
+    // main's own compaction of an idle chat: the last look came before the waits above, so it is taken again here, before anything changes
+    if (item.opts?.silent) {
+      try {
+        assertInputCurrent(item);
+      } catch (error) {
+        noteIgnored('start the compaction of an idle chat', error);
+        return { started: false, error: 'The chat changed before the compaction could start.' };
+      }
+    }
     retireCompaction(this, chatId);
     const r = this.rt(chatId);
     let off = null;
@@ -312,6 +324,8 @@ class ChatController extends ControllerApprovals {
       // the harness is not known to be switched off: the start below reports its own failure
       noteIgnored('check whether the harness is switched off', error);
     }
+    // main's own compaction owes the person no card: a harness that is off is theirs to find out when they write
+    if (off && item.opts?.silent) return { started: false, error: off };
     if (off) {
       // refused before anything runs: the chat shows why, and the message waits in the queue like after a crash
       clock.clearTimeout(r.grace);
@@ -336,7 +350,9 @@ class ChatController extends ControllerApprovals {
     const stops = r.stops ?? 0;
     clock.clearTimeout(r.grace);
     Object.assign(r, { token, inputToken: token, startAttempt, outstanding: 0, interrupted: false, grace: null, stopsAtStart: stops });
-    r.turnPlan = turnPlanFor(this.state.get(chatId), item, this.kindOf?.(chatId), this.acpPlan);
+    item = beginTurnPlan(r, this.state.get(chatId), item, this.kindOf?.(chatId), this.acpPlan);
+    // silent: main's own compaction of an idle chat, told to no one (session/idleCompaction.cjs); the attention feed asks this too
+    r.silent = !!item.opts.silent;
     this.state.step(chatId, 'start', { turnId: token, human: !!item.opts.human });
     // a Stop from here until the harness has the prompt means it is not sent
     const release = this.stopGuard(chatId, item);
@@ -377,14 +393,21 @@ class ChatController extends ControllerApprovals {
     if (compactionGuard.owner && !res?.started && !item.peer) {
       return { ...res, ...suspendCompactionStart(this, chatId, item, compactionGuard.owner, token, startAttempt) };
     }
-    // A retry must carry the context prepared for the new harness.
-    if (!res?.started) res = { ...res, retryItem: item };
+    // A retry must carry the context prepared for the new harness, and names no more than its sender did.
+    if (!res?.started) res = { ...res, retryItem: waitingItem(startAttempt, item) };
     if (r.token !== token || r.startAttempt !== startAttempt) return res;
     const s = this.state.get(chatId);
     if (!res?.started) {
       if (s.activeTurn?.id === token) {
-        this.end(chatId, { drain: false, outcome: 'failed' });
-        if (res.error && (r.stops ?? 0) === stops && r.startAttempt === startAttempt && !this.state.get(chatId).activeTurn)
+        // a silent compaction that failed frees the chat: what the person queued meanwhile goes, and no crash is shown for a chat nobody touched
+        this.end(chatId, { drain: !!item.opts?.silent, outcome: 'failed' });
+        if (
+          res.error &&
+          !item.opts?.silent &&
+          (r.stops ?? 0) === stops &&
+          r.startAttempt === startAttempt &&
+          !this.state.get(chatId).activeTurn
+        )
           this.state.patch(chatId, { turn: 'crashed', crashed: res.error });
       }
       return res;
@@ -400,11 +423,10 @@ class ChatController extends ControllerApprovals {
     return res;
   }
 
-  /** Whether an event still belongs to the chat's selected native session. */
+  /** Whether an event still belongs to the chat's selected native session (a paired device's chat has none here). */
   isCurrentSource(chatId, source) {
     try {
-      const ref = this.ref(chatId);
-      return matchesSource(ref, source);
+      return !this.remote.device?.(chatId) && matchesSource(this.ref(chatId), source);
     } catch (error) {
       noteIgnored('read the selected session for a harness event', error);
       return false;
@@ -471,6 +493,8 @@ class ChatController extends ControllerApprovals {
     retireCompaction(this, chatId, r.compaction?.phase !== 'complete' || !drain || r.interrupted || outcome !== 'completed');
     clock.clearTimeout(r.grace);
     const interrupted = r.interrupted;
+    const wasSilent = r.silent === true;
+    r.silent = false;
     observe({ kind: 'run-end', chatId, outcome: interrupted ? 'cancelled' : outcome === 'completed' ? 'completed' : 'failed' });
     if (interrupted) {
       this.interrupting(chatId);
@@ -483,6 +507,7 @@ class ChatController extends ControllerApprovals {
       chatId,
       inputToken: r.inputToken,
       ...endedTurn(activeTurn),
+      ...(wasSilent ? { silent: true } : {}),
       text,
       completed: finished && outcome === 'completed',
       ...(reported ? { reported } : {}),
@@ -495,13 +520,8 @@ class ChatController extends ControllerApprovals {
     });
     this.setApprovals(chatId, approvals, ['end']);
     completePromptSuggestion(this, chatId, activeTurn, completion.completed);
-    const finishFailed = (error) => noteIgnored('run the turn-finished hook', error);
-    try {
-      Promise.resolve(this.onFinished(completion)).catch(finishFailed);
-    } catch (error) {
-      finishFailed(error);
-    }
-    if (finished && !approvals.length) this.sayTurnEnd(chatId, text, outcome, summary, error);
+    finishTurn(this, completion);
+    if (finished && !approvals.length && !completion.silent) this.sayTurnEnd(chatId, text, outcome, summary, error);
     if (r.steering) r.afterSteer = drain && !interrupted ? 'drain' : 'hold';
     else if (drain && !interrupted) this.drain(chatId)?.catch(ignoring('send the next queued message'));
   }
@@ -550,8 +570,14 @@ class ChatController extends ControllerApprovals {
           return owner && !this.sourceMatches(owner, source);
         })
       : [];
+    // the harness quit under main's own compaction of an idle chat: it ends as a failed silent turn, so a chat nobody touched shows no "stopped unexpectedly" and what the person queued meanwhile goes
+    if (r.silent === true && s.activeTurn?.silent === true && !approvals.length && !s.approvals.length) {
+      this.end(chatId, { drain: true, outcome: 'failed' });
+      return true;
+    }
     if (!needsCrashCleanup({ ...s, approvals: s.approvals.filter((a) => !approvals.includes(a)) })) return false;
     clock.clearTimeout(r.grace);
+    r.silent = false;
     Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null, turnPlan: false });
     this.setApprovals(chatId, approvals, ['crash', { reason }]);
     try {

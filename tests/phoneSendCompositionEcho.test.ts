@@ -10,7 +10,7 @@ const threadPath = '../mobile/src/screens/Thread';
 const { Thread } = await import(threadPath);
 
 const PLACEHOLDER = 'Message this chat';
-const field = () => document.querySelector(`input[placeholder="${PLACEHOLDER}"]`) as HTMLInputElement;
+const field = () => document.querySelector(`input[aria-label="${PLACEHOLDER}"]`) as HTMLInputElement;
 
 async function mount() {
   document.body.replaceChildren();

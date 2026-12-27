@@ -78,9 +78,10 @@ export function suggestNextStep(items: unknown[], refused: RefusedApp[] = [], pr
   return null;
 }
 
-/** Tab, alone, on an empty composer takes the suggestion into the input (the placeholder only shows it). */
+/** Tab or Right Arrow, alone, on an empty composer takes the suggestion into the input (the placeholder only shows it). */
 export const acceptsNextStep = (
   e: { key: string; shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean },
   text: string,
   suggestion: string | null,
-): suggestion is string => e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !text && !!suggestion;
+): suggestion is string =>
+  (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !text && !!suggestion;

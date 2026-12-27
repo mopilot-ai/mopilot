@@ -60,15 +60,17 @@ test('a system dismissal closes the screen it names, and one reported after the 
   assert.deepEqual(popped, ['chat:a'], 'a dismissal of a screen no longer open closes nothing');
   await dismiss('chat:b');
   assert.deepEqual(popped, ['chat:a', 'chat:b']);
-  await show([home, { kind: 'newChat', key: 'newChat', sheet: true }]);
-  const sheet = host.querySelector('[data-screen="newChat"]')!;
-  assert.equal(sheet.getAttribute('data-presentation'), 'modal');
+  const presented = (key: string) => host.querySelector(`[data-screen="${key}"]`)!.getAttribute('data-presentation');
+  await show([home, { kind: 'answer', key: 'answer', sheet: true }]);
+  assert.equal(presented('answer'), 'modal');
   assert.ok(host.querySelector('[data-screen="home"]'), 'the list stays visible under a sheet');
+  await show([home, { kind: 'newChat', key: 'newChat', sheet: true }]);
+  assert.equal(presented('newChat'), 'fullScreenModal', 'New chat is a page of its own');
   await act(async () => root.unmount());
   host.remove();
 });
 
-test('a pushed screen keeps clear of the status bar and home indicator; Chats (which draws under them) and a page sheet do not', async () => {
+test('a pushed screen keeps clear of the status bar and home indicator; Chats and a chat (which draw under them) and a page sheet do not', async () => {
   (globalThis as any).__safeAreaInsets = { top: 47, bottom: 34, left: 0, right: 0 };
   const host = document.createElement('div');
   document.body.append(host);
@@ -80,11 +82,12 @@ test('a pushed screen keeps clear of the status bar and home indicator; Chats (w
     return [style.paddingTop, style.paddingBottom];
   };
   const home = { kind: 'home', key: 'home' };
-  await show([home, { kind: 'chat', key: 'chat:a' }]);
-  assert.deepEqual(insetsOf('chat:a'), [47, 34]);
-  await show([home, { kind: 'settings', key: 'settings', sheet: true }]);
-  assert.deepEqual(insetsOf('settings'), [undefined, undefined], 'a page sheet starts below the status bar already');
+  await show([home]);
   assert.deepEqual(insetsOf('home'), [undefined, undefined], 'Chats keeps clear itself');
+  await show([home, { kind: 'chat', key: 'chat:a' }]);
+  assert.deepEqual(insetsOf('chat:a'), [undefined, undefined], 'a chat’s messages run under its header and its composer, to both edges');
+  await show([home, { kind: 'settings', key: 'settings' }]);
+  assert.deepEqual(insetsOf('settings'), [47, 34], 'Settings is a pushed page and keeps clear itself');
   // Android shows a sheet full screen, so it keeps clear like a pushed screen
   (globalThis as any).__phonePlatform = 'android';
   await show([home, { kind: 'pairing', key: 'pairing', sheet: true }]);

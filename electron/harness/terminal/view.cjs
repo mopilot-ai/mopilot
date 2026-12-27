@@ -8,7 +8,7 @@
  *   hooks: boolean, session: string | null, resumable: boolean, resumes: string | null, createdAt: number, updatedAt: number }} TerminalView
  * @typedef {{ rec: TerminalRecord, output: string, end: number, loaded: boolean, process: TerminalView['process'],
  *   exitCode: number | null, status: TerminalAgentStatus | null, message: string | null, eventsAt: number,
- *   poll: any, save: any, generation: number, outbox: string, resumable: boolean, resuming: number, runAt: number, size?: { cols?: number, rows?: number }, reply?: { data: string, at: number } }} Live
+ *   poll: any, save: any, generation: number, outbox: string, resumable: boolean, resuming: number, runAt: number, account?: string | null, size?: { cols?: number, rows?: number }, reply?: { data: string, at: number } }} Live
  */
 
 /** What windows see of a terminal (its output comes through attach and data). @param {Live} t @returns {TerminalView} */
@@ -34,4 +34,11 @@ const viewOf = (t) => ({
 const exitBody = (t) =>
   t.exitCode === 0 || t.exitCode == null ? `${t.rec.launch.label} exited` : `${t.rec.launch.label} exited with code ${t.exitCode}`;
 
-module.exports = { viewOf, exitBody };
+/**
+ * The folder of a terminal segment as main's terminals keep it, for code that reads a chat's folder (session/chatProject.cjs):
+ * null for one not known, or before the terminals are up.
+ * @param {{ terminalChats?: { cwdOf: (key: string) => string | null } } & Record<string, any>} live
+ */
+const terminalCwdReader = (live) => (/** @type {string} */ key) => live.terminalChats?.cwdOf(key) ?? null;
+
+module.exports = { viewOf, exitBody, terminalCwdReader };

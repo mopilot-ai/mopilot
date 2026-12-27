@@ -5,6 +5,18 @@ import type { DirectHosts } from '../remote/directHosts';
 import { copyText } from '../platform/clipboard';
 import { Button, ErrorLine, Field, useStyles } from './ui';
 
+/** Why a reply did not connect, in plain words with the next move; a failure that names no known cause keeps the general line. */
+const CAUSES: [RegExp, string][] = [
+  [/expired/i, 'That code expired. Make a new code.'],
+  [/pairing ended/i, 'That pairing ended. Make a new code.'],
+  [/already in use/i, 'That code was already used. Make a new code.'],
+  [/has not connected to the relay/i, 'The machine has not connected yet. Check that MoPilot Host is running there, then try again.'],
+  [/not the reply|invalid host reply/i, 'That is not the reply to this code. Copy the whole reply from that terminal.'],
+];
+export const hostPairFailure = (error: unknown) =>
+  CAUSES.find(([words]) => words.test(error instanceof Error ? error.message : ''))?.[1] ??
+  'Could not connect. Check the reply and that Host is running, or make a new code.';
+
 export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done: () => void }) {
   type Attempt = Awaited<ReturnType<typeof direct.phones.beginStandalonePair>>;
   const styles = useStyles();
@@ -13,6 +25,7 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
   const owner = useRef<{ transport: DirectHosts; controller: AbortController } | null>(null);
   const working = useRef(false);
   const copySequence = useRef(0);
@@ -22,6 +35,7 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
     setReply('');
     setError(null);
     setCopyFailed(false);
+    setCopied(false);
     setBusy(false);
     return () => {
       if (owner.current?.transport !== direct) return;
@@ -40,6 +54,7 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
     setBusy(true);
     setError(null);
     setCopyFailed(false);
+    setCopied(false);
     setPair(null);
     setReply('');
     try {
@@ -64,8 +79,8 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
     try {
       await pair.accept(reply.trim());
       if (!attempt.signal.aborted) done();
-    } catch {
-      if (!attempt.signal.aborted) setError('Could not connect. Check the reply and that Host is running, or make a new code.');
+    } catch (failure) {
+      if (!attempt.signal.aborted) setError(hostPairFailure(failure));
     } finally {
       if (!attempt.signal.aborted) {
         working.current = false;
@@ -77,8 +92,10 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
   async function copy(code: string) {
     const attempt = owner.current;
     const sequence = ++copySequence.current;
-    const copied = await copyText(code);
-    if (attempt === owner.current && sequence === copySequence.current) setCopyFailed(!copied);
+    const ok = await copyText(code);
+    if (attempt !== owner.current || sequence !== copySequence.current) return;
+    setCopyFailed(!ok);
+    setCopied(ok);
   }
 
   return (
@@ -89,7 +106,7 @@ export function StandaloneHostPair({ direct, done }: { direct: DirectHosts; done
       {pair && (
         <>
           <Text style={styles.muted}>Paste the one-time code into that terminal. Copy the reply it prints and paste it here.</Text>
-          <Button title="Copy one-time code" secondary disabled={busy} onPress={() => void copy(pair.code)} />
+          <Button title={copied ? 'Copied' : 'Copy one-time code'} secondary disabled={busy} onPress={() => void copy(pair.code)} />
           <Field placeholder="Paste Host reply" autoCapitalize="none" autoCorrect={false} value={reply} onChangeText={setReply} />
           <Button title="Connect directly" disabled={busy || !reply.trim()} onPress={() => void accept()} />
         </>

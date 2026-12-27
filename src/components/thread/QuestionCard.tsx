@@ -1,14 +1,17 @@
 // The card for an agent's question request, as Claude Code's own question card: one question at a time, its options and an Other answer, sent back as answers.
 
 import { offersOther } from '../../../shared/questionOptions.mjs';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ClipboardEvent } from 'react';
 import { useWindowListener } from '../../lib/effects';
 import { Check, ChevronRight, X } from '../ui/icons';
 import { busyField, imeComposing } from '../../lib/focus';
 import { modKey, shortcutLabel } from '../../lib/platform';
 import { DISMISSED_ANSWER, NO_PREFERENCE, OTHER_UNTYPED } from '../../lib/answeredQuestions';
 import { withKeys } from '../../lib/listKeys';
+import { cleanIncomingText } from '../../lib/hiddenCharacterNotice';
 import { cardOwnsKey, isTypingTarget } from './approvalLogic';
+import { QuestionText } from './QuestionText';
+import { plainQuestion } from '../../lib/questionText';
 
 type QuestionOption = { label: string; description?: string };
 export type Question = {
@@ -31,8 +34,6 @@ const EMPTY: Draft = { picked: [], text: '' };
 
 /** A question with no options takes only the user's own answer. */
 const freeText = (q: Question) => !q.options?.length;
-/** The Other answer is offered beside the options: Claude Code always offers it, Codex says per question. */
-
 /** What a question's draft answers with: its options in their order, then the user's own text (or Something else). */
 export function draftAnswers(q: Question, d: Draft): string[] {
   if (freeText(q)) return d.text.trim() ? [d.text.trim()] : [];
@@ -223,11 +224,20 @@ function QuestionSteps({
     ref: field,
     className: 'question-other-input',
     ...busyField(disabled),
-    'aria-label': freeText(q) ? q.question : 'Other option',
+    'aria-label': freeText(q) ? plainQuestion(q.question) : 'Other option',
     placeholder: 'Type your own answer here',
     value: draft.text,
     tabIndex: freeText(q) || otherOn ? 0 : -1,
     onChange: (e: { target: { value: string } }) => type(e.target.value),
+    onPaste: (e: ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      const raw = e.clipboardData.getData('text/plain');
+      const text = cleanIncomingText(raw);
+      // nothing hidden: the browser's own paste stands
+      if (text === raw) return;
+      e.preventDefault();
+      // inserted at the caret (and in the undo history), which stays after the pasted text
+      document.execCommand('insertText', false, text);
+    },
   };
   const box = (on: boolean, walked: boolean) => (on ? 'question-option sel' : walked ? 'question-option hl' : 'question-option');
   return (
@@ -239,7 +249,7 @@ function QuestionSteps({
           </span>
         )}
         <span className="question-title" id={titleId}>
-          {q.question}
+          <QuestionText text={q.question} />
         </span>
         <span className="question-head-actions">
           <button
@@ -272,8 +282,14 @@ function QuestionSteps({
                     onClick={() => pick(i)}
                   >
                     <span className="question-option-copy">
-                      <span className="question-option-label">{o.label}</span>
-                      {o.description && <span className="question-option-desc">{o.description}</span>}
+                      <span className="question-option-label">
+                        <QuestionText text={o.label} />
+                      </span>
+                      {o.description && (
+                        <span className="question-option-desc">
+                          <QuestionText text={o.description} />
+                        </span>
+                      )}
                     </span>
                     {multi ? <CheckBox on={on} /> : i < 9 && <kbd className="question-option-key">{i + 1}</kbd>}
                   </button>

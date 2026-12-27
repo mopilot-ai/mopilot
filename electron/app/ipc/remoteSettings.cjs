@@ -2,10 +2,26 @@
 const { registerRemoteWindows } = require('../../remote/settingsWindows.cjs');
 const { createSettingsPairing } = require('../../remote/settingsPairing.cjs');
 const { accountScope } = require('../../remote/accountScope.cjs');
-const { phoneAccess } = require('../../remote/phoneAccess.cjs');
+const { phoneAccess, FLAG } = require('../../remote/phoneAccess.cjs');
+const { isEnabled } = require('../../platform/flags.cjs');
 const { phoneDevices } = require('../../remote/phoneDevices.cjs');
 
-function register(ipcMain, { live, allowed = phoneAccess }) {
+/** What the window reads while the gate is closed only because nobody is signed in: the way to sign in stays, and nothing else is told. */
+const SIGNED_OUT = Object.freeze({
+  visible: true,
+  signedIn: false,
+  account: null,
+  enabled: false,
+  consentWarning: false,
+  running: false,
+  refusal: null,
+  locked: false,
+  pairing: null,
+  devices: [],
+  everPaired: false,
+});
+
+function register(ipcMain, { live, allowed = phoneAccess, switchedOn = () => isEnabled(FLAG) }) {
   const settings = createSettingsPairing(() => live.remote?.pairing ?? null);
   live.remoteSettings = settings;
   const windows = registerRemoteWindows(ipcMain, (owner) => settings.cancel(owner));
@@ -14,6 +30,8 @@ function register(ipcMain, { live, allowed = phoneAccess }) {
   const visible = () => allowed();
   const scope = () => accountScope(live.mopilot);
   const enabled = () => live.remoteConsent.enabled();
+  // switched on, in a build with the MoPilot service, and nobody signed in: told apart from switched off
+  const signedOut = () => switchedOn() && !!live.mopilot && !scope() && !live.mopilot.status().unavailable;
   const state = (token) => ({
     visible: visible(),
     signedIn: !!scope(),
@@ -30,7 +48,10 @@ function register(ipcMain, { live, allowed = phoneAccess }) {
     everPaired: live.remote?.everPaired === true,
   });
   const handle = (channel, fn) => ipcMain.handle(channel, (event, token, ...args) => fn(owner(event, token), ...args));
-  handle('remoteSettings:state', (token) => (visible() ? state(token) : { visible: false }));
+  handle('remoteSettings:state', (token) => {
+    if (visible()) return state(token);
+    return signedOut() ? SIGNED_OUT : { visible: false };
+  });
   handle('remoteSettings:setEnabled', async (_token, value) => {
     if (!visible() || typeof value !== 'boolean') throw new Error('Mobile Remote is unavailable');
     const key = scope();

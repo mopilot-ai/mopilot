@@ -61,8 +61,8 @@ export function fixtureShared(): MomoView {
         },
       ],
       sources: [
-        { id: 'gmail', account: 'du@example.com', access: 'read-only', status: 'ok', progress: null },
-        { id: 'calendar', account: 'du@example.com', access: 'read-only', status: 'ok', progress: null },
+        { id: 'gmail', account: 'jo@example.com', access: 'read-only', status: 'ok', progress: null },
+        { id: 'calendar', account: 'jo@example.com', access: 'read-only', status: 'ok', progress: null },
       ],
     },
     setup: { step: 'done', google: 'connected', notifications: 'allowed' },

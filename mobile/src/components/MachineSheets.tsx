@@ -11,12 +11,13 @@ import { Icon } from './Icon';
 import { ErrorLine } from './ui';
 import { typo } from '../typography';
 
-/** The state dot the Mac's tone asks for: green, amber, or grey. */
+/** A machine that is not well gets a grey 6 pt dot (darker for a warning, lighter for away; the Mac's words sit beside it); a healthy one draws nothing. */
 export function ToneDot({ tone }: { tone: MachineTone }) {
   const theme = useTheme();
-  const color = tone === 'ok' ? theme.ok : tone === 'warn' ? theme.amber : theme.ink3;
-  return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />;
+  if (tone === 'ok') return null;
+  return <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: tone === 'warn' ? theme.ink2 : theme.ink3 }} />;
 }
+const DOT = 6;
 
 /** Every machine the Mac runs chats on, each with the Mac's own line; the one picked is checked. */
 export function MachineSheet({

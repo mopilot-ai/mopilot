@@ -65,7 +65,9 @@ export const accountRemaining = (a) => (a.left == null ? null : (a.left * (a.uni
  *   any login that is not out has no usage reading: what it holds is not known, so neither is the whole.
  * Null when nothing is known: no signed-in login (whether it can run at all is another question), or no harness kind.
  * A key it isn't set to doesn't carry a new session, so it doesn't count.
- * @param {{ account: string, status: string, limited: boolean, active?: boolean, billing?: string, left?: number | null, units?: number | null }[] | null | undefined} instances
+ * A login the user paused from automatic switching holds nothing for a new session (nothing automatic picks it, though the
+ * chats on it keep running): it counts as out, so a harness whose only login with usage left is paused has nothing left.
+ * @param {{ account: string, status: string, limited: boolean, paused?: boolean, active?: boolean, billing?: string, left?: number | null, units?: number | null }[] | null | undefined} instances
  * @param {string} kind
  * @returns {import('./remainingCapacity.d.mts').Capacity | null}
  */
@@ -77,15 +79,18 @@ export function remainingCapacity(instances, kind) {
   const plans = ok.filter((i) => PLAN_BILLING.has(i.billing ?? ''));
   // spent pay per use with a plan login that has usage left: Auto chats run on that login (identity/contract/switch.cjs
   // autoPlanLogin, identity/accounts/autoPlan.cjs), so the plan logins say what the harness has left
-  if (paid && (paid.limited !== true || !plans.some((i) => i.limited !== true)))
+  const open = (/** @type {{ limited: boolean, paused?: boolean }} */ i) => i.limited !== true && i.paused !== true;
+  if (paid && (paid.limited !== true || !plans.some(open)))
     return { limited: paid.limited === true, payPerUse: paid.billing ?? 'unknown', fraction: null, units: null };
   if (!plans.length) return null;
   const limited = plans.every((i) => i.limited === true);
-  const held = plans.map((i) => (i.limited === true ? 0 : accountRemaining({ left: i.left, units: i.units })));
+  // every login with usage left is paused: nothing for a new session, though nothing is out
+  const paused = !limited && !plans.some(open);
+  const held = plans.map((i) => (!open(i) ? 0 : accountRemaining({ left: i.left, units: i.units })));
   if (held.some((h) => h == null)) return { limited, payPerUse: null, fraction: null, units: null };
   const units = /** @type {number[]} */ (held).reduce((s, h) => s + h, 0);
   const size = plans.reduce((s, i) => s + (i.units ?? 1), 0);
-  return { limited, payPerUse: null, fraction: units / size, units };
+  return { limited, payPerUse: null, fraction: units / size, units, ...(paused ? { paused: true } : {}) };
 }
 
 /**

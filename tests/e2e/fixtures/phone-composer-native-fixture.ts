@@ -113,11 +113,8 @@ const image = {
     'iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAYAAADS1n9/AAAAzklEQVR4nO3SQQ0AIBAEMSQgCalIOkeHCZIloY9RMB29dv/crPq6kR6QLj0gHQAPTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0gPSAfDABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgDsd8trVKS7yINcAAAAASUVORK5CYII=',
 };
 export const media: any = {
-  recent: async () => ({ access: 'full', photos: [] }),
-  manageLimited: async () => {},
   library: async () => ({ picked: [image], refused: [] }),
   camera: async () => image,
-  photos: async () => [image],
   files: async () => [],
   startRecording: async () => {},
   stopRecording: async () => ({ base64: '', mime: 'audio/wav' }),

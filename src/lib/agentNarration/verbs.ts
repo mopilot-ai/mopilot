@@ -47,6 +47,7 @@ const BROWSER_TOOLS: Record<string, Tenses> = ownTable({
   upload_image: ['Uploaded image', 'Uploading image'],
   handle_dialog: ['Answered a dialog', 'Answering a dialog'],
   request_signin: ['Handed the tab to you', 'Handing the tab to you'],
+  request_tab: ['Asked you to share a tab', 'Asking you to share a tab'],
   request_credentials: ['Asked for sign-in details', 'Asking for sign-in details'],
   list_connected_browsers: ['Checked connected browsers', 'Checking connected browsers'],
   select_browser: ['Connected to browser', 'Connecting to browser'],

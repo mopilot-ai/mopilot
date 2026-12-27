@@ -32,6 +32,7 @@ import {
   mopilotChromeAdapter,
   cuaAdapter,
   browserScriptAdapter,
+  chromeScriptAdapter,
 } from './agentNarration/adapters';
 
 export { skyProblemText, type SkyProblem, type SkyProblemAction } from '../../shared/skyComputerUse.mjs';
@@ -237,7 +238,12 @@ const NO_BINDINGS: NarrationContext = new Map();
 const narrationSteps = new WeakMap<object, { before: NarrationContext; after: NarrationContext }>();
 
 /** The adapter for a call: browser_script by its name under any namespace, otherwise by its namespace. */
-const adapterOf = (call: ControlCall) => (controlTool(call.tool)?.name === 'script' ? browserScriptAdapter : adapters.get(call.namespace));
+const adapterOf = (call: ControlCall) =>
+  controlTool(call.tool)?.name === 'script'
+    ? call.namespace === OWN_CHROME
+      ? chromeScriptAdapter
+      : browserScriptAdapter
+    : adapters.get(call.namespace);
 
 /* ------------------------------------------------------------------ */
 

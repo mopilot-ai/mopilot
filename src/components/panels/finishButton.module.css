@@ -1,0 +1,70 @@
+/* The Changes pane's finish button (FinishButton.tsx): one button that follows the branch's standing, its menu, the progress of each step and the card a failed hook or a rejected push leaves. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.more {
+  flex: none;
+  padding-inline: 6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fail {
+  color: var(--danger, var(--text-1));
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  font-size: var(--fs-small);
+}
+.output {
+  max-height: 140px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono, monospace);
+  color: var(--text-2);
+  user-select: text;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

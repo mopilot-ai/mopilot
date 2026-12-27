@@ -17,7 +17,7 @@
 //   snapshot of url, title, history and loading, failed loads, and Annotate's console signals.
 // - A user's view goes when its pane tab closes (close) or every window that bound it is gone; an
 //   agent's view (keep) stays until the agent or the user closes it.
-const { wasDownload } = require('./downloadNavigations.cjs');
+const { wasDownload, becameDownload } = require('./downloadNavigations.cjs');
 const { keyOf } = require('./pageKey.cjs');
 const { stopLoading, STOP_LOADING } = require('./loadInterruption.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
@@ -101,12 +101,14 @@ function scaleBounds(rect, zoom = 1) {
 class PaneViews {
   /**
    * @param {{ WebContentsView: any, BrowserWindow: any,
-   *           session: (partition: string) => any, partition: (requested: any) => string,
+   *           session: (partition: string) => any, partition: (requested: any, chat?: string | null) => string | null,
+   *           partitionOf?: (session: any) => string | null,
    *           windowOf: (sender: any) => any,
    *           agentView?: (chatId: string, tabKey: string | null) => any,
    *           onCreated?: (wc: any) => void, prepare?: (chat: string | null, url: string) => Promise<string> | null }} o
    *   session: Electron's session.fromPartition
-   *   partition: the partition a new tab gets for the one asked for (storage.cjs)
+   *   partition: the partition a new tab gets for the one asked for and its chat (storage.cjs); null: a deleted profile's
+   *   partitionOf: a page's partition, told to the pane while there are named profiles
    *   windowOf: the app window a pane's webContents belongs to, or null for anything else
    *   agentView: the page of a chat's browser_* tab (host.cjs), or null
    *   onCreated: installs the browser-only page policy (windows.cjs)
@@ -117,7 +119,7 @@ class PaneViews {
     this.entries = new Map();
     /** pane id -> entry */
     this.panes = new Map();
-    this.closed = new Set();
+    this.closed = new Map(); // pane id of a page that went -> whether it was an agent's
     /** the hidden window parked views live in */
     this.park = null;
     /** windows whose closing parks the views they show */
@@ -133,7 +135,9 @@ class PaneViews {
    * @param {{ partition?: string, session?: any, url?: string, chat?: string | null, history?: { entries: any[], index: number } | null }} [o]
    */
   create({ partition, session, url = '', chat = null, history = null } = {}) {
-    const ses = session ?? this.o.session(this.o.partition(partition));
+    const real = session ? null : this.o.partition(partition, chat);
+    if (!session && !real) throw new Error('That profile was deleted');
+    const ses = session ?? this.o.session(/** @type {string} */ (real));
     // an agent drives a page while no window shows it, so its timers and animation frames must not be throttled
     const view = new this.o.WebContentsView({
       webPreferences: { ...HARDENED, ...webMcpPrefs(), backgroundThrottling: false, session: ses },
@@ -224,7 +228,9 @@ class PaneViews {
   state(entry) {
     const wc = entry.wc;
     const history = wc.navigationHistory;
+    const partition = this.o.partitionOf?.(wc.session);
     return {
+      ...(partition ? { partition } : {}),
       url: wc.getURL(),
       title: wc.getTitle(),
       canGoBack: !!history?.canGoBack(),
@@ -255,7 +261,9 @@ class PaneViews {
    * agent tab its chat and key name, else a new view for `url` in `partition`. Returns { id, state },
    * { closed: true } for a tab whose page went, or null for a bad request. `chat` is the chat whose
    * pane binds it (a user's tab), `chatId` the agent's chat whose tab it is.
-   * @param {{ chatId?: string | null, chat?: string | null, tabKey?: string | null, url?: string, partition?: string }} req
+   * `storageChat` is the chat whose storage a new tab takes (a tab of no chat of its own shows in one).
+   * @param {{ chatId?: string | null, chat?: string | null, storageChat?: string | null, tabKey?: string | null, url?: string,
+   *           partition?: string }} req
    */
   bind(paneId, sender, req = {}) {
     if (typeof paneId !== 'string' || !paneId || !this.o.windowOf(sender)) return null;
@@ -267,7 +275,11 @@ class PaneViews {
     if (!entry) {
       const url = typeof req.url === 'string' ? req.url : '';
       if (url !== 'about:blank' && !isPaneAddress(url)) return null;
-      entry = this.create({ partition: req.partition, url, chat });
+      // a deleted profile's tab goes; it never comes back in another one
+      if (req.partition && !this.o.partition(req.partition)) return { closed: true };
+      const storageChat = chatId ?? (typeof req.storageChat === 'string' ? req.storageChat : chat);
+      entry = this.create({ partition: req.partition, url, chat: storageChat });
+      entry.chat = chat;
     }
     if (chatId) entry.keep = true;
     if (chat) entry.chat = chat;
@@ -282,12 +294,10 @@ class PaneViews {
     return { id: entry.id, state: this.state(entry) };
   }
 
-  /** A pane's window went (or reloaded): its user views no other window bound go with it; agents' views stay. */
+  /** A pane's window went (or reloaded): user views only it bound go, but not their tabs (a pinned one gets a new page). */
   #released(sender) {
-    for (const entry of [...this.entries.values()]) {
-      if (!entry.binders.delete(sender)) continue;
-      if (!entry.keep && !entry.binders.size) this.close(entry);
-    }
+    for (const entry of [...this.entries.values()])
+      if (entry.binders.delete(sender) && !entry.keep && !entry.binders.size) this.close(Object.assign(entry, { released: true }));
   }
 
   /**
@@ -403,9 +413,11 @@ class PaneViews {
     this.dropPark();
   }
 
-  /** Closes a view (an entry, its webContents or its pane id); its page goes as when it calls window.close(). */
+  /** Closes a view, as when its page calls window.close(): an entry, its webContents, or the pane id of a tab a window took away, which gets a page when it is opened again (an artifact's keeps its id) unless it was an agent's. */
   close(target) {
     const entry = typeof target === 'string' ? this.panes.get(target) : target?.view ? target : this.entryOf(target);
+    if (typeof target === 'string' && !(entry?.keep ?? this.closed.get(target)))
+      for (const names of [this.closed, this.panes, entry?.panes]) names?.delete(target);
     if (!entry || entry.wc.isDestroyed()) return false;
     entry.wc.close();
     return true;
@@ -416,8 +428,8 @@ class PaneViews {
     this.entries.delete(entry.id);
     for (const paneId of entry.panes) {
       if (this.panes.get(paneId) === entry) this.panes.delete(paneId);
-      this.closed.add(paneId);
-      if (this.closed.size > CLOSED_MAX) this.closed.delete(this.closed.values().next().value);
+      if (!entry.released) this.closed.set(paneId, entry.keep);
+      if (this.closed.size > CLOSED_MAX) this.closed.delete(this.closed.keys().next().value);
     }
     const parent = entry.win ?? this.park;
     if (parent && !parent.isDestroyed()) parent.contentView.removeChildView(entry.view);
@@ -471,8 +483,8 @@ class PaneViews {
         // a URL that downloads ends the load with an error: the download is the answer, not a failure (#1484)
         return Promise.resolve(this.#load(entry, url)).then(
           () => undefined,
-          (error) => {
-            if (wasDownload(wc, url)) return undefined;
+          async (error) => {
+            if (await becameDownload(wc, url, error.message)) return undefined;
             throw error;
           },
         );
@@ -482,29 +494,8 @@ class PaneViews {
   }
 }
 
-/**
- * The pane's IPC for its tabs' views: browser:viewBind (paneId, req), browser:viewBounds (id, rect |
- * null), browser:viewNav (id, action, url?) and browser:viewClose (paneId). Push: browser:viewEvent.
- * @param {{ handle: (channel: string, fn: (...a: any[]) => any) => void }} ipcMain
- * @param {() => PaneViews | null | undefined} views
- */
-function registerViewIpc(ipcMain, views) {
-  ipcMain.handle(
-    'browser:viewBind',
-    (e, paneId, req) => views()?.bind(paneId, e.sender, req && typeof req === 'object' ? req : {}) ?? null,
-  );
-  ipcMain.handle('browser:viewBounds', (e, id, rect) => !!views()?.show(id, e.sender, rect ?? null));
-  ipcMain.handle('browser:viewNav', (e, id, action, url) => {
-    const v = views();
-    if (!v) throw new Error('This browser page is no longer available.');
-    return v.nav(id, e.sender, action, url);
-  });
-  ipcMain.handle('browser:viewClose', (_e, paneId) => typeof paneId === 'string' && !!views()?.close(paneId));
-}
-
 module.exports = {
   PaneViews,
-  registerViewIpc,
   isViewTab,
   focusForInput,
   emulatesFocus,

@@ -98,7 +98,7 @@
       "electron/harness/claude/cli.cjs": 1,
       "electron/harness/claude/designLogin.cjs": 1,
       "electron/harness/claude/sessions.cjs": 1,
-      "electron/harness/codexProcess.cjs": 4,
+      "electron/harness/codexProcess.cjs": 3,
       "electron/harness/codexTurns.cjs": 4,
       "electron/harness/quirks/dsh.cjs": 1,
       "electron/identity/codexAccounts.cjs": 1,
@@ -154,7 +154,6 @@
     },
     "plugin/unread-permission-answer": {},
     "plugin/unsignalled-wait": {
-      "electron/app/browserTools.cjs": 1,
       "electron/capabilities/computerUse.cjs": 2,
       "electron/computerAccess/client.cjs": 1
     },

@@ -10,6 +10,7 @@ import { useSwitchAccess } from '../../session/switchAccess';
 import { resolveAccess } from '../../../shared/switchAccess.mjs';
 import { SHORT } from '../../../shared/permissionCarry.mjs';
 import { HarnessIcon } from './badges';
+import { sentLine } from './sentLine';
 import { SwitchOptions } from './SwitchOptions';
 import { RestartChip } from './RestartChip';
 import { useMomoChat } from '../momo/useMomoChat';
@@ -103,17 +104,26 @@ export function SwitchChip({ threadId }: { threadId: string }) {
   return (
     <div className="switch-chip">
       <HarnessIcon h={p.harness} size={13} />
-      <span>
-        Next message continues on{' '}
-        <b>
-          {harnessInfo(p.harness)?.label ?? p.harness}
-          {p.modelLabel ? ` · ${p.modelLabel}` : ''}
-          {isFirstTier(p.harness) && (
-            <PendingAccount threadId={threadId} target={p.harness} account={p.account} automatic={p.automaticAccount} />
-          )}
-        </b>
+      {/* the label on the first line; what goes where, and the access, small on the second */}
+      <span className="switch-chip-body">
+        <span className="switch-chip-main">
+          Next message continues on{' '}
+          <b>
+            {harnessInfo(p.harness)?.label ?? p.harness}
+            {p.modelLabel ? ` · ${p.modelLabel}` : ''}
+            {isFirstTier(p.harness) && (
+              <PendingAccount threadId={threadId} target={p.harness} account={p.account} automatic={p.automaticAccount} />
+            )}
+          </b>
+        </span>
+        {/* who receives the conversation, whichever way the switch was confirmed (the sheet, or its one-click path) */}
+        <span className="switch-chip-notes">
+          <span className="switch-chip-note">
+            {sentLine(p.mode, harnessInfo(p.harness)?.label ?? p.harness, harnessInfo(p.harness)?.vendor)}
+          </span>
+          <PermissionNote threadId={threadId} harness={p.harness} tapped={p.access} />
+        </span>
       </span>
-      <PermissionNote threadId={threadId} harness={p.harness} tapped={p.access} />
       {/* MoMo's brain set this switch, and only its brain chip changes it (main refuses a window's, shared/momoCommands.mjs) */}
       {!momo && <SwitchOptions threadId={threadId} p={p} />}
       {!momo && (

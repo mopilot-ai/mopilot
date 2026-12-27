@@ -347,15 +347,15 @@ export interface Segment {
   /** number of turns, set when the segment ends; null for the active one */
   count: number | null;
   model: string | null;
-  handoff: { mode: HandoffMode; tokens: number; text: string /** a switch back: messages caught up */; caught?: number } | null;
+  handoff: import('./handoffReceipt').WindowHandoff | null;
 }
 
 /** A confirmed switch waiting for the next message (the composer shows it as a chip). */
 export interface PendingSwitch {
   harness: HarnessKind;
-  /** null captures the native default; an empty legacy value has not been resolved yet. */
-  model: string | null;
+  model: string | null; // null captures the native default; an empty legacy value has not been resolved yet
   modelLabel: string;
+  contextWindow?: number; // the target's real window, tokens: the handoff is sized to it
   effort?: string | null; // set_session_harness's pick for the target
   mode: Exclude<HandoffMode, 'delta'>;
   /** SwitchSheet choices: the goal's condition to set again on the new segment (null: leave it paused) */
@@ -366,8 +366,8 @@ export interface PendingSwitch {
   automaticAccount?: boolean; // explicitly clear a prior account pin when switching
   config?: Record<string, unknown>; // a basic harness's model picked with the switch, set on its session once it opens
   access?: string; // the tapped choice when the switch would widen access (shared/switchAccess.mjs, chat.switchKeepsAccess); none keeps the chat where it is
-  /** nobody to tap a choice (limitContinue.cjs, fallbackMoves.cjs): the switch resolves access itself and never asks (shared/switchAccess.mjs autoAccess) */
-  auto?: boolean;
+  /** nobody confirmed this switch in the window, so it never asks (switchAccess.mjs autoAccess): 'step' a usage limit or the fallback order (a stop skips to the next step), 'route' Global Auto, true a tool, the phone, the panel or a Host; 'route' and true drop the move at the send when access stops it, and only 'step' and 'route' may keep Full access (the user's setting) */
+  auto?: true | 'step' | 'route';
   restart?: { keep: number; restore?: boolean }; // edit an earlier basic-tier message: keep turns; restore: files back too
   billing?: string; // an automatic usage-limit switch: how the target's login is billed, said in its divider
 }
@@ -420,12 +420,12 @@ export interface BasicHarnessStatus extends OffPathFields {
   providerConnect?: boolean; // its providers connect from Settings with a key or a browser sign-in (window.native.providers)
   /** what its last new session offered (modes, model, effort, …), shown in a new chat before its session opens */
   catalog?: AcpCatalog | null;
-  /** whether its prompts take images, as its last handshake declared; null: not known yet */
-  images?: boolean | null;
+  images?: boolean | null; // whether its prompts take images, as its last handshake declared; null: not known yet
   /** mode id → the composer's permission row it stands for, from its quirks; unlisted modes keep their own names */
   permissionModes?: Record<string, 'read-only' | 'default' | 'auto-review' | 'full-access'>;
   /** mode ids that are the agent's own (opencode's build), shown apart from the permission modes, from its quirks */
   agentModes?: string[];
+  planMode?: string; // the id of its plan mode, from its quirks, where that is not `plan`
   /** mode id → readOnly | ask | auto | full, from its quirks, static (no session needed): what a mode truly does, even one of its own (#6336 A1) */
   anchors?: Record<string, 'readOnly' | 'ask' | 'auto' | 'full'>;
   /** its quirks confine it for MoMo's chats (#2278): only then can it be MoMo's brain */
@@ -488,6 +488,7 @@ export interface HarnessVersionInfo {
   /** the update as a person would type it; null when there is none */
   command: string | null;
   updatable: boolean;
+  newer?: boolean;
   blockedReason: 'unknown-install' | 'needs-admin' | 'app-bundle' | 'version-manager' | 'manual-terminal' | null;
   /** the compatibility table's word for the newest version (first-class only; null for the rest) */
   latestStatus: 'ok' | 'unverified' | 'tooOld' | 'knownBad' | null;
@@ -496,8 +497,7 @@ export interface HarnessVersionInfo {
   state: 'idle' | 'checking' | 'waiting' | 'updating';
   /** chats still mid-turn while an update waits for them */
   waitingFor: number;
-  /** the run under way (harnessRuns) */
-  runId: string | null;
+  runId: string | null; // the run under way (harnessRuns)
   /** the run under way downloads again: the first left out a package it couldn't fetch */
   retrying?: boolean;
   outcome: HarnessUpdateOutcome | null;

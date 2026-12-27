@@ -11,7 +11,7 @@ import { installThisMac, removeHostFiles, startChatOnThisMac } from './fixtures/
 import { send } from './fixtures/mm3Journey';
 import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+test.skip(process.platform !== 'darwin', 'This Mac · keeps running is a launchd agent');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and installs a launch agent');
 
 const HOME = os.homedir();

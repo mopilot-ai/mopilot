@@ -54,7 +54,7 @@ verified. Each chat holds its own process and tool channel unless session-scoped
 catalog discovery uses the same process/account as the chat, does not authenticate interactively and never invents
 a session default. Optional discovery failure does not block the session's own catalog.
 
-With the flag `acp.proxy` (off by default), every ACP process (a chat's, a sign-in's and an admission check's) starts
+Every ACP process (a chat's, a sign-in's and an admission check's) starts
 with `127.0.0.1`, `localhost` and `::1` in `NO_PROXY`, as Codex does. Only ACP processes read the system proxy through
 `scutil`; Codex and Claude Code get the loopback entries alone. On macOS, when its environment names no proxy
 variable (not even an empty one), it also gets the system's HTTP and HTTPS proxy and bypass list, read from
@@ -62,7 +62,7 @@ variable (not even an empty one), it also gets the system's HTTP and HTTPS proxy
 automatic (PAC) configuration is not passed on, "exclude simple host names" has no `NO_PROXY` spelling, and Host
 machines are unchanged (`electron/harness/acp/network.cjs`).
 
-With the flag `acp.signInMethods` (off by default), `initialize` tells every agent that this client can run a terminal
+`initialize` tells every agent that this client can run a terminal
 sign-in (`auth.terminal`, and `_meta["terminal-auth"]`; never a chat kept apart), so an agent that waits to hear that
 lists its terminal method. An `env_var` method asks for its variables in Settings → Other harnesses or on the welcome
 page. Typed values are first tried in a process of their own with `authenticate` (an agent without that call is taken

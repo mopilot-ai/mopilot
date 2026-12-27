@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, click, flush } from './support/phone/component-kit';
 import { CARD, HOST_KEY, local, open, path, studio } from './support/phone/machine-page-kit';
+import { BY_PROJECT } from './support/phone/home-layout';
 import { waitFor } from './support/waitFor.ts';
 
 const rowOf = (title: string) =>
@@ -57,18 +58,33 @@ test('with the Mac listing the chat and the machine holding a card on it, the ro
   assert.match(document.querySelector('[data-stack]')!.getAttribute('data-stack')!, /chat/);
 });
 
-test('a machine page opened from a Home machine row goes back to Home, and so does Remove this machine', async () => {
+test('by project, with two computers, each project says which computer it is on', async () => {
+  const p = path({ enrolled: true });
+  await p.direct.phones.load();
+  const chats = [
+    { id: 'c1', title: 'On the machine', state: 'idle', updatedAt: Date.now(), hostId: 'h1', project: 'alpha' },
+    { id: 'c2', title: 'On this Mac', state: 'idle', updatedAt: Date.now(), project: 'beta' },
+  ];
+  await open({ direct: p.direct, machines: [local, studio], home: true, chats, layout: BY_PROJECT });
+  const said = document.body.textContent!;
+  assert.match(said, new RegExp(`alpha\\W*${studio.name}`));
+  assert.match(said, new RegExp(`beta\\W*${local.name}`));
+});
+
+test('a machine page opened from the menu goes back to Home, and so does Remove this machine', async () => {
   const p = path({ enrolled: true });
   await p.direct.phones.load();
   await open({ direct: p.direct, machines: [local, studio], home: true });
   const studioRow = () =>
     [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? '').startsWith('Studio')) as HTMLElement;
+  await click('Open menu');
   await act(async () => studioRow().click());
   await flush();
   assert.ok(document.querySelector('[data-screen="settings"]'));
   await click('Back');
   await flush();
   assert.equal(document.querySelector('[data-screen="settings"]'), null, 'Back lands on Home');
+  await click('Open menu');
   await act(async () => studioRow().click());
   await flush();
   await click('Remove this machine');

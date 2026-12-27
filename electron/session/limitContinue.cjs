@@ -262,7 +262,8 @@ class LimitContinuation {
         model,
         modelLabel: model ? modelLabel(model) : '',
         mode: 'auto',
-        auto: true,
+        // a refusal by the chat's access skips this step (isAccessHeld, 'step'), never drops the move
+        auto: 'step',
         ...(billing ? { billing } : {}),
         ...(cause ? { cause } : {}),
         ...(account ? { account } : {}),
@@ -295,6 +296,8 @@ class LimitContinuation {
       () => {
         if (!this.resumeEnabled() || !this.stopped(owner)) return;
         if (clock.now() < at) return this.arm(owner, at);
+        // main's own compaction of the chat is running: the person's Continue goes after it, not away
+        if (this.controller.rts.get(owner.chatId)?.silent) return this.arm(owner, clock.now() + SETTLE_MS);
         // limited again for longer: wait for that
         const later = this.resetAt(owner.kind);
         if (later !== null && later + RESET_GRACE_MS > clock.now()) return this.arm(owner, later + RESET_GRACE_MS);

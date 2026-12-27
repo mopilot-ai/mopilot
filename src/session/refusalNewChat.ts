@@ -1,5 +1,6 @@
 // "New chat on <machine>": a refused message carried to a fresh chat in the same folder, on the same machine and agent, for a chat the machine no longer has or cannot read back.
 import type { QueuedMessage } from '../../shared/model/session';
+import { withoutCliMark } from '../../shared/cliMark.mjs';
 
 type Refusal = NonNullable<QueuedMessage['refusal']>;
 /** The message to carry and where it was queued. */
@@ -15,6 +16,6 @@ export async function newChatWithMessage(r: Refusal, m: RefusedMessage, folder?:
   const path = folder ?? get().threads[m.chatId]?.cwd ?? '';
   const id = await createHostChatThread({ id: r.hostId, name: r.machine, path, ...(r.agent ? { agent: r.agent } : {}) });
   if (!id) return false;
-  setDraft(id, { text: m.text, attachments: m.attachments });
+  setDraft(id, { text: withoutCliMark(m.text), attachments: m.attachments });
   return true;
 }

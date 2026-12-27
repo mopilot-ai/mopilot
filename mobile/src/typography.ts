@@ -16,19 +16,28 @@ const MEDIUM: Weight = '500';
 const SEMIBOLD: Weight = '600';
 const BOLD: Weight = '700';
 
+// design-v2 section 3: nothing under 13 pt. caption2 and caption keep their names but take the 13 pt floor (caption2 is the header agent line, 13 / 16).
 const base = {
-  caption2: { fontSize: 11, lineHeight: 13 },
-  caption: { fontSize: 12, lineHeight: 16 },
+  caption2: { fontSize: 13, lineHeight: 16 },
+  caption: { fontSize: 13, lineHeight: 18 },
   footnote: { fontSize: 13, lineHeight: 18 },
   subhead: { fontSize: 15, lineHeight: 20 },
-  callout: { fontSize: 16, lineHeight: 21 },
-  body: { fontSize: 17, lineHeight: 23 },
-  /** an assistant's reply: the same 17 pt with the looser leading long reading needs */
-  reply: { fontSize: 17, lineHeight: 26 },
-  title3: { fontSize: 20, lineHeight: 25 },
+  /** a row title, header title, sheet title, button and card title (17 / 22) */
+  callout: { fontSize: 17, lineHeight: 22 },
+  /** the composer, a bubble, an option */
+  body: { fontSize: 17, lineHeight: 24 },
+  /** an assistant's reply: the same 17 / 24 as body, named for the one place that must stay in step with the renderer */
+  reply: { fontSize: 17, lineHeight: 24 },
+  /** a heading inside a reply */
+  title3: { fontSize: 20, lineHeight: 26 },
+  /** the new-chat and page headline */
   title2: { fontSize: 22, lineHeight: 28 },
   title1: { fontSize: 28, lineHeight: 34 },
-  largeTitle: { fontSize: 34, lineHeight: 41 },
+  largeTitle: { fontSize: 30, lineHeight: 36 },
+  /** code, a command, a path */
+  mono: { fontSize: 13, lineHeight: 19 },
+  /** the safety number */
+  monoLarge: { fontSize: 22, lineHeight: 30 },
 } satisfies Record<string, Base>;
 
 type Name = keyof typeof base;
@@ -50,17 +59,17 @@ type Variants<N extends string> = N | `${N}Medium` | `${N}Semibold` | `${N}Bold`
 /** `...typo.subhead`, `...typo.footnoteMedium`, `...typo.title1Bold`: size, line height and weight in one spread. */
 export const typo = build() as Record<Variants<Name>, TypeStyle>;
 
-/** Small caps-style section label (uppercase is the caller's); the only style with its own tracking. */
-export const typoEyebrow: TypeStyle = { ...base.caption, fontWeight: SEMIBOLD, letterSpacing: 0.6 };
+/** A section label, 13 / 18 600 (design-v2: no tracking; any uppercase is the caller's). */
+export const typoEyebrow: TypeStyle = { ...base.caption, fontWeight: SEMIBOLD };
 
 export const typoScale = base;
 
 /** A weight for text that keeps the surrounding size (a bold lead-in, a selected tab). */
 export const typoWeight = { regular: REGULAR, medium: MEDIUM, semibold: SEMIBOLD, bold: BOLD } as const;
 
-/** Markdown heading depth 1..6 to a token: the reply's own size steps, never below body. */
+/** Markdown heading depth 1..6 to a token: the reply's one heading size (20 / 26), then body, never below 15. */
 export const typoHeading: Record<number, TypeStyle> = {
-  1: { ...base.title2, fontWeight: SEMIBOLD },
+  1: { ...base.title3, fontWeight: SEMIBOLD },
   2: { ...base.title3, fontWeight: SEMIBOLD },
   3: { ...base.body, fontWeight: SEMIBOLD },
   4: { ...base.body, fontWeight: SEMIBOLD },

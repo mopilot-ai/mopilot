@@ -84,7 +84,7 @@ export function setup() {
     },
   };
   const transport = {
-    join: async (_relay: string, _pair: string) => {},
+    join: async (_relay: string, _pair: string, _asking: () => Promise<void>) => {},
     send: async (f: any) => {
       hello = f;
     },

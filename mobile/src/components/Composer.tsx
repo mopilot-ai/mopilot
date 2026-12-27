@@ -1,207 +1,216 @@
-// The chat's composer as the baseline draws it: one rounded box with the message field, and under it + (attachments), the model pill, a mic, and one round button that sends or stops a running turn (a running turn with text typed shows Stop beside Send).
-import { KeyboardMinimize } from './KeyboardMinimize';
-import { Icon } from './Icon';
-import React, { type ComponentRef, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, View } from 'react-native';
-import { armRise, measureTop } from '../sendOrigin';
-import { GrowingField } from './GrowingField';
-import type { Field } from './ui';
-import { useTheme } from '../theme';
-import { ComposerButton } from './ComposerBox';
-import { typo } from '../typography';
+// The composer of a chat and of a new one: a glass capsule to tap at rest, a card with its controls while a message is written; one primary button that dictates, sends or stops, whichever is next.
+import { type ComponentProps, type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Keyboard, useWindowDimensions, View } from 'react-native';
 import { usePerfRender } from '../perfLog';
 import { useComposerGrowth } from '../remote/frameLift';
-import { chatV2 } from '../ui/chatFlag';
-import { Composer as ComposerV2 } from '../ui/composer/Composer';
+import type { Voice } from '../remote/useComposerVoice';
+import { armRiseFrom } from '../sendOrigin';
+import { useTheme } from '../theme';
+import { typo } from '../typography';
+import type { Rect } from '../ui/ds/popoverPlace';
+import { useTranslation } from '../ui/i18n';
+import { ComposerDisc, stopIcon } from './ComposerParts';
+import { ComposerShell, composerSizes, fieldLines, OPEN_MARGIN } from './ComposerShell';
+import { GrowingField } from './GrowingField';
+import { Icon } from './Icon';
+import { VoiceBar } from './VoiceBar';
+import { TextInput } from '../ui/ds/TextInput';
 
-/** The rebuilt phone's pill in v2 (plan D13); the classic box otherwise. Same props either way. */
-export function Composer(props: React.ComponentProps<typeof ComposerV2>) {
-  return chatV2() ? <ComposerV2 {...props} /> : <ClassicComposer {...props} />;
+/** The composer stands this far above the keyboard, and above what its page leaves to the home indicator. */
+export const COMPOSER_FOOT = 8;
+
+/** The box in window points. The dock that lifts it over the keyboard is moved natively, which a measure does not see: with the keyboard up, the box stands right above it. */
+export function composerRect(measured: Rect, keyboardTop: number | undefined): Rect {
+  return keyboardTop === undefined ? measured : { ...measured, y: Math.min(measured.y, keyboardTop - COMPOSER_FOOT - measured.height) };
 }
 
-export function ClassicComposer({
+export function Composer({
   draft,
   setDraft,
   placeholder,
-  focusKey,
-  autoFocus,
-  menu,
-  menuOpen,
+  label = placeholder,
+  focusKey = '',
+  autoFocus = false,
+  voice,
   onAttach,
   tray,
-  above,
-  bar,
-  running,
+  carries = false,
+  suggest,
+  pills,
+  running = false,
   disabled,
-  stopDisabled,
-  stopping: stopRequested = false,
+  stopDisabled = false,
+  stopping = false,
   send,
   stop,
   fieldProps,
-  sendLabel = 'Send message',
-  attached = false,
-  bare = true,
+  sendLabel,
 }: {
   draft: string;
   setDraft: (text: string) => void;
   placeholder: string;
-  /** A new key remounts the field, so it takes focus. */
-  focusKey: string;
-  autoFocus: boolean;
-  /** What the mic opens (the voice note), told whether it is showing where it acts on that; absent where the app has no media, and then there is no mic. */
-  menu?: ReactNode | ((open: boolean) => ReactNode);
-  /** Opens the Add to session sheet; absent where the app has no media, and then there is no + button. */
-  onAttach?: () => void;
-  /** The attached files, as thumbnails at the top of the box. */
+  /** What a screen reader calls the field, where the placeholder alone says too little. */
+  label?: string;
+  /** A new key builds the field anew, so with `autoFocus` it takes the keyboard. */
+  focusKey?: string;
+  autoFocus?: boolean;
+  /** Absent where the app has no microphone, and then there is no mic. */
+  voice?: Voice;
+  /** Opens the + menu, which grows out of the composer's box (in window points); absent where nothing can be added, and then there is no +. */
+  onAttach?: (box: Rect) => void;
+  /** What stands at the top of the card: quotes, files, skills, what is being got ready, what failed. Null when there is nothing. */
   tray?: ReactNode;
-  /** Keeps the menu open while something in it (a recording, a transcript) is still going on. */
-  menuOpen?: boolean;
-  /** Always shown above the box: the attached files, the / and @ menus. */
-  above?: ReactNode;
-  /** In the box's bar between + and the round button: the model pill. */
-  bar?: ReactNode;
-  /** A turn is running (working, or waiting for you): with nothing typed the round button stops it; with text it sends, and a smaller Stop sits beside it. */
-  running: boolean;
-  /** The message cannot be sent now (busy, an upload under way, or nothing typed). */
+  /** The message carries something besides its words (a quote, a file, a skill): it is a message to send, also while its files are on their way. */
+  carries?: boolean;
+  /** The / and @ list, above the composer. It lies over the page and moves nothing. */
+  suggest?: ReactNode;
+  /** The model and what the agent may do, beside +, in the card. */
+  pills?: ReactNode;
+  /** A turn is running: with nothing written the primary button stops it; with a message it sends, and Stop stands beside it. */
+  running?: boolean;
+  /** The message cannot be sent now (busy, an upload under way, nothing written). */
   disabled: boolean;
-  stopDisabled: boolean;
-  /** Stop was tapped and the turn has not ended yet: the button says so at once, instead of staying as it was. */
+  stopDisabled?: boolean;
+  /** Stop was tapped and the turn has not ended yet: the button says so at once. */
   stopping?: boolean;
   send: () => void;
   /** Absent where no turn runs (a new chat), and then nothing stops. */
   stop?: () => void;
-  /** More for the message field: a screen that watches the caret (the / and @ menus) takes the text and the selection itself. */
-  fieldProps?: Partial<React.ComponentProps<typeof Field>>;
-  /** What the round send button is called; a new chat starts instead of sending. */
+  /** More for the message field: the / and @ menus watch its caret and take its text themselves. */
+  fieldProps?: Partial<ComponentProps<typeof TextInput>>;
+  /** What the send button is called; a new chat starts instead of sending. */
   sendLabel?: string;
-  /** Files are attached and ready: they send without words. */
-  attached?: boolean;
-  /** Nothing but the field is in the composer (no quote, no skill, no / or @ menu): with an empty field it is at its resting height. */
-  bare?: boolean;
 }) {
   usePerfRender('Composer');
+  const { t } = useTranslation();
   const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  // words or files: either is a message to send, and with one of them a running turn shows Send, not only Stop
-  const typed = !!draft.trim() || !!attached;
-  const stopping = running && !typed;
-  const shown = open || !!menuOpen;
+  const window = useWindowDimensions();
   const box = useRef<ComponentRef<typeof View>>(null);
-  // how much taller than at rest the composer is (lines typed, files, a quote, a skill, the voice note): a send gives it all back to the chat's view, so the frame keeps it for the room under the sent message
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  // a field built anew has its own focus: the one before it does not say goodbye
+  const [focus, setFocus] = useState({ key: focusKey, on: autoFocus });
+  const focused = focus.key === focusKey ? focus.on : autoFocus;
+  const speaking = !!voice && voice.phase !== 'idle';
+  const open = focused || !!draft || !!tray || speaking;
+  const written = !!draft.trim() || carries;
+  const { line, rest, card } = composerSizes(window.fontScale);
+  // how much taller than an empty one the composer is: a send gives it all back to the chat's view, so the app's frame keeps it for the room under the sent message (the older page only)
   const growth = useComposerGrowth();
-  const rest = useRef<number | null>(null);
-  const atRest = bare && !draft && !attached && !shown;
   useEffect(
     () => () => {
       if (growth) growth.extra = 0;
     },
     [growth],
   );
+  const mic = (tone: 'ink' | 'plain') =>
+    voice && (
+      <ComposerDisc
+        tone={tone}
+        label={t('composer.dictate')}
+        onPress={voice.start}
+        icon={(colour) => <Icon name="mic" glyph="🎤" size={18} color={colour} />}
+      />
+    );
+  const stopper = (tone: 'ink' | 'quiet') =>
+    running &&
+    stop && (
+      <ComposerDisc
+        tone={tone}
+        label={t(stopping ? 'composer.stopping' : 'composer.stop')}
+        disabled={stopDisabled || stopping}
+        onPress={stop}
+        icon={stopIcon(stopping)}
+      />
+    );
+  const sender = (
+    <ComposerDisc
+      tone="ink"
+      label={sendLabel ?? t('composer.send')}
+      disabled={disabled}
+      onPress={() => {
+        armRiseFrom(box.current);
+        send();
+      }}
+      icon={(colour) => <Icon name="arrow.up" glyph="↑" size={18} weight="semibold" color={colour} />}
+    />
+  );
   return (
     <View
+      pointerEvents="box-none"
       onLayout={(event) => {
-        const height = event.nativeEvent.layout.height;
-        if (atRest) rest.current = height;
-        if (growth) growth.extra = rest.current === null ? 0 : Math.max(0, height - rest.current);
+        if (growth) growth.extra = Math.max(0, event.nativeEvent.layout.height - COMPOSER_FOOT - (focused ? card : rest));
       }}
-      style={{ flexShrink: 1, minHeight: 0, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8, backgroundColor: theme.bg }}
+      style={{ paddingBottom: COMPOSER_FOOT }}
     >
-      {above}
-      {/* mounted even when closed, so a recording in it is not cut off by closing the menu */}
-      {menu && <View style={{ display: shown ? 'flex' : 'none', gap: 8 }}>{typeof menu === 'function' ? menu(shown) : menu}</View>}
-      <View
-        ref={box}
-        style={{
-          flexShrink: 0,
-          borderRadius: 28,
-          borderWidth: 1,
-          borderColor: theme.line,
-          backgroundColor: theme.surface,
-          paddingTop: 12,
-          paddingBottom: 10,
-          paddingLeft: 16,
-          paddingRight: 12,
-          boxShadow: '0px 2px 12px rgba(0, 0, 0, 0.04)',
-          gap: 10,
-        }}
-      >
-        {tray}
-        <GrowingField
-          minHeight={24}
-          maxHeight={140}
-          key={focusKey}
-          multiline
-          autoFocus={autoFocus}
-          placeholder={placeholder}
-          value={draft}
-          onChangeText={setDraft}
-          {...fieldProps}
-          style={{
-            borderWidth: 0,
-            backgroundColor: 'transparent',
-            paddingHorizontal: 0,
-            paddingVertical: 2,
-            ...typo.body,
-          }}
-        />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {onAttach && (
-            <ComposerButton label="Add to session" onPress={onAttach} icon={<Icon name="plus" glyph="+" size={18} color={theme.ink} />} />
-          )}
-          {bar}
-          <View style={{ flex: 1 }} />
-          <KeyboardMinimize />
-          {menu && (
-            <ComposerButton
-              label={shown ? 'Close dictation' : 'Dictate'}
-              disabled={!!menuOpen}
-              onPress={() => setOpen(!shown)}
-              icon={<Icon name={shown ? 'xmark' : 'mic'} glyph={shown ? '×' : '🎤'} size={18} color={theme.ink} />}
-            />
-          )}
-          {/* a follow-up is typed while a turn runs: the round button sends it, and Stop stays beside it, not instead of it */}
-          {running && typed && (
-            <ComposerButton
-              label={stopRequested ? 'Stopping…' : 'Stop this chat’s turn'}
-              disabled={stopDisabled || stopRequested}
-              onPress={stop!}
-              icon={
-                stopRequested ? (
-                  <ActivityIndicator color={theme.ink} />
-                ) : (
-                  <View style={{ width: 13, aspectRatio: 1, borderRadius: 3, backgroundColor: theme.ink }} />
-                )
-              }
-            />
-          )}
-          {stopping ? (
-            <ComposerButton
-              strong
-              label={stopRequested ? 'Stopping…' : 'Stop this chat’s turn'}
-              disabled={stopDisabled || stopRequested}
-              onPress={stop!}
-              icon={
-                stopRequested ? (
-                  <ActivityIndicator color={theme.btnInk} />
-                ) : (
-                  <View style={{ width: 13, aspectRatio: 1, borderRadius: 3, backgroundColor: theme.btnInk }} />
-                )
-              }
-            />
-          ) : (
-            <ComposerButton
-              strong
-              label={sendLabel}
-              disabled={disabled}
-              onPress={() => {
-                armRise(measureTop(box.current));
-                send();
-              }}
-              icon={<Icon name="arrow.up" glyph="↑" size={18} color={theme.btnInk} />}
-            />
-          )}
+      {!!suggest && (
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', left: OPEN_MARGIN, right: OPEN_MARGIN, bottom: '100%', paddingBottom: 8 }}
+        >
+          {suggest}
         </View>
-      </View>
+      )}
+      <ComposerShell
+        open={open}
+        boxRef={box}
+        focus={() => input.current?.focus()}
+        tray={tray}
+        field={
+          <GrowingField
+            key={focusKey}
+            input={TextInput}
+            ref={input}
+            minHeight={line}
+            maxHeight={line * fieldLines(window.height, line, !!tray)}
+            multiline
+            autoFocus={autoFocus}
+            placeholder={placeholder}
+            placeholderTextColor={theme.ink3}
+            accessibilityLabel={label}
+            value={draft}
+            onChangeText={setDraft}
+            {...fieldProps}
+            onFocus={(event) => {
+              setFocus({ key: focusKey, on: true });
+              fieldProps?.onFocus?.(event);
+            }}
+            onBlur={(event) => {
+              setFocus({ key: focusKey, on: false });
+              fieldProps?.onBlur?.(event);
+            }}
+            style={{ ...typo.body, color: theme.ink, padding: 0, paddingTop: 0 }}
+          />
+        }
+        start={
+          onAttach && (
+            <ComposerDisc
+              label={t('composer.add')}
+              onPress={() =>
+                box.current?.measureInWindow((x, y, width, height) =>
+                  onAttach(composerRect({ x, y, width, height }, Keyboard.metrics()?.screenY)),
+                )
+              }
+              icon={(colour) => <Icon name="plus" glyph="+" size={18} color={colour} />}
+            />
+          )
+        }
+        pills={pills}
+        end={
+          written ? (
+            // a follow-up written while a turn runs: Send queues it, and Stop stays beside it, not instead of it
+            <>
+              {stopper('quiet') || mic('plain')}
+              {sender}
+            </>
+          ) : (
+            <>
+              {running && open && mic('plain')}
+              {stopper('ink') || mic('ink') || sender}
+            </>
+          )
+        }
+        bar={speaking ? <VoiceBar voice={voice} /> : undefined}
+      />
     </View>
   );
 }

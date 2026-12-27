@@ -6,17 +6,17 @@ const { noteIgnored } = require('../ignored.cjs');
 /** @typedef {{ hostId: string, ownerHostId: string, epoch: number, folder: string | null, takenIn?: number, lostHost?: { sourceHostId: string, targetHostId: string, epoch: number, rev: number } }} OwnershipRecord */
 
 const LOCAL_HOST_ID = 'local';
-/** Told after a write by any store in this process (the app has one ownership file) moved a chat to or from a machine (its `hostId` changed): what reads where a chat runs follows it. */
+/** @type {Set<(chatId: string, folder: string | null) => void>} Told the chat and its folder there after a write by any store in this process (the app has one ownership file) moved a chat to or from a machine (its `hostId` changed): what reads where a chat runs follows it. */
 const moved = new Set();
-/** Calls `listener` after each such write; returns the unsubscribe. @param {() => void} listener */
+/** Calls `listener` after each such write; returns the unsubscribe. @param {(chatId: string, folder: string | null) => void} listener */
 function onOwnershipMoved(listener) {
   moved.add(listener);
   return () => void moved.delete(listener);
 }
-const tellMoved = () => {
+const tellMoved = (/** @type {string} */ chatId, /** @type {string | null} */ folder) => {
   for (const listener of [...moved])
     try {
-      listener();
+      listener(chatId, folder);
     } catch (error) {
       // the write is done: a listener that can't follow it keeps no other from it, and never turns the write into a failure
       noteIgnored('tell main a chat moved to or from a machine', error);
@@ -154,7 +154,7 @@ class OwnershipStore {
     const next = pick({ folder: null, ...record });
     const prior = this.writable();
     if (next.epoch < (prior.get(chatId)?.epoch ?? 0)) throw new Error('Stale host ownership epoch');
-    this.saveTelling(new Map(prior).set(chatId, next), (prior.get(chatId)?.hostId ?? LOCAL_HOST_ID) !== next.hostId);
+    this.saveTelling(new Map(prior).set(chatId, next), chatId, (prior.get(chatId)?.hostId ?? LOCAL_HOST_ID) !== next.hostId);
   }
 
   /** Forget a chat's record (it is local again). */
@@ -164,15 +164,15 @@ class OwnershipStore {
     if (!was) return;
     const next = new Map(prior);
     next.delete(chatId);
-    this.saveTelling(next, was.hostId !== LOCAL_HOST_ID);
+    this.saveTelling(next, chatId, was.hostId !== LOCAL_HOST_ID);
   }
 
-  /** Save `next`, and tell the listeners when it `moves` a chat once the file holds it, even if its last good copy then fails to write (the write still throws). */
-  saveTelling(next, moves) {
+  /** Save `next`, and tell the listeners when it `moves` the chat once the file holds it, even if its last good copy then fails to write (the write still throws). */
+  saveTelling(next, chatId, moves) {
     try {
       this.save(next);
     } finally {
-      if (moves && this.entries === next) tellMoved();
+      if (moves && this.entries === next) tellMoved(chatId, next.get(chatId)?.folder ?? null);
     }
   }
 

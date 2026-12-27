@@ -1,0 +1,8 @@
+{
+  "name": "mopilot-background",
+  "version": "0.1.0",
+  "description": "One iOS background task that lets the phone finish the send in flight when the person locks it or switches app.",
+  "license": "UNLICENSED",
+  "author": "MoPilot",
+  "homepage": "https://mopilot.ai"
+}

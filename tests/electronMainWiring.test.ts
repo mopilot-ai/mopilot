@@ -6,7 +6,7 @@ import { registerBrowserPolicyCases } from './support/electron-wiring/browser-po
 import { registerBrowserRoutingCases } from './support/electron-wiring/browser-routing';
 import { registerNativeCapabilitiesCases, registerNativeAvailabilityCases } from './support/electron-wiring/native-capabilities';
 import { registerDevPreviewsCases } from './support/electron-wiring/dev-previews';
-import { registerBrowserViewsCases } from './support/electron-wiring/browser-views';
+import { registerBrowserViewsCases, registerBrowserProfileWiringCases } from './support/electron-wiring/browser-views';
 
 registerPeerWindowsCases();
 registerPeerServicesCases();
@@ -17,3 +17,4 @@ registerNativeCapabilitiesCases();
 registerDevPreviewsCases();
 registerNativeAvailabilityCases();
 registerBrowserViewsCases();
+registerBrowserProfileWiringCases();

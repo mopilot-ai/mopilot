@@ -43,7 +43,7 @@ class ControllerFailures extends ControllerNames {
 
   /** A Claude Code turn's last result. @param {string} chatId @param {any} r @param {any} m @param {boolean} failed */
   claudeResulted(chatId, r, m, failed) {
-    if (failed && !r.interrupted) this.onFailure(chatId, r.failure ?? { message: claudeResultText(m) });
+    if (failed && !r.interrupted && !r.silent) this.onFailure(chatId, r.failure ?? { message: claudeResultText(m) });
     r.failure = null;
     /** @type {any} */ (this).end(chatId, { outcome: failed ? 'failed' : 'completed', reported: true });
   }

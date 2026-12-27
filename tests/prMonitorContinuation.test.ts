@@ -15,6 +15,8 @@ function fixture(seed: any[] = []) {
       saved = structuredClone(rows);
     },
     exists: () => true,
+    hasFolder: async () => true,
+    session: (id: string) => id,
     scope: () => 'claude/native/account',
     read: async (): Promise<any> => ({ state: 'OPEN', events: [], pending: 1, checksPassed: false, parents: [] }),
     blocked: async (): Promise<string | null> => null,

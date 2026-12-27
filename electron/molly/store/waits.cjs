@@ -91,6 +91,16 @@ function createWaits(db, { now }) {
       db.prepare("UPDATE waits SET spec = ?, updated_at = ? WHERE id = ? AND status = 'open'").run(JSON.stringify(spec ?? {}), now(), id);
       return this.get(id);
     },
+    /** Points an open wait at another chat (its own was archived or deleted). */
+    moveChat(id, chatId) {
+      db.prepare("UPDATE waits SET chat_id = ?, updated_at = ? WHERE id = ? AND status = 'open'").run(chatId, now(), id);
+      return this.get(id);
+    },
+    /** Starts a wait's attempts over (the owner chose Try again). */
+    resetAttempts(id) {
+      db.prepare("UPDATE waits SET attempts = 0, updated_at = ? WHERE id = ? AND status = 'open'").run(now(), id);
+      return this.get(id);
+    },
     /** Records one attempt; a wait past its maximum closes as fired. */
     attempted(id) {
       const at = now();

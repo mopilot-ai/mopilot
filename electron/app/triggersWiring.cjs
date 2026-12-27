@@ -4,6 +4,8 @@ const { createTriggerWatcher } = require('../../shared/triggers/watch.mjs');
 const { linearEvents } = require('../../shared/triggers/linearEvents.mjs');
 const { eventPrompt } = require('../../shared/trigger.mjs');
 const { runWithOf } = require('../../shared/scheduleTask.mjs');
+const { RunSkipped } = require('../platform/scheduler.cjs');
+const { createNoticeOnce } = require('../platform/noticeOnce.cjs');
 const { listProviders } = require('../platform/codeHost/index.cjs');
 const { currentLinear } = require('../platform/startSource.cjs');
 
@@ -15,15 +17,28 @@ const LINEAR_NOT_READY = { ok: false, reason: 'sign-in', error: 'Connect Linear 
  * @param {any} o.live main's `live` (its notifier and chat names)
  * @param {{ list: () => Promise<{ tasks: any[] }>, get: (id: string, strict?: boolean) => Promise<any> }} o.store
  * @param {any} o.ledger RunLedger
- * @param {{ run: (task: any, o: { unattended: boolean }) => Promise<string> }} o.runner AutomationRunner
+ * @param {{ run: (task: any, o: { unattended: boolean, gate?: boolean }) => Promise<string> }} o.runner AutomationRunner
  * @param {import('../platform/prCreate.cjs').Run} o.run commands, as the code-host providers run gh
  * @param {() => boolean} o.enabled the "run schedules" setting
  * @param {(e: { id: string }) => void} o.changed the Scheduled page reads the task again
  * @param {any} o.ipcMain
  * @param {() => any} [o.linear] main's Linear connection (tests pass their own)
  * @param {any} [o.github] the provider that watches GitHub (tests pass their own)
+ * @param {ReturnType<typeof createNoticeOnce>} [o.failures] what main already told of each task's failures: the same failure in a row is told once (shared with the scheduled runs' notices)
  */
-function wireTriggers({ live, store, ledger, runner, run, enabled, changed, ipcMain, linear = currentLinear, github }) {
+function wireTriggers({
+  live,
+  store,
+  ledger,
+  runner,
+  run,
+  enabled,
+  changed,
+  ipcMain,
+  linear = currentLinear,
+  github,
+  failures = createNoticeOnce(),
+}) {
   const watcherOf = github ?? listProviders().find((p) => p.id === 'github' && typeof p.watchEvents === 'function');
   /** A run that started or failed to start is told: nobody is watching it. */
   const tell = (
@@ -32,6 +47,7 @@ function wireTriggers({ live, store, ledger, runner, run, enabled, changed, ipcM
     /** @type {string} */ what,
     /** @type {string} */ error = '',
   ) =>
+    failures.shouldTell(task.id, error) &&
     live.notifier?.notify('scheduled', chatId ?? `automation:${task.id}`, {
       ...(error
         ? { title: "Triggered task didn't start", body: `${task.name}: ${error}`, group: 'failed', chatTitle: task.name }
@@ -73,8 +89,16 @@ function wireTriggers({ live, store, ledger, runner, run, enabled, changed, ipcM
       let chatId;
       try {
         // the run as a scheduled one: its worktree, harness and unattended approval policy are the task's own
-        chatId = await runner.run({ ...task, prompt: eventPrompt(task, event) }, { unattended: true });
+        // an event's run is checked like a scheduled one: "Only run if" decides first
+        chatId = await runner.run({ ...task, prompt: eventPrompt(task, event) }, { unattended: true, gate: true });
       } catch (error) {
+        // the check declined this event: recorded as skipped with its reason, no notice, and the event stays claimed, so it is not tried again
+        if (error instanceof RunSkipped) {
+          await ledger.update(id, at, { status: 'skipped', reason: error.reason });
+          failures.skipped(id);
+          changed({ id });
+          return;
+        }
         const reason = String(/** @type {any} */ (error)?.message ?? error);
         const failedChat = /** @type {any} */ (error)?.chatId ?? null;
         await ledger.update(id, at, { status: 'failed', reason, ...(failedChat ? { chatId: failedChat } : {}) });

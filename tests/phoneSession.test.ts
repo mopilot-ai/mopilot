@@ -90,6 +90,8 @@ test('a message waits only for its own ratchet save, not for the relay to acknow
   );
   const reply = session.receive(wire);
   await reply;
+  // the sends are one FIFO of their own (room, seal, hand-off) and no longer share the receive's turn, so they are given a tick
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(handed, [1, 2, 3], 'all three were handed to the relay before any was acknowledged, in order');
   assert.equal(received.length, 1, 'a reply is read while the sends are still unacknowledged');
   acks[1].reject(new Error('relay: mailbox_full'));

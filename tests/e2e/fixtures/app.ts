@@ -11,6 +11,7 @@ import { withDevFlags } from './devFlags';
 import { nodeCommand, withPath } from './nodeCommand';
 import { endLeftovers, startedBy } from './leftovers';
 import { closeApp } from './closeApp';
+import { watchApp } from './appWatch';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FIXTURES = __dirname;
@@ -371,6 +372,7 @@ async function launch(
       cwd: ROOT,
       env,
     });
+    watchApp(app); // how its process ends and its last lines, for a close that hangs (fixtures/closeApp.ts)
     return { app, page: await app.firstWindow() };
   };
   const h: Harness = {

@@ -1,5 +1,6 @@
 // Codex hook groups and plugin logos.
 
+import { toast } from '../../../store/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEffectOn } from '../../../lib/effects';
 import { currentCwdForNewChat } from '../../../store/projects';
@@ -33,13 +34,15 @@ export function Hooks() {
   }
   // overlapping reads (another folder, Retry): only the newest lands
   const reads = useRef(0);
-  const load = () => {
+  /** `answer`: say the list was read again, for a Refresh the person pressed (it may not change). */
+  const load = (answer = false) => {
     const read = ++reads.current;
     codexRequest<HooksListResponse>('hooks/list', { cwds: [cwd] }).then(
       (r) => {
         if (read !== reads.current) return;
         setHooks(r.data.flatMap((d) => d.hooks));
         setError(null);
+        if (answer) toast('Hooks are up to date.');
       },
       (e: unknown) => {
         if (read !== reads.current) return;
@@ -61,7 +64,7 @@ export function Hooks() {
         action={
           <span className="settings-group-actions">
             <WebLink href="https://developers.openai.com/codex/hooks">Learn more</WebLink>
-            <button className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh hooks">
+            <button className="icon-btn" onClick={() => load(true)} title="Refresh" aria-label="Refresh hooks">
               <RefreshCw size={15} />
             </button>
           </span>
@@ -72,7 +75,7 @@ export function Hooks() {
           <Row title={hooks ? 'No hooks configured' : 'Loading…'}>{!hooks && <Spinner size={14} />}</Row>
         )}
       </Group>
-      {error && <LoadFailed what="list the hooks" error={error} retry={load} />}
+      {error && <LoadFailed what="list the hooks" error={error} retry={() => load()} />}
       {hooks && hooks.length > 0 && (
         <Group title={Object.keys(groups).every((k) => k !== 'config.toml') ? 'From Plugins' : 'From plugins and config'}>
           {Object.entries(groups).map(([k, list]) => (

@@ -14,6 +14,7 @@ import { EMPTY_SESSION } from '../../src/store/session/sessionState.ts';
 import { firstTierOf } from '../../src/harness/family.ts';
 import { installNativeStub } from './ports/native.ts';
 import { stubStore } from './stubs.ts';
+import { composerCaps } from './composer-caps.ts';
 
 export const events: any[][] = [];
 export const rec =
@@ -60,7 +61,6 @@ W.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,SKETCH';
 (globalThis as any).FileReader = W.FileReader;
 
 export { dragEvent, insertHTML } from './composer-dom.ts';
-
 export function reset() {
   (document as any).execCommand = insertHTML;
   drawn.length = 0;
@@ -152,7 +152,6 @@ export function reset() {
   };
 }
 reset();
-
 stubStore({
   // a chat link's ⌥-click (session/openChat.ts)
   openInSplit: () => {},
@@ -173,7 +172,7 @@ stubStore({
     }));
   },
   removeQueued: (...args: any[]) => fx.removeQueued(...args),
-  sendQueuedNow: async () => ({ status: 'sent' }),
+  sendQueuedNow: async (...a: any[]) => (events.push(['sendNow', ...a]), fx.sendNowAnswer?.(...a) ?? { status: 'sent' }),
   editBlockedFor: () => null,
   useStore: store.useStore,
   getState: store.get,
@@ -277,19 +276,17 @@ mock.module('../../src/harness/commands.ts', {
   },
 });
 mock.module('../../src/store/session/useCaps.ts', {
-  namedExports: {
-    useCap: (_id: any, sem: string, hint?: { kind?: string }) => (fx.capHints.push(hint?.kind), { state: fx.caps[sem] ?? 'none' }),
-    // the voice conversation button and the + menu's audio message read the chat's own capabilities; Send's label and hint its steer, once main has answered (`fx.capsLoaded`)
-    useChatCaps: (_id: any, hint?: { kind?: string }) => (
-      fx.capHints.push(hint?.kind), { caps: { ...speechCaps(), ...fx.chatCaps }, loaded: fx.capsLoaded !== false }
-    ),
-  },
+  namedExports: composerCaps(
+    () => fx,
+    events,
+    () => speechCaps(),
+  ),
 });
 mock.module('../../src/session/harness/goalCommand.ts', { namedExports: { goalOff: () => fx.goalOff, runGoalCommand: rec('goal') } });
 mock.module('../../src/session/harness/acp.ts', {
   namedExports: {
     acpRegistry: () => fx.acpRegistry,
-    acpTyped: (v: string) => fx.acpTyped(v),
+    acpTyped: (...a: any[]) => fx.acpTyped(...a),
     basicLabel: (id: string) => id[0].toUpperCase() + id.slice(1),
     setAcpMode: (...a: any[]) => (rec('acpMode')(...a), !fx.acpRefuses),
     setAcpConfig: (...a: any[]) => (rec('acpConfig')(...a), !fx.acpRefuses),
@@ -303,11 +300,9 @@ mock.module('../../src/harness/accounts.ts', {
 });
 mock.module('../../src/session/harness/mcpRows.ts', {
   namedExports: {
-    loadMcpRows: async (...a: any[]) => {
-      events.push(['mcpRows', ...a]);
-      if (fx.mcpRows instanceof Error) throw fx.mcpRows;
-      return fx.mcpRows;
-    },
+    loadMcpRows: async (...a: any[]) => (
+      events.push(['mcpRows', ...a]), fx.mcpRows instanceof Error ? Promise.reject(fx.mcpRows) : fx.mcpRows
+    ),
   },
 });
 mock.module('../../src/harness/codexCatalog.ts', {
@@ -337,8 +332,7 @@ installNativeStub({
     () => !!fx.audioSupported,
     () => fx.audioHold?.() ?? Promise.resolve('audio-transfer'),
   ),
-  // main's context snapshots (src/session/useContextSnapshot.ts): none known
-  context: { get: async () => null, refresh: async () => null, onSnapshot: () => () => {} },
+  context: { get: async () => null, refresh: async () => null, onSnapshot: () => () => {} }, // main knows no context snapshot
   fs: {
     exists: async (p: string) => {
       if (fx.existsAnswer) return fx.existsAnswer(p);
@@ -348,11 +342,15 @@ installNativeStub({
     readText: async (p: string) => (events.push(['readText', p]), fx.texts[p] ?? null),
     writeText: async (p: string, t: string) => void events.push(['writeText', p, t]),
     readImageDataUrl: async (p: string) => (fx.readImageDataUrl ? fx.readImageDataUrl(p) : p.includes('nopreview') ? null : `data:${p}`),
+    ...(await import('./composer-stash-fakes.ts')).stashFileFakes(events, () => fx),
     pathForFile: (f: any) => fx.paths[f.name] ?? '',
     saveTempImage: async (d: string) => (events.push(['saveTemp', d.slice(0, 22)]), fx.saveTempImage ? fx.saveTempImage(d) : fx.saved),
   },
   cloud: { exec: (...a: any[]) => (events.push(['cloudExec', ...a]), fx.cloudExec()), envs: () => fx.envs() },
   dialog: { openFiles: () => fx.openFiles() },
+  chats: { command: () => {} }, // main hears a `!` command of a chat
+  // no extension that holds a tab for a new chat (tests/composerChromeTab.test.ts has the others)
+  browser: { chromePickAtOnce: async () => false },
   shell: { openExternal: rec('openExternal') },
   git: {
     run: async (...a: any[]) => (events.push(['git', ...a]), fx.gitBase),

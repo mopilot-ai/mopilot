@@ -2,11 +2,15 @@
 
 /** Opens MoPilot's own extension's pairing page in the user's Chrome now (#1632). */
 const PAIR = { kind: 'chromePair', label: 'Connect' };
+const NOT_INSTALLED = { state: 'permissions', label: 'Not installed', pair: false };
+const NOT_PAIRED = { state: 'permissions', label: 'Not connected', pair: true };
 /** What MoPilot's own extension's row shows for each state of its health (capabilityHealth.cjs chromeRelayHealth). */
 const EXTENSION_ROWS = Object.assign(Object.create(null), {
-  'chrome.install': { state: 'permissions', label: 'Not installed', pair: false },
+  'chrome.install': NOT_INSTALLED,
+  'chrome.installEnhanced': NOT_INSTALLED,
   'chrome.extensionOff': { state: 'permissions', label: 'Off in Chrome', pair: false },
-  'chrome.pair': { state: 'permissions', label: 'Not connected', pair: true },
+  'chrome.pair': NOT_PAIRED,
+  'chrome.pairInChrome': NOT_PAIRED,
   'chrome.allow': { state: 'permissions', label: 'Waiting for your OK', pair: false },
   'chrome.connect': { state: 'unknown', label: 'Not connected', pair: true },
 });

@@ -48,6 +48,8 @@ function register(ipcMain, deps) {
       w.webContents.send('app:command', 'settings', typeof section === 'string' ? section : undefined);
       w.show();
       w.focus();
+      // Quick Chat floats above every window, so it would cover the page it just opened
+      live.mini?.hide();
       return { ok: true };
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) };

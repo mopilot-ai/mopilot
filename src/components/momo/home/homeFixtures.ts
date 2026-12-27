@@ -63,8 +63,8 @@ export function fixtureView(): MomoView {
         },
       ],
       sources: [
-        { id: 'gmail', account: 'du@studio.example', access: 'read-only', status: 'ok', progress: null },
-        { id: 'calendar', account: 'du@studio.example', access: 'read-only', status: 'ok', progress: null },
+        { id: 'gmail', account: 'jo@studio.example', access: 'read-only', status: 'ok', progress: null },
+        { id: 'calendar', account: 'jo@studio.example', access: 'read-only', status: 'ok', progress: null },
       ],
     },
     setup: { step: 'done', google: 'connected', notifications: 'allowed' },
@@ -75,7 +75,7 @@ export function fixtureView(): MomoView {
         at: FIXTURE_NOW - 6 * 60 * MIN,
         brief: {
           day: '2030-11-24',
-          greeting: 'Good morning, Du.',
+          greeting: 'Good morning, Jo.',
           attention: { text: 'Dana Lee needs the revised Acme quote by Friday.', source: 'Gmail · “Re: Acme renewal” · Nov 18' },
           offers: [
             {

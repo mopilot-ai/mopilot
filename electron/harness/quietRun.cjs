@@ -28,7 +28,7 @@ function terminalLines() {
 
 /**
  * @param {string[]} argv
- * @param {{ cwd: string, env: Record<string, string>, timeoutMs?: number }} o
+ * @param {{ cwd: string, env: Record<string, string>, timeoutMs?: number, endsWithApp?: boolean }} o `endsWithApp`: a quit does not wait for it
  * @param {{ onData: (d: string) => void, onExit: (e: { exitCode: number | null }) => void, onStopping?: () => void }} on
  * @param {{ spawn?: typeof childProcess.spawn, kill?: (p: any) => unknown, args?: typeof spawnArgs }} [io]
  * @returns {{ kill: () => void }}
@@ -45,6 +45,8 @@ function spawnQuiet(argv, o, on, { spawn = childProcess.spawn, kill = retireGrou
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       managed: true,
+      // a usage read's time limit is the app's own timer, gone with the app
+      endsWithApp: o.endsWithApp,
     },
     args,
   );

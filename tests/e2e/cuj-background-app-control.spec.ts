@@ -201,7 +201,8 @@ async function journey(page: Page, harness: Harness, w: Way) {
   ]);
   await expect.poll(() => log('app.batch').length).toBe(1);
   const batchId = log('app.batch')[0].params.batchId;
-  await expect(strip(page).locator('.elsewhere-title')).toHaveText('Using TextEdit · Untitled');
+  // the denied Delete in 4 gave TextEdit back, so taking it again starts from nothing seen: no window title until the held batch reports
+  await expect(strip(page).locator('.elsewhere-title')).toHaveText('Using TextEdit');
   await strip(page).getByRole('button', { name: 'Stop' }).click();
   await expect.poll(() => log('app.cancel').map((m) => m.params.batchId)).toEqual([batchId]);
   await expect(strip(page)).toHaveCount(0);

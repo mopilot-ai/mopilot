@@ -51,6 +51,8 @@ function registerMomoChannels(ipcMain, { store, mainChat, live, allowed, readSta
     deleteChat: async (chatId) => {
       if (!live.chatDeletion) throw new Error("MoMo's chats can't be deleted before the chats are open");
       if (!live.chatDeletion.isDeleted(chatId)) await live.chatDeletion.delete(chatId);
+      // its usage stays out of the tables by chat without the record that says whose it was
+      live.ledger?.store.keepOwnChat(chatId);
       live.chats?.forgetDeleted(chatId);
     },
     changed: (chatId) => broadcastAll('chats:changed', { id: chatId, chat: live.chats.get(chatId) }),

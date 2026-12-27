@@ -1,6 +1,7 @@
 // Synthetic local documents exercise real decoders and players without private files, cloud services or app logins.
 import fs from 'node:fs';
 import path from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import JSZip from 'jszip';
 import * as xlsx from 'xlsx';
 import CFB from 'cfb';
@@ -157,4 +158,79 @@ export async function writePreviewFiles(folder: string) {
   fs.writeFileSync(path.join(folder, 'legacy.ppt'), CFB.write(compound, { type: 'buffer' }));
   for (const name of ['video.mp4', 'video.webm', 'image.avif', 'legacy-word.doc'])
     fs.copyFileSync(fixtureFile(name), path.join(folder, name));
+}
+
+/** A solid 160x80 PNG, so a plot can be seen in a screenshot. */
+function plotPng() {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const size = Buffer.alloc(13);
+  size.writeUInt32BE(160, 0);
+  size.writeUInt32BE(80, 4);
+  size.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(160 * 3, Buffer.from([0x3b, 0x82, 0xf6]))]);
+  const rows = deflateSync(Buffer.concat(Array(80).fill(row)));
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', size),
+    chunk('IDAT', rows),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** A notebook, a book, an OpenDocument sheet and an RTF document; the database is made by the spec with sqlite3. */
+export async function writeMorePreviewFiles(folder: string) {
+  fs.mkdirSync(folder, { recursive: true });
+  const code = (execution_count: number, source: string, outputs: object[]) => ({
+    cell_type: 'code',
+    metadata: {},
+    execution_count,
+    source,
+    outputs,
+  });
+  const notebook = {
+    nbformat: 4,
+    nbformat_minor: 5,
+    metadata: { language_info: { name: 'python' } },
+    cells: [
+      { cell_type: 'markdown', metadata: {}, source: ['## Load the data\n', 'Sales by month, from a **CSV** file.'] },
+      code(1, 'df = load("sales.csv")\ndf.head()', [
+        {
+          output_type: 'execute_result',
+          execution_count: 1,
+          metadata: {},
+          data: {
+            'text/html':
+              '<table><thead><tr><th>month</th><th>total</th></tr></thead><tbody><tr><td>Jan</td><td>1,200</td></tr></tbody></table><script>document.title="ran"</script>',
+            'text/plain': 'month total',
+          },
+        },
+      ]),
+      code(2, 'plot(df)', [{ output_type: 'display_data', metadata: {}, data: { 'image/png': plotPng().toString('base64') } }]),
+      code(3, 'df["region"]', [{ output_type: 'error', ename: 'KeyError', evalue: "'region'", traceback: ["KeyError: 'region'"] }]),
+    ],
+  };
+  fs.writeFileSync(path.join(folder, 'analysis.ipynb'), JSON.stringify(notebook, null, 1));
+  const book = new JSZip();
+  const chapter = (title: string, text: string) =>
+    `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${title}</title></head><body><h1>${title}</h1><p>${text}</p></body></html>`;
+  book.file('mimetype', 'application/epub+zip');
+  book.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>');
+  book.file(
+    'book.opf',
+    '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+  );
+  book.file('a.xhtml', chapter('The first chapter', 'It begins here.'));
+  book.file('b.xhtml', chapter('The second chapter', 'It ends here.'));
+  fs.writeFileSync(path.join(folder, 'story.epub'), await book.generateAsync({ type: 'nodebuffer' }));
+  const sheet = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(sheet, xlsx.utils.aoa_to_sheet([['OpenDocument cell', 42]]), 'First');
+  fs.writeFileSync(path.join(folder, 'budget.ods'), xlsx.write(sheet, { type: 'buffer', bookType: 'ods' }));
+  fs.writeFileSync(path.join(folder, 'letter.rtf'), '{\\rtf1\\ansi Rich text letter with {\\b bold} words.}');
 }

@@ -25,10 +25,7 @@ export function BotSlack({ bot }: { bot: MollyBot }) {
   };
   const state = slack.connected ? `Connected to ${slack.team ?? 'Slack'}` : slack.set ? 'Saved, not connected' : 'Not connected';
   return (
-    <Card
-      title="Slack"
-      meta={`${state}${slack.error ? ` · ${slack.error}` : ''}. ${bot.name} is its own Slack app and posts as itself; people message it or mention it in a channel.`}
-    >
+    <Card title="Slack" meta={`${state}${slack.error ? ` · ${slack.error}` : ''}. ${bot.name} is its own Slack app.`}>
       {slack.set ? (
         <div className={s.actions}>
           <button

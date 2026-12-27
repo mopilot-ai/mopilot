@@ -14,8 +14,8 @@ test('two accepted new chats appear immediately on Home while the computer still
     { media: fakeMedia().media },
   );
   for (const title of ['First new chat', 'Second new chat']) {
-    await click('New session');
-    await inputText('Describe a task or ask a question', title);
+    await click('Start a new chat');
+    await inputText('Describe a task', title);
     await click('Start chat');
     await click('Back to chats');
     assert.ok(v.host.querySelector(`button[aria-label^="Open chat ${title}"]`));
@@ -42,8 +42,8 @@ test('a start accepted after the composer closes is listed without taking the us
   const v = await mount((m) => (m === 'chat.start' ? new Promise((resolve) => (answer = resolve)) : undefined), {
     media: fakeMedia().media,
   });
-  await click('New session');
-  await inputText('Describe a task or ask a question', 'Started while away');
+  await click('Start a new chat');
+  await inputText('Describe a task', 'Started while away');
   await click('Start chat');
   await click('Swipe back');
   await click('Swipe back');

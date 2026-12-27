@@ -15,6 +15,7 @@ import { Tooltip } from '../../ui/Popover';
 import { useFileMenu } from '../../ui/FileMenu';
 import { listCodexSkills } from '../../../harness/codexSkills';
 import { SKILL_GEM } from '../../../lib/brandColors';
+import { useFocusWhileOpen } from '../../ui/MenuList';
 
 interface Skill {
   name: string;
@@ -251,6 +252,8 @@ function SkillDetail({
   onToggle: (v: boolean) => void;
   onRemoved: () => Promise<void>;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box);
   const [body, setBody] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
@@ -291,7 +294,14 @@ function SkillDetail({
   };
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => !removing && e.target === e.currentTarget && onClose()}>
-      <div className="skill-detail" role={confirmRemoval ? 'alertdialog' : 'dialog'} aria-labelledby="skill-detail-title">
+      <div
+        ref={box}
+        className="skill-detail"
+        role={confirmRemoval ? 'alertdialog' : 'dialog'}
+        aria-modal="true"
+        aria-labelledby="skill-detail-title"
+        tabIndex={-1}
+      >
         <div className="skill-detail-head">
           <SkillIcon size={46} />
           <span className="flex1" />

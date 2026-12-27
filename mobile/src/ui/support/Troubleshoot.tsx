@@ -1,6 +1,7 @@
 // The troubleshoot checklist: steps appear one after another with their result, one step names what failed, and Run again and Copy log sit under it.
 import Animated from 'react-native-reanimated';
 import { Text, View } from 'react-native';
+import { PAGE_LOOK } from '../../components/rowLayout';
 import { Pressable } from '../ds';
 import { t, typo, useLanguage, useAppear, useTokens } from './adapters';
 import type { Check, Diagnosis } from './supportModel';
@@ -98,7 +99,7 @@ export function TroubleshootView({
       ) : null}
       <View
         style={{
-          borderRadius: 22,
+          borderRadius: PAGE_LOOK.radius,
           backgroundColor: tk.surface,
           overflow: 'hidden',
         }}

@@ -42,6 +42,27 @@ export function registerClient() {
     assert.deepEqual(ws2.sent.at(-1), { chat: 'b', id: 1, result: {} });
   });
 
+  test('CM-Z55: the agent’s request for a tab goes to the pages that ask, only when MoPilot offered it; else it is told to update', async () => {
+    const asked: any[] = [];
+    const share = {
+      handle: async (m: any, reply: any) => (asked.push(m.method), reply({ chat: m.chat, id: m.id, result: { shown: true } })),
+    };
+    const { c, handled } = client({ share });
+    await c.connect();
+    await handshake(FakeWs.all[0], { requests: true });
+    await FakeWs.all[0].from({ chat: 'a', id: 1, method: 'share.ask', params: [{ request: 'r1' }] });
+    assert.deepEqual([asked, FakeWs.all[0].sent.at(-1)], [['share.ask'], { chat: 'a', id: 1, result: { shown: true } }]);
+    const old = client({ share });
+    await old.c.connect();
+    const ws = FakeWs.all[0];
+    await handshake(ws);
+    await ws.from({ chat: 'a', method: 'share.end', params: [{ request: 'r1' }] });
+    const before = ws.sent.length;
+    await ws.from({ chat: 'a', id: 2, method: 'share.ask', params: [{ request: 'r2' }] });
+    assert.deepEqual(ws.sent.slice(before), [{ chat: 'a', id: 2, error: { message: 'Update the MoPilot Chrome extension.' } }]);
+    assert.deepEqual([asked, handled, old.handled], [['share.ask'], [], []], 'neither the pages nor the sessions saw it');
+  });
+
   test('the client connects to the paired port, proves the secret, checks MoPilot’s proof, then passes chat messages on and pings', async () => {
     const { c, timers, handled, statuses } = client();
     await c.connect();

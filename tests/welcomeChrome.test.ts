@@ -65,6 +65,13 @@ test('Connected, or each state with its next step and why, as electron/capabilit
       'chromeInstall',
       null,
     ],
+    // the store warns first where Enhanced protection is on: that needs saying beside the button (#6560)
+    [
+      { state: 'permissions', label: 'Not installed', reasonCode: 'chrome.installEnhanced', actions: [ADD] },
+      'Add to Chrome',
+      'chromeInstall',
+      'Add the MoPilot extension to Chrome. If Chrome says it isn’t trusted, click Continue to install.',
+    ],
     [{ state: 'permissions', label: 'Waiting for your OK', reasonCode: 'chrome.allow', actions: [ALLOW] }, 'Allow', 'chromeAllow', null],
     // #2034: these said only "Not connected"
     [{ state: 'permissions', label: 'Not connected', reasonCode: 'chrome.pair', actions: [PAIR] }, 'Connect', 'chromePair', null],
@@ -131,6 +138,7 @@ test('every state main makes for the extension shows why, and every step it offe
     { running: false },
     { asking: true },
     { installed: 'missing' },
+    { installed: 'missing', enhanced: true },
     // a build with no Web Store page: the reason alone, as in Settings
     { installed: 'missing', installUrl: null },
     { installed: 'off' },
@@ -163,6 +171,7 @@ test('every state main makes for the extension shows why, and every step it offe
     'chrome.connect',
     'chrome.extensionOff',
     'chrome.install',
+    'chrome.installEnhanced',
     'chrome.pair',
     'chrome.relayOff',
     'chrome.restart',

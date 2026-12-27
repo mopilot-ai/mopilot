@@ -1,5 +1,6 @@
 // Claude sessions no message has started yet (ClaudeAdapter): whether one is gone, the folder one runs in, one kept or forgotten across a restart started fresh instead of resumed into "No conversation found", and a switch's record on its first message.
 const { carryInputGuard } = require('../../session/contract/inputGuard.cjs');
+const { withoutImagesMark } = require('../../../shared/handoffImages.mjs');
 
 /**
  * The chat's session is gone: no message started it in this run (it is not registered fresh), no CLI holds it and no
@@ -73,9 +74,11 @@ async function settleRestored(adapter, ref) {
  * @param {any} item the message
  */
 function withHandoff(adapter, chatId, key, item) {
-  const text = adapter.sessions.get(key)?.fresh ? adapter.handoffOf(chatId, key) : null;
+  const stored = adapter.sessions.get(key)?.fresh ? adapter.handoffOf(chatId, key) : null;
+  // this message carries none of the earlier pictures the switch's own message sent again, so the record must not say it does
+  const text = item.opts?.handoffImages?.length ? stored : withoutImagesMark(stored);
   const own = item.opts?.prefix;
-  if (typeof text !== 'string' || !text || (typeof own === 'string' && own.includes(text))) return item;
+  if (typeof text !== 'string' || !text || (typeof own === 'string' && (own.includes(text) || own.includes(stored)))) return item;
   return carryInputGuard(item, { ...item, opts: { ...item.opts, prefix: own ? `${text}\n\n${own}` : text } });
 }
 

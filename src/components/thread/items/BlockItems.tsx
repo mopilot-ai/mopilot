@@ -10,12 +10,17 @@ import { Markdown } from '../../markdown/Markdown';
 import { useSmoothText } from '../arrival';
 import { PlanCard } from '../PlanCard';
 import { LimitNoteAction } from '../LimitNoteAction';
+import { useSwitchReceipt } from './SwitchReceipt';
+import { AllowFullAccess } from './AllowFullAccess';
+import { loweredFullSay } from '../../../../shared/switchAccess.mjs';
 import { ReviewCard, type ReviewCardSource } from '../ReviewCard';
 import { ZoomableImage } from '../../ui/ImageLightbox';
 import { basename } from '../../../lib/paths';
 import { native } from '../../../lib/native';
 import { ignoring } from '../../../lib/ignored';
-import { compactionLabel } from '../../../harness/codexTranslate';
+import { compactionRow } from '../../../lib/compactionRow';
+import { useCompactionFacts } from '../CompactionStatus';
+import { CompactionLine } from '../CompactionLine';
 import {
   ImageIcon,
   Webhook,
@@ -40,19 +45,30 @@ import { RoutineNoteCard } from '../../momo/RoutineNoteCard';
 import { MomoDraftCard } from '../../momo/MomoDraftCard';
 import { BriefLine } from '../../momo/BriefLine';
 /** Where a chat changed harness: who handed over to whom, with the handoff record one click away. */
-function SwitchDivider({ item }: { item: StatusNoteItem }) {
+function SwitchDivider({ item, chatId }: { item: StatusNoteItem; chatId?: string }) {
   const [open, setOpen] = useState(false);
+  const receipt = useSwitchReceipt(item.receipt);
+  const view = item.handoff && (
+    <button className="switch-divider-toggle" onClick={() => setOpen((o) => !o)}>
+      {open ? 'Hide handoff' : 'View handoff'}
+    </button>
+  );
   return (
     <div className="switch-divider">
       <div className="switch-divider-row">
-        <ArrowLeftRight size={13} strokeWidth={1.8} />
-        <span>{item.text}</span>
-        {item.handoff && (
-          <button className="switch-divider-toggle" onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide handoff' : 'View handoff'}
-          </button>
-        )}
+        <div className="switch-divider-head">
+          <ArrowLeftRight size={13} strokeWidth={1.8} />
+          <span className="switch-divider-words">{item.head ?? item.text}</span>
+          {receipt.toggle ?? view}
+        </div>
       </div>
+      {item.head && item.lowered && (
+        <div className="switch-divider-lowered">
+          <span>{loweredFullSay(item.lowered.from, item.lowered.to)}</span>
+          {chatId && <AllowFullAccess item={item} chatId={chatId} />}
+        </div>
+      )}
+      {receipt.panel(view)}
       {open && <pre className="switch-handoff">{item.handoff}</pre>}
     </div>
   );
@@ -62,19 +78,25 @@ function SwitchDivider({ item }: { item: StatusNoteItem }) {
  * A context compaction: a divider, never a message (shared/compaction.mjs). The summary the harness wrote, when it gave
  * one, is one click away, as Claude Code keeps it in its transcript view rather than in the chat.
  */
-function CompactionDivider({ item, cwd }: { item: ItemOf<'contextCompaction'> & { summary?: unknown }; cwd: string }) {
+function CompactionDivider({ item, cwd }: { item: ItemOf<'contextCompaction'> & { summary?: unknown; ids?: unknown }; cwd: string }) {
   const [open, setOpen] = useState(false);
   const summary = typeof item.summary === 'string' ? item.summary : '';
+  // main kept the sizes Claude Code reported, and which compaction it started on its own, by the row's id
+  const { label, sizes } = compactionRow(item, useCompactionFacts());
   return (
     <div className="compaction-divider">
-      <div className="divider-label">
-        <Minimize2 size={12} /> {compactionLabel(item)}
-        {summary && (
-          <button type="button" className="compaction-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide summary' : 'View summary'}
-          </button>
-        )}
-      </div>
+      <CompactionLine
+        icon={<Minimize2 size={12} />}
+        label={label}
+        sizes={sizes}
+        action={
+          summary && (
+            <button type="button" className="compaction-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {open ? 'Hide summary' : 'View summary'}
+            </button>
+          )
+        }
+      />
       {open && (
         <div className="compaction-summary">
           <Markdown text={summary} cwd={cwd} />
@@ -175,7 +197,7 @@ export const BlockItem = memo(function BlockItem({
       );
     case 'statusNote':
       // switch divider (expandable handoff), model change, quota hint, a MoMo nudge, computer use refusing an app, or Claude Code status injected as a user turn
-      if (item.kind === 'switch') return <SwitchDivider item={item} />;
+      if (item.kind === 'switch') return <SwitchDivider item={item} chatId={threadId} />;
       if (item.kind === 'answers' && item.answers?.length) return <AnsweredQuestions answers={item.answers} />;
       if (item.kind === 'nudge' && item.nudge) return <NudgeCard text={item.text} nudge={item.nudge} />;
       // a routine's result, behind momo.routineCards (electron/momo/routineCardNote.cjs): shared/chatNotes.mjs copies `at`

@@ -82,7 +82,11 @@ test('segments round-trip in the renderer shape; single-segment chats show none'
     { harness: 'claude', nativeId: 'claude:s-2', start: 2, count: null, model: 'sonnet', handoff: { mode: 'auto', tokens: 3, text: 'h' } },
   ];
   store.setSegments('cx-1', segs);
-  assert.deepEqual(new ChatsStore(threads, { uiState: ui }).get('cx-1').segments, segs);
+  const again = new ChatsStore(threads, { uiState: ui });
+  const seen = again.get('cx-1').segments;
+  // the hand-over's text stays in main: the window's copy says there is one
+  assert.deepEqual(seen, [segs[0], { ...segs[1], handoff: { mode: 'auto', tokens: 3, held: seen[1].handoff.held } }]);
+  assert.equal(again.record('cx-1').segments[1].handoff.text, 'h');
   store.setSegments('cx-1', null);
   assert.equal(store.get('cx-1').segments, null);
   assert.equal(json(path.join(threads, 'cx-1.v2')).segments.length, 1);

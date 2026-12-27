@@ -75,7 +75,7 @@ class ControllerSends extends ControllerQueue {
       const turn = this.state.get(chatId).activeTurn;
       if (kind === 'steer' && withInput(turn, item) !== turn) this.state.patch(chatId, { activeTurn: withInput(turn, item) });
       if (item.opts.compact) {
-        if (turn) this.state.patch(chatId, { activeTurn: { ...turn, compact: true } });
+        if (turn) this.state.patch(chatId, { activeTurn: { ...turn, compact: true, ...(item.opts.silent ? { silent: true } : {}) } });
         const current = this.turnCheck(chatId);
         return startCompact(
           adapter,
@@ -109,7 +109,7 @@ class ControllerSends extends ControllerQueue {
           item.attachments = await pictures.keep(chatId, item.attachments);
         }
         this.chromeContinuationCheck?.(delivery);
-        if (this.beforeDispatch) await this.beforeDispatch(delivery);
+        if (this.beforeDispatch && !item.opts?.silent) await this.beforeDispatch(delivery);
         this.chromeContinuationCheck?.(delivery);
         result = await run();
       } catch (error) {

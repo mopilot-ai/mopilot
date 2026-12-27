@@ -1,4 +1,4 @@
-// Settings › Connections by direction (ConnectionsTabs.tsx): Control this Mac, Control other devices and SSH, each one page; the tab is the route's own, a missing or unknown one is the first, and the machines tab is offered only where Host is.
+// Settings › Connections by direction (ConnectionsTabs.tsx): Control this Mac and Control other devices, each one page; the tab is the route's own, a missing or unknown one is the first, and the machines tab is offered only where Host is.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -52,27 +52,42 @@ async function open(tab?: string) {
 test('no tab opens Control this Mac: the phone group, not the machines or the ssh list', async (t) => {
   const view = await open();
   t.after(() => view.unmount());
-  assert.deepEqual(tabs(view.host), ['Control this Mac*', 'Control other devices', 'SSH']);
+  assert.deepEqual(tabs(view.host), ['Control this Mac*', 'Control other devices']);
   assert.ok(titles(view.host).includes('Devices that can control this Mac'));
   assert.ok(!titles(view.host).includes('Machines'));
-  assert.ok(!titles(view.host).includes('SSH connections from this Mac'));
+  assert.ok(!titles(view.host).includes('SSH hosts'));
 });
 
 test('each tab shows its own page, and a tab button moves the route', async (t) => {
   const view = await open('other');
   t.after(() => view.unmount());
-  assert.deepEqual(tabs(view.host), ['Control this Mac', 'Control other devices*', 'SSH']);
+  assert.deepEqual(tabs(view.host), ['Control this Mac', 'Control other devices*']);
   assert.ok(titles(view.host).includes('Machines'));
   assert.ok(!titles(view.host).includes('Devices that can control this Mac'));
-  await click(button(view.host, 'SSH'));
-  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'connections', tab: 'ssh' }]);
-  assert.deepEqual(connectionsRoute('ssh'), { name: 'settings', section: 'connections', tab: 'ssh' });
+  await click(button(view.host, 'Control this Mac'));
+  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'connections', tab: 'this-mac' }]);
+  assert.deepEqual(connectionsRoute('other'), { name: 'settings', section: 'connections', tab: 'other' });
 });
 
 test('an unknown tab is the first', async (t) => {
   const view = await open('nope');
   t.after(() => view.unmount());
-  assert.deepEqual(tabs(view.host), ['Control this Mac*', 'Control other devices', 'SSH']);
+  assert.deepEqual(tabs(view.host), ['Control this Mac*', 'Control other devices']);
+});
+
+test('the ssh tab of a saved route or an old link opens Control other devices', async (t) => {
+  const view = await open('ssh');
+  t.after(() => view.unmount());
+  assert.deepEqual(tabs(view.host), ['Control this Mac', 'Control other devices*']);
+  assert.ok(titles(view.host).includes('Machines'));
+});
+
+test('where phones are not offered, the other tab stands alone with no strip', async (t) => {
+  responses['remoteSettings.state'] = { visible: false };
+  const view = await open();
+  t.after(() => view.unmount());
+  assert.equal(view.host.querySelector('.conn-tabs'), null);
+  assert.ok(titles(view.host).includes('Machines'));
 });
 
 test('Control this Mac: the switch, the phones and the header Add are one list; Other settings follows with Keep this Mac awake', async (t) => {
@@ -200,6 +215,6 @@ test('Settings › Connectors lists Jira beside Linear', async () => {
   });
   const v = await render(h(Settings, { section: 'connectors' }));
   await waitFor(() => /Jira/.test(text(v.host)));
-  assert.match(text(v.host), /Let agents read, comment on and move Jira issues/);
+  assert.match(text(v.host), /Jira\s*Read, comment on and move issues\./);
   await v.unmount?.();
 });

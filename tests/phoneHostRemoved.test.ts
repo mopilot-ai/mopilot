@@ -69,7 +69,7 @@ test('an unknown client without the removal’s mark is a Host that lost it: the
   await waitFor(() => (r.pump(), enrolls(r) === 1), 'the repair');
 });
 
-test('a read that fails on a session already open repairs nothing until a new connect has failed too', async () => {
+test('a read the Host answered with an error leaves the session open and repairs nothing until a new connect has failed', async () => {
   const o: { pending?: () => any } = {};
   const { r, clock } = world(o);
   await r.phones.load();
@@ -80,6 +80,8 @@ test('a read that fails on a session already open repairs nothing until a new co
   r.phones.macSays(['ssh:box']);
   assert.equal(await r.phones.heal('ssh:box'), false, 'the open session’s failure alone');
   assert.equal(enrolls(r), 0);
+  // the session stays until the lane loses it; the next read connects anew, and that connect is what fails
+  r.phones.laneLost('The relay connection was lost.');
   r.gone.value = true;
   await read(r);
   await waitFor(() => (r.pump(), enrolls(r) === 1), 'the repair after a new connect failed');

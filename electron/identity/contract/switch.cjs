@@ -36,6 +36,7 @@ function claudeInstance(a, marks, now) {
     billing: /api.?key|console/i.test(a.authMethod ?? '') ? 'apiKey' : 'subscription',
     status: a.loggedIn && !m?.expired ? 'ok' : 'signedOut',
     limited: !!m?.limitedUntil && m.limitedUntil > now,
+    paused: !!a.paused,
   };
 }
 
@@ -88,7 +89,7 @@ function claudeLoginFor(pick, { active, autoSwitch, accounts, same = {} }, marks
   if (autoSwitch === false || stays) return pick ?? active;
   const lane = accounts.filter((a) => {
     const i = claudeInstance(a, held, now);
-    return i.status === 'ok' && !i.limited && i.billing === from.billing;
+    return i.status === 'ok' && !i.limited && !i.paused && i.billing === from.billing;
   });
   return mostLeft(lane, active, held, now)[0]?.id ?? pick ?? active;
 }
@@ -123,7 +124,14 @@ function autoPlanLogin({ on, auto, keyPaid, pick, view, marks, now }) {
     return i.status === 'ok' && !i.limited && i.billing === 'subscription';
   });
   if (plans.some((a) => a.id === ownId)) return /** @type {string} */ (ownId);
-  return mostLeft(plans, view?.active, held, now)[0]?.id ?? null;
+  return (
+    mostLeft(
+      plans.filter((a) => !a.paused),
+      view?.active,
+      held,
+      now,
+    )[0]?.id ?? null
+  );
 }
 
 /**
@@ -190,8 +198,8 @@ function decideClaudeSwitch({
   const carried = goal?.status === 'active' && !!goal.objective;
   const note = shared.switchNoteText({
     reason,
-    from: fromRow?.email ?? undefined,
-    to: toRow?.email ?? undefined,
+    from: fromRow?.name ?? fromRow?.email ?? undefined,
+    to: toRow?.name ?? toRow?.email ?? undefined,
     plan: planName(fromRow),
     carried,
   });

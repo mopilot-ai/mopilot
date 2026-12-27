@@ -22,7 +22,7 @@ export const SIZES = {
  * The only labels this tour taps: navigation to screens it reads. An allow-list, because a deny-list misses a verb: a label is matched
  * from its start, so "Chats, 2 need you" is "Chats".
  */
-const NAVIGATION = /^(chats|momo|settings|changes|files|terminal|live view|notifications|about|memory|routines|home|back|close)\b/i;
+const NAVIGATION = /^(chats|open chat|open menu|chat menu|start a new chat|momo|settings|changes|view diff|files|terminal|live view|notifications|about|memory|routines|home|back|close)\b/i;
 
 /** @param {unknown} plan @returns {{ screens: { name: string, steps: ({ tap: string } | { wait: number } | { home: true })[] }[] }} */
 export function validatePlan(plan) {
@@ -79,7 +79,7 @@ export async function main(argv, { fetch: call = fetch, out = console.log, sleep
         else {
           const label = step.tap.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
           // from the start of the label, so a badge ("Chats, 2 need you") does not hide the control
-          const found = await wda('POST', `${session}/element`, { using: '-ios predicate string', value: `label BEGINSWITH "${label}"` }).catch((error) => {
+          const found = await wda('POST', `${session}/element`, { using: 'predicate string', value: `label BEGINSWITH "${label}"` }).catch((error) => {
             if (error.status === 404 || /no such element/i.test(error.message)) return null;
             throw error;
           });

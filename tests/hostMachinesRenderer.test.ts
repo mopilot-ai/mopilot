@@ -135,10 +135,10 @@ test('the list parser keeps only a list of well-formed rows (B1)', () => {
       {
         ...ROW,
         agents: [
-          { id: 'claude', label: 'Claude Code', state: 'ready', reason: '', loginAccount: { name: 'Meggie', plan: 'Ultra' } },
+          { id: 'claude', label: 'Claude Code', state: 'ready', reason: '', loginAccount: { name: 'Morgan', plan: 'Ultra' } },
           { id: 'codex', label: 'Codex', state: 'ready', reason: '', loginAccount: { plan: 'Pro', name: 7 } },
           { id: 'kimi', label: 'Kimi', state: 'ready', reason: '', loginAccount: { name: '', plan: null } },
-          { id: 'gemini', label: 'Gemini', state: 'ready', reason: '', loginAccount: 'Meggie' },
+          { id: 'gemini', label: 'Gemini', state: 'ready', reason: '', loginAccount: 'Morgan' },
           { id: 'amp', label: 'Amp', state: 'ready', reason: '', loginAccount: { name: 'Solo' } },
           { id: 'agy', label: 'Antigravity', state: 'ready', reason: '', loginAccount: { email: 'a@b.co', name: 3 } },
           { id: 'zed', label: 'Zed', state: 'ready', reason: '' },
@@ -149,7 +149,7 @@ test('the list parser keeps only a list of well-formed rows (B1)', () => {
   });
   assert.deepEqual(
     logged!.machines[0].agents.map((a) => a.loginAccount),
-    [{ name: 'Meggie', plan: 'Ultra' }, { plan: 'Pro' }, undefined, undefined, { name: 'Solo' }, { email: 'a@b.co' }, undefined],
+    [{ name: 'Morgan', plan: 'Ultra' }, { plan: 'Pro' }, undefined, undefined, { name: 'Solo' }, { email: 'a@b.co' }, undefined],
   );
   // the Host's Local Network report and an offline machine's wait for a sign-in: known values only, else none
   const states = parseMachineList({
@@ -418,7 +418,7 @@ test('unreadable pending deletion storage is visible instead of being reported a
   const root = await renderMachines();
   t.after(() => root.unmount());
   await flush(4);
-  assert.match(text(root.host), /Pending chat deletions could not be read/);
+  assert.match(text(root.host), /Couldn’t read the chat deletions/);
   responses['host.pendingDeletions'] = () => Promise.resolve([]);
   await act(async () => {
     window.dispatchEvent(new Event('focus'));

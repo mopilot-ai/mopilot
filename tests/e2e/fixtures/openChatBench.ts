@@ -22,10 +22,7 @@ const quantile = (xs: number[], q: number) => {
 const round = (x: number | null) => (x === null ? null : Math.round(x * 10) / 10);
 
 export function openChatBench(WITH_LOAD: boolean, REPEATS: number) {
-  test.skip(
-    process.platform !== 'darwin',
-    'a basic harness is admitted only with sage-mcp, which builds only on macOS; the benchmark runs on macOS runners (ci-cuj)',
-  );
+  test.skip(process.platform !== 'darwin', 'the benchmark’s numbers are compared on macOS runners (ci-cuj)');
   test(`open an unloaded chat, ${WITH_LOAD ? 'with 30 streaming chats' : 'idle'}: ${REPEATS} fresh instances`, async ({}, testInfo) => {
     test.setTimeout(REPEATS * (WITH_LOAD ? 1_500_000 : 600_000) + 600_000);
     const { createDriver, warmSettings, writeSettings } = await load('driver.mjs');

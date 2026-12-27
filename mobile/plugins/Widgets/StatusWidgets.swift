@@ -2,6 +2,9 @@
 import SwiftUI
 import WidgetKit
 
+/// The app's one accent (theme.accent: #1A62D6 light, #5AA2FF dark); a colour never carries a state alone.
+private let accent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.353, green: 0.635, blue: 1, alpha: 1) : UIColor(red: 0.102, green: 0.384, blue: 0.839, alpha: 1) })
+
 struct StatusEntry: TimelineEntry {
   let date: Date
   let data: WidgetData
@@ -81,12 +84,13 @@ struct NeedsView: View {
         AccessoryWidgetBackground()
         VStack(spacing: 0) {
           Text(digest.state == .known ? "\(digest.count)" : "–").font(.title2.bold())
-          Text(digest.state == .known && digest.old ? "old" : "need you").font(.system(size: 9))
+          Text(digest.state == .known && digest.old ? "old" : "need you").font(.caption2)
         }
       }
       .accessibilityLabel(WidgetDigest.headline(digest))
     case .accessoryRectangular:
       VStack(alignment: .leading, spacing: 1) {
+        // the Lock Screen draws accessory widgets in its own tint, so the count is carried by the words, not a colour
         Text(WidgetDigest.headline(digest)).font(.headline).widgetAccentable()
         if let line = digest.lines.first { Text(line).font(.caption).lineLimit(1).privacySensitive() }
         if let note { Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
@@ -94,7 +98,7 @@ struct NeedsView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     default:
       VStack(alignment: .leading, spacing: 4) {
-        Text(WidgetDigest.headline(digest)).font(.headline).lineLimit(2)
+        Text(WidgetDigest.headline(digest)).font(.headline).foregroundStyle(digest.state == .known && digest.count > 0 ? accent : .primary).lineLimit(2)
         ForEach(Array(digest.lines.enumerated()), id: \.offset) { _, line in
           Text(line).font(.subheadline).lineLimit(family == .systemSmall ? 1 : 2).privacySensitive()
         }

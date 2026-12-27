@@ -73,6 +73,7 @@ test('the chat proxy sends intents to main; new-session failures resolve false',
     send: rec('send', async () => ({ action: 'started', id: 'send-request' })),
     removeQueued: s('removeQueued'),
     sendNow: s('sendNow'),
+    sendAllQueued: s('sendAllQueued'),
     moveQueued: s('moveQueued'),
     pauseQueue: s('pauseQueue'),
     claudeStop: s('claudeStop'),
@@ -94,6 +95,7 @@ test('the chat proxy sends intents to main; new-session failures resolve false',
   await chatProxy.send('c', 'hi', [{ type: 'image' } as any], { human: true }, 'steer', 'r1');
   await chatProxy.removeQueued('c', 'q');
   await chatProxy.sendNow('c', 'q');
+  await chatProxy.sendAllQueued('c');
   await chatProxy.moveQueued('c', 'q', null);
   await chatProxy.pauseQueue('c', true);
   await chatProxy.stopClaude('c', 'm1');
@@ -112,6 +114,7 @@ test('the chat proxy sends intents to main; new-session failures resolve false',
     ['send', 'c', { text: 'hi', attachments: [{ type: 'image' }], opts: { human: true }, id: 'r1', followUp: 'steer' }],
     ['removeQueued', 'c', 'q'],
     ['sendNow', 'c', 'q'],
+    ['sendAllQueued', 'c'],
     ['moveQueued', 'c', 'q', null],
     ['pauseQueue', 'c', true],
     ['claudeStop', 'c', 'm1'],

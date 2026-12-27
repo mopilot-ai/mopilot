@@ -36,6 +36,14 @@ export const APP_COMMANDS: CommandInfo[] = [
   { name: 'bug', description: 'Report a bug to MoPilot, with this chat', source: 'app', dispatch: 'ui' },
   { name: 'feedback', description: 'Send feedback about this chat to MoPilot', source: 'app', dispatch: 'ui' },
 ];
+/** The composer's Plan switch as a command: every harness that has a plan mode offers it under this name. */
+export const APP_PLAN: CommandInfo = {
+  name: 'plan',
+  description: 'Turn plan mode on or off',
+  semantic: 'plan',
+  source: 'app',
+  dispatch: 'ui',
+};
 /** Always Sage's, whatever the harness lists. /exit is never sent. */
 const RESERVED = new Set(['new', 'clear', 'reset', 'settings', 'diff', 'fork', 'tasks', 'exit', 'bug', 'feedback']);
 /** Sage's without arguments; with arguments a native command of the same name gets them. */
@@ -74,8 +82,8 @@ const CODEX_TABLE: CommandInfo[] = [
   { name: 'mcp', description: 'List configured MCP servers', semantic: 'mcp', source: 'builtin', dispatch: 'ui' },
   { name: 'skills', description: 'Browse and manage skills', semantic: 'skills', source: 'builtin', dispatch: 'ui' },
   { name: 'logout', description: 'Choose an account to log out of', semantic: 'logout', source: 'builtin', dispatch: 'rpc' },
-  // the composer's own mode switch, typed as on Claude Code (CLAUDE_SAGE)
-  { name: 'plan', description: 'Turn plan mode on or off', semantic: 'plan', source: 'app', dispatch: 'ui' },
+  // the composer's own mode switch, typed as on Claude Code
+  APP_PLAN,
 ];
 /** Codex has no command catalog: Sage runs every Codex command through its RPCs. Feature gates arrive through caps. */
 export const codexCommands = (): CommandProvider => ({
@@ -104,7 +112,7 @@ export { CLAUDE_INTERACTIVE_ONLY } from '../../shared/claudeSlash.mjs';
 const CLAUDE_SAGE: CommandInfo[] = [
   { name: 'status', description: 'Show session configuration and token usage', semantic: 'status', source: 'app', dispatch: 'ui' },
   { name: 'memory', description: 'Edit CLAUDE.md and memory', semantic: 'memory', source: 'app', dispatch: 'ui' },
-  { name: 'plan', description: 'Turn plan mode on or off', semantic: 'plan', source: 'app', dispatch: 'ui' },
+  APP_PLAN,
 ];
 
 /**

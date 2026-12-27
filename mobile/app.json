@@ -40,19 +40,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow MoPilot to show your recent photos and attach the ones you choose to a chat.",
+          "photosPermission": "Allow MoPilot to attach the photos and videos you choose to a chat.",
           "cameraPermission": "Allow MoPilot to take photos you attach to a chat."
-        }
-      ],
-      [
-        "expo-media-library",
-        {
-          "photosPermission": "Allow MoPilot to show your recent photos and attach the ones you choose to a chat.",
-          "savePhotosPermission": false,
-          "isAccessMediaLocationEnabled": false,
-          "granularPermissions": [
-            "photo"
-          ]
         }
       ],
       [

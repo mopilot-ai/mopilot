@@ -79,7 +79,14 @@ export function InstallHarnesses() {
   const expanded = open ?? !all.some((p) => p.state === 'present');
   const recheckAll = () => {
     refreshInstallTools();
-    for (const p of missing) recheckHarness(p.kind).catch((e) => toast(`Couldn't check for ${p.label}: ${errorText(e)}`, 'error'));
+    const looks = missing.map((p) =>
+      recheckHarness(p.kind).then(
+        () => true,
+        (e) => (toast(`Couldn't check for ${p.label}: ${errorText(e)}`, 'error'), false),
+      ),
+    );
+    // finding nothing new leaves every card as it was: the press still answers
+    void Promise.all(looks).then((ok) => ok.every(Boolean) && toast('Checked again.'));
   };
   return (
     <section className="settings-group install-harnesses">

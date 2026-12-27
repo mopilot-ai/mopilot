@@ -1,4 +1,5 @@
 // Claude MCP settings: provenance-aware connection actions and a cancellable account-scoped sign-in terminal.
+import { toast } from '../../../store/core';
 import { useEffect, useRef, useState } from 'react';
 import { native, type PtySpawnOptions, type ClaudeApiKeyInfo } from '../../../lib/native';
 import { useWindowListener } from '../../../lib/effects';
@@ -85,7 +86,14 @@ export function ClaudeMcp({
       title="MCP servers"
       action={
         <div className="settings-group-actions">
-          <button className="btn-pill" onClick={reload}>
+          <button
+            className="btn-pill"
+            onClick={() => {
+              reload();
+              // the list usually comes back unchanged: the press still answers
+              toast('Reading MCP servers again…');
+            }}
+          >
             Refresh
           </button>
           {!adding && (

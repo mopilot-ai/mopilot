@@ -40,6 +40,7 @@ mock.module('../src/components/pages/settings/HarnessPage.tsx', {
       ),
   },
 });
+mock.module('../src/components/pages/settings/RemoteControl.tsx', { namedExports: stubs('CodexRemoteControlGroup') });
 mock.module('../src/components/pages/Login.tsx', { namedExports: stubs('NeedsCodex') });
 mock.module('../src/components/harness/claude/parts.tsx', { namedExports: stubs('ClaudeAdvanced') });
 mock.module('../src/components/harness/claude/Extensions.tsx', { namedExports: stubs('ClaudeExtensions') });
@@ -105,7 +106,7 @@ test('the Codex page connects once and shows each tab, or what needs Codex while
   await tab(r.host, 'extensions');
   assert.deepEqual(shown(r.host), ['PluginSettings', 'Hooks', 'ImportSection']);
   await tab(r.host, 'advanced');
-  assert.deepEqual(shown(r.host), ['CodexRuntime', 'Configuration(part=cli)', 'CloudSettings']);
+  assert.deepEqual(shown(r.host), ['CodexRuntime', 'CodexRemoteControlGroup', 'Configuration(part=cli)', 'CloudSettings']);
   store.set({ ok: false });
   await tab(r.host, 'advanced');
   assert.deepEqual(shown(r.host), ['CodexRuntime', 'NeedsCodex(what=Codex’s configuration and cloud settings.)']);

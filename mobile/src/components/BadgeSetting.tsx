@@ -1,6 +1,6 @@
 // Settings › Notifications: the opt-in app icon badge. The system is asked only when it is turned on; a refusal is said under the row.
 import { useState } from 'react';
-import { Switch } from 'react-native';
+import { Switch } from '../ui/ds/Switch';
 import { appBadge, type Badge, useBadgeOn } from '../badge';
 import { Group, GroupItem } from './Grouped';
 

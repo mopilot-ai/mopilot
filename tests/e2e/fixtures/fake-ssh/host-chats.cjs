@@ -340,13 +340,20 @@ function startTurn(p) {
   if (c.state?.attention) state(p.chatId, { attention: null });
   acpModes.start(p.chatId, c.state, p.permission);
   const turnId = `t${++c.turns}`;
-  durable(p.chatId, { t: 'user', turnId, text: p.text });
+  // FAKE_HOST_PICTURE: the message was saved with a picture only this machine holds (a `host-image:` reference), as one sent from a phone is
+  const pictures = process.env.FAKE_HOST_PICTURE ? [{ type: 'image', url: `host-image:${'a'.repeat(64)}` }] : [];
+  durable(p.chatId, {
+    t: 'user',
+    turnId,
+    text: p.text,
+    ...(pictures.length ? { user: { content: [{ type: 'text', text: p.text, text_elements: [] }, ...pictures] } } : {}),
+  });
   event(p.chatId, {
     kind: 'turnStart',
     turnId,
     user: {
       ...acpModes.ids(p.chatId, p.key, turnId),
-      content: [{ type: 'text', text: p.text, text_elements: [] }, ...names.map((name) => ({ type: 'mention', name }))],
+      content: [{ type: 'text', text: p.text, text_elements: [] }, ...names.map((name) => ({ type: 'mention', name })), ...pictures],
     },
   });
   const running = run(p.chatId, turnId, `${p.text}${seen}`);

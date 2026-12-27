@@ -6,7 +6,7 @@ const GENERIC = /^localhost(\.localdomain)?\.?$/i;
 
 /**
  * The name a machine goes by, from what its Host (or the system) said; '' for anything that is not a usable name.
- * "Dus-Mac-mini.local" and "box.example.com" give their first label; an address ("192.168.64.1") and a name with spaces stay whole.
+ * "Jos-Mac-mini.local" and "box.example.com" give their first label; an address ("192.168.64.1") and a name with spaces stay whole.
  * @param {unknown} raw
  * @returns {string}
  */

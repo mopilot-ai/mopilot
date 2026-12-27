@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { readJsonLineLog } from '../../../scripts/fixture-json-log.mjs';
 // @ts-ignore: plain ESM without declarations
 import { createAcpRuntime } from '../../../host/src/acp.mjs';
@@ -26,6 +27,21 @@ import { installCodex } from '../hostCodexKit.ts';
 import { createFakeClaudeSdk } from '../fakeClaudeSdk.mjs';
 
 const ROOT = path.join(import.meta.dirname, '../../..');
+// A harness a person defined (harnesses.json) has no quirks, so none of its modes stands for an access row and a switch nobody confirms cannot hold the chat's access there.
+// The fake agent is given its Ask mode as a built-in agent has (the same table the switch runner reads), its Plan mode too when it offers one.
+const quirks = createRequire(import.meta.url)('../../../electron/harness/quirks/index.cjs');
+const describeQuirks = quirks.describe;
+quirks.describe = (id: string, ...rest: unknown[]) =>
+  id === 'fake'
+    ? {
+        ...describeQuirks('opencode', ...rest),
+        id,
+        label: 'Fake',
+        anchors: { ask: 'ask', full: 'full', plan: 'readOnly' },
+        agentModes: [],
+        plan: null,
+      }
+    : describeQuirks(id, ...rest);
 const AGENT = path.join(ROOT, 'tests/fixtures/fake-acp-agent.mjs');
 export const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-switch-')));
 export const configDir = path.join(base, 'claude-config');
@@ -51,12 +67,22 @@ export const AGENTS = {
   acp: { harness: 'acp:fake', id: () => `acp:fake:${crypto.randomUUID().slice(0, 8)}` },
 } as const;
 export type Agent = keyof typeof AGENTS;
+/** What the fake ACP agent's modes are by default: one the chat's access can stand on (it is the Ask row; a mode the agent's quirks do not list counts as Ask). */
+const ACP_MODES = [{ id: 'ask', name: 'Ask' }];
 
 /** A Host over `dir` (kept across `openAll` calls, as a restarted Host's is), its protocol and one client connection. */
 export async function openAll(
   dir: string,
   families: Families = { claude: true, codex: true },
-  options: { credentials?: boolean; history?: boolean; acpModels?: boolean; continues?: boolean; strictResume?: boolean } = {},
+  options: {
+    credentials?: boolean;
+    history?: boolean;
+    acpModels?: boolean;
+    continues?: boolean;
+    strictResume?: boolean;
+    /** the modes the ACP agent offers (default: Ask and Plan-less "Full"); `false`: none, an agent with no access dimension */
+    acpModes?: { id: string; name: string }[] | false;
+  } = {},
 ) {
   const codex = installCodex(dir);
   const bin = path.join(dir, 'claude');
@@ -79,10 +105,18 @@ export async function openAll(
         env: {
           FAKE_ACP_STATE: path.join(dir, 's'),
           FAKE_ACP_LOG: acpLog,
-          // the machine's ACP agent with a model to pick, as the e2e fixtures give it
-          ...(options.acpModels
-            ? {
-                FAKE_ACP_PROFILE: JSON.stringify({
+          // the machine's ACP agent with its modes (a switch of access is judged by them) and, optionally, a model to pick, as the e2e fixtures give it
+          FAKE_ACP_PROFILE: JSON.stringify({
+            ...(options.acpModes === false
+              ? {}
+              : {
+                  modes: {
+                    currentModeId: (options.acpModes ?? ACP_MODES)[0].id,
+                    availableModes: options.acpModes ?? ACP_MODES,
+                  },
+                }),
+            ...(options.acpModels
+              ? {
                   configOptions: [
                     {
                       id: 'model',
@@ -93,9 +127,9 @@ export async function openAll(
                       options: [{ value: 'fake-1', name: 'Fake 1' }],
                     },
                   ],
-                }),
-              }
-            : {}),
+                }
+              : {}),
+          }),
         },
       },
     }),

@@ -1,6 +1,8 @@
 // Which chat is open, and the parents under it when it was opened from a parent's sub-session card (and the plan whose changes it was opened to ask for); plus the title and line a chat's bar shows.
 import { useMemo, useState } from 'react';
 import { chatChips, harnessChip } from './presentation/chatChips';
+import { rowTitle } from './presentation/homeRows';
+import type { SubsessionRow } from './presentation/subchats';
 
 type Listed = {
   id: string;
@@ -47,23 +49,26 @@ export function useChatTrail() {
 }
 
 /** How the line under a sub-session's title begins: one phrase with the parent's title in it, never split into parts. */
-export const SUB_SESSION = 'Sub-session of ';
+export const SUB_SESSION = 'Sub-chat of ';
 
 /** The open chat's bar: its title, and under it the chat that started it, else its agent and project. */
 export function chatHeading(chats: readonly Listed[] | null | undefined, id: string | null) {
   const item = id ? chats?.find((c) => c.id === id) : undefined;
   const parent = item?.parentId ? chats?.find((c) => c.id === item.parentId) : undefined;
   const line = item ? [harnessChip(item.harness), item.project].filter(Boolean).join(' · ') || undefined : undefined;
-  return { title: item?.title || undefined, subtitle: parent ? `${SUB_SESSION}${parent.title || 'Untitled chat'}` : line };
+  return { title: item?.title || undefined, subtitle: parent ? `${SUB_SESSION}${rowTitle(parent)}` : line };
 }
 
 /** The chats this one started, in the list's order, each with the state the list shows for it. */
-export function subsessionsOf(chats: readonly Listed[] | null | undefined, id: string | null) {
+export function subsessionsOf(chats: readonly Listed[] | null | undefined, id: string | null): SubsessionRow[] {
   return (chats ?? []).flatMap((chat) => {
     if (!id || chat.parentId !== id) return [];
     // the state alone is read: the agent is not named on these rows
     const chips = chatChips({ ...chat, harness: undefined });
-    return [{ id: chat.id, title: chat.title || 'Untitled chat', state: chips.stateLabel, waiting: chips.state === 'needsYou' }];
+    const waiting = chips.state === 'needsYou';
+    const works = chips.state === 'running' || chips.state === 'quiet';
+    const group = waiting ? 'needsInput' : works ? 'working' : chips.state === 'failed' ? 'stopped' : 'done';
+    return [{ id: chat.id, title: rowTitle(chat), state: chips.stateLabel, waiting, group }];
   });
 }
 

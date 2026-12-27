@@ -118,8 +118,8 @@ test("CM-T02: the chat's leases on every surface, keyed by the chat: pane tabs (
   // the Mac: the desktop lock and the app locks, one of them taken over by the user
   const cu = computerUse();
   cu.cu.controlling = 'c';
-  cu.apps.locks.set('com.apple.notes', { chatId: 'c', name: 'Notes', bundleId: 'com.apple.Notes', windows: new Set([1]) });
-  cu.apps.locks.set('com.apple.mail', { chatId: 'd', name: 'Mail', bundleId: 'com.apple.mail', windows: new Set([2]) });
+  cu.apps.locks.set('com.apple.notes', { chatId: 'c', name: 'Notes', bundleId: 'com.apple.Notes', windows: new Map([[1, 1]]) });
+  cu.apps.locks.set('com.apple.mail', { chatId: 'd', name: 'Mail', bundleId: 'com.apple.mail', windows: new Map([[2, 1]]) });
   assert.equal(cu.apps.takeOver('c', 'com.apple.Notes'), true);
   const leases = new TargetLeases({
     surfaces: [

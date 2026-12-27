@@ -5,6 +5,9 @@ import type { CapView } from '../../shared/model/session';
 import type { QueuedOptions } from '../../shared/model/session';
 import { whyText } from './caps';
 
+/** The marks of a composer's send: the person's own turn, in words they typed. */
+export const TYPED = { human: true, typed: true } as const;
+
 /** Use the current adapter's binding, including native ACP commands and MoPilot-managed ACP goals. */
 export function composerGoalReason(cap: CapView, off: string | null): string | null {
   if (off) return off;
@@ -36,6 +39,6 @@ export function composerGoalMessage(
   if (cap.via === 'rpc' && attachments.length)
     throw new Error('A goal is set from its text only. Send the files or chats it needs in a message first, or remove them');
   return cap.via === 'passthrough'
-    ? { text: cap.template!.replace('{args}', () => objective), attachments, options: { human: true } }
-    : { text: objective, attachments, options: { goal: objective, human: true } };
+    ? { text: cap.template!.replace('{args}', () => objective), attachments, options: { human: true, typed: true } }
+    : { text: objective, attachments, options: { goal: objective, human: true, typed: true } };
 }

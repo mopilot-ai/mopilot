@@ -19,6 +19,7 @@ export const {
   BROWSER_TOOL_NAMES,
 } = require('../../../electron/capabilities/browser/hostTools.cjs');
 export const { OriginGrants } = require('../../../electron/capabilities/browser/origins.cjs');
+const { ScriptApprovals } = require('../../../electron/capabilities/browser/scriptApprovals.cjs');
 export const { ToolError } = require('../../../electron/capabilities/contract/registry.cjs');
 
 export const STATE = 'STATE c1';
@@ -26,7 +27,16 @@ export const STATE = 'STATE c1';
 /** A fake BrowserTabs: every method records its call and delegates to a replaceable impl. */
 export function makeTabs() {
   const calls: any[][] = [];
-  const tab: any = { id: 't1', url: 'https://a.example/page', title: 'A page', kind: 'tab', chatId: 'c1' };
+  const tab: any = {
+    id: 't1',
+    url: 'https://a.example/page',
+    title: 'A page',
+    kind: 'tab',
+    chatId: 'c1',
+    console: [],
+    network: new Map(),
+    netOrder: [],
+  };
   const t: any = { calls, tab, list_: [tab] };
   t.called = (name: string) => calls.filter((c) => c[0] === name).map((c) => c.slice(1));
   t.impl = {
@@ -35,7 +45,7 @@ export function makeTabs() {
     awaitUser: async (_tab: any, p: Promise<any>) => p,
     ready: async () => ({ w: 800, h: 600 }),
     create: async (chatId: string) => {
-      const nt = { id: 't2', url: 'about:blank', title: '', kind: 'tab', chatId };
+      const nt = { id: 't2', url: 'about:blank', title: '', kind: 'tab', chatId, console: [], network: new Map(), netOrder: [] };
       t.list_.push(nt);
       return nt;
     },
@@ -110,6 +120,8 @@ export function world(o: Record<string, any> = {}) {
     confirm: o.confirm,
     folders: o.folders,
     snapshots: o.snapshots,
+    // these tests end no turn; registerBrowserTools' own store is covered by the next-turn test
+    scriptApprovals: new ScriptApprovals({ onTurnEnd: () => () => undefined }),
     calendar: () => CALENDAR,
   });
   const ctx: any = { chatId: 'c1', segmentId: 's1' };

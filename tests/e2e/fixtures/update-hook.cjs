@@ -14,6 +14,16 @@ function hookUpdates({ Module, global = globalThis, env = process.env, now = Dat
   const hook = {
     now,
     updater: null,
+    /** an update is offered through the updater's own check, while the system says `why` a download should wait */
+    offer(version, why) {
+      const u = hook.updater;
+      u.o.waits = async () => why;
+      u.readFeed = async () => ({ name: version, notes: '', url: 'https://example.invalid/update' });
+      u.startDownload = () => u.set({ status: 'downloading', progress: { version, received: 0, total: null }, preparing: false });
+      hook.app.isInApplicationsFolder = () => true;
+      hook.offered = true;
+      return u.check();
+    },
     stealth: null,
     /** An update is downloaded and unpacked, as Squirrel's update-downloaded leaves it. */
     ready(version, staged = false) {
@@ -46,15 +56,16 @@ function hookUpdates({ Module, global = globalThis, env = process.env, now = Dat
         Object.assign(this, { supported: true, manual: false, ready: Promise.resolve(true) });
         this.state = { ...this.state, status: 'idle' };
         hook.updater = this;
+        hook.app = electron.app;
         // Squirrel installs and relaunches; here the app quits, and the test launches it again
         electron.autoUpdater.quitAndInstall = () => {
           record('quitAndInstall');
           electron.app.quit();
         };
       }
-      // the feed is never read
-      async check() {
-        return this.state;
+      // the feed is never read, unless a test offers an update (offer)
+      async check(options) {
+        return hook.offered ? super.check(options) : this.state;
       }
     };
   const clocked = (create) => (o) => {

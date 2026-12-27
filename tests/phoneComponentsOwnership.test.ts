@@ -22,12 +22,12 @@ test('malformed list and a retired failed list cannot overwrite newer account st
     outbox: [],
     error: null,
   };
-  let listener = () => {};
+  const listeners = new Set<() => void>();
   let reject: (e: any) => void = () => {};
   let reads = 0;
   const runtime: any = {
     snapshot: () => state,
-    subscribe: (f: any) => ((listener = f), () => {}),
+    subscribe: (f: any) => (listeners.add(f), () => listeners.delete(f)),
     // the Chats list asks the Mac for its machines; this Mac sends no events
     onEvent: () => () => undefined,
     start: async () => {},
@@ -42,7 +42,7 @@ test('malformed list and a retired failed list cannot overwrite newer account st
   await act(async () => root.render(createElement(MobileApp, { runtime })));
   await flush();
   state = { ...state, generation: 2 };
-  await act(async () => listener());
+  await act(async () => listeners.forEach((f) => f()));
   await flush();
   assert.match(host.textContent!, /Could not read chats/);
   await act(async () => reject('old error'));
@@ -56,7 +56,7 @@ test('manual refresh completion from an old computer or account cannot replace c
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  let listener = () => {};
+  const listeners = new Set<() => void>();
   let state: any = {
     phase: 'online',
     generation: 1,
@@ -74,7 +74,7 @@ test('manual refresh completion from an old computer or account cannot replace c
   const pending: any[] = [];
   const runtime: any = {
     snapshot: () => state,
-    subscribe: (f: any) => ((listener = f), () => {}),
+    subscribe: (f: any) => (listeners.add(f), () => listeners.delete(f)),
     // the Chats list asks the Mac for its machines; this Mac sends no events
     onEvent: () => () => undefined,
     start: async () => {},
@@ -89,7 +89,7 @@ test('manual refresh completion from an old computer or account cannot replace c
   // idle chats are quiet: unfolded once, and they stay unfolded through the refreshes
   await click('Pull to refresh');
   state = { ...state, generation: 2, user: { id: 'two' }, selectedPair: 'new' };
-  await act(async () => listener());
+  await act(async () => listeners.forEach((f) => f()));
   await flush();
   await act(async () => pending[2].resolve({ chats: [{ id: 'new', title: 'New chat' }] }));
   await flush();
@@ -99,7 +99,7 @@ test('manual refresh completion from an old computer or account cannot replace c
   assert.doesNotMatch(host.textContent!, /Stale chat/);
   await click('Pull to refresh');
   state = { ...state, generation: 3, selectedPair: 'third' };
-  await act(async () => listener());
+  await act(async () => listeners.forEach((f) => f()));
   await flush();
   await act(async () => pending[4].resolve({ chats: [{ id: 'third', title: 'Third chat' }] }));
   await flush();

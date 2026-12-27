@@ -22,7 +22,7 @@ test('a message to a parent that is running a turn steers into it: no queue row,
   await startStandbyChild(page, harness, 'Steer worker');
 
   // the parent's turn keeps running (SLOW waits for an interrupt): the child's message goes into it
-  await runSlow(page);
+  await runSlow(page, harness);
   await childMessagesParent(page, 'Steer this in');
   await expect.poll(() => messages(harness).length, { timeout: 60_000 }).toBe(1);
   await expect(

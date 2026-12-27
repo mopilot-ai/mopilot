@@ -69,7 +69,8 @@ const busyChatsOf = (live) => (/** @type {string} */ kind) => {
   const out = [];
   for (const id of live.sessions?.all() ?? []) {
     const s = live.sessions.get(id);
-    if (s?.turn !== 'running' && s?.turn !== 'awaitingUser') continue;
+    // a chat on a paired device runs its harness there
+    if ((s?.turn !== 'running' && s?.turn !== 'awaitingUser') || live.remoteOwners?.get(id)) continue;
     let ref;
     try {
       ref = parseKind(live.controller.ref(id).kind);
@@ -161,6 +162,7 @@ function registerUpdates(ipcMain, deps, runs, o = {}) {
     readVersion: async (m) => (m.packageJson ? packageVersion(m.packageJson) : m.pathVersion),
     health: (bin, env) => health(bin, env, { execFile: run, childEnv: () => shellEnv.childEnv() }),
     busyChats: busyChatsOf(live),
+    off: (kind) => deps.readState().prefs?.agentUpdates?.[kind] === 'off',
     restart: (kind) => {
       const k = parseKind(kind);
       if (k) RESTART[k.family](deps);
@@ -175,6 +177,12 @@ function registerUpdates(ipcMain, deps, runs, o = {}) {
   ipcMain.handle('harnessUpdates:cancelWait', (_e, kind) => updates.cancelWait(String(kind)));
   ipcMain.handle('harnessUpdates:updateAll', () => updates.updateAll());
   ipcMain.handle('harnessUpdates:cancelAll', () => updates.cancelAll());
+  ipcMain.handle('harnessUpdates:auto', async (_e, kinds) => {
+    const chosen = Array.isArray(kinds) ? kinds.map(String) : [];
+    updates.auto.choose(chosen);
+    // nothing has been read yet at a start: read now, not at tomorrow's check
+    if (chosen.length && !updates.checkedAt) await updates.check();
+  });
   updates.schedule();
   return updates;
 }

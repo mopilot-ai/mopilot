@@ -6,7 +6,6 @@ import { test, expect } from './fixtures/app';
 import { send } from './fixtures/mm3Journey';
 import { AGENTS, REAL_USE, main, nonce, startOn, untilIdle, declareRealHost, type Agent } from './fixtures/realJourney';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only: it uses the real agents of the machine it runs on');
 
 declareRealHost();

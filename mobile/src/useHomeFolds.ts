@@ -12,6 +12,9 @@ export type HomeFolds = {
   /** By project (the Mac's sidebar) or by state; the choice is kept on the phone. */
   layout: HomeLayout;
   setLayout: (next: HomeLayout) => void;
+  /** The computer the list is narrowed to (its id; `local` is the Mac), or none; kept while the app runs, not on the phone. */
+  computer: string | null;
+  setComputer: (id: string | null) => void;
 };
 
 /** The saved layout is read once; a choice made while it is still being read wins over it, and one that could not be kept is shown as it was. */
@@ -20,6 +23,7 @@ export function useHomeFolds(saved?: HomeLayoutControl): HomeFolds {
   const [revealed, setRevealed] = useState<Record<string, number>>({});
   const reveal = useCallback((key: string, count: number) => setRevealed((old) => ({ ...old, [key]: count })), []);
   const [layout, show] = useState<HomeLayout>(DEFAULT_LAYOUT);
+  const [computer, setComputer] = useState<string | null>(null);
   const chosen = useRef(false);
   useEffect(() => {
     let live = true;
@@ -38,5 +42,8 @@ export function useHomeFolds(saved?: HomeLayoutControl): HomeFolds {
     [layout, saved],
   );
   // the same object until a fold or the layout changes: the home is drawn again for a change of its folds, not for every render of the app
-  return useMemo(() => ({ unfolded, setUnfolded, revealed, reveal, layout, setLayout }), [unfolded, revealed, reveal, layout, setLayout]);
+  return useMemo(
+    () => ({ unfolded, setUnfolded, revealed, reveal, layout, setLayout, computer, setComputer }),
+    [unfolded, revealed, reveal, layout, setLayout, computer],
+  );
 }

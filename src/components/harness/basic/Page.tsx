@@ -68,7 +68,7 @@ export function BasicHarnessPage({ h }: { h: BasicHarness }) {
         }
         version={<HarnessVersionLine kind={kind} label={h.label} binary={{ bin: h.bin, manual }} />}
         checking={h.state === 'checking'}
-        onRecheck={() => void recheckBasic(h.id)}
+        onRecheck={() => void recheckBasic(h.id, true)}
       />
       <HarnessTabs value={t} onChange={setT} />
       {/* a sign-in under way stays open whichever tab is shown: unmounting it would end the login (#1871 review) */}
@@ -91,7 +91,7 @@ export function BasicHarnessPage({ h }: { h: BasicHarness }) {
                 <Row title={v.desc} desc={v.optional ? OPTIONAL_NOTE : undefined}>
                   {v.methods && v.signInButtons(signedOut || v.waiting)}
                   {signedOut && !v.methods && (
-                    <button type="button" className="btn-pill primary" onClick={() => void recheckBasic(h.id)}>
+                    <button type="button" className="btn-pill primary" onClick={() => void recheckBasic(h.id, true)}>
                       Re-check
                     </button>
                   )}

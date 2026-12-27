@@ -23,6 +23,11 @@
   border: 0;
   color: var(--text-2);
 }
+.days button[aria-pressed='true'] {
+  background: rgba(var(--ink), 0.14);
+  border-color: rgba(var(--ink), 0.3);
+  font-weight: 600;
+}
 .days legend {
   margin-bottom: 4px;
 }

@@ -38,9 +38,9 @@ const install = async (reply: object, destination = 'daxhill@192.168.64.1', scri
 };
 
 test('computerNameOf: the first label of a hostname, a spaced or numeric name whole, and nothing for what is not a name (B1, B3)', () => {
-  assert.equal(computerNameOf('Dus-Mac-mini.local'), 'Dus-Mac-mini');
+  assert.equal(computerNameOf('Jos-Mac-mini.local'), 'Jos-Mac-mini');
   assert.equal(computerNameOf(' box.example.com '), 'box');
-  assert.equal(computerNameOf("Du's Mac mini"), "Du's Mac mini");
+  assert.equal(computerNameOf("Jo's Mac mini"), "Jo's Mac mini");
   assert.equal(computerNameOf('192.168.64.1'), '192.168.64.1');
   for (const bad of ['', '   ', '.', 'localhost', 'Localhost.localdomain', 'localhost.', 7, null, undefined, {}, ['a']])
     assert.equal(computerNameOf(bad), '', String(bad));
@@ -49,7 +49,7 @@ test('computerNameOf: the first label of a hostname, a spaced or numeric name wh
   // one validator with the phone's hello (shared/remote/computerName.mjs): what it hides, this hides, and what this returns it keeps
   assert.equal(computerNameOf('a\nb'), 'a b');
   assert.equal(computerNameOf('\u202Eevil\u200Bbox'), cleanComputerName('\u202Eevil\u200Bbox'));
-  for (const v of ['Dus-Mac-mini.local', "Du's Mac mini", '\u202Eevil\u200Bbox', 'x'.repeat(90), 'a\tb']) {
+  for (const v of ['Jos-Mac-mini.local', "Jo's Mac mini", '\u202Eevil\u200Bbox', 'x'.repeat(90), 'a\tb']) {
     const n = computerNameOf(v);
     assert.equal(cleanComputerName(n), n, v);
     assert.doesNotMatch(n, /[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/);
@@ -59,7 +59,7 @@ test('computerNameOf: the first label of a hostname, a spaced or numeric name wh
 });
 
 test('the Host reports its own computer name in its status, one valid label, and none when the system gives none (I4)', () => {
-  assert.equal(hostStatus({ running: true, computerName: 'Dus-Mac-mini.local' }).computerName, 'Dus-Mac-mini');
+  assert.equal(hostStatus({ running: true, computerName: 'Jos-Mac-mini.local' }).computerName, 'Jos-Mac-mini');
   assert.equal(hostStatus({ running: true }).computerName, computerNameOf(os.hostname()) || undefined);
   assert.ok(!('computerName' in hostStatus({ running: true, computerName: '' })), 'an unusable name is left out, not sent empty');
 });

@@ -162,6 +162,28 @@ test('the askpass script hands the question to the app and prints the answer; a 
   assert.equal((await runAskpass(fresh.env, 'q')).stdout, 'secret');
 });
 
+test('two MoPilots of one user at once: ssh asks the one that started it, whichever came or went last (#6619)', async (t) => {
+  const work = tmp(t);
+  // the folder is the user's (<tmp>/mopilot-ssh-<uid>), the same for a stable and a dogfood build
+  const mopilot = (says: string) =>
+    createAskpass({ dir: path.join(work, 's'), nc: fakeNc(work), verifyPeer: async () => null, ask: async () => says });
+  const [first, second] = [mopilot('first'), mopilot('second')];
+  t.after(() => [first, second].forEach((ap) => ap.close()));
+  const one = await first.env({ destination: 'me@one' });
+  const two = await second.env({ destination: 'me@two' });
+  const answers = async () => [(await runAskpass(one.env, 'q')).stdout, (await runAskpass(two.env, 'q')).stdout];
+  assert.deepEqual(await answers(), ['first', 'second']);
+  second.close();
+  assert.equal((await runAskpass(one.env, 'q')).stdout, 'first', 'the last to start quits first');
+  const third = mopilot('third');
+  t.after(() => third.close());
+  const three = await third.env({ destination: 'me@three' });
+  first.close();
+  assert.equal((await runAskpass(three.env, 'q')).stdout, 'third', 'the first to start quits first');
+  third.close();
+  assert.deepEqual(fs.readdirSync(path.join(work, 's')), []);
+});
+
 test('the askpass socket that cannot listen fails the run that asked, and a later run tries again', async (t) => {
   const work = tmp(t);
   // a folder whose socket path is far over the limit cannot be listened on

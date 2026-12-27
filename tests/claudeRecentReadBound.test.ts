@@ -64,7 +64,6 @@ async function recentOf(file: string, sessionId: string, bytes: number) {
       turns: await allTurns(answer.read),
       whole: answer.whole !== false,
       dangling: answer.dangling === true,
-      compacted: answer.compacted === true,
     };
   } finally {
     releaseHistory(answer.read);
@@ -102,6 +101,36 @@ test('a long line of the end has its tool results clipped, in each shape the CLI
     assert.ok(!/a{40000}|b{40000}|c{40000}|d{40000}/.test(text), 'no result keeps its length');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a chat compacted again and again opens from its end: the rows a phone asks for are there, and the whole of it is not read', async () => {
+  const sessionId = '00000000-0000-4000-8000-0000000000c3';
+  // its last turns are each followed by a compaction, so the SDK alone gives a reader one turn of any window
+  const turns = 400;
+  const chat = writeTranscript({
+    sessionId,
+    turns,
+    toolsPerTurn: 4,
+    resultBytes: 6000,
+    compactAt: Array.from({ length: 40 }, (_, i) => turns - 2 - i),
+    apiErrorAt: Array.from({ length: 40 }, (_, i) => turns - 1 - i),
+  });
+  try {
+    assert.ok(chat.size > 8e6, `${chat.size} bytes`);
+    const asked: number[] = [];
+    const peer = createPeerNativeReader({
+      claudeTurns: async () => assert.fail('the whole history was read'),
+      claudeRecent: (_id: string, _cwd: string, { bytes }: { bytes: number }) => (asked.push(bytes), recentOf(chat.file, sessionId, bytes)),
+      acpTurns: async () => ({ turns: [] }),
+      codexTurns: async () => ({ data: [] }),
+    });
+    const read = await peer.recent({ kind: 'claude', nativeId: sessionId }, undefined, { enough: (t: any[]) => t.length >= 20 });
+    assert.deepEqual(asked, [1024 * 1024], 'the first window holds them');
+    assert.equal(read.truncated, true);
+    assert.match(JSON.stringify(read.turns.at(-1)), new RegExp(`reply ${turns - 1}`));
+  } finally {
+    chat.done();
   }
 });
 

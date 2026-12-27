@@ -178,7 +178,7 @@ test("the CLI's own login says it has not been read until a read of it lands, wh
   assert.equal(failing.view().accounts[0].checked, true);
 });
 
-// What the CLI printed for a login whose week was used up (the text a real /usage gave for the meggie login, 2026-10-31).
+// What the CLI printed for a login whose week was used up (the text a real /usage gave, 2026-10-31).
 const WEEK_FULL = [
   'You are currently using your subscription to power your Claude Code usage',
   '',

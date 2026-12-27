@@ -21,7 +21,7 @@ import {
 await setup();
 const { createElement: h } = await import('react');
 const { renderMachines } = await import('./support/addMachineView.ts');
-const { SshConnections } = await import('../src/components/pages/settings/Connections.tsx');
+const { SshHosts } = await import('../src/components/pages/settings/Connections.tsx');
 
 const ROW = {
   id: 'ssh:me@box',
@@ -124,13 +124,13 @@ test('a failed install keeps Details closed on the failing step, with the reason
 
 test('a saved ssh target that is a Host machine is listed once; Open terminal moves to its machine row menu', async (t) => {
   useStore.setState({ prefs: { ...useStore.getState().prefs, sshHosts: ['me@box', 'plain'] } });
-  const conns = await render(h(SshConnections));
+  const conns = await render(h(SshHosts));
   const mine = await renderMachines();
   t.after(() => (conns.unmount(), mine.unmount()));
   await flush();
   assert.doesNotMatch(text(conns.host), /me@box/);
   assert.match(text(conns.host), /plain/);
-  await click(button(conns.host, 'Connect'));
+  await click(button(conns.host, 'Open terminal'));
   assert.deepEqual(
     calls
       .filter((c) => c[0] === 'openPaneTab')
@@ -155,5 +155,5 @@ test('a Host machine row for a non-ssh id has no Open terminal', async (t) => {
   t.after(() => view.unmount());
   await flush(5);
   await click(button(view.host, 'More for me@box'));
-  assert.deepEqual(options(view.host), ['Details', 'Rename', 'Remove']);
+  assert.deepEqual(options(view.host), ['Details', 'Rename', 'Mute notifications', 'Remove']);
 });

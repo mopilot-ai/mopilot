@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createAssetHandler } = require('../platform/assetProtocol.cjs');
+const { pages: cardPages, keepInPlace, fromCard, SCHEME: CARD_SCHEME } = require('../mcpApps/page.cjs');
 const { APP_NAME, STORAGE_NAME, userDataDir, migrateUserData, lastEntry, record, readRegistry } = require('../migrations/migrate.cjs');
 /** How many times a failing cookie re-encryption is tried, one per start. */
 const REENCRYPT_TRIES = 3;
@@ -20,11 +21,13 @@ const { patchPrefs } = require('../platform/chats.cjs');
 const { InstallPing } = require('../support/installPing.cjs');
 const { holdQuit, cleanupHold, quitDeadline } = require('../platform/exitGate.cjs');
 const { installerQuitHold } = require('./installerQuit.cjs');
+const { createTerminalGuard } = require('./terminalGuard.cjs');
 const { noteIgnored, messageOf } = require('../ignored.cjs');
 const { keepPrivate, tightenTree } = require('../platform/privateFiles.cjs');
 const { observe } = require('../../shared/observations.cjs');
 const { accountScope } = require('../remote/accountScope.cjs');
 const { listenForLinks } = require('../platform/openLinks.cjs');
+const { appLeaves } = require('../platform/winbin.cjs');
 const { desktop } = require('../../shared/edition.json');
 
 /**
@@ -52,6 +55,8 @@ function createLifecycle({
   function prepareApp() {
     protocol.registerSchemesAsPrivileged([
       { scheme: 'codex-asset', privileges: { standard: false, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+      // MCP Apps cards' pages, each with its own policy (electron/mcpApps/page.cjs)
+      { scheme: CARD_SCHEME, privileges: { standard: true, secure: true } },
     ]);
     // Electron configures macOS Keychain and Linux keyring encryption from this name before 'ready'.
     // Restore the display name in onReady, after that configuration, keeping saved secrets and cookies readable.
@@ -237,11 +242,16 @@ function createLifecycle({
     }
     // Images and local media share MIME admission and preserve Range requests for seeking.
     protocol.handle('codex-asset', createAssetHandler(net, isWin));
+    protocol.handle(CARD_SCHEME, (request) => cardPages.handle(request));
+    app.on('web-contents-created', (_e, contents) => keepInPlace(contents));
     // Only the microphone (voice mode) and clipboard are requested by the renderer.
-    session.defaultSession.setPermissionCheckHandler((_wc, permission) =>
-      ['media', 'local-fonts', 'clipboard-read', 'clipboard-sanitized-write', 'notifications'].includes(permission),
+    session.defaultSession.setPermissionCheckHandler(
+      (_wc, permission, origin, details) =>
+        !fromCard(origin, details) &&
+        ['media', 'local-fonts', 'clipboard-read', 'clipboard-sanitized-write', 'notifications'].includes(permission),
     );
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
+      if (fromCard(undefined, details)) return cb(false);
       if (permission === 'media') {
         const { mediaTypes } = /** @type {Electron.MediaAccessPermissionRequest} */ (details);
         return cb(!mediaTypes || mediaTypes.every((t) => t === 'audio'));
@@ -257,6 +267,13 @@ function createLifecycle({
     const deadline = quitDeadline(QUIT_DEADLINE_MS, (code) => app.exit(code));
     /** @type {Promise<void> | null} computer use giving the Mac back before the quit goes on */
     let givingBack = null;
+    const terminals = createTerminalGuard({
+      dialog: require('../platform/ports/electronApi.cjs').api.dialog,
+      pty,
+      leaving: () => quitting.signal.aborted || !!live.exitGate?.passed,
+      confirmClose: () => readState().prefs?.confirmClose,
+    });
+    app.on('browser-window-created', (_e, win) => terminals.watch(win));
     app.on('window-all-closed', () => {
       // the tray icon keeps the app running on Windows, as the Dock does on macOS
       if (process.platform !== 'darwin' && !menus.tray) app.quit();
@@ -264,11 +281,14 @@ function createLifecycle({
     app.on('before-quit', (e) => {
       // with the Dock icon hidden for Mobile Remote, the gate's question needs somewhere to show
       live.alwaysOn?.surface();
+      if (!terminals.mayQuit()) return e.preventDefault();
       // the gate asks first when quitting would stop turns, background tasks or goals
       if (holdQuit(e, live.exitGate, () => app.quit())) return;
       // the quit is committed: from here it ends within the deadline, whatever a window still holds open
       deadline({ stillQuitting: () => !live.exitGate || live.exitGate.passed });
       quitting.abort();
+      // a program stopped from here on is signalled at once: the app may be gone before anything later
+      appLeaves();
       live.alwaysOn?.close();
       if (installerCleanup(e, require('./ipc/harnessRuns.cjs').runsFor(app), live.acpAdmission?.registry, () => app.quit())) return;
       // the quit is confirmed: no window waits on screen for the cleanup below (the gate's dialog was in one)

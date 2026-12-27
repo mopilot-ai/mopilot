@@ -56,9 +56,9 @@ class AppScopedBatch extends AppScopedActions {
       this.need(c, 'menu commands', 'full');
       await this.preflight(c);
       const irr = this.consequence(c, 'menu', { ...args, path }, {}, null);
-      if (irr) await this.confirm(c, 'menu', irr);
+      if (irr) await this.confirmInTurn(c, 'menu', irr, this.windowIdOf(c, args));
       await this.waitForUser(c);
-      this.lock(c.chatId, c.app, this.windowIdOf(c, args) ?? 0);
+      await this.lockInTurn(c.chatId, c.app, this.windowIdOf(c, args) ?? 0);
       const fgOk = mayForeground(this.ladder, c.app, 'menu');
       // an app remembered to keep this kind of item disabled in the background goes straight to the brief foreground
       if (fgOk && this.ladder.rung(c.app.bundleId, 'menu') === 'foreground') return await this.menuInForeground(c, path, null);
@@ -121,7 +121,7 @@ class AppScopedBatch extends AppScopedActions {
   async bring(c, args) {
     await this.preflight(c);
     await this.waitForUser(c);
-    this.lock(c.chatId, c.app, args.window_id);
+    await this.lockInTurn(c.chatId, c.app, args.window_id);
     const r = await c.helper.call('app.bringToCurrentSpace', this.base(c, { windowId: args.window_id }));
     const a = this.appState(c);
     // the window moved: its old frame no longer holds
@@ -230,7 +230,7 @@ class AppScopedBatch extends AppScopedActions {
           await this.waitForUser(c);
           throw handedBack(c.app.name);
         }
-        if (r.irr) await this.confirm(c, action, r.irr);
+        if (r.irr) await this.confirmInTurn(c, action, r.irr, r.id);
         pending.push({ index: i, action, plan: await this.ready(c, action, step, r) });
       } catch (e) {
         // refused while being prepared: what was prepared before it still runs first

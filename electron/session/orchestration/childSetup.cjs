@@ -4,6 +4,7 @@ const path = require('node:path');
 const { cheaperModel } = require('../userWords.cjs');
 const { familyOf, byFamily } = require('../contract/route.cjs');
 const { appPermission } = require('../linkedPlan.cjs');
+const { standingMode } = require('../../../shared/effectivePermission.mjs');
 const { inheritedPermission } = require('../../harness/acp/inheritedPermission.cjs');
 const { acpPlanOn } = require('../controllerEvents.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
@@ -25,7 +26,9 @@ const SETTINGS = {
 };
 const TERMINAL_PARENT = 'A chat running its agent in a terminal cannot start linked sessions';
 const NATIVE_SELECTION = { codex: true, claude: true, acp: false, terminal: false };
-const reportedPermission = (own, state) => (state.plan ? 'plan' : (appPermission(state.permission) ?? own.permission));
+/** A turn that still runs in Plan starts its children in Plan, though the switch was turned off for the next message. */
+const reportedPermission = (own, state) =>
+  state.plan || (state.activeTurn && state.permission === 'plan') ? 'plan' : (appPermission(standingMode(state)) ?? own.permission);
 const CURRENT_PERMISSION = {
   codex: reportedPermission,
   claude: reportedPermission,
@@ -61,6 +64,12 @@ function boundedSettings(own, requested, sameFamily = true) {
   return { model, effort, permission: mode, ignored };
 }
 
+/** Permission `mode`, or `cap` when it is not known to ask for that or less (a mode this list does not hold). */
+const lower = (mode, cap) => {
+  const rank = PERMISSIONS.indexOf(mode);
+  return rank >= 0 && rank <= PERMISSIONS.indexOf(cap) ? mode : cap;
+};
+
 /** Main's adapter settings work with no chat window; an incompatible harness keeps its own native model default. */
 function createChildOptions({ live, prefs }) {
   return async (parentId, kind, args) => {
@@ -68,11 +77,19 @@ function createChildOptions({ live, prefs }) {
     const parentKind = live.controller.ref(parentId).kind;
     const family = familyOf(parentKind);
     let own = byFamily(SETTINGS, parentKind)(live, p, parentId);
-    const planBasePermission =
+    let planBasePermission =
       own.planBasePermission ?? own.basePermission ?? (own.permission !== 'plan' ? own.permission : null) ?? 'default';
     const state = live.controller.state?.get(parentId);
     if (state) own = { ...own, permission: byFamily(CURRENT_PERMISSION, parentKind)(own, state, live, parentKind) };
     const same = family === familyOf(kind);
+    // a chat started from a bot's own chat is the bot's worker, tagged before any window hears of it
+    const meta = live.molly?.workerMeta?.(parentId, args.botItem);
+    // a worker never runs above what its bot is set to now, whatever its parent chat started with
+    const cap = meta ? live.molly.bot(meta.bot).permission : null;
+    if (cap) {
+      own = { ...own, permission: lower(own.permission ?? 'default', cap) };
+      planBasePermission = lower(planBasePermission, cap);
+    }
     const result = boundedSettings(own, args, same);
     if (!byFamily(NATIVE_SELECTION, kind)) {
       result.ignored.push(
@@ -85,6 +102,7 @@ function createChildOptions({ live, prefs }) {
     }
     return {
       ...result,
+      ...(meta ? { meta } : {}),
       ...(result.permission === 'plan' ? { planBasePermission } : {}),
       ...(same && own.account ? { account: own.account } : {}),
       ...(Array.isArray(own.additionalDirectories) ? { additionalDirectories: [...own.additionalDirectories] } : {}),

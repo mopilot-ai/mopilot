@@ -1,6 +1,7 @@
 // Closes a launched app within a bound, and when it does not exit says what was still running (a close that hangs must not spend the whole test timeout unexplained, #6362).
 import { execFileSync } from 'node:child_process';
 import type { ElectronApplication } from '@playwright/test';
+import { describeApp, watchedApp } from './appWatch';
 
 /** How long a closing app may take: its own quit deadline is 10 s (electron/app/lifecycle.cjs), and a quit that asks to save work takes a few seconds more. */
 export const CLOSE_MS = 45_000;
@@ -36,6 +37,7 @@ export async function closeApp(app: ElectronApplication, label: string, closeMs 
   } catch {
     pid = undefined;
   }
+  const asked = Date.now();
   let timer: NodeJS.Timeout | undefined;
   const exited = await Promise.race([
     app.close().then(
@@ -56,5 +58,7 @@ export async function closeApp(app: ElectronApplication, label: string, closeMs 
       // already gone
     }
   }
-  throw new Error(`${label}: the app did not exit ${closeMs / 1000} s after it was asked to close.\n${listing}`);
+  throw new Error(
+    `${label}: the app did not exit ${closeMs / 1000} s after it was asked to close.\n${listing}\n${describeApp(watchedApp(app), asked)}`,
+  );
 }

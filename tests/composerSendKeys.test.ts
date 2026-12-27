@@ -1,10 +1,11 @@
 // Submit chords ask for the Follow-up setting, the alternate chord for the other, and the hint advertises the same keys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { composerSendHint, composerSendIntent, composerSendShortcuts } from '../src/lib/composerSendKeys.ts';
+import { composerQueuedHint, composerSendHint, composerSendIntent, composerSendShortcuts } from '../src/lib/composerSendKeys.ts';
 import { setup, tick } from './support/controller/fixture.ts';
 import { mainCapsFor } from './support/steer-caps.ts';
 
+const RETURN = '⏎';
 const enter = { key: 'Enter', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false };
 const other = { queue: 'steer', steer: 'queue' } as const;
 
@@ -113,3 +114,8 @@ for (const [family, chat, turnKind, steerKind] of [
     assert.equal(execs.filter((e) => e.item.text === 'now').length, 1, 'each message is delivered exactly once');
   });
 }
+
+test('with a message waiting, the empty box hint names what the submit chord does now', () => {
+  assert.equal(composerQueuedHint('enter', true), `${RETURN} to send the first queued message`);
+  assert.match(composerQueuedHint('cmdEnter', true), /^⌘⏎ to send the first queued message$/);
+});

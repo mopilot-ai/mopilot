@@ -75,3 +75,17 @@ test('the production composition gates the shared service and retires its old pa
   live.mopilot.creds = null;
   assert.equal(options.optedIn(), false);
 });
+
+test('the machine’s sleep and wake go on to the relay connection, with what macOS says of a dark wake', () => {
+  const live: any = { mopilot: { creds: null }, remoteConsent: { enabled: () => false } };
+  const seen: any[] = [];
+  const isOnline = () => true;
+  for (const power of [undefined, { powerMonitor: null, isOnline }])
+    openMobileRemote(
+      { userData: '/tmp', live, safeStorage: {}, fs: {}, power },
+      (o: any) => (seen.push(o.power), { pairing: null, sync: async () => {} }),
+    );
+  assert.equal(seen[0], undefined);
+  assert.equal(seen[1].isOnline, isOnline);
+  assert.equal(typeof seen[1].dark, 'function');
+});

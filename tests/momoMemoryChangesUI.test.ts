@@ -235,6 +235,11 @@ test('Settings shows the day’s one background limit and each pass’s share, r
   await changed();
   await flush();
   assert.match(v.text(v.host), /Couldn't read its use/);
+  // the row offers to read again
+  f.backgroundAnswer = async () => ok({ limits: null });
+  await act(async () => [...v.host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click());
+  await flush();
+  assert.match(v.text(v.host), /Not running\./);
   await v.close();
   assert.equal(f.listeners.size, 0);
 });

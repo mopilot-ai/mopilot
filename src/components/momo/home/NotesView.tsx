@@ -63,7 +63,7 @@ const Line = memo(function Line({ noteId, line }: { noteId: string; line: MomoNo
           </button>
         ) : null}
         {!editing ? (
-          <button type="button" className={styles.btn} onClick={() => setEditing(true)}>
+          <button type="button" className={styles.btn} onClick={() => (setText(line.text), setEditing(true))}>
             Edit
           </button>
         ) : null}
@@ -212,7 +212,7 @@ function Disconnected({ s }: { s: MomoSourceView }) {
   );
 }
 
-function Empty() {
+function Empty({ connected }: { connected: boolean }) {
   const { act, failed } = useMomoAct();
   const [writing, setWriting] = useState(false);
   const [title, setTitle] = useState('');
@@ -222,7 +222,7 @@ function Empty() {
       <h1 className={styles.h1}>Nothing here yet.</h1>
       <Refusal failed={failed} />
       <p className={styles.text}>
-        After you connect Gmail and Calendar, MoMo writes down what it learns. You can read and change every line.
+        {connected ? '' : 'After you connect Gmail and Calendar, '}MoMo writes down what it learns. You can read and change every line.
       </p>
       {writing ? (
         <form
@@ -245,9 +245,11 @@ function Empty() {
         </form>
       ) : (
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} onClick={() => void act({ type: 'setup.open' })}>
-            Connect Gmail and Calendar
-          </button>
+          {connected ? null : (
+            <button type="button" className={styles.primary} onClick={() => void act({ type: 'setup.open' })}>
+              Connect Gmail and Calendar
+            </button>
+          )}
           <button type="button" className={styles.btn} onClick={() => setWriting(true)}>
             Write your own note
           </button>
@@ -273,7 +275,7 @@ export function NotesView({ notes: all, sources }: { notes: MomoNoteView[]; sour
           <Disconnected key={s.id} s={s} />
         ))}
         {all.length === 0 ? (
-          <Empty />
+          <Empty connected={sources.some((s) => s.status === 'ok')} />
         ) : (
           <div className={styles.split}>
             <div>

@@ -88,6 +88,10 @@ export function useChannelsUi(): ChannelsUi {
     const said = (to: string | null) => (to ? C.moved(c.name, groupName(to)) : C.movedOut(c.name));
     undoable(said(group), () => change(() => native.momoChannels.move(c.id, back)), said(back));
   };
+  /** Every archive says so with Undo, from the menu or from the delete dialog: an archived channel is listed nowhere. */
+  const offerRestore = (c: MomoChannel) =>
+    undoable(C.archived(c.name), () => change(() => native.momoChannels.restore(c.id)), C.unarchived(c.name));
+
   const actions: RailActions = {
     openMain: home,
     openEverything: () => navigate({ name: 'momo', tab: 'chat', chatId: EVERYTHING }),
@@ -108,7 +112,7 @@ export function useChannelsUi(): ChannelsUi {
     archive: (c) =>
       void toastChange(() => native.momoChannels.archive(c.id)).then((ok) => {
         if (!ok) return;
-        undoable(C.archived(c.name), () => change(() => native.momoChannels.restore(c.id)), C.unarchived(c.name));
+        offerRestore(c);
         if (channel?.id === c.id) home();
       }),
     remove: (c) => setDialog({ kind: 'delete', channel: c }),
@@ -187,7 +191,11 @@ export function useChannelsUi(): ChannelsUi {
         name={c.name}
         onClose={close}
         remove={async () => leave(await change(() => native.momoChannels.delete(c.id)))}
-        archive={async () => leave(await change(() => native.momoChannels.archive(c.id)))}
+        archive={async () => {
+          const error = await change(() => native.momoChannels.archive(c.id));
+          if (error === null) offerRestore(c);
+          return leave(error);
+        }}
       />
     );
   }

@@ -7,7 +7,16 @@ const require = createRequire(import.meta.url);
 export const R = require('../../electron/remote/relayClient.cjs');
 export const { RelayClient } = R;
 
-export function rig(o: { tokens?: (string | null | Error)[]; random?: () => number; now?: () => number; answerPings?: boolean } = {}) {
+export function rig(
+  o: {
+    tokens?: (string | null | Error)[];
+    random?: () => number;
+    now?: () => number;
+    answerPings?: boolean;
+    fixedCredential?: boolean;
+    resend?: boolean;
+  } = {},
+) {
   const sockets: FakeSocket[] = [];
   const tokens = o.tokens ?? [];
   const asked: boolean[] = [];
@@ -35,6 +44,8 @@ export function rig(o: { tokens?: (string | null | Error)[]; random?: () => numb
     },
     random: o.random ?? (() => 1),
     now: o.now,
+    fixedCredential: o.fixedCredential,
+    resend: o.resend,
   });
   const states: string[] = [];
   client.on('state', (s: string) => states.push(s));

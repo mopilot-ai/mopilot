@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { $, mount } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
+import { installNativeStub } from './support/ports/native.ts';
+// the window saves its new chat's machine pick
+installNativeStub({ state: { write: async () => {} } });
 let told: any = null;
 let acp: any = null;
 let switching: any = null;

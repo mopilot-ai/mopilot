@@ -47,12 +47,11 @@ async function archiveWorktree(
   if (!branch) return keep('it is not on a branch');
   // what could be lost with the checkout; asked again right before removing it, since the fetch below takes a while
   const lost = async () => {
-    // a submodule's own commits are not this branch's, and nothing here checks them
-    if (fs.existsSync(path.join(wt.path, '.gitmodules'))) return 'it has submodules';
     const doing = await git(['rev-parse', ...IN_PROGRESS.flatMap((p) => ['--git-path', p])], wt.path);
     if (!doing.ok || doing.stdout.split('\n').some((p) => p && fs.existsSync(path.resolve(wt.path, p))))
       return 'a merge, rebase or other git operation is under way in it';
-    // what auto-delete keeps a worktree for (#3909): uncommitted changes, and ignored files that are not rebuildable
+    // what auto-delete keeps a worktree for (#3909): uncommitted changes, ignored files that are not rebuildable, and
+    // repositories inside it, whose commits are not this branch's
     return whyKeptHolder({ path: path.dirname(wt.path), worktrees: [{ path: wt.path }] }, git, gitPlatform.MARKER);
   };
   const first = await lost();

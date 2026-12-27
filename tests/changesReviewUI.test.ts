@@ -61,14 +61,14 @@ test('Collapse all and Expand all win over Viewed for every file shown', async (
   await r.unmount();
 });
 
-test('Show whitespace off reads whitespace-only edits as unchanged and names a file with nothing else', async () => {
+test('Hide whitespace changes reads whitespace-only edits as unchanged and names a file with nothing else', async () => {
   git.diff = async () =>
     ['diff --git a/space.ts b/space.ts', '--- a/space.ts', '+++ b/space.ts', '@@ -1,2 +1,2 @@', '-a  =  1', '+a = 1', ' keep'].join('\n');
   const r = await mount({ scope: 'uncommitted' });
   assert.equal(r.host.querySelector('.cp-file-note'), null);
   await act(async () => label(r.host, 'Changes options').click());
-  assert.equal(menuItem(r.host, 'Show whitespace').getAttribute('aria-checked'), 'true');
-  await act(async () => menuItem(r.host, 'Show whitespace').click());
+  assert.equal(menuItem(r.host, 'Hide whitespace changes').getAttribute('aria-checked'), 'false');
+  await act(async () => menuItem(r.host, 'Hide whitespace changes').click());
   assert.equal(store.get().prefs.changesWhitespace, false);
   assert.equal(one(r.host, '.cp-file-note').textContent, ' (whitespace only)');
   assert.ok(one(r.host, '.cp-file-head .diff-stat').textContent!.includes('+0'));

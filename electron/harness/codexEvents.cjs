@@ -8,6 +8,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { userError } = require('../../shared/userError.mjs');
 const { skyProblemOfItem } = require('../../shared/skyComputerUse.mjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
+const { observeItem } = require('../platform/mcpApps.cjs');
 
 /** A compaction in a turn the user started by asking for it carries trigger 'manual'. */
 function markManualCompaction(p, turns) {
@@ -124,6 +125,7 @@ class CodexEvents extends CodexGoals {
     }
     if (msg.method === 'turn/completed') return complete();
     if (out) this.emit({ kind: 'notification', chatId: out.chatId, method: msg.method, params: out.params });
+    if (out && msg.method === 'item/completed') observeItem(out.chatId, out.params.turnId, out.params.item, raw);
     this.observe(msg);
   }
 

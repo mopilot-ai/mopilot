@@ -29,7 +29,7 @@ async function sides(orch, childId) {
   const child = orch.journal.child(childId);
   if (!child?.useWorktree) return null;
   const branch = await currentBranch(orch.o.run, child.cwd);
-  const parentCwd = await orch.o.projectOf(child.parentId);
+  const parentCwd = child.from ?? (await orch.o.projectOf(child.parentId));
   return branch && !branch.startsWith('-') && parentCwd ? { child, branch, childCwd: child.cwd, parentCwd } : null;
 }
 

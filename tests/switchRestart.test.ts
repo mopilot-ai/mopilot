@@ -115,3 +115,24 @@ test('a branch note carries only the turns before the cut, and every turn withou
   assert.match(await s.runner.summaryNote(CHAT, 'opencode'), /say beta/);
   assert.doesNotMatch(await s.runner.summaryNote(CHAT, 'opencode', -2), /say alpha/);
 });
+
+test('earlier turns that do not fit the model’s window are said in the sheet’s words, and nothing is switched', async (t) => {
+  const s = setup(t);
+  twoTurns(s);
+  s.runner.windowOf = async () => 1_000;
+  const r = await s.runner.perform(CHAT, restart(1));
+  assert.equal(r.ready, false);
+  assert.match(r.error, /^This chat is too long for .*\. Switch with a summary instead\.$/);
+  assert.ok(r.error.length <= 72);
+  assert.equal(s.chats.record(CHAT).segments.length, 1);
+  assert.ok(s.events.some((e: any) => e.kind === 'toast' && e.level === 'error' && e.text === r.error));
+});
+
+test('a failure of the record that is not "too long" is the switch’s own failure, not said as a refusal', async (t) => {
+  const s = setup(t);
+  twoTurns(s);
+  s.runner.workspace = async () => {
+    throw new Error('git is gone');
+  };
+  await assert.rejects(s.runner.perform(CHAT, restart(1)), /git is gone/);
+});

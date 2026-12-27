@@ -1,7 +1,7 @@
 // Adding a computer opens on the camera at once; the system Paste button pairs a copied code in one tap, a text that is no code says what to copy, and a phone too old for the computer is sent to the App Store.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
+import { act, createElement, createRoot, flush, click, inputText } from './support/phone/component-kit';
 const pairingPath = '../mobile/src/screens/Pairing';
 const codePath = '../mobile/src/pairingCode';
 const { Pairing } = await import(pairingPath);
@@ -14,10 +14,13 @@ async function mount(pair: (...args: any[]) => Promise<void>, props: object = {}
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(createElement(Pairing, { runtime: { pair }, back: () => {}, ...props })));
+  let left = 0;
+  await act(async () => root.render(createElement(Pairing, { runtime: { pair }, back: () => void left++, ...props })));
   await flush();
   return {
     host,
+    /** How often the sheet was left. */
+    left: () => left,
     unmount: async () => {
       await act(async () => root.unmount());
       host.remove();
@@ -43,6 +46,12 @@ test('the sheet opens on the camera with no instruction screen first, and the st
   assert.match(view.host.textContent!, /Look for my computer/, 'the steps (with the Host tab) are still there');
   await click('Look for my computer');
   assert.match(view.host.textContent!, /Camera preview/, 'and lead back to the camera');
+  await click('How to connect');
+  await click('Back');
+  assert.match(view.host.textContent!, /Camera preview/, 'so does their Back');
+  assert.equal(view.left(), 0, 'the sheet stays');
+  await click('Back');
+  assert.equal(view.left(), 1, 'the camera’s Back leaves it');
   await view.unmount();
 });
 
@@ -65,7 +74,7 @@ test('a copied text that is no pairing code says what to copy, pairs nothing, an
   const view = await mount(async (...args) => void sent.push(args));
   g.__clipboardText = 'hello';
   await click('Paste');
-  assert.match(view.host.textContent!, /That isn't a MoPilot pairing code\. Copy the code on your computer, then tap Paste\./);
+  assert.match(view.host.textContent!, /That is not a MoPilot code\./);
   g.__clipboardImage = true;
   await click('Paste');
   assert.deepEqual(sent, [], 'nothing paired');
@@ -134,6 +143,38 @@ test('a person who opened the paste field while the camera was being asked for i
   await view.unmount();
 });
 
+test('with the camera off for good, the page leads to Settings or to the field, where a typed code is shown as pasted and can be cleared', async () => {
+  reset();
+  g.__phoneCamera = async () => ({ granted: false, canAskAgain: false, status: 'denied' });
+  const view = await mount(async () => {});
+  assert.match(view.host.textContent!, /camera/i);
+  await click('Open Settings');
+  assert.equal(g.__phoneOpenedSettings, true);
+  await click('Paste code');
+  await inputText('Paste pairing code', 'not yet');
+  assert.ok(document.querySelector('input[placeholder="Paste pairing code"]'), 'what is no code stays in the field');
+  await inputText('Paste pairing code', CODE);
+  assert.equal(document.querySelector('input[placeholder="Paste pairing code"]'), null, 'a whole code is one line that says so');
+  await click('Remove the pasted code');
+  assert.equal((document.querySelector('input[placeholder="Paste pairing code"]') as HTMLInputElement).value, '');
+  await view.unmount();
+});
+
+test('refused once where the phone may ask again (Android), Turn on the camera asks again and the camera runs', async () => {
+  reset();
+  let asked = 0;
+  g.__phoneCamera = async () => (asked++, { granted: false, canAskAgain: true, status: 'denied' });
+  const view = await mount(async () => {});
+  assert.doesNotMatch(view.host.textContent!, /Camera preview|Open Settings/);
+  await click('Turn on the camera');
+  assert.equal(asked, 2, 'the question is asked again');
+  g.__phoneCamera = async () => ({ granted: true, canAskAgain: true, status: 'granted' });
+  await click('Turn on the camera');
+  assert.match(view.host.textContent!, /Camera preview/);
+  assert.doesNotMatch(view.host.textContent!, /Turn on the camera/);
+  await view.unmount();
+});
+
 test("only a text with the pairing code's fields is tried", () => {
   assert.equal(isPairingCode(CODE), true);
   assert.equal(isPairingCode(`\n ${CODE} `), true);
@@ -153,4 +194,29 @@ test("only a text with the pairing code's fields is tried", () => {
     false,
     'a text too long to be a code',
   );
+});
+
+test("with the keyboard up the page ends at the keyboard's top, so Connect is above it, and the home indicator's room is not counted twice", async () => {
+  reset();
+  g.__phonePlatform = 'ios';
+  g.__safeAreaInsets = { top: 59, bottom: 34, left: 0, right: 0 };
+  g.__keyboardListeners = {};
+  try {
+    const view = await mount(async () => {});
+    await click('Paste code instead');
+    const page = () => JSON.parse(view.host.querySelector('[data-style]')!.getAttribute('data-style')!);
+    assert.equal(page().paddingBottom, 0);
+    const screen = g.__screenHeight ?? 926;
+    await act(async () =>
+      g.__keyboardListeners.keyboardWillChangeFrame({ duration: 250, endCoordinates: { screenY: screen - 336, height: 336 } }),
+    );
+    await inputText('Paste pairing code', 'x');
+    assert.equal(page().paddingBottom, 302);
+    const scroller = view.host.querySelector('[data-scrollview]')!;
+    assert.equal(scroller.hasAttribute('automaticallyadjustkeyboardinsets'), false, 'the system does not make room a second time');
+    await view.unmount();
+  } finally {
+    delete g.__phonePlatform;
+    delete g.__safeAreaInsets;
+  }
 });

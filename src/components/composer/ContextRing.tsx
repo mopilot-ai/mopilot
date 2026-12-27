@@ -1,5 +1,5 @@
 // The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the harness (for Codex and Claude Code, the login; on a machine, the login there) its next message uses.
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import { autoModeFor } from '../../../shared/autoRoute.mjs';
 import { identityKey } from '../../../shared/identityKey.mjs';
 import type { HarnessKind } from '../../harness/adapter';
@@ -17,6 +17,8 @@ import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { useFocusWhileOpen } from '../ui/MenuList';
 import { LazyContextPanel } from '../context/LazyContextPanel';
 import { ContextSummary } from '../context/ContextSummary';
+import { peekSpend, SpendToday, warmSpend } from './SpendToday';
+import type { SpendSource } from '../../lib/costView';
 import { ComposerPlanLimits, planWindowName, windowUsed, limitLevel } from './ComposerPlanLimits';
 import { planOutHint, planTipRows, ringAlert } from './usageRingText';
 
@@ -51,6 +53,8 @@ export function ContextRing({
   // a chat on a machine spends the plan of the login there, as its Host reports it
   const remote = useMachinePlan(threadId, momo || locating ? null : (machineId ?? null));
   const { plan, owner: planOwner } = machineId ? remote : local;
+  // (a chat on a machine has none of its own: the local plan is not read for it)
+  const spend = local.spend;
   // a draft with no reading (a harness that reports none before its first turn) draws no ring: its panel would only say so
   if (!context && !plan?.windows.length && !plan?.login && (!threadId || momo)) return null;
   return (
@@ -60,6 +64,7 @@ export function ContextRing({
       context={context}
       autoThreshold={autoThreshold}
       plan={plan}
+      spend={spend}
     />
   );
 }
@@ -69,11 +74,13 @@ function UsageRing({
   context,
   autoThreshold,
   plan,
+  spend,
 }: {
   threadId: string | null;
   context: ContextReading | null;
   autoThreshold: number | null;
   plan: ComposerPlanUsage | null;
+  spend?: SpendSource | null;
 }) {
   const { ref, anchor, open, close, toggle } = useAnchor<HTMLButtonElement>();
   const panel = useRef<HTMLDivElement>(null);
@@ -118,7 +125,11 @@ function UsageRing({
       aria-haspopup="dialog"
       aria-controls={open ? panelId : undefined}
       aria-expanded={open}
+      // spend today is read before the panel opens, so the panel does not grow once it is shown
+      onPointerEnter={() => spend && void warmSpend(spend)}
+      onFocus={() => spend && void warmSpend(spend)}
       onClick={() => {
+        if (spend) void warmSpend(spend);
         // a machine's login is read by its Host, which reports it again on its own
         if (!open && plan && !plan.machine) refreshComposerUsage(plan.harness, 'surface');
         toggle();
@@ -195,7 +206,7 @@ function UsageRing({
       <Popover anchor={anchor} open={open} onClose={close} placement="top-end" className="ctx-popover">
         {open && (
           <div id={panelId} ref={panel} tabIndex={-1} role="dialog" aria-label="Usage">
-            <UsagePanel threadId={threadId} context={context} plan={plan} onDone={close} />
+            <UsagePanel threadId={threadId} context={context} plan={plan} spend={spend} onDone={close} />
           </div>
         )}
       </Popover>
@@ -207,15 +218,25 @@ function UsagePanel({
   threadId,
   context,
   plan,
+  spend,
   onDone,
 }: {
   threadId: string | null;
   /** with no chat yet: what its warmed session holds before any message (useNewChatContext), or null */
   context: ContextReading | null;
   plan: ComposerPlanUsage | null;
+  /** a harness that bills per use: its spend today shows with, or in place of, the limits */
+  spend?: SpendSource | null;
   onDone: () => void;
 }) {
-  const limits = plan && <ComposerPlanLimits usage={plan} threadId={threadId} onDone={onDone} />;
+  // fixed when the panel opens: a reading that comes later waits for the next opening
+  const [spent] = useState(() => (spend ? (peekSpend(spend)?.spend ?? null) : null));
+  const limits = (plan || spent) && (
+    <>
+      {plan && <ComposerPlanLimits usage={plan} threadId={threadId} onDone={onDone} />}
+      {spent && <SpendToday read={spent} />}
+    </>
+  );
   if (threadId) return <LazyContextPanel threadId={threadId} onDone={onDone} compact planLimits={limits} />;
   if (!context && limits) return limits;
   return (

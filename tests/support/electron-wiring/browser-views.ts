@@ -155,7 +155,7 @@ export function registerBrowserViewsCases() {
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     const closing = (p: string) => {
       Object.defineProperty(process, 'platform', { value: p });
-      const win = new EventEmitter();
+      const win = Object.assign(new EventEmitter(), { webContents: { id: 77 } });
       h.app.emit('browser-window-created', {}, win);
       win.emit('closed');
       Object.defineProperty(process, 'platform', platform);
@@ -167,7 +167,55 @@ export function registerBrowserViewsCases() {
     closing('linux');
     assert.equal(calls(views.dropPark).length, 1);
     // the pane's view IPC sees main's views
-    const [, live] = calls(h.mod('capabilities/browser/views.cjs').registerViewIpc)[0];
+    const [, live] = calls(h.mod('capabilities/browser/viewIpc.cjs').registerViewIpc)[0];
     assert.equal(live(), views);
+  });
+}
+
+export function registerBrowserProfileWiringCases() {
+  test('named profiles in main: a chat’s tabs open in its pick, a duplicate in its source’s, a deleted one nowhere', async () => {
+    const h = await peerMain();
+    await flush();
+    const flags = h.mod('platform/flags.cjs').isEnabled;
+    flags.mock.mockImplementation(() => true);
+    const views = h.one('PaneViews');
+    const tabs = h.one('BrowserTabs');
+    const made = await h.invoke('browser:createProfile', 'Work');
+    assert.equal(made.ok, true);
+    const partition = `persist:browser-p-${made.id}`;
+    assert.deepEqual(await h.invoke('browser:pickProfile', 'c1', made.id), { ok: true });
+    views.create = mock.fn(() => ({ wc: { id: 5 }, keep: false }));
+    tabs.opts.spawn('c1', null);
+    assert.equal(calls(views.create).at(-1)[0].partition, partition);
+    tabs.opts.spawn('c1', null, { contents: { session: 'source' } });
+    assert.equal(calls(views.create).at(-1)[0].session, 'source');
+    assert.equal(views.opts.partition(undefined, 'c1'), partition);
+    const ses = h.partitions.get(partition);
+    assert.ok(ses, 'the profile’s session is set up');
+    assert.equal(views.opts.partitionOf(ses), partition);
+    assert.equal(views.opts.partition('persist:browser-p-0badc0de', 'c1'), null);
+    // a profile's site permissions ask the same way; its logins are what a page in it is offered
+    tabs.driver = mock.fn(() => null);
+    assert.equal(h.inst.WebPermissions.at(-1).opts.driver({}), null);
+    h.electron.webContents.fromId = () => ({ isDestroyed: () => false, session: ses });
+    assert.deepEqual(await h.invoke('browser:logins', 'https://a.test/', 9), []);
+    await h.invoke('browser:forgetWebPermission', 'https://a.test', made.id);
+    await h.invoke('browser:import:sources');
+    await h.invoke('browser:webPermissions');
+    h.inst.WebPermissions.at(-1).opts.external('wc', 'app://x');
+    // with views off the pane's <webview> may not attach a deleted profile's partition
+    flags.mock.mockImplementation((id: string) => id !== 'shared.browser.viewTabs');
+    const contents = Object.assign(new EventEmitter(), { getType: () => 'window', setWindowOpenHandler: () => {} });
+    h.electron.app.emit('web-contents-created', {}, contents);
+    let prevented = 0;
+    const attach = (asked: string) => {
+      const params = { partition: asked };
+      contents.emit('will-attach-webview', { preventDefault: () => prevented++ }, {}, params);
+      return params.partition;
+    };
+    assert.equal(attach(partition), partition);
+    assert.equal(prevented, 0);
+    attach('persist:browser-p-0badc0de');
+    assert.equal(prevented, 1);
   });
 }

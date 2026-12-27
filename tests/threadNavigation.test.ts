@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 const window = new Window();
 (globalThis as any).CSS = window.CSS;
+const { withSelections } = await import('../shared/selections.mjs');
 const { navigationId, navigationItems, navigationAnchor, navigationTurn, keepNavigation } = await import(
   '../src/session/threadNavigation.ts'
 );
@@ -371,4 +372,10 @@ test('a navigation entry names the turn it belongs to', () => {
   assert.equal(navigationTurn([a, b], third.id), 'b');
   assert.equal(navigationTurn([a, b], 'missing'), null);
   assert.equal(navigationTurn([], first.id), null);
+});
+
+test('a message that is only quoted lines still has its place in the turn navigation', () => {
+  const text = withSelections('', [{ quote: { path: '/repo/src/store.ts', startLine: 2, endLine: 3 }, text: 'x' }] as any);
+  const [item] = navigationItems([turn([user('u', text), reply()])]);
+  assert.equal(item.prompt, 'store.ts 2-3');
 });

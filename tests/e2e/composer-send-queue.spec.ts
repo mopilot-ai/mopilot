@@ -16,7 +16,7 @@ for (const family of [
     ['cmdEnter', 'steer'],
   ] as const) {
     test.describe(`${family.label} conversation shortcuts with ${sendWith} and ${followUp}`, () => {
-      test.skip(process.platform !== 'darwin', 'ACP admission and native chat controls require macOS');
+      test.skip(process.platform !== 'darwin', 'the shortcuts it reads and presses are the Mac’s (⌘), #6574');
       test.use({
         harnesses: family.harnesses,
         acp: family.acp,

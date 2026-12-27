@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { declarationPattern, FAMILIES } from '../src/lib/codeNav.ts';
 import childProcess from 'node:child_process';
 // the bridge's types for window.native.search.text (src/lib/native/search.ts)
 import '../src/lib/native/search.ts';
@@ -128,11 +131,21 @@ test('ripgrep that cannot start rejects, so the pane shows the reason with Retry
 });
 
 test('a search out of time keeps what it found, cut short, and fails when it found nothing', async (t) => {
-  rg(t, [`${record('a.ts', 1, 'x')}\n`], { hang: true });
-  assert.deepEqual(await searchText('/repo', 'x', { timeoutMs: 5 }).then((r: any) => [r.matches.length, r.truncated]), [1, true]);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turn = () => new Promise((next) => setImmediate(next));
+  const outOfTime = async (chunks: string[]) => {
+    const spawned = rg(t, chunks, { hang: true });
+    const answer = searchText('/repo', 'x', { timeoutMs: 5 });
+    // the clock stands until what was found has arrived, however busy the machine is
+    while (!spawned.length) await turn();
+    await turn();
+    t.mock.timers.tick(5);
+    return answer;
+  };
+  const found = await outOfTime([`${record('a.ts', 1, 'x')}\n`]);
+  assert.deepEqual([found.matches.length, found.truncated], [1, true]);
   t.mock.restoreAll();
-  rg(t, [], { hang: true });
-  await assert.rejects(searchText('/repo', 'x', { timeoutMs: 5 }), /timed out/);
+  await assert.rejects(outOfTime([]), /timed out/);
 });
 
 test('a blank query, a relative or missing folder finds nothing without running ripgrep', async (t) => {
@@ -202,4 +215,48 @@ test('a search asked to stop before it starts stops at once; the line width and 
   await assert.rejects(searchText('/repo', 'x', { signal: controller.signal }), /replaced/);
   const args = spawned[0].args.join(' ');
   assert.ok(args.includes('--glob !node_modules') && args.includes('--max-columns 1000 --max-columns-preview'));
+});
+
+test('code navigation’s search over a real folder: a gitignored file stays out with extensions set, words and patterns', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-nav-search-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // ripgrep reads .gitignore inside a repository
+  fs.mkdirSync(path.join(dir, '.git'));
+  const files = {
+    '.gitignore': 'out.ts\n',
+    'a.ts': 'function greet() {}\nGreet();\n',
+    'b.py': 'def greet(): pass\n',
+    'out.ts': 'function greet() {}\n',
+    'c.min.js': 'function greet() {}\n',
+    'd.txt': 'greet\n',
+    'e.ts': 'regreet();\n',
+  };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  const found = async (query: string, opts: object) =>
+    (await searchText(dir, query, opts)).matches.map((m: any) => `${m.path}:${m.line}`).sort();
+  assert.deepEqual(await found('greet', { word: true, extensions: ['ts', 'js', '../x'] }), ['a.ts:1']);
+  assert.deepEqual(await found('^def\\s+greet\\b', { regex: true, extensions: ['py'] }), ['b.py:1']);
+  assert.deepEqual(await found('gre+t\\(', { regex: true, extensions: [] }), ['a.ts:1', 'b.py:1', 'c.min.js:1', 'e.ts:1']);
+  // every family's declaration pattern is one ripgrep reads
+  for (const family of Object.keys(FAMILIES) as (keyof typeof FAMILIES)[])
+    await searchText(dir, declarationPattern(family, 'greet'), { regex: true, extensions: FAMILIES[family] });
+});
+
+test('the same window’s searches of two lanes run side by side, and each lane stops its own', async (t) => {
+  const spawned = rg(t, [], { hang: true });
+  const handlers = new Map<string, (...a: any[]) => any>();
+  search.register({ handle: (name: string, fn: any) => handlers.set(name, fn) });
+  const call = handlers.get('platform:search:text')!;
+  const tree = call({ sender: { id: 7 } }, '/repo', 'a');
+  const nav = call({ sender: { id: 7 } }, '/repo', 'a', { lane: 'code-nav', word: true, regex: true, extensions: ['ts'] });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(
+    spawned.map((s) => s.killed),
+    [0, 0],
+  );
+  await call({ sender: { id: 7 } }, '/repo', '', { lane: 'code-nav' });
+  await assert.rejects(nav, /replaced/);
+  assert.equal(spawned[0].killed, 0);
+  await call({ sender: { id: 7 } }, '/repo', '');
+  await assert.rejects(tree, /replaced/);
 });

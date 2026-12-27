@@ -32,11 +32,11 @@ test('before main answers on Host, an ssh or code link waits; it applies once th
   };
   const went = () => calls.filter((c) => c[0] === 'navigate').map((c) => c[1]);
   calls.length = 0;
-  await offer({ kind: 'tab', tab: 'ssh' });
+  await offer({ kind: 'tab', tab: 'other' });
   await offer({ kind: 'invalid' });
   assert.deepEqual(
     went().map((r) => r.tab),
-    ['ssh', 'this-mac'],
+    ['other', 'this-mac'],
   );
   assert.ok(calls.some((c) => c[0] === 'toast' && c[1] === BAD_LINK));
   calls.length = 0;

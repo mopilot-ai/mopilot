@@ -38,6 +38,11 @@ test('inline constructs hold back to where they opened until they close', () => 
   assert.equal(cutAt('see !‸'), 'see ', 'it may become an image');
   assert.equal(cutAt('a :cod‸'), 'a ', 'it may become a directive');
   assert.equal(cutAt('Steps:‸\n'), 'Steps:', 'a complete line keeps its colon');
+  // one tilde alone is an approximation or a home folder, not struck text
+  assert.equal(cutAt('It takes ~5 min‸utes to run'), 'It takes ~5 ');
+  assert.equal(cutAt('write to ~/bench/x and‸ go on'), 'write to ~/bench/x and');
+  // the text right under a closed math block is a paragraph of its own
+  assert.equal(cutAt('$$\nx^2\n$$\nwhere x is‸ the'), '$$\nx^2\n$$\nwhere x is');
 });
 
 test('a cut inside a word moves back to its start, not further than WORD_SNAP; CJK text cuts anywhere', () => {

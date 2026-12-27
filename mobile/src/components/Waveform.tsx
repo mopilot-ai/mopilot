@@ -14,11 +14,28 @@ export function Waveform({ meter }: { meter: Meter }) {
   const bars = [...empty, ...meter.levels];
   return (
     <View accessible accessibilityLabel={`Recording, ${clock(meter.ms)}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <View importantForAccessibility="no-hide-descendants" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+      <View
+        importantForAccessibility="no-hide-descendants"
+        style={{
+          flex: 1,
+          height: TALLEST,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: 2,
+          overflow: 'hidden',
+        }}
+      >
         {bars.map(({ at, level }) => (
           <View
             key={at}
-            style={{ width: 3, height: SHORTEST + level * (TALLEST - SHORTEST), borderRadius: 2, backgroundColor: theme.accent }}
+            style={{
+              width: 3,
+              height: SHORTEST + level * (TALLEST - SHORTEST),
+              borderRadius: 2,
+              flexShrink: 0,
+              backgroundColor: level > 0 ? theme.ink : theme.ink3,
+            }}
           />
         ))}
       </View>

@@ -8,6 +8,7 @@ import type { PhoneView } from '../../momoPhone/types';
 import { deliveryProblems, headerPill, homeBanner, sourceProblems } from '../../momoPhone/viewModels';
 import { Boundary } from './Boundary';
 import { Actions, Body, Card, StateDot, Title, type Act } from './parts';
+import { radii } from '../../ui/ds/tokens';
 
 export type Tab = 'chat' | 'tasks' | 'notes';
 export const TABS: { key: Tab; label: string }[] = [
@@ -30,7 +31,9 @@ function HeaderFallback({ open }: { open: () => void }) {
   const theme = useTheme();
   return (
     <Tap accessibilityRole="button" accessibilityLabel={say('momo', { name: '' })} onPress={open}>
-      <View style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, backgroundColor: theme.sunken }}>
+      <View
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radii.pill, backgroundColor: theme.sunken }}
+      >
         <Text style={{ ...typo.calloutMedium, color: theme.ink }}>{say('momo', { name: '' })}</Text>
       </View>
     </Tap>
@@ -51,8 +54,8 @@ function HeaderPillBody({ view, open }: { view: PhoneView; open: () => void }) {
           gap: 8,
           minHeight: 44,
           paddingHorizontal: 14,
-          borderRadius: 22,
-          backgroundColor: pill.dot === 'amber' ? theme.warnSoft : theme.sunken,
+          borderRadius: radii.pill,
+          backgroundColor: theme.sunken,
         }}
       >
         <StateDot dot={pill.dot} />
@@ -148,7 +151,7 @@ export function TabPill({ tab, set, bottom = 28 }: { tab: Tab; set: (tab: Tab) =
           alignSelf: 'center',
           flexDirection: 'row',
           padding: 4,
-          borderRadius: 26,
+          borderRadius: radii.group,
           backgroundColor: theme.surface,
         }}
       >
@@ -163,7 +166,7 @@ export function TabPill({ tab, set, bottom = 28 }: { tab: Tab; set: (tab: Tab) =
             style={{
               minHeight: 44,
               minWidth: 84,
-              borderRadius: 22,
+              borderRadius: radii.pill,
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: tab === t.key ? theme.segment : 'transparent',

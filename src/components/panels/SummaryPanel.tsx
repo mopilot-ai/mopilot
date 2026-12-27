@@ -7,6 +7,7 @@ import { openSessionPane } from '../../store/outputs/pane';
 import { currentNativeId } from '../../harness/ownership';
 import { openPath, showInFinder } from '../../session/open';
 import { openAppLabel } from '../../lib/openApps';
+import { fileManager } from '../../lib/platform';
 import { pluralize } from '../../lib/format';
 import { abbreviateHome, basename, codexWorktreeRepo, dirname, foldClaudeWorktree } from '../../lib/paths';
 import { repoOfRemote } from '../../lib/machinePullRequest';
@@ -174,6 +175,7 @@ function ChatSummary({ threadId }: { threadId: string }) {
                 checkoutVersion={local.checkoutVersion}
                 hasRemote={!!local.git?.remote}
                 branchPr={local.pr}
+                problem={local.prProblem}
                 entering={tracking}
                 setEntering={setTracking}
                 retryLookup={() => void local.refresh()}
@@ -189,7 +191,7 @@ function ChatSummary({ threadId }: { threadId: string }) {
       </RailSection>
     ),
     // dev servers run on this Mac; a chat on another machine has its own there
-    servers: !machine && !pending && <SummaryServers threadId={threadId} />,
+    servers: !pending && <SummaryServers threadId={threadId} machine={machine} />,
     backgroundTasks: <SummaryBackgroundTasks threadId={threadId} />,
     activity: <SummaryActivity threadId={threadId} />,
     sources: <SummarySources threadId={threadId} />,
@@ -203,7 +205,7 @@ function ChatSummary({ threadId }: { threadId: string }) {
       <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom-end" width={220}>
         {cwd && (
           <MenuItem icon={<FolderSearch size={15} />} onSelect={() => showInFinder(cwd)}>
-            Open in Finder
+            Open in {fileManager()}
           </MenuItem>
         )}
         {cwd && openDestination !== 'finder' && (

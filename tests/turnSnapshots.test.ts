@@ -473,3 +473,24 @@ test('a turn that ends while its live read is still waiting reads nothing more',
   assert.equal(peeks, 0);
   assert.deepEqual(published, [{ chatId: 'cl1', turnId: 'ct-p15', diff: 'base->edited' }]);
 });
+
+test("a silent turn (main's own compaction of an idle chat) opens no snapshot, and the next ordinary turn starts its own from its begin", async () => {
+  const began: string[][] = [];
+  const changes = { begin: async (key: string, cwd: string) => void began.push([key, cwd]), itemStarted: () => {}, busyAt: () => false };
+  let turn: any = { id: 't', silent: true };
+  let known = true;
+  const state = { has: () => known, get: () => ({ activeTurn: turn }) };
+  const snapshots = new TurnSnapshots({ changes, publish: () => {}, state });
+  snapshots.begin('cl1', 'claude:cl1', '/work');
+  assert.deepEqual(began, []);
+  assert.equal(snapshots.turns.has('cl1'), false);
+  // the next turn is the person's: its snapshot starts at its own begin, in the folder the session last worked in
+  turn = { id: 't2' };
+  snapshots.begin('cl1', 'claude:cl1', undefined);
+  assert.deepEqual(began, [['claude:cl1', '/work']]);
+  assert.equal(snapshots.turns.has('cl1'), true);
+  // a chat main has no state for is snapshotted as before
+  known = false;
+  snapshots.begin('cl3', 'claude:cl3', '/other');
+  assert.deepEqual(began.at(-1), ['claude:cl3', '/other']);
+});

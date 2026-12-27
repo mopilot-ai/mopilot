@@ -1,12 +1,13 @@
 // The Changes pane's source for a folder on a machine: its Host reads the patch (git.diff) and does the commit and discard, and the pane's controls that need a copy of the folder on this Mac say why they are off, here and nowhere else.
 import { useMemo } from 'react';
-import type { Capability, ChangesCapabilities, ChangesSource } from './changesSource';
+import { COMMIT_MISSING, NO_SHARED_HISTORY, type Capability, type ChangesCapabilities, type ChangesSource } from './changesSource';
 import { parseUnifiedDiff } from './diff';
 import { folderNotice } from './hostFolders';
 import { discardFailure, hostCommit, hostDiscard } from './hostWrite';
 import { ignoring } from './ignored';
 import { folderOnMachine, machineFolderKey } from './machineFolder';
 import { native } from './native';
+import type { HostHistory } from './native/host';
 import { relPath } from './paths';
 
 /** What the pane says under a patch the Host cut at its bound. */
@@ -28,40 +29,70 @@ export function machineCapabilities(machineName: string, stale = false): Changes
   const here = folderOnMachine(machineName);
   return {
     lastTurn: stale ? off("Update the Host on that machine to see a turn's changes") : { on: true },
+    history: stale ? off('Update the Host on that machine to see its commits and branches') : { on: true },
     openInEditor: off(here),
     reveal: off(here),
     attach: off(here),
     comments: off(`Comments are not built for a folder on ${machineName} yet`),
+    finish: off(`Push and pull requests on ${machineName} are not built yet; Commit works`),
     // docs/host.md: a machine's folder is read when the pane asks, never on a timer
     poll: off(`Changes on ${machineName} are read when you ask, not on a timer`),
   };
 }
 
+/** What a commit's or a comparison's scope asks the Host for. */
+const targetOf = (scope: string): { op: 'commit'; sha: string } | { op: 'compare'; ref: string } => {
+  const at = scope.indexOf(':');
+  const rest = scope.slice(at + 1);
+  return scope.startsWith('commit:') ? { op: 'commit', sha: rest } : { op: 'compare', ref: rest };
+};
+
 /** The pane's source for `folder` on the machine `machine`. */
 export function machineChangesSource(machine: { id: string; name: string; stale?: boolean }, folder: string): ChangesSource {
   const key = machineFolderKey(machine.id, folder);
+  /** One history answer for the pickers; what went wrong is the thrown sentence the picker shows. */
+  const listed = async (q: { op: 'commits'; skip: number; query: string } | { op: 'refs' }): Promise<HostHistory> => {
+    const reply = await native.host.gitHistory(machine.id, { path: folder, ...q });
+    if (reply.error) throw new Error(folderNotice(reply.error));
+    return reply.value;
+  };
   return {
     key,
+    history: {
+      commits: async (q) => {
+        const { commits = [], more = false } = await listed({ op: 'commits', ...q });
+        return { commits, more };
+      },
+      refs: async () => (await listed({ op: 'refs' })).refs ?? [],
+    },
     where: ` on ${machine.name}`,
     keyOf: (root) => machineFolderKey(machine.id, root),
     pathOf: relPath,
     read: async (scope, _fresh, live) => {
       let reply;
       try {
-        reply = await native.host.gitDiff(machine.id, { path: folder, scope });
+        reply =
+          scope === 'uncommitted' || scope === 'branch'
+            ? await native.host.gitDiff(machine.id, { path: folder, scope })
+            : await native.host.gitHistory(machine.id, { path: folder, ...targetOf(scope) });
       } catch (error) {
         ignoring("read a machine's files")(error);
         return live() ? { kind: 'notice', text: 'Could not read that on the machine.' } : null;
       }
       if (!live()) return null;
       if (reply.error) return { kind: 'notice', text: folderNotice(reply.error), hostId: machine.id };
-      const diff = reply.value;
+      const diff: HostHistory & { conflicted?: string[] } = reply.value;
       if (!diff.isRepo) return { kind: 'notRepo' };
-      if (diff.unreadable) return { kind: 'notice', text: 'The machine could not read the changes.' };
+      if (diff.gone) return { kind: 'gone' };
+      if (diff.missing) return { kind: 'notice', text: COMMIT_MISSING };
+      if (diff.unreadable)
+        return { kind: 'notice', text: scope.startsWith('compare:') ? NO_SHARED_HISTORY : 'The machine could not read the changes.' };
       return {
         kind: 'files',
         root: folder,
-        files: parseUnifiedDiff(diff.patch),
+        // an answer with none of the refusals above has its patch
+        files: parseUnifiedDiff(diff.patch!),
+        ...(diff.info && { commit: diff.info }),
         ...(diff.truncated && { cut: CUT }),
         // an older Host does not say which files are in conflict: none are marked, as before
         conflicted: diff.conflicted ?? [],

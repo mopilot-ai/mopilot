@@ -52,6 +52,9 @@ test('a new sign-in of a login that lapsed takes its place, and the login in use
       id === 'default' ? { loggedIn: true } : id === 'old' || !added ? { loggedIn: false } : { loggedIn: true, email: 'me@example.com' },
     { old: ['u-me', 'Me@Example.com'] },
   );
+  const moved: string[] = [];
+  m.meta = { move: (_h: string, from: string, to: string) => moved.push(`notes ${from} ${to}`), paused: () => false, get: () => null };
+  m.history = { move: (_h: string, from: string, to: string) => moved.push(`history ${from} ${to}`) };
   const r = m.startLogin('claude');
   names(m, r.id, 'u-me');
   added = true;
@@ -63,6 +66,8 @@ test('a new sign-in of a login that lapsed takes its place, and the login in use
     [[r.id, true]],
   );
   assert.equal(m.state.active, r.id);
+  // what the user said about it, and its usage history, are the new login's
+  assert.deepEqual(moved, [`notes old ${r.id}`, `history old ${r.id}`]);
   // the lapsed login's folder is signed out and removed, never the new one's
   assert.ok(runs.some((x) => x.join(' ') === 'claude auth logout old'));
   assert.ok(!runs.some((x) => x.join(' ') === `claude auth logout ${r.id}`));

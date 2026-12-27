@@ -37,6 +37,11 @@ export class BrowserDuplication {
     this.deps = deps;
   }
 
+  /** The pane tab showing the page with this webContents id, in this window. */
+  paneOf(id: number): string | null {
+    return [...this.pages].find(([, page]) => page.id === id)?.[0] ?? null;
+  }
+
   /** The page, not just its numeric Electron id, owns the registration until its panel effect retires. */
   bind(paneId: string, id: number, partition: string, chat: string | null) {
     let page = this.pages.get(paneId);

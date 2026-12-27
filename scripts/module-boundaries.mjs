@@ -282,14 +282,22 @@ export function baseTree(git, base = 'origin/main', repoRoot = root) {
 }
 
 /**
- * Whether this checkout has only the newest commit, so there is no merge base to compare: a shallow clone (the public
- * runner's on main) or a repository whose HEAD has no parent (the projected open-source tree, which
- * `scripts/oss-projected.mjs prepare` commits as the only commit of a new repository).
+ * Whether this checkout has only the newest commit, so there is no merge base to compare: HEAD has no parent (a clone of
+ * one commit, or the projected open-source tree, which `scripts/oss-projected.mjs prepare` commits as the only commit of a
+ * new repository), or it is a shallow clone that does not reach back to the base (the public runner's on main). A shallow
+ * clone that does is compared like any other: one deep fetch makes a developer's whole clone shallow.
  * @param {(args: string[]) => string} git
  */
-export const onlyNewestCommit = (git) =>
-  git(['rev-parse', '--is-shallow-repository']).trim() === 'true' ||
-  !git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().includes(' ');
+export const onlyNewestCommit = (git, base = 'origin/main') => {
+  if (!git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().includes(' ')) return true;
+  if (git(['rev-parse', '--is-shallow-repository']).trim() !== 'true') return false;
+  try {
+    git(['merge-base', base, 'HEAD']);
+    return false;
+  } catch {
+    return true;
+  }
+};
 
 export function main(
   /** @type {string[]} */ args,

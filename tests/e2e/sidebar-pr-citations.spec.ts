@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { fakeGhBin, PR_URL } from './fixtures/fakeGh';
 import { withPath } from './fixtures/nodeCommand';
+import { captureExternal } from './fixtures/externalUrls';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sidebar-pr-citations-'));
 const { dir: BIN, log } = fakeGhBin(path.join(root, 'bin'));
@@ -64,4 +65,13 @@ test('only PR work gets a sidebar badge; cited history stays unrelated after rel
   const calls = fs.readFileSync(log, 'utf8');
   expect(calls).toContain(PR_URL);
   expect(calls).not.toContain(CITED_URL);
+});
+
+test('a row of the badge popup opens that pull request', async ({ page, harness }) => {
+  const badge = page.getByRole('complementary').locator(`[data-sidebar-chat="${CODEX_OWNED}"] .thread-pr-badge`).first();
+  await expect(badge).toBeVisible({ timeout: 30_000 });
+  const opened = await captureExternal(harness);
+  await badge.hover();
+  await page.getByRole('list', { name: 'Pull requests' }).getByRole('button').first().click();
+  await expect.poll(opened).toContain(PR_URL);
 });

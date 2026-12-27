@@ -233,6 +233,7 @@ test('effective Codex pins/providers and Claude own/active accounts retire pendi
         // every account here is a subscription in usage: one lane
         inChatLane: () => true,
         limited: () => false,
+        isPaused: () => false,
       };
       f.live.identity = new Registry();
       f.live.identity.register(new CodexDriver(accounts));

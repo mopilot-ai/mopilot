@@ -4,6 +4,7 @@
 // has one id everywhere; its Codex-shaped notifications go to the windows on claude:items.
 const { ClaudeTranslator } = require('./claudeTranslator.cjs');
 const { userInput } = require('../../../shared/userInput.mjs');
+const { observeItem, noteStructured } = require('../../platform/mcpApps.cjs');
 
 /** What a turn that ends with its CLI gone says, as the ChatController puts it on the crashed chat (A23). */
 const QUIT = 'Claude Code quit while working. Pending approvals were cancelled · Your queued messages are kept';
@@ -145,11 +146,17 @@ class ClaudeItems {
  * @param {(channel: string, event: any, target?: any, scope?: any) => boolean} sendToWindows
  */
 function claudeSender(live, sendToWindows) {
-  const items = ClaudeItems.of(live, (chatId, key, method, params) => sendToWindows('claude:items', { chatId, key, method, params }));
+  const items = ClaudeItems.of(live, (chatId, key, method, params) => {
+    sendToWindows('claude:items', { chatId, key, method, params });
+    if (method === 'item/completed') observeItem(chatId, params.turnId, params.item);
+  });
   return {
     send(event, target, scope) {
       const sent = sendToWindows('claude:event', event, target, scope);
-      if (!scope?.background) items.onEvent(event);
+      if (!scope?.background) {
+        if (event?.kind === 'message') noteStructured(event.msg);
+        items.onEvent(event);
+      }
       return sent;
     },
     /** What a transcript page takes from this app: the turn a session runs here, and what each of its turns changed. */

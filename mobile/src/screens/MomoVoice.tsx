@@ -13,6 +13,7 @@ import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { useVoiceNote } from '../remote/useVoiceNote';
 import { useTheme } from '../theme';
 import { useTranslation } from '../ui/i18n';
+import { radii } from '../ui/ds/tokens';
 
 /** The Mac's method that turns a MoMo voice note into text; a Mac that does not list it shows no microphone. */
 export const MOMO_VOICE_METHOD = 'momo.chat.transcribe';
@@ -79,10 +80,10 @@ function Round({
         {
           width: 44,
           height: 44,
-          borderRadius: 22,
+          borderRadius: radii.pill,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: strong ? theme.orange : theme.sunken,
+          backgroundColor: strong ? theme.btn : theme.sunken,
         },
         disabled && { opacity: 0.45 },
       ]}

@@ -170,6 +170,9 @@ button.skill-link {
   background: none;
   border: 0;
 }
+.skill-link[aria-disabled] {
+  cursor: default;
+}
 .skill-link > svg {
   flex: none;
   align-self: center;
@@ -289,6 +292,7 @@ a.bubble-skill:focus-visible {
   min-height: 0;
   overflow: auto;
   padding: 24px;
+  user-select: text;
 }
 .skill-metadata {
   margin-bottom: 32px;

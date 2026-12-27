@@ -8,6 +8,7 @@ const { ToolError } = require('../contract/registry.cjs');
 const { ORPHANS_MAX, oneLine } = require('./hostUtil.cjs');
 const { releaseNow } = require('./heldInput.cjs');
 const { finalMark } = require('./agentTabMark.cjs');
+const { openedBy } = require('./pageProblems.cjs');
 
 /** @typedef {InstanceType<typeof import('./host.cjs').BrowserTabs>} BrowserTabs */
 /** @typedef {import('./host.cjs').Tab} Tab */
@@ -77,10 +78,11 @@ function tabOf(host, wc) {
   return null;
 }
 
-/** @param {BrowserTabs} host */
-function addTab(host, chatId, init) {
+/** @param {BrowserTabs} host @param {string} chatId @param {any} init what the Tab is made of, and `opener`, the tab whose page opened it */
+function addTab(host, chatId, { opener, ...init }) {
   const c = chatState(host, chatId);
   const tab = new Tab(host, { chatId, ...init });
+  if (opener) openedBy(tab, opener);
   c.tabs.set(tab.id, tab);
   tab.backend.once('destroyed', () => tabGone(host, tab));
   if (!c.selected || !c.tabs.get(c.selected)) setSelected(host, c, tab);

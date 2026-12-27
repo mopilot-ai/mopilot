@@ -53,6 +53,6 @@ export function useComposerBusy(lockedOut: boolean, preparing: boolean, starting
  * the editor takes edits again after a few seconds): the draft stays and this says so. A composer that was replaced or
  * closed says nothing, and neither does a send that another send replaced (`latest`: no other has started since).
  */
-export function sayChanged(editor: { value: string } | null, sent: string, latest: boolean) {
+export function sayChanged(editor: { value: string } | null, sent: string | undefined, latest: boolean) {
   if (latest && editor && editor.value !== sent) toast('The message changed while it was sending. Send it again.');
 }

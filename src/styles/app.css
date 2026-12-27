@@ -7,6 +7,7 @@
 @import './app/sidebar.css';
 @import './app/attention.css';
 @import './app/sidebar-families.css';
+@import './app/sidebar-triage.css';
 @import './app/main.css';
 @import './app/home.css';
 @import './app/composer.css';
@@ -14,6 +15,7 @@
 @import './app/composer-controls.css';
 @import './app/host-picker.css';
 @import './app/composer-content.css';
+@import './app/composer-next-step.css';
 @import './app/goal-bar.css';
 @import './app/thread.css';
 @import './app/chat-find.css';
@@ -24,6 +26,7 @@
 @import './app/thread-tool-output.css';
 @import './app/thread-results.css';
 @import './app/markdown.css';
+@import './app/link-peek.css';
 @import './app/diff.css';
 @import './app/approvals.css';
 @import './app/thread-questions.css';
@@ -41,16 +44,20 @@
 @import './app/pages.css';
 @import './app/login.css';
 @import './app/control-cards.css';
+@import './app/moving-around.css';
 @import './app/sidebar-metrics.css';
 @import './app/composer-menus.css';
 @import './app/scroll-fade.css';
 @import './app/side-pane.css';
+@import './app/pane-tab-pins.css';
+@import './app/changes-scopes.css';
 @import './app/tool-pane-grid.css';
 @import './app/changes-review.css';
 @import './app/session-pane.css';
 @import './app/plan-pane.css';
 @import './app/page-sidebars.css';
 @import './app/settings-extended.css';
+@import './app/mcp-servers.css';
 @import './app/connect-intro.css';
 @import './app/connection-colors.css';
 @import './app/settings-code.css';
@@ -61,8 +68,10 @@
 @import './app/voice.css';
 @import './app/codex-cloud.css';
 @import './app/files-pane.css';
+@import './app/file-nav.css';
 @import './app/file-previews.css';
 @import './app/browser-pane.css';
+@import './app/browser-narrow.css';
 @import './app/remote-view.css';
 @import './app/artifact-pane.css';
 @import './app/full-access-banner.css';
@@ -70,6 +79,8 @@
 @import './app/full-view.css';
 @import './app/settings-metrics.css';
 @import './app/sketch-pad.css';
+@import './app/picture-notes.css';
+@import './app/secrets.css';
 @import './app/context-card.css';
 @import './app/thread-metrics.css';
 @import './app/schedule-dialog.css';
@@ -79,6 +90,7 @@
 @import './app/plugins-everywhere.css';
 @import './app/accounts.css';
 @import './app/harnesses.css';
+@import './app/harness-switch.css';
 @import './app/harness-signin.css';
 @import './app/provider-connect.css';
 @import './app/harness-row-actions.css';
@@ -89,6 +101,7 @@
 @import './app/harness-route.css';
 @import './app/motion.css';
 @import './app/usage.css';
+@import './app/pace-history.css';
 @import './app/onboarding.css';
 @import './app/harness-compat.css';
 @import './app/migration.css';

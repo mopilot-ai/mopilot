@@ -1,5 +1,5 @@
 // The one composer model picker for every harness: model, effort and speed selection with cross-harness handoff state.
-import { ownsComposerCommand } from '../../lib/shortcutFocus';
+import { pickerEffortKeys, useModelPickerKeys } from './useModelPickerKeys';
 import { useEffect, useRef, useState } from 'react';
 import { useStore, toast } from '../../store/core';
 import { defaultHarness, pickNewChatHarness, chatFamily, newChatHarness } from '../../store/chats';
@@ -8,14 +8,15 @@ import { useSession, useSessionField } from '../../store/session/useSession';
 import { setUltracode } from '../../store/send';
 import { useChatCaps } from '../../store/session/useCaps';
 import { modelHeader } from '../../harness/modelHeader';
-import { COPY } from '../../harness/copy';
 import { effortLabel } from '../../lib/format';
 import { effortOnChip } from '../../harness/basicEffort';
-import { chatUltracode, firstTierBar, ULTRACODE_NAME, ultracodeOnChip } from '../../harness/effortBar';
+import { chatUltracode, firstTierBar, ULTRA, ULTRACODE_NAME, ultracodeOnChip } from '../../harness/effortBar';
 import { useEnabledHarnesses } from '../../lib/flags';
 import { HARNESS_LABEL, type HarnessId, type HarnessModel, type PendingSwitch } from '../../harness/types';
 import { firstTierOf } from '../../harness/family';
 import { SwitchSheet } from './SwitchSheet';
+import { LocalModelSearch } from './LocalModelSearch';
+import { SpeedTiers } from './SpeedTiers';
 import {
   canPinChats,
   composerSelect,
@@ -107,6 +108,11 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   const a = useAnchor();
   const l1 = useAnchor<HTMLButtonElement>();
   const [hover, setHover] = useState<{ h: HarnessKind; el: HTMLElement; byKey?: boolean } | null>(null);
+  // the search field has text: its results stand where the harness rows were, so no flyout hangs off one
+  const [searching, setSearching] = useState(false);
+  // text typed on the first view opens the harness list with the field already holding it
+  const [seed, setSeed] = useState('');
+  const typeToSearch = (text: string) => (setSeed(text), l1.setOpen(true));
   // the flyout open beside a first-tier row, or beside a basic harness's (its id)
   const hoverFirst = hover && isFirstTier(hover.h) ? hover.h : null;
   const hoverBasic = hover && !isFirstTier(hover.h) ? hover.h.slice(4) : null;
@@ -119,20 +125,18 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
     if (hoverBasic && !basics.some((b) => b.id === hoverBasic && b.state === 'admitted')) setHover(null);
   }, [hoverBasic, basics]);
   const rows = useRef<Record<string, HTMLElement | null>>({});
-  useEffect(() => {
-    const open = (event: Event) => {
-      if (!ownsComposerCommand(event, a.anchor)) return;
-      a.setOpen(true);
-      if ((event as CustomEvent<{ harness?: boolean }>).detail?.harness) l1.setOpen(true);
-    };
-    window.addEventListener('open-model-picker', open);
-    return () => window.removeEventListener('open-model-picker', open);
-  }, [a, l1]);
+  // Auto picks the effort for each message, so the effort keys have nothing to step; a basic harness steps through its own levels
+  useModelPickerKeys(
+    a,
+    l1,
+    pickerEffortKeys({ auto: !!autoMode, basic: basic ? bv : null, bar, effort, defaultEffort: model?.defaultEffort, ultra: ULTRA }),
+  );
+
   useEffect(() => {
     if (!a.open) l1.close();
   }, [a.open, l1]);
   useEffect(() => {
-    if (!l1.open) setHover(null);
+    if (!l1.open) setHover(null), setSeed('');
     else {
       const kind = basic ? (`acp:${basic}` as const) : h;
       if (rows.current[kind]) setHover({ h: kind, el: rows.current[kind]! });
@@ -289,6 +293,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             auto={!!autoMode}
             global={global}
             onBack={l1.toggle}
+            onType={typeToSearch}
             titleRef={l1.ref}
             titleExpanded={l1.open}
           />
@@ -305,6 +310,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             onAutomatic={autoMode || !allowAutomatic ? undefined : () => select({ effort: null })}
             // the title row leads to the harness list, with each harness's models beside it
             onBack={l1.toggle}
+            onType={typeToSearch}
             titleRef={l1.ref}
             titleExpanded={l1.open}
             // in Auto the head names where it runs, not "Auto" again under a button that already says it
@@ -334,26 +340,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
               )
             }
           >
-            {tiers.length > 1 && !fastUnavailable && (
-              <div className="hp-tiers" role="radiogroup" aria-label={COPY.fast.speed}>
-                {[{ id: null as string | null, name: COPY.fast.standard, description: COPY.fast.standardNote }, ...tiers].map((t) => (
-                  <button
-                    type="button"
-                    key={t.id ?? 'standard'}
-                    className="menu-item has-desc"
-                    role="radio"
-                    aria-checked={tier === t.id}
-                    onClick={() => select({ tier: t.id })}
-                  >
-                    <span className="menu-label">
-                      <span className="menu-title">{t.name}</span>
-                      {t.description && <span className="menu-desc">{t.description}</span>}
-                    </span>
-                    <span className="menu-check">{tier === t.id ? <Check size={15} strokeWidth={2} /> : null}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            {tiers.length > 1 && !fastUnavailable && <SpeedTiers tiers={tiers} tier={tier} onPick={(t) => select({ tier: t })} />}
             {/* the account is named here, never on the model button */}
             <AccountRow h={h} chatId={threadId} onOpen={l1.toggle} />
           </EffortPanel>
@@ -365,62 +352,76 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
           <MenuRow bare className="hp-head hp-back" onClick={l1.close}>
             ‹ Harness
           </MenuRow>
-          {allowAutomatic && (
+          <LocalModelSearch
+            threadId={threadId}
+            h={h}
+            basic={basic}
+            modelId={modelId}
+            global={global}
+            autoOnHarness={autoMode === 'harness'}
+            enabled={enabledHarnesses}
+            onPick={pick}
+            onPickBasic={pickBasic}
+            seed={seed}
+            onSearching={setSearching}
+          >
+            {allowAutomatic && (
+              <MenuRow
+                role="menuitemradio"
+                aria-checked={autoMode === 'global'}
+                onClick={() => {
+                  a.close();
+                  if (threadId && pending) clearPendingSwitch(threadId);
+                  setAutoMode(threadId, 'global');
+                }}
+              >
+                {/* an icon and a line like the harness rows below, so it reads as Auto across harnesses, not a harness's own Auto */}
+                <span className="menu-icon hp-icon">
+                  <Sparkles size={18} />
+                </span>
+                <span className="menu-label">
+                  <span className="menu-title">Auto</span>
+                  <span className="menu-desc">{AUTO_GLOBAL_ROW}</span>
+                </span>
+                <span className="menu-check">{autoMode === 'global' ? <Check size={15} strokeWidth={2} /> : null}</span>
+              </MenuRow>
+            )}
+            {enabledHarnesses.map((id) => (
+              <HarnessRow
+                key={id}
+                h={id}
+                chatId={threadId && id === onHarness ? threadId : null}
+                current={!basic && !global && id === h}
+                hovered={hover?.h === id}
+                onHover={(hh, el, byKey) => setHover({ h: hh, el, byKey })}
+                rowRef={(el) => (rows.current[id] = el)}
+              />
+            ))}
+            <BasicHarnessRows
+              threadId={threadId}
+              currentId={global ? null : basic}
+              hovered={hoverBasic}
+              onOpen={(kind: BasicKind, el, byKey) => setHover({ h: kind, el, byKey })}
+              onPick={(b) => pickBasic(b, null)}
+              rowRef={(kind, el) => (rows.current[kind] = el)}
+            />
+            <div className="menu-sep" role="separator" />
             <MenuRow
-              role="menuitemradio"
-              aria-checked={autoMode === 'global'}
               onClick={() => {
                 a.close();
-                if (threadId && pending) clearPendingSwitch(threadId);
-                setAutoMode(threadId, 'global');
+                navigate({ name: 'settings', section: 'harnesses' });
               }}
             >
-              {/* an icon and a line like the harness rows below, so it reads as Auto across harnesses, not a harness's own Auto */}
-              <span className="menu-icon hp-icon">
-                <Sparkles size={18} />
-              </span>
               <span className="menu-label">
-                <span className="menu-title">Auto</span>
-                <span className="menu-desc">{AUTO_GLOBAL_ROW}</span>
+                <span className="menu-title hp-more">Manage harnesses…</span>
               </span>
-              <span className="menu-check">{autoMode === 'global' ? <Check size={15} strokeWidth={2} /> : null}</span>
             </MenuRow>
-          )}
-          {enabledHarnesses.map((id) => (
-            <HarnessRow
-              key={id}
-              h={id}
-              chatId={threadId && id === onHarness ? threadId : null}
-              current={!basic && !global && id === h}
-              hovered={hover?.h === id}
-              onHover={(hh, el, byKey) => setHover({ h: hh, el, byKey })}
-              rowRef={(el) => (rows.current[id] = el)}
-            />
-          ))}
-          <BasicHarnessRows
-            threadId={threadId}
-            currentId={global ? null : basic}
-            hovered={hoverBasic}
-            onOpen={(kind: BasicKind, el, byKey) => setHover({ h: kind, el, byKey })}
-            onPick={(b) => pickBasic(b, null)}
-            rowRef={(kind, el) => (rows.current[kind] = el)}
-          />
-          <div className="menu-sep" role="separator" />
-          <MenuRow
-            onClick={() => {
-              a.close();
-              navigate({ name: 'settings', section: 'harnesses' });
-            }}
-          >
-            <span className="menu-label">
-              <span className="menu-title hp-more">Manage harnesses…</span>
-            </span>
-          </MenuRow>
+          </LocalModelSearch>
         </MenuList>
       </Popover>
       <Popover
         anchor={hover?.el ?? null}
-        open={!!hover && l1.open && a.open}
+        open={!!hover && l1.open && a.open && !searching}
         onClose={() => setHover(null)}
         placement="right-start"
         offset={8}

@@ -8,7 +8,8 @@ import { tabToken } from '../shared/tabMentions.mjs';
 
 const { createElement, createRef, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { ComposerInput, references } = await import('../src/components/composer/ComposerInput.tsx');
+const { ComposerInput } = await import('../src/components/composer/ComposerInput.tsx');
+const { references } = await import('../src/components/composer/composerReferenceChips.ts');
 
 async function mount(value: string) {
   const host = document.createElement('div');

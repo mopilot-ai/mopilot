@@ -36,6 +36,10 @@
 }
 .count,
 .meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   color: var(--text-3);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;

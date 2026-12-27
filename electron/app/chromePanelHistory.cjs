@@ -25,13 +25,13 @@ function createHistoryReader(live) {
    * The recent end of a chat's saved history, for a reader that wants only its last rows: `enough(turns)` says whether the turns
    * read hold them, and the read goes no further back (the cost is the end's, not the chat's). `earlierContentOmitted` says earlier
    * turns were left unread. Never shared with another read: its size is its asker's. A runtime that cannot read only the end reads all of it.
-   * @param {string} chatId @param {{ open?: boolean, enough: (turns: any[]) => boolean }} o
+   * @param {string} chatId @param {{ open?: boolean, enough: (turns: any[]) => boolean, within?: number }} o within: how much of the end is read for a reader to whom fewer turns will do
    * @returns {Promise<{ turns: any[], earlierContentOmitted?: boolean }>}
    */
-  function recentOf(chatId, { open = false, enough }) {
+  function recentOf(chatId, { open = false, enough, within }) {
     const read = live.peerRuntime?.readHistory;
     if (typeof read?.recent !== 'function') return withinTime(() => live.peerRuntime.readHistory(chatId, { open }));
-    return withinTime(() => read.recent(chatId, { open, enough }));
+    return withinTime(() => read.recent(chatId, { open, enough, within }));
   }
 
   /**

@@ -127,10 +127,11 @@ function wired(t: any) {
   const h = browser(t);
   const chats = store();
   const controller: any = { state: { get: () => ({}), publish: () => {} }, send: async () => true };
-  installUserTurns({ controller, browserTabs: h.tabs, chats });
+  const live: any = { controller, browserTabs: h.tabs, chats };
+  installUserTurns(live);
   const tab = tabOf(h);
   tab.wc.url = 'https://github.com/login';
-  return { h, chats, controller, tab };
+  return { h, chats, controller, tab, live };
 }
 
 test('a tab handed over writes the line; Done, a reply, Stop, a switch or the tab closing marks that same line done with how', async (t) => {
@@ -167,10 +168,14 @@ test('a tab handed over writes the line; Done, a reply, Stop, a switch or the ta
 
 test('on the user’s Chrome the refused credential hand-off leaves one open line until the user replies; nothing without a route', async (t) => {
   const w = wired(t);
+  // the attention side hears it once per ask, so a snoozed chat comes back
+  const woken: string[] = [];
+  w.live.attention = { wake: (id: string, reason: string) => woken.push(`${id}:${reason}`) };
   assert.equal(askedInChrome('c', null), null, 'not the Chrome route');
   assert.equal(w.chats.notes().length, 0);
   assert.equal(askedInChrome('c', 'Your Chrome', 'Sign in to the store'), 'Your Chrome');
   assert.equal(askedInChrome('c', 'Your Chrome'), 'Your Chrome', 'asked again: still the one line');
+  assert.deepEqual(woken, ['c:approval']);
   assert.deepEqual(
     w.chats.notes().map((n) => [n.site, n.reason, n.done, n.text]),
     [['Your Chrome', 'Sign in to the store', false, 'Finish signing in to Your Chrome on your Mac']],

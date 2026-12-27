@@ -1,28 +1,17 @@
-// The sidebar's project sections (grouping, naming inline, the Section submenu) and the Projects header options menu.
-import { useStore, set as setState, setPrefs } from '../../store/core';
+// The sidebar's project sections (grouping and the Section submenu) and the Projects header options menu.
+import { useHiddenMachines, useMachineMenu } from '../../session/listedChats';
+import { useStore, setPrefs } from '../../store/core';
+import { createSection, renameSectionNow } from '../../session/sectionActions';
 import { useHostAccess } from '../../lib/host';
 import { Menu, MenuItem, MenuSeparator, SubMenu, Tooltip, useAnchor } from '../ui/Popover';
-import { ArrowUpDown, LayoutList, Rows3, Ellipsis, X } from '../ui/icons';
-import type { AppState } from '../../store/state';
+import { ArrowUpDown, LayoutList, Monitor, Rows3, Ellipsis } from '../ui/icons';
 import { DEFAULT_PREFS } from '../../store/types';
-import { cancelOnEscape, isEnter } from '../../lib/focus';
+import { useHostMachines } from '../../lib/hostMachines';
+import { machineEntry, toggledMachine } from '../../lib/machineFilter';
 
 export const EMPTY_SECTIONS: { id: string; name: string }[] = [];
 export const EMPTY_MAP: Record<string, string> = {};
-
-/** Projects grouped under user sections (unsectioned first), as in the official sidebar. */
-export function sectionedGroups<T extends { id: string | null }>(
-  groups: T[],
-  sections: { id: string; name: string }[],
-  map: Record<string, string>,
-) {
-  const out: { section: { id: string; name: string } | null; items: T[] }[] = [
-    { section: null, items: groups.filter((g) => !g.id || !map[g.id] || !sections.some((x) => x.id === map[g.id!])) },
-  ];
-  for (const sec of sections) out.push({ section: sec, items: groups.filter((g) => g.id && map[g.id] === sec.id) });
-  return out.filter((x) => x.section || x.items.length);
-}
-
+export { sectionedGroups } from '../../lib/chatSections';
 /** "Section ›" submenu of a project: move it into a sidebar section or create one. */
 export function SectionSubmenu({ projectId }: { projectId: string }) {
   const sections = useStore((s) => s.prefs.sidebarSections ?? EMPTY_SECTIONS);
@@ -46,56 +35,12 @@ export function SectionSubmenu({ projectId }: { projectId: string }) {
           // Electron has no window.prompt; name the section inline in the sidebar instead.
           const id = Math.random().toString(36).slice(2, 8);
           setPrefs({ sidebarSections: [...sections, { id, name: 'New section' }], projectSection: { ...map, [projectId]: id } });
-          setState({ renamingSection: id } as SectionRename);
+          renameSectionNow(id);
         }}
       >
         New section…
       </MenuItem>
     </SubMenu>
-  );
-}
-
-/** The section being named inline; transient UI state kept outside AppState's declared fields. */
-type SectionRename = Partial<AppState> & { renamingSection?: string | null };
-
-export function SectionLabel({ section, sections }: { section: { id: string; name: string }; sections: { id: string; name: string }[] }) {
-  const renaming = useStore((s) => (s as AppState & SectionRename).renamingSection === section.id);
-  const map = useStore((s) => s.prefs.projectSection ?? EMPTY_MAP);
-  const commit = (v: string) => {
-    setState({ renamingSection: null } as SectionRename);
-    if (v.trim()) setPrefs({ sidebarSections: sections.map((x) => (x.id === section.id ? { ...x, name: v.trim() } : x)) });
-  };
-  if (renaming)
-    return (
-      <input
-        className="rename-input side-section-input"
-        autoFocus
-        defaultValue={section.name}
-        onFocus={(e) => e.currentTarget.select()}
-        onBlur={(e) => commit(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (isEnter(e)) e.currentTarget.blur();
-          cancelOnEscape(e, () => setState({ renamingSection: null } as SectionRename));
-        }}
-      />
-    );
-  return (
-    <div className="side-section-label" onDoubleClick={() => setState({ renamingSection: section.id } as SectionRename)}>
-      <span>{section.name}</span>
-      <Tooltip label="Remove section">
-        <button
-          className="icon-btn xs"
-          aria-label="Remove section"
-          onClick={() => {
-            const next = { ...map };
-            for (const k of Object.keys(next)) if (next[k] === section.id) delete next[k];
-            setPrefs({ sidebarSections: sections.filter((x) => x.id !== section.id), projectSection: next });
-          }}
-        >
-          <X size={12} />
-        </button>
-      </Tooltip>
-    </div>
   );
 }
 
@@ -108,10 +53,22 @@ export function SidebarOptions() {
   const sort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const projectSort = useStore((s) => s.prefs.projectSort ?? DEFAULT_PREFS.projectSort);
   const showHarness = useStore((s) => s.prefs.showChatHarness ?? false);
+  const hiddenMachines = useHiddenMachines();
+  const { machines } = useHostMachines();
+  const machineMenu = useMachineMenu();
+  const places = [{ id: '', name: 'This Mac' }, ...machines];
+  // the last machine still ticked cannot be unticked
+  const onlyOne = places.filter((p) => !hiddenMachines.includes(machineEntry(p.id))).length === 1;
   return (
     <>
-      <Tooltip label="Project sidebar options">
-        <button ref={m.ref} className="icon-btn sm" onClick={m.toggle} aria-label="Project sidebar options">
+      <Tooltip label={hiddenMachines.length ? 'Some machines are hidden' : 'Project sidebar options'}>
+        <button
+          ref={m.ref}
+          className={`icon-btn sm ${hiddenMachines.length ? 'on' : ''}`}
+          onClick={m.toggle}
+          aria-label="Project sidebar options"
+          aria-description={hiddenMachines.length ? 'Some machines are hidden' : undefined}
+        >
           <Ellipsis size={14} strokeWidth={1.7} />
         </button>
       </Tooltip>
@@ -151,6 +108,30 @@ export function SidebarOptions() {
             Manual order
           </MenuItem>
         </SubMenu>
+        {machineMenu && (
+          <SubMenu icon={<Monitor size={15} />} label="Show machines">
+            {places.map((m) => (
+              <MenuItem
+                key={machineEntry(m.id)}
+                checked={!hiddenMachines.includes(machineEntry(m.id))}
+                disabled={onlyOne && !hiddenMachines.includes(machineEntry(m.id))}
+                onSelect={() => setPrefs({ hiddenMachines: toggledMachine(hiddenMachines, m.id) })}
+              >
+                {m.name}
+              </MenuItem>
+            ))}
+            {hiddenMachines.length > 0 && (
+              <>
+                <MenuSeparator />
+                <MenuItem onSelect={() => setPrefs({ hiddenMachines: [] })}>Show all machines</MenuItem>
+              </>
+            )}
+          </SubMenu>
+        )}
+        <MenuSeparator />
+        <MenuItem icon={<Rows3 size={15} />} onSelect={() => createSection()}>
+          New section…
+        </MenuItem>
         <MenuSeparator />
         <MenuItem checked={showHarness} onSelect={() => setPrefs({ showChatHarness: !showHarness })}>
           Show harness icons

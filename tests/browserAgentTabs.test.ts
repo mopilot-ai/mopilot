@@ -97,12 +97,17 @@ test('tabView and chatView: the pane sees its own tabs (not popups) with their k
     moved: false,
     device: null,
   });
-  // a tab handed to the user says so, with the reason and whether its page asks for a credential (never the hold's internals)
+  // a tab handed to the user says so, with the reason and whether its page asks for a credential, and when the hold began (the strip keys its Dismiss by it; never the hold's other internals)
   assert.deepEqual(tabView(tab({ signin: { reason: 'GitHub', since: 1, credential: true, site: 'a.test' } }), g).signin, {
     reason: 'GitHub',
     credential: true,
+    since: 1,
   });
-  assert.deepEqual(tabView(tab({ signin: { reason: '', since: 1, site: 'a.test' } }), g).signin, { reason: '', credential: false });
+  assert.deepEqual(tabView(tab({ signin: { reason: '', since: 1, site: 'a.test' } }), g).signin, {
+    reason: '',
+    credential: false,
+    since: 1,
+  });
   // the user took the hand-off to their Chrome: their turn is there
   assert.equal(tabView(tab({ signinMoved: 'The user moved this sign-in to their Chrome' }), g).moved, true);
   // the device the agent emulates (browser_resize_window): a preset by name, a custom size by its size

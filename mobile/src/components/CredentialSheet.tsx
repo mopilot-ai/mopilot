@@ -3,10 +3,7 @@ import { updateLine } from '../../../shared/compat.mjs';
 import { BottomSheet } from './BottomSheet';
 import { Group, GroupItem } from './Grouped';
 import { Text } from 'react-native';
-import { Chip } from './Glass';
-import { Icon } from './Icon';
 import { useStyles } from './ui';
-import { useTheme } from '../theme';
 import { sourceWords, type credentialChoices } from '../remote/credentialLine';
 import type { CredentialSource, MachineAgent } from '../remote/machines';
 
@@ -52,27 +49,6 @@ export function CredentialSheet({
         ))}
       </Group>
     </BottomSheet>
-  );
-}
-
-/** The chip that opens the sheet: the pick, or Automatic. */
-export function SignInChip({
-  source,
-  machineName,
-  onPress,
-}: {
-  source: CredentialSource | null;
-  machineName: string;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Chip
-      label="Sign-in"
-      value={source ? sourceWords(source, machineName) : 'Automatic'}
-      icon={<Icon name="lock" glyph="⚿" size={15} color={theme.ink} />}
-      onPress={onPress}
-    />
   );
 }
 

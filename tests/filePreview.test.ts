@@ -28,6 +28,7 @@ const stubs: Record<string, Record<string, unknown>> = {
     // a chat link's ⌥-click (session/openChat.ts)
     openInSplit: () => {},
     threadTitle: () => '',
+    newChatHostPick: () => null,
     giveBackToComposer: () => assert.fail('a global file preview has no chat owner'),
   },
   'session/open.ts': {
@@ -37,6 +38,7 @@ const stubs: Record<string, Record<string, unknown>> = {
     openFile: (p: string) => f.links.push(['open', p]),
     revealPath: (p: string) => f.links.push(['reveal', p]),
   },
+  'session/composerAttach.ts': { attachToComposer: () => assert.fail('a global file preview has no chat owner') },
   'session/clipboard.ts': { copyText: (t: string) => f.links.push(['copy', t]) },
   'components/ui/Popover.tsx': popoverStubs(),
   'components/ui/icons.tsx': iconStubs(),

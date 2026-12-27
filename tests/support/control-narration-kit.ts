@@ -1,5 +1,6 @@
 // Store, module and presentation stand-ins for the real control narration and title-tab badge UI tests.
 import * as react from 'react';
+import { platformStub } from './platform-stub.ts';
 import { iconStubs, mockSource, popoverStubs, taggedIcon, withStoreSlices } from './stubs.ts';
 import { installNativeStub } from './ports/native.ts';
 
@@ -45,7 +46,7 @@ export async function controlNarrationFixture({ realImages = false } = {}) {
     'lib/paths.ts': { absPath: id, fileName: id, relPath: id, basename: (p: any) => String(p).split('/').pop() },
     'session/harness/skillPath.ts': { useSkillPath: nul, useSkillFile: nul },
     'session/openSkill.ts': noop('openSkill,openSkillClick'),
-    'lib/platform.ts': { platform: 'darwin', isWin: false, shellScript: () => '' },
+    'lib/platform.ts': platformStub(),
     'session/open.ts': noop('openMessageLink,showInFinder,openInApp,openLink,revealPath'),
     'components/ui/Presence.tsx': {
       Collapse: ({ open, children }: any) => (open ? children : null),
@@ -67,6 +68,8 @@ export async function controlNarrationFixture({ realImages = false } = {}) {
     // the status line's counts read linked sessions and PRs (tests/sessionsCount.test.ts covers them)
     'components/tasks/SessionsCount.tsx': { InlineCounts: nul, StatusCounts: nul },
     'components/thread/ReviewCard.tsx': { ReviewCard: nul },
+    // the switch divider's way back to Full access reads the chat's store (tests/switchDividerUI.test.ts covers it)
+    'components/thread/items/AllowFullAccess.tsx': { AllowFullAccess: nul },
     'components/thread/RunningCommand.tsx': {
       RunningCommand: ({ label, children }: any) => h('div', { className: 'running' }, label, children),
     },
@@ -88,18 +91,20 @@ export async function controlNarrationFixture({ realImages = false } = {}) {
       limitNoteAction: () => ({ label: 'Continue', run: () => {} }),
     },
     'store/panes.ts': noop('openAgentPage'),
+    'store/paneTabPins.ts': noop('askClosePaneTab,pinPaneTab,reorderPaneTab'),
     'store/browserDuplicate.ts': { browserDuplication: { duplicate: noop('duplicate').duplicate } },
     'harness/codexTranslate.ts': { compactionLabel: () => '', spawnedThreads: () => [] },
     'components/ui/icons.tsx': iconStubs(taggedIcon),
     'lib/environments.ts': { resolveEnvironment: async () => ({ actions: [] }) },
-    'lib/deepLink.ts': { threadHash: (id: string) => '#' + id },
+    'lib/deepLink.ts': { threadHash: (id: string) => '#' + id, chatLink: (id: string) => `mopilot://chat/${id}` },
+    'session/chatMenuActions.ts': { regenerateTitleBlocked: nul, regenerateChatTitle: async () => {} },
     'components/ui/Popover.tsx': popoverStubs(),
     'session/transcript.ts': { labelAt: nul, transcriptMarkdown: () => '' },
     'harness/types.ts': { cliSessionId: id, HARNESS_IDS: ['codex', 'claude'], ...acpTypes },
     'harness/registry.ts': { resumeCommandFor: nul },
     'components/sidebar/Sidebar.tsx': { ThreadMenu: nul },
     'components/titleBar/SideChatTitle.tsx': { SideChatTitle: () => h('span', null, 'Side chat') },
-    'lib/focus.ts': { isEnter: (e: any) => e.key === 'Enter', onActivate, cancelOnEscape },
+    'lib/focus.ts': { isEnter: (e: any) => e.key === 'Enter', imeComposing: () => false, onActivate, cancelOnEscape },
   };
   // the bridge, installed in the port the components read (src/lib/native.ts)
   installNativeStub({

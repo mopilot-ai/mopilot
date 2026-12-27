@@ -84,3 +84,44 @@ test('a Codex chat this window runs opens on its latest running turn, not an old
   await S.openThread('m3');
   assert.equal(st().runtime.m3.activeTurnId, 'now');
 });
+
+test('a sent file shows once when the machine names its message by the turn, and two same-named files stay two', () => {
+  // the two shapes of a machine's message: named by the turn (a Host running Codex, an older Host), and by the send's key
+  for (const [chat, named] of [
+    ['m1', 'T'],
+    ['m2', 'k'],
+    ['m3', null],
+  ] as const) {
+    const mine = [
+      { type: 'mention', name: 'pasted-text.txt', path: '/mac/a/pasted-text.txt' },
+      { type: 'mention', name: 'pasted-text.txt', path: '/mac/b/pasted-text.txt' },
+    ];
+    showEarlyTurn(chat, 'k', mine);
+    note('turn/started', { threadId: chat, turn: { id: 'T', status: 'inProgress' } });
+    const said = { type: 'userMessage', id: 'u-T', clientId: named, content: mine.map(({ path: _, ...m }) => m) };
+    for (const method of ['item/started', 'item/completed']) {
+      note(method, { threadId: chat, turnId: 'T', item: said });
+      assert.deepEqual(
+        st().runtime[chat].turns.map((x) => x.items),
+        [[said]],
+        `${method}, named ${named}`,
+      );
+    }
+  }
+});
+
+test('a completed message replaces the copy, and a message of another send is added beside it', () => {
+  showEarlyTurn('n', 'k', []);
+  note('turn/started', { threadId: 'n', turn: { id: 'T', status: 'inProgress' } });
+  const other = { type: 'userMessage', id: 'u-o', clientId: 'another', content: [] };
+  note('item/started', { threadId: 'n', turnId: 'T', item: other });
+  assert.deepEqual(
+    st().runtime.n.turns[0].items.map((i) => i.id),
+    ['local-k', 'u-o'],
+  );
+  note('item/completed', { threadId: 'n', turnId: 'T', item: { type: 'userMessage', id: 'u-T', clientId: 'T', content: [] } });
+  assert.deepEqual(
+    st().runtime.n.turns[0].items.map((i) => i.id),
+    ['u-T', 'u-o'],
+  );
+});

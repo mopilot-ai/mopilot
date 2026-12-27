@@ -14,6 +14,7 @@ const { userError } = require('../../../shared/userError.mjs');
 const { voiceWriter } = require('../../session/voice.cjs');
 const { assertRetryAdmission } = require('../../session/retryAdmission.cjs');
 const { pickPendingModel } = require('../../session/pendingModel.cjs');
+const { planSwitched } = require('../../harness/acp/planMode.cjs');
 const { isMomoMeta } = require('../../../shared/momoChat.mjs');
 const { momoSessionPatch } = require('../../../shared/momoCommands.mjs');
 
@@ -84,6 +85,10 @@ function register(ipcMain, deps) {
     const partial =
       asked && typeof asked === 'object' && isMomoMeta(live.chats?.records.get(chatId)?.meta) ? momoSessionPatch(asked) : asked;
     if (partial?.plan === false) leaveLinkedPlan(live.chats, chatId);
+    if (typeof partial?.plan === 'boolean')
+      planSwitched(live.acpHost, live.controller?.ref(chatId).key, partial.plan).catch((error) =>
+        noteIgnored("switch the agent's plan mode", error),
+      );
     const hasGoal = !!partial && typeof partial === 'object' && 'goal' in partial;
     const changed = live.sessions.clientPatch(
       chatId,
@@ -174,6 +179,8 @@ function register(ipcMain, deps) {
     'session:sendNow',
     async (e, chatId, qid) => (await live.remoteSend?.()?.sendNow(chatId, qid)) ?? live.controller.sendNow(chatId, qid, e.sender.id, true),
   );
+  // "Send all": this Mac's queue only, joined and sent in main (controllerQueue.cjs sendAllQueued)
+  ipcMain.handle('session:sendAllQueued', async (e, chatId) => live.controller.sendAllQueued(String(chatId), e.sender.id));
   // a Claude session a window just created, and what a chat has picked for itself; the adapter in main starts the turns
   ipcMain.handle('session:claudeNew', (e, key, info) => {
     const o = info && typeof info === 'object' ? info : {};

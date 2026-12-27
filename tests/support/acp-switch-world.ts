@@ -30,11 +30,14 @@ export function setup(
     linked?: boolean;
     isolated?: boolean;
     anchors?: Record<string, string>;
+    plan?: { configOption: string; value: string };
     modes?: any;
     livePermission?: string;
     flags?: string[];
     unlabeled?: boolean;
     ceiling?: () => string | undefined;
+    /** the app's prefs beyond the world's own (Settings → General) */
+    prefs?: Record<string, unknown>;
     changed?: () => void;
   } = {},
 ) {
@@ -111,6 +114,7 @@ export function setup(
       describe: (id: string) => ({
         ...acpQuirks.describe(id),
         ...(o.anchors ? { anchors: o.anchors } : {}),
+        ...(o.plan ? { plan: o.plan } : {}),
         ...(o.unlabeled ? { label: undefined } : {}),
       }),
     },
@@ -119,7 +123,7 @@ export function setup(
     unclaim: (key: string, id: string) => controller.unclaim(key, id),
     invalidate: () => controller.invalidate(),
     changed: o.changed ?? (() => undefined),
-    prefs: () => ({ permission: 'default', permissionMax: o.ceiling?.() }),
+    prefs: () => ({ permission: 'default', permissionMax: o.ceiling?.(), ...o.prefs }),
     flag: (key: string) => !!o.flags?.includes(key),
     isolated: () => !!o.isolated,
     home: '/home/me',

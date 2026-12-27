@@ -1,5 +1,7 @@
 // A managed server's OAuth access token, as each of the gateway's requests to it needs one (#2999 C2b): read from the vault here in main, refreshed (the SDK's refreshAuthorization, with the client and resource indicator the sign-in kept) once it is within REFRESH_EARLY_MS (or half its lifetime, for a short-lived one) of expiring or the server answers 401, one refresh per saved sign-in at a time, each bounded by REFRESH_MS. A refresh saves its tokens only while the vault still holds the tokens it started from, so a sign-out, a new sign-in or another MoPilot's refresh meanwhile is never overwritten (A4). A refresh the authorization server refuses ends the sign-in: the server needs signing in again, and its owner hears it (onSignedOut) so the server stops offering tools that can't run. The token goes only on requests to the server's own origin.
-const { refreshAuthorization } = require('@modelcontextprotocol/sdk/client/auth.js');
+/** @typedef {typeof import('@modelcontextprotocol/sdk/client/auth.js').refreshAuthorization} Refresh */
+/** The SDK's refresh, loaded when a token is first refreshed, not at launch. @type {Refresh} */
+const sdkRefresh = (...args) => require('@modelcontextprotocol/sdk/client/auth.js').refreshAuthorization(...args);
 const { NeedsCredentialError } = require('./auth.cjs');
 const { expiresAtOf } = require('./oauthCredential.cjs');
 
@@ -20,14 +22,14 @@ const same = (/** @type {any} */ a, /** @type {OAuthCredential} */ b) =>
 class OAuthTokens {
   /**
    * @param {{ vault: InstanceType<typeof import('./credentials.cjs').CredentialVault>, now?: () => number, fetch?: typeof fetch,
-   *   refresh?: typeof refreshAuthorization, refreshMs?: number, onSignedOut?: (key: string) => void }} o
+   *   refresh?: Refresh, refreshMs?: number, onSignedOut?: (key: string) => void }} o
    *   onSignedOut: a server's sign-in ended (a refused refresh, no refresh token): it needs signing in again
    */
   constructor({
     vault,
     now = Date.now,
     fetch: doFetch = fetch,
-    refresh = refreshAuthorization,
+    refresh = sdkRefresh,
     refreshMs = REFRESH_MS,
     onSignedOut = () => undefined,
   }) {

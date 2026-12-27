@@ -454,6 +454,12 @@ function createRemoteControl(state, { lifetime, note, requestMs = REQUEST_MS, no
       });
   }
 
+  /** A chat goes on in session `to`: what was chosen for `from` (its live session, if any: `s`) holds there, on a bridge of its own. */
+  function carry(from, to, s) {
+    const choice = data().choices[from] ?? (s?.rc?.want ? { on: true } : null);
+    if (choice) choose(to, { ...choice, bridge: undefined });
+  }
+
   /** claude:remoteControlDefault / claude:setRemoteControlDefault: the Settings switch. */
   function registerIpc(ipcMain) {
     ipcMain.handle('claude:remoteControlDefault', () => data().connectNew);
@@ -467,6 +473,7 @@ function createRemoteControl(state, { lifetime, note, requestMs = REQUEST_MS, no
   return {
     registerIpc,
     release,
+    carry,
     set,
     tick,
     wake,

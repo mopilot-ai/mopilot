@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, flush, click } from './support/phone/component-kit';
-import { mount, buttons, runtimeFor, sheet, CARD } from './support/phone/review-kit';
+import { mount, buttons, measured, runtimeFor, sheet, CARD } from './support/phone/review-kit';
 import { fakeDraft } from './support/phone/drafts';
 
 const appPath = '../mobile/src/MobileApp';
@@ -71,9 +71,9 @@ const asked = (calls: Array<[string, any]>, method: string) => calls.filter(([m]
 test('a Needs-you row opens the quick review, a row of any other kind still opens its chat', async () => {
   const a = await app();
   await click('Open chat Clean up generated files');
-  assert.match(a.host.textContent!, /Clean up generated files.*1 of 2 · Claude Code · shop/);
+  assert.match(a.host.textContent!, /1 of 2shop · MacClean up generated files/);
   assert.match(a.host.textContent!, /Run it in w1\?/);
-  assert.equal(a.host.querySelector('button[aria-label="Back to chats"]'), null, 'not the chat');
+  assert.equal(a.host.querySelector('button[aria-label^="Back to chats"]'), null, 'not the chat');
   assert.deepEqual(
     asked(a.calls, 'chat.follow').map(([, p]) => p.chatId),
     ['w1'],
@@ -87,7 +87,7 @@ test('a Needs-you row opens the quick review, a row of any other kind still open
     ['w1'],
   );
   await click('Open chat Just chatting');
-  assert.ok(a.host.querySelector('button[aria-label="Back to chats"]'), 'a chat that does not wait opens as a chat');
+  assert.ok(a.host.querySelector('button[aria-label^="Back to chats"]'), 'a chat that does not wait opens as a chat');
 });
 
 test('several waiting chats are cleared one after another, and the list is read again when the review ends', async () => {
@@ -118,7 +118,7 @@ test('Open chat in the review goes to the chat; the sheet leaves with a lost con
   const a = await app();
   await click('Open chat Clean up generated files');
   await click('Open chat');
-  assert.ok(a.host.querySelector('button[aria-label="Back to chats"]'));
+  assert.ok(a.host.querySelector('button[aria-label^="Back to chats"]'));
   await click('Back to chats');
   await click('Open chat Fix the rounding bug');
   assert.match(a.host.textContent!, /Run it in w2\?/);
@@ -136,7 +136,7 @@ test('the list shown as the last one read cannot be reviewed: its rows are not N
     selectedPair: null,
     reconnect: { pairId: 'p', attempt: 1, nextAt: Date.now() + 5000 },
   });
-  assert.match(a.host.textContent!, /MacOffline/, 'the Mac’s card says it is away');
+  assert.match(a.host.textContent!, /Fix the rounding bug/, 'the last list stays');
   assert.doesNotMatch(a.host.textContent!, /Waiting for you/, 'no row claims to wait');
 });
 
@@ -161,6 +161,7 @@ test('a card this phone answered in the chat keeps a receipt after the Mac takes
       drafts: fakeDraft(draft, { set: (v: string) => (draft = v), clear: () => (draft = '') }),
     });
   const { host, root } = await mount(render());
+  await measured(host);
   // the card's wider scopes wait under More options, with their own labels
   await click('More options');
   await click('Always in this chat');
@@ -193,6 +194,7 @@ test('a tapped notification for the chat under review closes the review, so its 
     snapshot: () => state.snap,
     subscribe: (f: () => void) => (subs.add(f), () => subs.delete(f)),
     start: async () => {},
+    connect: async (pairId: string) => void calls.push(['connect', pairId]),
     onEvent: () => () => {},
     request: async (method: string, params: any) => {
       calls.push([method, params]);
@@ -209,8 +211,13 @@ test('a tapped notification for the chat under review closes the review, so its 
   ui = { ...ui, target: { pairId: 'p', chatId: 'w1' } };
   await act(async () => listeners.forEach((f) => f()));
   await flush();
-  assert.ok(host.querySelector('button[aria-label="Back to chats"]'), 'the chat is open');
+  assert.ok(host.querySelector('button[aria-label^="Back to chats"]'), 'the chat is open');
   assert.equal(host.querySelector('[data-screen="answer"]'), null, 'and the review is gone');
+  assert.deepEqual(
+    calls.filter(([method]) => method === 'connect'),
+    [['connect', 'p']],
+    'its computer is asked for once, also when it is the one on screen',
+  );
 });
 
 test('a refused answer is shown without offering to read the chat again, and keeps the receipts of the cards answered before', async () => {
@@ -250,20 +257,20 @@ test('the review host names a chat the list does not hold, one without a title, 
   const host = (chats: any[], id: string) =>
     createElement(ReviewHost, { runtime: r.runtime, chats, id, go: () => {}, openChat: () => {}, done: () => {} });
   const lone = await mount(host([{ id: 'c1', state: 'waiting' }], 'c1'));
-  assert.match(lone.host.textContent!, /Untitled chat/);
+  assert.match(lone.host.textContent!, /New chat/);
   assert.doesNotMatch(lone.host.textContent!, /1 of 1/);
   assert.ok(!buttons(lone.host).includes('Later'), 'nothing follows: Close, not Later');
   const unknown = await mount(host([{ id: 'other', title: 'Other', state: 'waiting' }], 'c1'));
-  assert.match(unknown.host.textContent!, /Untitled chat/);
+  assert.match(unknown.host.textContent!, /New chat/);
   assert.doesNotMatch(unknown.host.textContent!, /of 2|1 of/);
   const named = await mount(host([{ id: 'c1', title: 'Named', state: 'waiting', harness: 'codex', project: 'shop' }], 'c1'));
-  assert.match(named.host.textContent!, /NamedCodex · shop/);
+  assert.match(named.host.textContent!, /shop · ComputerNamed/);
 });
 
 test('the sheet draws no second line when it has neither a project nor a position', async () => {
   const { host } = await mount(sheet(runtimeFor({ cards: [CARD] }).runtime, { subtitle: undefined }));
-  assert.match(host.textContent!, /^Clean up generated filesLoading…|^Clean up generated files/);
-  assert.doesNotMatch(host.textContent!, /Clean up generated files.*·/);
+  assert.match(host.textContent!, /^✕Clean up generated files/);
+  assert.doesNotMatch(host.textContent!, /·/, 'no project line and no position');
 });
 
 test('a chat read after the sheet closed, a refusal that is not an Error, an unfollow that fails and an answer after closing change nothing', async () => {
@@ -363,10 +370,10 @@ test("a plan's Ask for changes in the quick review opens the chat asking what sh
   assert.match(a.host.textContent!, /1 of 2/);
   await click('Ask for changes');
   assert.equal(a.host.querySelector('[data-screen="answer"]'), null, 'the review is over');
-  assert.ok(a.host.querySelector('button[aria-label="Back to chats"]'), 'the chat is open');
+  assert.ok(a.host.querySelector('button[aria-label^="Back to chats"]'), 'the chat is open');
   assert.equal((a.host.querySelector('input') as HTMLInputElement).placeholder, 'What should change in the plan?');
   assert.equal(asked(a.calls, 'card.answer').length, 0, 'nothing was sent: the refusal goes with the words');
   await click('Back to chats');
   await click('Open chat Just chatting');
-  assert.equal((a.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat', 'only the review asks');
+  assert.equal((a.host.querySelector('input') as HTMLInputElement).placeholder, 'Message', 'only the review asks');
 });

@@ -27,6 +27,7 @@ function codexAccounts(list: any[], activeId: string | null, extra: any = {}) {
     active: () => list.find((a) => a.id === activeId) ?? null,
     get: (id: string) => list.find((a) => a.id === id) ?? null,
     limited: () => false,
+    isPaused: () => false,
     refreshUsage: extra.refreshUsage ?? (async () => {}),
   };
 }

@@ -1,0 +1,132 @@
+/* Notes on a picture: the editor over the whole window, its pins and boxes, and the list of notes. */
+.picture-notes {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: var(--fs-chat);
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+.picture-notes-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* clear of the window's traffic lights */
+  padding-top: 24px;
+}
+.picture-notes-space {
+  flex: 1;
+}
+.picture-notes-bar button:disabled {
+  opacity: 0.45;
+}
+.picture-notes-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+}
+.picture-notes-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.picture-notes-surface {
+  position: relative;
+  line-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.picture-notes-surface img {
+  max-width: 100cqw;
+  max-height: 100cqh;
+}
+.picture-note {
+  position: absolute;
+}
+.picture-note.box {
+  border: 2px solid;
+  pointer-events: none;
+}
+.picture-note-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid;
+  outline-width: 1px;
+  outline-style: solid;
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  line-height: 1;
+  cursor: move;
+  pointer-events: auto;
+}
+.picture-note-mark:focus-visible {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+.picture-notes-list {
+  width: 280px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.picture-notes-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.picture-notes-number {
+  width: 18px;
+  text-align: right;
+  color: var(--text-2);
+}
+.picture-notes-list input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--ink), 0.14);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.picture-notes-hint {
+  color: var(--text-3);
+}
+/* on the preview's dark backdrop in either theme, as its Close button is */
+.lightbox .lightbox-notes {
+  position: absolute;
+  top: 16px;
+  right: 60px;
+  color: var(--on-color);
+  background: rgba(var(--white-ink), 0.12);
+}
+.lightbox .lightbox-notes:hover {
+  background: rgba(var(--white-ink), 0.22);
+}
+/* under the video, clear of its own controls */
+.file-media-notes {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+}

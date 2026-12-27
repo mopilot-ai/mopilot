@@ -7,9 +7,6 @@ const m = (p: string) => `../mobile/src/ui/support/${p}`;
 const model = await import(m('supportModel'));
 const logMod = await import(m('connectionLog'));
 const { redactConnectionLogText, redactConnectionLogEntry } = await import('../mobile/vendor/orca/support/redactLog');
-// by a variable path: this file draws React Native, whose types must not enter the node typecheck
-const logRowsPath = '../mobile/vendor/orca/support/LogRows';
-const { formatElapsed } = await import(logRowsPath);
 const { parseMachines } = await import('../mobile/src/remote/machines');
 const { t } = await import(m('adapters'));
 
@@ -143,20 +140,6 @@ test('the report is the steps and their hints, with no ids', () => {
   assert.match(model.checksReport(model.runChecks({ ...base, online: false }, NOW).checks), /–/);
 });
 
-test('the machine notice appears only on a direct path and says what the Mac is doing', () => {
-  const vm = (reach: string) => ({
-    name: 'H',
-    state: 'connected',
-    reach,
-    waiting: 0,
-  });
-  assert.equal(model.machineNotice(vm('direct'), 'sleeping'), 'Your Mac is asleep. Direct access still works.');
-  assert.equal(model.machineNotice(vm('direct'), 'gone'), 'Your Mac is away. Direct access still works.');
-  assert.equal(model.machineNotice(vm('direct'), 'online'), null);
-  assert.equal(model.machineNotice(vm('direct'), null), null);
-  assert.equal(model.machineNotice(vm('through'), 'sleeping'), null);
-});
-
 test('the Mac list carries a Host cloud state only when it is one the phone knows', () => {
   const row = (cloud: unknown) => ({ id: 'h', line: 'x', cloud });
   const [a] = parseMachines({ machines: [row('deleted')] });
@@ -177,7 +160,11 @@ test('the log keeps newest first, bounded, and tells listeners', () => {
     log.lines().map((l: any) => l.text),
     ['three', 'two'],
   );
-  assert.match(log.report(), /^\d\d:\d\d:\d\d three\n\d\d:\d\d:\d\d two$/);
+  assert.match(
+    log.report(),
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ three\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ two$/,
+    'the day too: a log may be days old',
+  );
   off();
   log.clear();
   assert.equal(heard, 3);
@@ -227,13 +214,6 @@ test('the ported redaction hides credential assignments in every shape', () => {
   assert.deepEqual(redactConnectionLogEntry({ message: 'ok' }), {
     message: 'ok',
   });
-});
-
-test('elapsed time reads in tenths of a second up to ten, then seconds', () => {
-  assert.equal(formatElapsed(1500, 1000), '+0.50s');
-  assert.equal(formatElapsed(21_000, 1000), '+20.0s');
-  assert.equal(formatElapsed(201_000, 1000), '+200s');
-  assert.equal(formatElapsed(0, 1000), '+0.00s');
 });
 
 test('the words fill their blanks from the catalog, in both languages', async () => {

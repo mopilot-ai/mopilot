@@ -6,15 +6,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { OrchestrationView } from '../../../shared/orchestration';
 import type { TurnState } from '../../store/types';
-import { sendOrDraft } from '../../store/send';
-import { useStore } from '../../store/core';
+import { sendMessage } from '../../store/send';
+import { useStore, toastFailure } from '../../store/core';
 import { linkedChildren, sideSessionForItem, useOrchestrationSelect } from '../../lib/sideSessions';
 import { authoredFor, markedInputFor } from '../../lib/authoredInput';
 import { isMomoChat } from '../../lib/momoChats';
 import { ensureSession, useSessions } from '../../store/session/useSession';
 import { turnBusy } from '../../store/session/sessionState';
 import { boxPlan, boxShows } from '../../store/turnPlan';
-import { ignoring } from '../../lib/ignored';
 import { TodoSteps } from './Items';
 import { useTasksPill } from '../tasks/TasksPill';
 import { pluralize } from '../../lib/format';
@@ -53,7 +52,7 @@ function WrapUpBox({ wrap, threadId, readOnly }: { wrap: OrchestrationView['wrap
           {!readOnly && answered !== box && wrap.actions.length > 0 && (
             <span className="wrap-up-actions">
               {wrap.actions.map((a, i) => (
-                // the answer goes as the user's own reply; a refused one waits in the composer
+                // the answer goes as the user's own reply; a refused one is offered again here, not copied into the composer
                 <button
                   key={a.label}
                   type="button"
@@ -63,7 +62,16 @@ function WrapUpBox({ wrap, threadId, readOnly }: { wrap: OrchestrationView['wrap
                     // the user's own words (human) only when what goes is the label they clicked; a message the agent
                     // wrote behind it is not, so its turn can't start sessions on the user's word
                     const text = a.message ?? a.label;
-                    void sendOrDraft(threadId, text, { human: text === a.label }).catch(ignoring('send an answer from the wrap-up box'));
+                    // an answer that did not go out: the box asks again, not "Sent"
+                    // only this box asks again: a newer one keeps what was answered in it
+                    const again = () => setAnswered((now) => (now === box ? null : now));
+                    sendMessage(threadId, text, [], { human: text === a.label }).then(
+                      (sent) => sent === false && again(),
+                      (error) => {
+                        toastFailure("Couldn't send your answer")(error);
+                        again();
+                      },
+                    );
                   }}
                 >
                   {a.label}

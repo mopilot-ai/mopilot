@@ -9,6 +9,7 @@ const { fs } = require('../../platform/ports/fs.cjs');
 const { withAsyncCleanup } = require('../../platform/fsutil.cjs');
 const { contentBlocks } = require('../../../shared/contentBlocks.mjs');
 const { isJsonRecord } = require('../../../shared/jsonRecord.mjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 
 /** A fresh table: tasks by id, whether this process has sent a level yet, and what background shells said. */
 const emptyTasks = () => ({ byId: new Map(), level: null, commands: new Map(), shells: new Map() });
@@ -305,7 +306,7 @@ function mergeTaskLists(prev, next, now = clock.now()) {
 /** A session's list once its process is gone: running tasks stopped with it. */
 const settleTaskList = (tasks, now = clock.now()) => mergeTaskLists(tasks, [], now);
 
-/** The last `max` bytes of a task's output file, as text; refuses any other file. */
+/** The last `max` bytes of a task's output file, as text, a saved secret as its name and dots; refuses any other file. */
 async function readTaskOutput(taskId, file, max = 64 * 1024) {
   if (!isTaskOutput(taskId, file)) throw new Error('Not a task output file');
   const fh = await fs.promises.open(file, 'r');
@@ -315,7 +316,8 @@ async function readTaskOutput(taskId, file, max = 64 * 1024) {
       const len = Math.min(size, max);
       const buf = Buffer.alloc(len);
       await fh.read(buf, 0, len, size - len);
-      return buf.toString('utf8');
+      // the end of a longer file may begin inside a saved secret
+      return redactor[size > len ? 'tail' : 'text'](buf.toString('utf8'));
     },
     () => fh.close(),
   );

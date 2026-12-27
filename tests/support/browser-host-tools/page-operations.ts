@@ -182,11 +182,20 @@ export function registerPageOperationsCases() {
       { id: 'r1', method: 'GET', status: 200, type: 'Document', url: 'https://u:p@a.example/x?token=abc&q=1', ms: 12 },
       { id: 'r2', method: 'POST', error: 'net::ERR_FAILED', type: '', url: 'https://a.example/y' },
       { id: 'r3', method: 'GET', status: null, type: 'XHR', url: 'https://a.example/z', ms: null },
+      // answered without an HTTP status, and answered but cut off
+      { id: 'r4', method: 'GET', status: 0, error: null, type: 'Image', url: 'https://a.example/i', ms: 3 },
+      { id: 'r5', method: 'GET', status: 200, error: 'net::ERR_CONNECTION_RESET', type: 'Fetch', url: 'https://a.example/w', ms: 5 },
     ];
     out = await w.call('browser_read_network_requests');
     assert.equal(
       first(out),
-      'r1 GET 200 Document https://a.example/x?token=REDACTED&q=1 12ms\nr2 POST failed (net::ERR_FAILED) - https://a.example/y\nr3 GET pending XHR https://a.example/z',
+      [
+        'r1 GET 200 Document https://a.example/x?token=REDACTED&q=1 12ms',
+        'r2 POST failed (net::ERR_FAILED) - https://a.example/y',
+        'r3 GET pending XHR https://a.example/z',
+        'r4 GET 0 Image https://a.example/i 3ms',
+        'r5 GET 200 failed (net::ERR_CONNECTION_RESET) Fetch https://a.example/w 5ms',
+      ].join('\n'),
     );
     endsWithState(out);
   });
@@ -215,14 +224,16 @@ export function registerPageOperationsCases() {
 
   test('browser_resize_window needs width and height or a preset', async () => {
     const w = world();
-    await assert.rejects(w.call('browser_resize_window', {}), code('bad_args', /Give width and height, or a preset/));
+    await assert.rejects(w.call('browser_resize_window', {}), code('bad_args', /Give width and height, a preset or a color_scheme/));
     await assert.rejects(w.call('browser_resize_window', { width: 10 }), code('bad_args'));
     assert.equal(w.tabs.called('resize').length, 0);
     let out = await w.call('browser_resize_window', { preset: 'mobile' });
     assert.equal(first(out), 'Resized. Tab t1 is at https://a.example/page (A page).');
     assert.deepEqual(w.tabs.called('resize')[0], [w.tabs.tab, { preset: 'mobile' }]);
+    await w.call('browser_resize_window', { color_scheme: 'dark' });
+    assert.deepEqual(w.tabs.called('resize').at(-1)[1], { color_scheme: 'dark' });
     out = await w.call('browser_resize_window', { width: 10, height: 20 });
-    assert.deepEqual(w.tabs.called('resize')[1][1], { width: 10, height: 20 });
+    assert.deepEqual(w.tabs.called('resize')[2][1], { width: 10, height: 20 });
     endsWithState(out);
   });
 

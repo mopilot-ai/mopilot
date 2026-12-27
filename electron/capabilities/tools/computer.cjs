@@ -51,9 +51,10 @@ class ComputerUse extends ComputerPermissions {
    * @param {number} [o.waitMs]
    * @param {number} [o.pollMs]
    * @param {number} [o.takeoverWaitMs] how long input waits for the user to hand the desktop back
+   * @param {{ ms?: number, pollMs?: number }} [o.queue] how long a call waits for another chat to let go, and how often it looks again
    */
   constructor(o) {
-    super(o.onActivity);
+    super(o.onActivity, o.queue);
     this.helper = o.helper;
     this.grants = o.grants;
     this.broker = o.broker;

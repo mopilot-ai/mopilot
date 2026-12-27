@@ -67,6 +67,7 @@ function installAutoRoute(
   addGuard(live.controller, 'beforeDispatch', quietly('route an Auto turn', service.beforeDispatch));
   addGuard(live.controller, 'onDispatchResult', quietly('record an Auto turn route', service.dispatched));
   addHook(live.controller, 'onFinished', quietly('note how an Auto turn went', service.finished));
+  addHook(live.controller, 'onSwitchSettled', quietly('note how a Global Auto move settled', service.switchSettled));
   const previous = live.controller.beforeStart;
   const globalStep = quietly('choose the harness for a Global Auto turn', service.beforeStart);
   live.controller.beforeStart = previous

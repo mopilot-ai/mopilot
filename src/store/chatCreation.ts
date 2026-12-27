@@ -24,6 +24,7 @@ import { chooseHostAgent, hostStartOrElse, hostStartWant } from '../harness/host
 import { readMachineAgents, readMachineRow } from '../lib/hostMachines';
 import { chooseRepositoryLocation, repositoryDraftProblem, verifyRepositoryMachine } from './repositoryDraft';
 import { consumeDraftHarness } from './draftHarness';
+import { endRunOnPick } from './newChatDraft';
 import { sshTargetOf } from '../lib/machineShell';
 import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
@@ -162,6 +163,13 @@ export async function createChatThread(
   { typed = true, terminal = null }: { typed?: boolean; terminal?: string | null } = {},
 ): Promise<string | null> {
   const s = get();
+  const id = await startFromDraft(s, seed, typed, terminal);
+  // a chat with a first message ends the draft's Run on pick when that has gone out (sendMessage)
+  if (id && !typed) endRunOnPick(s);
+  return id;
+}
+
+async function startFromDraft(s: AppState, seed: string, typed: boolean, terminal: string | null): Promise<string | null> {
   // a terminal chat keeps its scrollback, so it is never a temporary one
   if (terminal && s.newChatTemporary) return toast('A terminal chat is kept: turn off Temporary.', 'error'), null;
   // with a machine picked, the agent runs there: the terminal stays on this computer and reaches the machine over ssh

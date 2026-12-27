@@ -9,11 +9,17 @@ export function fakeRelayPort(workerIndex: number) {
   return 39400 + workerIndex;
 }
 
-export async function startFakeRelay(port: number) {
+/** `signIn`: the account service also completes a browser sign-in (the code exchange and the account read). */
+export async function startFakeRelay(port: number, { signIn = false } = {}) {
   const json = (body: object) => JSON.stringify(body);
   const url = `ws://127.0.0.1:${port}/v1/ws`;
   const server: Server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
+    const user = { id: 'test-user', email: 'user@example.test', features: [] };
+    const tokens = { access_token: 'access', refresh_token: 'refresh', expires_in: 900 };
+    if (signIn && req.url === '/api/desktop/token')
+      return void res.end(json({ ...tokens, gateway_key: 'gateway', device_id: 'test-device', user }));
+    if (signIn && req.url === '/api/me') return void res.end(json({ user, balanceMicros: 0 }));
     if (req.url === '/api/desktop/token') return void res.end(json({ access_token: 'access', refresh_token: 'refresh', expires_in: 900 }));
     if (req.url === '/api/desktop/relay-token') return void res.end(json({ token: 'relay', expires_in: 900 }));
     res.statusCode = 404;

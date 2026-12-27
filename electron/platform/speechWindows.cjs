@@ -9,10 +9,13 @@ function createSpeechWindows(retire = (_owner) => undefined) {
   const valid = (event) =>
     !event.sender.isDestroyed() && !!event.senderFrame && !event.senderFrame.detached && event.senderFrame === event.sender.mainFrame;
   const windows = new WeakMap();
+  /** The leases of the pages open now. */
+  const leased = new Set();
   const close = (state) => {
     if (!state.owner) return;
     const owner = state.owner;
     state.owner = null;
+    leased.delete(owner);
     for (const fn of [...retirers]) {
       try {
         fn(owner);
@@ -27,6 +30,8 @@ function createSpeechWindows(retire = (_owner) => undefined) {
       retirers.add(callback);
       return () => void retirers.delete(callback);
     },
+    /** The leases of the pages open now (a service asks who is there to be asked). */
+    leases: () => [...leased],
     open(event) {
       const sender = event.sender;
       if (!valid(event)) return null;
@@ -46,6 +51,7 @@ function createSpeechWindows(retire = (_owner) => undefined) {
       if (state.destroyed) return null;
       close(state);
       state.owner = crypto.randomUUID();
+      leased.add(state.owner);
       return state.owner;
     },
     owner(event, token) {

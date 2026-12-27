@@ -12,7 +12,7 @@ import { sessionOf, setSession, useSession } from '../../../store/session/useSes
 import { acpPlanExit } from '../../../../shared/acpMode.mjs';
 import { setAcpConfig, setAcpMode } from '../../../session/harness/acp';
 import { useWindowListener } from '../../../lib/effects';
-import { approvesOnEnter, isTypingTarget } from '../approvalLogic';
+import { approvesOnEnter, cardOwnsKey, isTypingTarget } from '../approvalLogic';
 import type { ThreadItem, TurnState } from '../../../store/types';
 import { PlanCard } from '../PlanCard';
 import { latestReviewId } from '../../../lib/reviewState';
@@ -44,20 +44,29 @@ export function TurnCardView({
   // a basic harness in its own plan mode: Approve plan leaves plan mode for the mode that asks, then says to go ahead
   const exit = acpPlanExit(useSession(threadId).acp);
   const planExit = canImplement && card.kind === 'plan' && !card.item.approvedInTurn ? exit : null;
+  // a second press before the mode has changed would send the go-ahead twice
+  const approving = useRef(false);
   const approve = planExit
     ? () => {
+        if (approving.current) return;
+        approving.current = true;
         void (async () => {
           const ok =
             planExit.via === 'config'
               ? await setAcpConfig(threadId, planExit.configId!, planExit.modeId)
               : await setAcpMode(threadId, planExit.modeId);
           if (ok) await sendMessage(threadId, GO_AHEAD, [], { human: true }).catch(toastFailure("Couldn't send the go-ahead"));
+          approving.current = false;
         })();
       }
     : null;
+  const actions = useRef<HTMLDivElement>(null);
   useWindowListener('keydown', (e) => {
     if (!approve || isTypingTarget(e.target as HTMLElement | null) || document.querySelector('.popover-layer') || !approvesOnEnter(e))
       return;
+    // two chats side by side can both show a plan: the key is the focused view's, never an unfocused pane's
+    const focused = (e.target as HTMLElement | null)?.closest('.thread-view');
+    if ((focused && focused !== actions.current?.closest('.thread-view')) || !cardOwnsKey(e, actions.current)) return;
     e.preventDefault();
     approve();
   });
@@ -88,7 +97,7 @@ export function TurnCardView({
   return (
     <PlanCard item={card.item} cwd={cwd} threadId={threadId} turnId={turnId}>
       {approve && (
-        <div className="plan-card-actions">
+        <div ref={actions} className="plan-card-actions">
           <button className="btn-pill primary" onClick={approve}>
             Approve plan <kbd>⏎</kbd>
           </button>
@@ -156,7 +165,7 @@ export function EditedCard({
         toast(`Couldn't ${action}: No patch data is available`, 'error');
         return;
       }
-      const result = await native.git.applyPatch(cwd, patch, !undone);
+      const result = await native.git.applyPatch(cwd, patch, !undone, threadId);
       // the disk changed even when the card has gone meanwhile: the turn says so, only the feedback is the card's
       if (result.ok) markTurnUndone(threadId, turn.id, !undone);
       if (!mounted.current) return;

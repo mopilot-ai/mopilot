@@ -14,6 +14,7 @@ import { createMomoTurns } from '../host/src/momoTurns.mjs';
 import { collectFiles, receiptOk } from '../host/src/momoBundle.mjs';
 // @ts-ignore
 import { loadMomoServices } from '../host/src/momoServices.mjs';
+import { codeFilesIn } from '../shared/host/methodFiles.mjs';
 // @ts-ignore
 import { createFileSafeStorage } from '../host/src/secretStore.mjs';
 // @ts-ignore
@@ -149,27 +150,28 @@ test('a receipt with a key that is no key is no receipt, and files come in a fix
   }
 });
 
-test('the Host’s own services folder is loaded by name: a file in it is given the deps and reported when it throws', () => {
+test('the Host’s own services folder is loaded by name: every file in it is given the deps, and none is refused', () => {
+  // nothing is written into that folder: the tests running beside this one load it too, and would find a file that is gone a moment later
   const folder = path.join(import.meta.dirname, '..', 'host', 'src', 'momoServices');
-  const mine = path.join(folder, `zz-edge-${process.pid}.mjs`);
-  const loadedWith: unknown[] = [];
-  (globalThis as any).__momoEdge = loadedWith;
-  fs.writeFileSync(mine, 'export default (deps) => globalThis.__momoEdge.push(deps);\n');
-  try {
-    // every service of the folder (each lane adds its own) loads against a home that takes any registration and refuses nothing
-    // the parts a home only has once the Host has made them (the day, the scheduler, the push, the gate…) are none yet, as on a home before the serve entry sets them
-    const unset = new Set(['daily', 'scheduler', 'push', 'intents', 'rows', 'gate', 'seams', 'chats', 'intentRegistry']);
-    const home = new Proxy({}, { get: (_t, key) => (unset.has(String(key)) ? null : () => undefined), set: () => true });
-    const reports: string[] = [];
-    const loaded = loadMomoServices({ deps: { home }, report: (m: string) => reports.push(m) });
-    assert.ok(loaded.includes(path.basename(mine)));
-    assert.equal(loadedWith.length, 1);
-    assert.equal((loadedWith[0] as { home: unknown }).home, home);
-    assert.deepEqual(reports, []);
-  } finally {
-    fs.rmSync(mine, { force: true });
-    delete (globalThis as any).__momoEdge;
-  }
+  // every service of the folder (each lane adds its own) loads against a home that takes any registration and refuses nothing
+  // the parts a home only has once the Host has made them (the day, the scheduler, the push, the gate…) are none yet, as on a home before the serve entry sets them
+  const unset = new Set(['daily', 'scheduler', 'push', 'intents', 'rows', 'gate', 'seams', 'chats', 'intentRegistry']);
+  const asked = new Set<string>();
+  const home = new Proxy(
+    {},
+    {
+      get: (_t, key) => {
+        asked.add(String(key));
+        return unset.has(String(key)) ? null : () => undefined;
+      },
+      set: () => true,
+    },
+  );
+  const reports: string[] = [];
+  const loaded = loadMomoServices({ deps: { home }, report: (m: string) => reports.push(m) });
+  assert.deepEqual(reports, []);
+  assert.deepEqual(loaded, codeFilesIn(folder));
+  assert.ok(loaded.length > 0 && asked.size > 0, 'the services were given the home');
 });
 
 test('the wire parse of a move step: cancel with a proof, with none and with a null; and a reclaim names the caller only when the connection has one', async (t) => {

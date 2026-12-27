@@ -110,6 +110,7 @@ export function BasicEffortPanel({
   auto,
   global = false,
   onBack,
+  onType,
   titleRef,
   titleExpanded,
 }: {
@@ -121,6 +122,8 @@ export function BasicEffortPanel({
   /** that Auto also picks the harness: the head names none, as the model button shows Auto's own mark */
   global?: boolean;
   onBack: () => void;
+  /** a letter or digit typed on the panel: the search takes it */
+  onType?: (text: string) => void;
   titleRef: Ref<HTMLButtonElement>;
   titleExpanded: boolean;
 }) {
@@ -141,6 +144,7 @@ export function BasicEffortPanel({
       onAutomatic={auto || !view.efforts.length || view.ownDefault ? undefined : view.setEffortAutomatic}
       before={!auto && view.ownDefault ? { label: DEFAULT_NAME, on: view.ownDefault.on, onPick: view.ownDefault.pick } : undefined}
       onBack={onBack}
+      onType={onType}
       titleRef={titleRef}
       titleExpanded={titleExpanded}
       model={

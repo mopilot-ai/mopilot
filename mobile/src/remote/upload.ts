@@ -38,8 +38,11 @@ export const connectionLost = (error: unknown): boolean =>
   // `session closed`: the phone's channel closed under the request (never a refusal of the part)
   lostInFlight(error) || says(error, /^(The connected computer changed|session closed$)/);
 
+/** The phone would not ask at all: the computer is away and the person was told. */
+const notAsked = (error: unknown): boolean => says(error, /^Connect to a computer first/);
+
 /** The phone saw the computer away when the chunk was to go (asleep, or not yet back after a reconnect). */
-export const computerAway = (error: unknown): boolean => says(error, /^Computer is offline/);
+export const computerAway = (error: unknown): boolean => says(error, /^Computer is offline/) || notAsked(error);
 
 /** The screen's request now names another computer: the rest of the file is not sent there. */
 export class OtherComputer extends Error {
@@ -61,8 +64,8 @@ export function partOutcome(error: unknown): { outcome: string; code?: string } 
   if (says(error, /timed out/i)) return { outcome: 'timeout' };
   if (lostInFlight(error)) return { outcome: 'lost' };
   if (says(error, /^The connected computer changed/)) return { outcome: 'stale' };
+  if (notAsked(error)) return { outcome: 'no-connection' };
   if (computerAway(error)) return { outcome: 'away' };
-  if (says(error, /^Connect to a computer first/)) return { outcome: 'no-connection' };
   const relay = relayCode(error);
   if (relay) return { outcome: 'relay-refused', code: relay };
   const code = codeOf(error);

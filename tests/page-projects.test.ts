@@ -14,6 +14,10 @@ let deleteError: Error | null = null;
 (globalThis as any).confirm = (msg: string) => (calls.push(['confirm', msg]), confirmAnswer);
 
 stubStore({
+  useStore: (select: (s: any) => unknown) => select({ prefs: {} }),
+  get: () => ({ prefs: {}, threads: {} }),
+  setPrefs: () => {},
+  threadTitle: () => '',
   navigate: (r: any) => calls.push(['navigate', r]),
   setState: (p: any) => calls.push(['setState', typeof p === 'function' ? p({}) : p]),
   createProject: async (p: string) => calls.push(['create', p]),
@@ -31,6 +35,7 @@ mock.module('../src/components/sidebar/Sidebar.tsx', { namedExports: { useProjec
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
 mock.module('../src/lib/format.ts', { namedExports: { relativeTime: (t: number) => `t${t}` } });
 const { Projects } = await import('../src/components/pages/Projects.tsx');
+const { useCloneDialog } = await import('../src/store/cloneDialog.ts');
 
 const names = (host: HTMLElement) => [...host.querySelectorAll('.settings-row-title')].map((e) => e.textContent);
 
@@ -57,6 +62,14 @@ test('saved projects sort by newest activity, filter by name, and show chat coun
   assert.deepEqual(values, ['2 chats · t50', '1 chat · t5', '0 chats']);
   await type(v.host.querySelector('input'), 'ALP');
   assert.deepEqual(names(v.host), ['Alpha']);
+  await v.unmount();
+});
+
+test('Clone a repository opens its dialog', async () => {
+  groups = [];
+  const v = await render(h(Projects));
+  await click(byText(v.host, 'Clone a repository'));
+  assert.deepEqual(useCloneDialog.getState().request, {});
   await v.unmount();
 });
 

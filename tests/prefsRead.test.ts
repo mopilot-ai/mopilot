@@ -11,7 +11,6 @@ export const GUARDS = ['electron/', 'shared/', 'src/'];
 
 /** Keys with no reader outside Settings, each with why it stays. Keep this list short. */
 const KEPT: Record<string, string> = {
-  localUrlDestination: "no reader; its Settings row is in Browser.tsx, owned by #1861's browser owner",
   sshHosts: 'the Settings → Connections list is its use: opening a saved host starts ssh in a terminal tab',
   sshIdentities: 'read in Settings → Connections (sshOptions.ts): the identity file a saved target connects and is added with',
 };

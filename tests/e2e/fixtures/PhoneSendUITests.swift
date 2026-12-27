@@ -103,24 +103,6 @@ final class PhoneSendUITests: XCTestCase {
   func attachPhoto() -> String {
     press("Add to session")
     press("Photos")
-    return uploadedPhoto()
-  }
-
-  func selectRecentPhoto() -> String {
-    press("Add to session")
-    press("Photo")
-    requireExists(element("Attach 1 photo"), "Attach 1 photo")
-    XCTAssertTrue(element("Photo").isSelected)
-    shot("recent-photo-selected")
-    press("Photo")
-    requireGone("Attach 1 photo")
-    XCTAssertFalse(element("Photo").isSelected)
-    press("Photo")
-    press("Attach 1 photo")
-    return uploadedPhoto()
-  }
-
-  func uploadedPhoto() -> String {
     requireExists(element("native-photo.png, attached"), "native-photo.png, attached")
     let uploads = control("state")["uploads"] as? [[String: Any]] ?? []
     XCTAssertEqual(uploads.count, 1)
@@ -129,9 +111,11 @@ final class PhoneSendUITests: XCTestCase {
     return uploads.first?["id"] as? String ?? ""
   }
 
-  /// New session on a Host: the machine picked from the Run on sheet and a folder there, as a person would choose them.
+  /// Start a new chat on a Host: the machine picked from the Run on sheet and a folder there, as a person would choose them.
   func chooseHostFolder() {
-    press("New session")
+    press("Start a new chat")
+    // the page's one chip opens the setup sheet that holds the computer and the folder
+    press("New chat, Claude Code · This Mac")
     // the machine list arrives after the page opens; the Mac's own row is then named by the list instead of the pairing
     requireExists(element("Computer, This Mac"), "Computer, This Mac")
     press("Computer, This Mac")
@@ -141,6 +125,7 @@ final class PhoneSendUITests: XCTestCase {
     press("work")
     press("Use this folder")
     requireExists(element("Folder, work"), "Folder, work")
+    press("Close")
   }
 
   /// Starts the app again against a Mac already in these modes. The home asks for the Mac's machines as soon as it connects
@@ -203,8 +188,8 @@ final class PhoneSendUITests: XCTestCase {
 
   func testPendingStartWarningAndRecords() {
     control("deferListing")
-    tap("New session")
-    type("Describe a task or ask a question", "First native prompt")
+    tap("Start a new chat")
+    type("Describe a task", "First native prompt")
     tap("Start chat")
     // The RPC cannot resolve until control(acceptStart), so this assertion proves the pending frame.
     requireExists(element("You: First native prompt"), "You: First native prompt", timeout: 3)
@@ -219,11 +204,11 @@ final class PhoneSendUITests: XCTestCase {
     requireExists(element("Back to chats"), "Back to chats", timeout: 20)
     requireExists(element("Mac accepted start; transcript pending."), "Mac accepted start; transcript pending.", timeout: 20)
     XCTAssertEqual(bubbleCount("First native prompt"), 1)
-    requireExists(element("Activity: Running without user record"), "Activity: Running without user record", timeout: 20)
-    XCTAssertLessThan(element("You: First native prompt").frame.maxY, element("Activity: Running without user record").frame.minY)
+    requireExists(element("Running without user record"), "Running without user record", timeout: 20)
+    XCTAssertLessThan(element("You: First native prompt").frame.maxY, element("Running without user record").frame.minY)
     shot("start-warning-without-user-record")
     control("record")
-    requireExists(element("Activity: Record 1 applied"), "Activity: Record 1 applied", timeout: 20)
+    requireExists(element("Record 1 applied"), "Record 1 applied", timeout: 20)
     XCTAssertEqual(bubbleCount("First native prompt"), 1)
     type("Message this chat", "Second native prompt")
     tap("Send message")
@@ -234,7 +219,7 @@ final class PhoneSendUITests: XCTestCase {
     XCTAssertEqual(bubbleCount("Second native prompt"), 1)
     shot("send-ack-before-record")
     control("record")
-    requireExists(element("Activity: Record 2 applied"), "Activity: Record 2 applied", timeout: 20)
+    requireExists(element("Record 2 applied"), "Record 2 applied", timeout: 20)
     XCTAssertEqual(bubbleCount("Second native prompt"), 1)
     shot("records-replace-pending-once")
     step("the acknowledged chat is on Home even while the Mac list is empty") {
@@ -251,14 +236,14 @@ final class PhoneSendUITests: XCTestCase {
   }
 
   func testRefusalRestoresDraftAndRetryId() {
-    tap("New session")
-    type("Describe a task or ask a question", "Restore this prompt")
+    tap("Start a new chat")
+    type("Describe a task", "Restore this prompt")
     tap("Start chat")
     requireExists(element("You: Restore this prompt"), "You: Restore this prompt", timeout: 3)
     waitPending("pendingStart")
     control("refuseStart")
     requireExists(element("Fake Mac refused this start."), "Fake Mac refused this start.", timeout: 20)
-    let field = app.textViews.matching(NSPredicate(format: "label == %@", "Describe a task or ask a question")).firstMatch
+    let field = app.textViews.matching(NSPredicate(format: "label == %@", "Describe a task")).firstMatch
     XCTAssertEqual(field.value as? String, "Restore this prompt")
     shot("refused-start-draft-restored")
     tap("Start chat")
@@ -273,17 +258,17 @@ final class PhoneSendUITests: XCTestCase {
 
   func testLocalPictureOnlySendShowsOnePictureAndOpensViewer() {
     step("start and record a local chat") {
-      tap("New session")
-      type("Describe a task or ask a question", "Picture chat")
+      tap("Start a new chat")
+      type("Describe a task", "Picture chat")
       tap("Start chat")
       waitPending("pendingStart")
       control("acceptStart")
       requireExists(element("Back to chats"), "Back to chats", timeout: 20)
       control("record")
-      requireExists(element("Activity: Record 1 applied"), "Activity: Record 1 applied", timeout: 20)
+      requireExists(element("Record 1 applied"), "Record 1 applied", timeout: 20)
     }
     var uploaded = ""
-    step("select and attach a recent photo through Add to session") { uploaded = selectRecentPhoto() }
+    step("attach a photo through Add to session") { uploaded = attachPhoto() }
     step("send the photo with no text") {
       press("Send message")
       waitPending("pendingSend")
@@ -301,7 +286,7 @@ final class PhoneSendUITests: XCTestCase {
     }
     step("the Mac's record replaces it without a second picture") {
       control("record")
-      requireExists(element("Activity: Record 2 applied"), "Activity: Record 2 applied", timeout: 20)
+      requireExists(element("Record 2 applied"), "Record 2 applied", timeout: 20)
       Thread.sleep(forTimeInterval: 1)
       XCTAssertEqual(pictureCount(), 1)
       XCTAssertFalse(element("Loading picture").exists)
@@ -335,7 +320,7 @@ final class PhoneSendUITests: XCTestCase {
     control("releaseFollow")
     press("Close image")
     requireGone("Close image")
-    requireExists(element("Activity: Replacement follow applied"), "Activity: Replacement follow applied", timeout: 20)
+    requireExists(element("Replacement follow applied"), "Replacement follow applied", timeout: 20)
     XCTAssertTrue(element("Back to chats").exists)
     XCTAssertEqual(bubbleCount("Earlier native message"), 1)
     XCTAssertEqual(pictureCount(), 1)
@@ -369,7 +354,7 @@ final class PhoneSendUITests: XCTestCase {
     }
     step("the Mac's record replaces it without a second picture") {
       control("record")
-      requireExists(element("Activity: Record 1 applied"), "Activity: Record 1 applied", timeout: 20)
+      requireExists(element("Record 1 applied"), "Record 1 applied", timeout: 20)
       Thread.sleep(forTimeInterval: 1)
       XCTAssertEqual(pictureCount(), 1)
       XCTAssertFalse(element("Loading picture").exists)

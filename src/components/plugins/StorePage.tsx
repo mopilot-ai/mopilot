@@ -1,6 +1,6 @@
 // The shared Plugins page: MoPilot's own plugin store, installed once for every harness. Installed plugins (and
 // those one harness installed itself), plugins to discover in the added marketplaces, and the marketplaces themselves.
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import { native } from '../../lib/native';
 import type { InstalledPlugin, MarketplaceListing, PluginPreview } from '../../lib/native/plugins';
 import { toast } from '../../store/core';
@@ -62,8 +62,22 @@ export function StorePage() {
   const elsewhere = store.native.filter((p) => !installedIds.has(p.id) && matches(p.name));
 
   /** Ask main what installing brings, then show the review; a plugin that can't be read says why. */
-  const startReview = async (preview: () => Promise<PluginPreview>, install: Review['install']) => {
-    const p = await attempt(preview);
+  // what is being read or updated, so its button says so and a second press starts nothing
+  const working = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const once = async <T,>(key: string, run: () => Promise<T>): Promise<T | undefined> => {
+    if (working.current.has(key)) return undefined;
+    working.current.add(key);
+    setPending(new Set(working.current));
+    try {
+      return await run();
+    } finally {
+      working.current.delete(key);
+      setPending(new Set(working.current));
+    }
+  };
+  const startReview = async (key: string, preview: () => Promise<PluginPreview>, install: Review['install']) => {
+    const p = await once(key, () => attempt(preview));
     if (!p) return;
     if (!p.ok) toast(p.error, 'error');
     else setReview({ preview: p, install });
@@ -96,7 +110,7 @@ export function StorePage() {
       },
     });
   const upgrade = async (m: MarketplaceListing) => {
-    if (await attempt(() => native.plugins.marketplaceUpgrade(m.name))) toast(`Updated ${m.name}`);
+    if (await once(`update:${m.name}`, () => attempt(() => native.plugins.marketplaceUpgrade(m.name)))) toast(`Updated ${m.name}`);
   };
 
   return (
@@ -171,8 +185,10 @@ export function StorePage() {
                     key={p.id}
                     title={titleOfName(p.name)}
                     meta={`Only on ${FAMILY_LABEL[p.harness]}`}
+                    busy={pending.has(p.id)}
                     onInstall={() =>
                       void startReview(
+                        p.id,
                         () => native.plugins.previewNative(p.id),
                         (trust) => native.plugins.importNative(p.id, trust),
                       )
@@ -195,8 +211,10 @@ export function StorePage() {
                   title={titleOfName(p.name)}
                   desc={p.description}
                   meta={p.author ? `by ${p.author}` : `from ${p.marketplace}`}
+                  busy={pending.has(p.id)}
                   onInstall={() =>
                     void startReview(
+                      p.id,
                       () => native.plugins.preview(p.marketplace, p.name),
                       (trust) => native.plugins.install(p.marketplace, p.name, trust),
                     )
@@ -233,8 +251,8 @@ export function StorePage() {
               >
                 <div className="plugin-store-actions">
                   {m.source.kind === 'git' && (
-                    <button className="btn-pill soft" onClick={() => void upgrade(m)}>
-                      Update
+                    <button className="btn-pill soft" disabled={pending.has(`update:${m.name}`)} onClick={() => void upgrade(m)}>
+                      {pending.has(`update:${m.name}`) ? 'Updating…' : 'Update'}
                     </button>
                   )}
                   <button className="btn-pill soft" onClick={() => askRemove(m)}>

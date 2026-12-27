@@ -31,6 +31,28 @@ CodeMirror or that folder statically.
 - **Look.** The editor's chrome and syntax colors come from the app's tokens (`src/styles/tokens.css`, the `--syntax-*`
   colors and the surface and text tokens), so light and dark follow the app's theme with no new editor.
 
+## Code navigation
+
+Outline (⌃⇧O), go to definition (F12, ⌘-click), find references (⇧F12), back and forward (⌃- and ⌃⇧-; Alt+Left and
+Alt+Right off the Mac) and File history work in every file view, with or without a language server, for every agent
+(`useFileNav.tsx`). Only a server's answer or a parsed declaration (`editor/symbols.ts`: the editor's syntax trees,
+else line patterns) is called a definition; anything else is listed as "Text matches" and never opens by itself
+(`src/lib/codeNav.ts`). A server has 3 seconds, then ripgrep and the parsers answer, reading unsaved edits. A file in
+your home folder or the disk's root is searched alone. A commit opens in Changes only when the chat shows that file's
+repository; otherwise its id is copied. A file on a machine has the outline only.
+
+## Pointing at files
+
+- **Add to chat.** Selecting lines in the editor, or in a machine file's text, offers "Add to chat" when the pane's chat
+  runs on that file's machine and its message box is shown (`files/QuoteSelection.tsx`). The chip keeps the text as it was
+  seen, unsaved edits included, cut at 20,000 characters and saying so. The draft owns it: its lines are marked while it
+  is there, and the chip or the sent message opens the file at them. Agents get the path, lines and text in a
+  `# File quotes:` section that calls it data, not instructions (`shared/fileQuotes.mjs`). Rendered previews (Markdown,
+  HTML, documents) offer nothing, having no line numbers.
+- **Drag from the tree.** A file or folder row dropped on the message box writes the same @ mention typing makes.
+- **Image links.** Resting on, or focusing, a chat's link to a local image shows a small preview with its pixel size
+  (`markdown/ImagePeek.tsx`); a missing, broken or over 40-megapixel picture shows nothing.
+
 ## Language servers
 
 A file whose language has a server in `shared/languageServers.mjs` can get diagnostics, hover, completion and go to
@@ -49,8 +71,8 @@ Objective-C (`clangd`), and Ruby (`ruby-lsp`).
   in the file's folder (the chat's or the Files pane's), with Go kept to its installed toolchain unless `GOTOOLCHAIN` is set in
   the environment (it overrides a `go env -w` choice), and on Windows no program run from the folder before `PATH`. MoPilot never downloads or installs a
   server. One that isn't installed says so, with the command to install it (Copy install command) and Check again.
-- **What it gives.** Diagnostics, hover, completion, signature help and go to definition. Rename, format and find
-  references are left out: the client's rename edits only the files that are open.
+- **What it gives.** Diagnostics, hover, completion, signature help, definitions and references (see Code navigation).
+  Rename and format are left out: the client's rename edits only the files that are open.
 - **Honest states.** The line under the code says what the server is doing: starting, ready, not installed, couldn't
   start (with why), stopped (with its exit and the last line of its stderr, and Restart), or, for a language MoPilot
   knows no server for, "No language server for Markdown". A plain text file says nothing.
@@ -60,10 +82,17 @@ Objective-C (`clangd`), and Ruby (`ruby-lsp`).
   has one document per file, so a second view of a file the server already has says the other view has the server,
   and takes the file over when that view closes. Files are matched by the path their URI names, so a server that
   encodes `(` or a drive's `:` its own way still reaches them.
-- **Go to definition into another file** opens it beside the chat, as a cited file opens, and moves the caret there once
-  its editor shows (within 5 seconds).
 - **Docs the server sends** (hover, completion) are drawn as plain formatting, code and web links only
   (`editorHtml.ts`): no scripts, handlers, styles, images or frames.
 - **Files on a Host** are read-only text read through the machine (`RemoteFiles.tsx`); they say that language features
   aren't available for files on another machine. No server runs on the Host.
 - **Loading.** The client is a chunk of its own, loaded only when a file of a language with a server opens.
+
+## Previews of other formats
+
+The Files pane also reads notebooks (`.ipynb`: saved cells and outputs, nothing runs), SQLite databases (one table at a
+time, 100 rows a page, read with the system `sqlite3`, read-only), RTF and ODT (text, through macOS's `textutil`), ODS
+(as a workbook) and EPUB books (a chapter at a time). Their content is untrusted: HTML is redrawn from a whitelist, no
+address outside the file loads and no link navigates the window. A Markdown cell too long or nested to lay out
+reads as plain text. PDF pages and pictures pinch up to 400%. A machine chat
+renders only a notebook the Host sent whole. A new viewer is one line in `src/components/panels/previewViews.ts`.

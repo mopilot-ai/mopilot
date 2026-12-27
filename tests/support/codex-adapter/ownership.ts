@@ -103,9 +103,9 @@ export function registerLeases() {
   });
 
   test('the app-server exiting fails what was in flight and drops every lease', async () => {
-    const { a, server, exits, events } = setup({ 'thread/read': NO_REPLY });
+    const { a, server, exits, events } = setup({ 'thread/list': NO_REPLY });
     await a.ensureResumed('t1');
-    const p = a.request('thread/read', {});
+    const p = a.request('thread/list', {});
     await settle();
     server.emit({ kind: 'exit', code: 1, signal: null, stderr: '' });
     await assert.rejects(p, /exited/);

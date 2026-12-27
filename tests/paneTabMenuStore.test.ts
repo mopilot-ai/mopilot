@@ -2,9 +2,12 @@
 // New tab to the right and Rename, over the tabs the chat on screen shows.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { tick } from './support/async-scenarios.ts';
 import { loadStore } from './support/store-harness.ts';
+import { installNativeStub } from './support/ports/native.ts';
 
 const { store: S, resetState } = await loadStore();
+const { askClosePaneTab } = await import('../src/store/paneTabPins.ts');
 const st = () => S.useStore.getState();
 const set = S.useStore.setState;
 const ids = () => st().paneTabs.map((t: any) => t.id);
@@ -22,33 +25,39 @@ beforeEach(() => {
   set({ route: { name: 'thread', id: 'c1' }, paneTabs: TABS as any, paneActive: 't1', diffPanel: { open: true } });
 });
 
-test("Close other tabs closes every tab this chat's view shows but that one, keeps other chats' tabs and fronts it", () => {
+test("Close other tabs closes every tab this chat's view shows but that one, keeps other chats' tabs and fronts it", async () => {
   S.closeOtherPaneTabs('b1', 'others');
+  await tick();
   assert.deepEqual(ids(), ['b1', 'other']);
   assert.equal(st().paneActive, 'b1');
 });
 
-test('Close tabs to the right closes only the shown tabs after it; a front tab left of it stays in front', () => {
+test('Close tabs to the right closes only the shown tabs after it; a front tab left of it stays in front', async () => {
   set({ paneActive: 'changes' });
   S.closeOtherPaneTabs('b1', 'right');
+  await tick();
   assert.deepEqual(ids(), ['changes', 'b1', 'other']);
   assert.equal(st().paneActive, 'changes');
   // the front tab was to the right: the tab the menu was on comes to the front
   set({ paneTabs: TABS as any, paneActive: 't1' });
   S.closeOtherPaneTabs('agent', 'right');
+  await tick();
   assert.deepEqual(ids(), ['changes', 'b1', 'other', 'agent']);
   assert.equal(st().paneActive, 'agent');
 });
 
-test('away from a chat the strip shows only tabs no chat owns, and only those close', () => {
+test('away from a chat the strip shows only tabs no chat owns, and only those close', async () => {
   set({ route: { name: 'home' } as any, paneTabs: [...TABS, { id: 'global', kind: 'files' }] as any });
   S.closeOtherPaneTabs('changes', 'others');
+  await tick();
   assert.deepEqual(ids(), ['changes', 'b1', 'other', 'agent', 't1']);
 });
 
-test("a tab the view does not show (another chat's, or one that went) closes nothing", () => {
+test("a tab the view does not show (another chat's, or one that went) closes nothing", async () => {
   S.closeOtherPaneTabs('other', 'others');
+  await tick();
   S.closeOtherPaneTabs('gone', 'right');
+  await tick();
   assert.deepEqual(
     ids(),
     TABS.map((t) => t.id),
@@ -56,7 +65,7 @@ test("a tab the view does not show (another chat's, or one that went) closes not
   assert.equal(st().paneActive, 't1');
 });
 
-test("New tab to the right opens this chat's blank browser tab right after the tab, in front", () => {
+test("New tab to the right opens this chat's blank browser tab right after the tab, in front", async () => {
   S.openBrowserTabAfter('b1');
   const added = st().paneTabs[2];
   assert.deepEqual(
@@ -76,7 +85,7 @@ test("New tab to the right opens this chat's blank browser tab right after the t
   assert.deepEqual(ids(), before);
 });
 
-test("Rename gives the tab the user's name, trimmed; a blank name gives the page's title back", () => {
+test("Rename gives the tab the user's name, trimmed; a blank name gives the page's title back", async () => {
   S.renamePaneTab('b1', '  Reference  ');
   assert.equal(st().paneTabs[1].customTitle, 'Reference');
   assert.equal(st().paneTabs[1].title, 'One');
@@ -100,9 +109,11 @@ test('a file tab with unsaved edits closes, alone or with others, only once the 
     assert.ok(ids().includes('f1'), 'no keeps the tab and its edit');
     answers.push(false);
     S.closeOtherPaneTabs('changes', 'others');
+    await tick();
     assert.ok(ids().includes('f1') && ids().includes('b1'), 'no closes none of them');
     answers.push(true);
     S.closeOtherPaneTabs('t1', 'right');
+    await tick();
     assert.ok(!ids().includes('f1'));
     assert.equal(hasDraft('/repo/a.ts'), false);
     // a file tab without edits, and every other tab, closes without asking
@@ -117,7 +128,7 @@ test('a file tab with unsaved edits closes, alone or with others, only once the 
   }
 });
 
-test('a file reopened at one line marks that line, not the range an earlier open left on its tab', () => {
+test('a file reopened at one line marks that line, not the range an earlier open left on its tab', async () => {
   set({ paneTabs: [] as any });
   S.openPaneTab('file', { path: '/repo/a.ts', line: 5, endLine: 20 });
   S.openPaneTab('file', { path: '/repo/a.ts', line: 3 });
@@ -148,4 +159,29 @@ test('closing a file tab while a Files tab still shows the file keeps its edit w
     resetFileDrafts();
     resetFilesWorkspaces();
   }
+});
+
+test('a terminal running a command stays until the person agrees, by Close other tabs and by its own close', async () => {
+  const asked: string[] = [];
+  const { setFileDraft, hasDraft, resetFileDrafts } = await import('../src/lib/fileDrafts.ts');
+  installNativeStub({ pty: { running: async () => true } });
+  window.confirm = (m?: string) => (asked.push(m!), false);
+  // agreeing to lose an edit does not lose it when the running terminal then keeps the tabs
+  set({ paneTabs: [...TABS, { id: 'f1', kind: 'file', path: '/repo/a.ts', ownerChat: 'c1' }] as any });
+  setFileDraft('/repo/a.ts', 'one', 'two');
+  window.confirm = (m?: string) => (asked.push(m!), !/running/.test(m!));
+  S.closeOtherPaneTabs('b1', 'others');
+  await tick();
+  assert.ok(ids().includes('f1'));
+  assert.equal(hasDraft('/repo/a.ts'), true);
+  resetFileDrafts();
+  window.confirm = (m?: string) => (asked.push(m!), false);
+  askClosePaneTab('t1');
+  await tick();
+  assert.ok(ids().includes('t1'));
+  window.confirm = () => true;
+  askClosePaneTab('t1');
+  await tick();
+  assert.ok(!ids().includes('t1'));
+  assert.deepEqual(asked, Array(2).fill('A command is still running in this terminal. Close it anyway?'));
 });

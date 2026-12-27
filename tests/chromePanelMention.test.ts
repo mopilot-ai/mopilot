@@ -102,6 +102,10 @@ test('keys: ↓/↑ wrap, Tab picks, Esc closes; an input method’s keys and ke
   await p.type('@');
   p.key('ArrowUp');
   assert.equal(p.els['mention-menu'].children[3].attrs['aria-selected'], 'true');
+  assert.deepEqual(
+    p.els['mention-menu'].children.map((c: any) => c.scrolls),
+    [[], [], [], [{ block: 'nearest' }]],
+  );
   p.key('ArrowDown');
   p.key('ArrowDown');
   assert.equal(p.els['mention-menu'].children[1].attrs['aria-selected'], 'true');

@@ -28,7 +28,7 @@ const THIS_MAC: HostMachine = { id: 'local', name: 'This Mac', status: 'online',
 
 test("a chat on a machine keeps This Mac's labels: the footer cuts the machine's name first, down to its dot and laptop", async () => {
   const css = readFileSync(new URL('../src/styles/app/composer-controls.css', import.meta.url), 'utf8');
-  // the reported layout: the footer's two groups shrank in proportion, so "LAPTOP-629FP…" took "Full acc…" and "Opus… H…" with it
+  // the reported layout: the footer's two groups shrank in proportion, so "LAPTOP-4K7QW…" took "Full acc…" and "Opus… H…" with it
   assert.match(
     css,
     /\n\.composer-left \{\s*display: contents;\s*\}/,
@@ -84,9 +84,9 @@ test('a machine name cut to a sliver is hidden, never a stray letter or a bare "
     await act(async () => observers.at(-1)!.measure());
   };
   const machines = (box: string): HostMachine[] => [THIS_MAC, { id: 'box', name: box, status: 'online', note: '' }];
-  const m = await mount(createElement(HostChip, { machines: machines('LAPTOP-629FPQ3K'), ownerId: 'box' }));
+  const m = await mount(createElement(HostChip, { machines: machines('LAPTOP-4K7QWX2Z'), ownerId: 'box' }));
   try {
-    assert.equal(name().textContent, 'LAPTOP-629FPQ3K');
+    assert.equal(name().textContent, 'LAPTOP-4K7QWX2Z');
     assert.equal(observers.length, 1);
     assert.deepEqual(observers[0].observed, [name()], 'the name itself is watched');
     // mounted with no layout yet: nothing is cut

@@ -6,7 +6,7 @@ import { type Backend, runJourney, send } from './fixtures/mm3Journey';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { HOME, installThisMac, removeHostFiles, startChatOnThisMac } from './fixtures/hostLocal';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+test.skip(process.platform !== 'darwin', 'This Mac · keeps running is a launchd agent');
 test.skip(!process.env.GITHUB_ACTIONS && !process.env.MOPILOT_ACCEPT_VM, 'a runner or an isolated VM only: it installs a launch agent');
 
 const BACKENDS: Backend[] = [

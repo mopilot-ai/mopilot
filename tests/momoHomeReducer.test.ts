@@ -90,7 +90,7 @@ test('a fix is addressed by its id: it clears the problem, the agent problem or 
 });
 
 test('waking, updating and signing in clear the home’s problem; a machine can be set up or updated', () => {
-  for (const type of ['home.wake', 'home.useOtherAgent'] as const) {
+  for (const type of ['home.wake'] as const) {
     const v = run({ type }, scenarioView('signed-out'));
     assert.equal(v.home.state, 'running');
     assert.equal(v.home.agentProblem, null);

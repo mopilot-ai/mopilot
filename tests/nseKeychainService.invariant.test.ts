@@ -15,7 +15,7 @@ test('the extension asks for the suffixed service name expo-secure-store stores 
 });
 
 test('expo-secure-store stores an item under "<service>:no-auth"', {
-  skip: !existsSync(library) && 'expo-secure-store is not installed',
+  skip: !existsSync(library) && !process.env.CI && 'expo-secure-store is not installed',
 }, () => {
   const swift = readFileSync(library, 'utf8');
   // the library stores an item under "<service>:no-auth" (or ":auth"), never under the bare service ...

@@ -54,16 +54,17 @@ import readline from 'node:readline';
 import { createFakeCodexMcp } from './fake-codex-mcp.mjs';
 import { callDynamicTools, goalRoundOf } from './fake-codex-dynamic.mjs';
 import { configOf, configHandlers } from './fake-codex-config.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { refusal } from './fake-codex-refusals.mjs';
-import { createFakeCodexAccounts } from './fake-codex-accounts.mjs';
+import { createFakeCodexAccounts, primaryUsage } from './fake-codex-accounts.mjs';
 import { relayOf, probeRelay } from './fake-codex-relay.mjs';
-import { fakeMomoReply, fakeControlText, fakeTextOf as textOf } from './fake-control-text.mjs';
+import { fakeMomoReply, fakeControlText, fakeTextOf as textOf, whereReply } from './fake-control-text.mjs';
 import { replyNativeRequest } from './prepared-native-gate.cjs';
 import { createFakeCodexElsewhere } from './fake-codex-elsewhere.mjs';
 import { createFakeCodexTrouble, TROUBLE } from './fake-codex-trouble.mjs';
-import { createCrashTurn, createRollouts, startOrQuit, watchQuit } from './fake-codex-down.mjs';
+import { createCrashTurn, startOrQuit, watchQuit } from './fake-codex-down.mjs';
 import { codexReviewText, codexTurnEnd, heldNext, signalledItems, streamCodexThoughts } from './fake-turn-details.mjs';
+import { createFakeState } from './fake-codex-state.mjs';
 import { withThreadSettings } from './fake-codex-settings.mjs';
 import { createFakeCodexHistory } from './fake-codex-history.mjs';
 
@@ -119,6 +120,7 @@ if (!startOrQuit({ log, version: VERSION })) watchQuit({ log });
 
 /** id -> { thread, turns, archived, title, goal, running } */
 const threads = new Map();
+const { saveState, loadState, unwritten } = createFakeState({ log: LOG, codexHome: CODEX_HOME, threads });
 const { elsewhereDone, otherAppTurn } = createFakeCodexElsewhere({ log: LOG, textOf, now, saveState });
 /** Codex's own project list (project/*) */
 const projects = (() => {
@@ -378,41 +380,6 @@ function seedThreads() {
     threads.set(s.id, rec);
   });
 }
-/*
- * Threads outlive the process, as the real app-server's rollouts do: a fake started again (after a
- * crash) picks up the threads the one before it had, with any unfinished turn interrupted. One saved state for each CODEX_HOME: MoMo's second app-server has a home of its own.
- */
-const STATE = LOG ? `${LOG}.${createHash('sha1').update(CODEX_HOME).digest('hex').slice(0, 8)}.state.json` : null;
-const writeRollouts = createRollouts({ codexHome: CODEX_HOME });
-function saveState() {
-  writeRollouts(threads);
-  if (!STATE) return;
-  try {
-    // write then rename: the app kills this process at quit, and a cut-off write would leave an empty file
-    fs.writeFileSync(
-      `${STATE}.tmp`,
-      JSON.stringify([...threads.values()].map(({ thread, turns, archived, title, goal }) => ({ thread, turns, archived, title, goal }))),
-    );
-    fs.renameSync(`${STATE}.tmp`, STATE);
-  } catch {
-    /* state is best effort; the next save retries */
-  }
-}
-function loadState() {
-  let saved = null;
-  try {
-    saved = STATE && JSON.parse(fs.readFileSync(STATE, 'utf8'));
-  } catch {
-    /* no saved state yet: start empty */
-  }
-  if (!Array.isArray(saved)) return false;
-  for (const rec of saved) {
-    for (const t of rec.turns) if (t.status === 'inProgress') t.status = 'interrupted';
-    rec.thread.status = { type: 'idle' };
-    threads.set(rec.thread.id, rec);
-  }
-  return true;
-}
 if (!loadState()) seedThreads();
 
 /** A command waiting on the user's approval card; true once it was allowed (and ran). */
@@ -590,7 +557,7 @@ async function runTurn(rec, turn, original) {
       tool: 'spawnAgent',
       status: 'completed',
       senderThreadId: threadId,
-      receiverThreadIds: [sub.thread.id],
+      receiverThreadIds: text.includes('SPAWN_TWO') ? ['first-of-two', sub.thread.id] : [sub.thread.id],
       prompt: 'look at the tests',
       model: null,
       reasoningEffort: null,
@@ -660,12 +627,14 @@ async function runTurn(rec, turn, original) {
   const hostCalls = rec.title
     ? { text: '', interrupted: false }
     : await callHostTools(rec, turn, threadId, turnId, text, { scriptedGoal: goalRound });
-  toolText += hostCalls.text;
+  toolText += hostCalls.text + whereReply('', original, rec.thread.cwd, JSON.stringify(rec.turns));
   const reply = rec.title ? 'Fake chat title' : (fakeMomoReply(original) ?? `fake-codex: ${original}${toolText}`);
   const agent = { type: 'agentMessage', id: randomUUID(), text: '', phase: null, memoryCitation: null, delivery: null, questions: null };
   turn.items.push(agent);
   notify('item/started', { item: { ...agent }, threadId, turnId, startedAtMs: at() });
-  const slow = !rec.title && (text.includes('SLOW') || heldNext(LOG));
+  const held = !rec.title && !text.includes('SLOW') && heldNext(LOG);
+  if (held) unwritten.add(agent);
+  const slow = held || (!rec.title && text.includes('SLOW'));
   // A controlled pause lets a test inspect nodes after their entrance animation, before the next delta.
   const markdownStream = !rec.title && text.includes('STREAMMARKDOWN');
   const chunks = markdownStream
@@ -706,6 +675,7 @@ async function runTurn(rec, turn, original) {
     });
     steerable.delete(turnId);
   } else turn.status = 'completed';
+  unwritten.delete(agent);
   notify('item/completed', { item: { ...agent }, threadId, turnId, completedAtMs: at() });
   // a message steered into this turn (turn/steer): it joins the turn and gets its own reply
   if (rec.steered) {
@@ -864,7 +834,7 @@ const handlers = {
       limitName: null,
       normalModelSlug: null,
       // FAKE_CODEX_USAGE=1: 42% of the 5-hour window and 10% of the weekly one used
-      primary: process.env.FAKE_CODEX_USAGE ? { usedPercent: 42, windowDurationMins: 300, resetsAt: now() + 3600 } : null,
+      primary: primaryUsage(CODEX_HOME, now()),
       secondary: process.env.FAKE_CODEX_USAGE ? { usedPercent: 10, windowDurationMins: 10080, resetsAt: now() + 86400 } : null,
       credits: null,
       individualLimit: null,
@@ -1016,7 +986,7 @@ const handlers = {
   },
   'thread/fork': (p) => {
     const src = getThread(p.threadId);
-    const rec = newThread({ cwd: src.thread.cwd, ephemeral: p.ephemeral, model: src.thread.model });
+    const rec = newThread({ cwd: p.cwd || src.thread.cwd, ephemeral: p.ephemeral, model: src.thread.model });
     const upTo = p.lastTurnId ? src.turns.findIndex((t) => t.id === p.lastTurnId) : src.turns.length - 1;
     rec.turns = structuredClone(src.turns.slice(0, upTo + 1));
     rec.thread.forkedFromId = src.thread.id;

@@ -4,23 +4,41 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { noteIgnored } = require('../ignored.cjs');
 const { touchesRealRootUnderTest } = require('./realWorktreeRoot.cjs');
+const { unlisted, lostRepositories } = require('./worktreeHidden.cjs');
 
 /** Ignored folders a checkout rebuilds by itself: the only ignored content a holder may have and still be pruned. */
-const REBUILDABLE = new Set(['node_modules', 'dist', 'build', 'target', '.turbo', '.next', '__pycache__']);
+const REBUILDABLE = new Set([
+  ...['node_modules', 'dist', 'build', 'target', '.turbo', '.next', '__pycache__', '.DS_Store', '.venv', '.pytest_cache'],
+  ...['.mypy_cache', '.ruff_cache', '.vite', '.parcel-cache', '.svelte-kit', '.nuxt', '.eslintcache'],
+]);
+/** Those whose tool writes a .gitignore inside: a project that doesn't ignore them has git name what they hold instead. */
+const SELF_IGNORED = new Set(['.venv', '.pytest_cache', '.mypy_cache', '.ruff_cache']);
+
+/** Whether an ignored path is rebuilt by itself. @param {string} p as git names it, without a trailing slash */
+const rebuildable = (p) => REBUILDABLE.has(path.basename(p)) || p.split('/').some((part) => SELF_IGNORED.has(part));
 
 /**
- * What `git status --porcelain --ignored=matching` lists that a removed checkout would take with it: how many changed or
- * untracked paths, and the ignored ones that are not rebuilt by themselves (git status skips ignored files otherwise;
- * scratch, logs and local data there are gone for good).
+ * What `git status --porcelain -z --ignored=matching` lists that a removed checkout would take with it: the changed or
+ * untracked paths, the ignored ones that are not rebuilt by themselves (scratch, logs and local data there are gone for
+ * good), and the folders among those that are, which may still hold a repository.
  * @param {string} stdout
  */
 function localChanges(stdout) {
-  const lines = stdout.split('\n').filter((l) => l.trim());
-  const ignored = lines
-    .filter((l) => l.startsWith('!! '))
-    .map((l) => l.slice(3).replace(/^"|"$/g, '').replace(/\/$/, ''))
-    .filter((p) => !REBUILDABLE.has(path.basename(p)));
-  return { changed: lines.filter((l) => !l.startsWith('!! ')).length, ignored };
+  /** @type {{ changed: string[], ignored: string[], rebuilt: string[] }} */
+  const out = { changed: [], ignored: [], rebuilt: [] };
+  const entries = stdout.split('\0');
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (!e) continue;
+    const p = e.slice(3).replace(/\/$/, '');
+    if (!e.startsWith('!! ')) out.changed.push(p);
+    else if (!rebuildable(p)) out.ignored.push(p);
+    // git ends a folder's name with a slash, and a link's to one without
+    else if (e.endsWith('/')) out.rebuilt.push(p);
+    // a rename or copy is followed by the path it came from
+    if (/^(?:[RC].|.[RC]) /.test(e)) i++;
+  }
+  return out;
 }
 
 /**
@@ -42,11 +60,15 @@ async function whyKeptHolder(h, git, MARKER) {
   if (children.some((name) => !managed.has(name) || !fs.existsSync(path.join(h.path, name, '.git'))))
     return 'it holds other files or folders';
   for (const w of h.worktrees) {
-    const s = await git(['status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], w.path);
+    const s = await git(['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching'], w.path);
     if (!s.ok) return `unreadable status in ${path.basename(w.path)}`;
     const local = localChanges(s.stdout);
-    if (local.changed) return `uncommitted changes in ${path.basename(w.path)}`;
+    if (local.changed.length) return `uncommitted changes in ${path.basename(w.path)}`;
     if (local.ignored.length) return `ignored files that are not rebuildable in ${path.basename(w.path)}`;
+    const hidden = await unlisted(git, w.path);
+    if (!hidden) return `unreadable status in ${path.basename(w.path)}`;
+    if (hidden.changed.length) return `uncommitted changes in ${path.basename(w.path)}`;
+    if (hidden.nested || (await lostRepositories(git, w.path, local.rebuilt)).length) return `a repository inside ${path.basename(w.path)}`;
   }
   return null;
 }
@@ -106,11 +128,9 @@ function createPruner(d) {
     }
     const holders = holdersOf(listWorktrees(root));
     if (holders.length <= Math.max(1, Math.floor(Number(limit) || 15))) return [];
-    const why = new Map();
-    for (const h of holders) why.set(h.path, await whyKeptHolder(h, git, MARKER));
     const removed = [];
     for (const h of pastLimit(holders, limit)) {
-      const reason = why.get(h.path) ?? (inUse(h, keep) ? 'a chat works in it' : null);
+      const reason = (await whyKeptHolder(h, git, MARKER)) ?? (inUse(h, keep) ? 'a chat works in it' : null);
       if (reason) {
         log(`worktree holder ${h.path} kept: ${reason}`);
         continue;
@@ -131,4 +151,4 @@ function createPruner(d) {
   return { pruneCandidates, pruneWorktrees };
 }
 
-module.exports = { createPruner, whyKeptHolder, localChanges, REBUILDABLE };
+module.exports = { createPruner, whyKeptHolder, localChanges, rebuildable };

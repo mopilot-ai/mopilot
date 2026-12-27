@@ -1,17 +1,15 @@
 // The open chat's model pill and what it opens: New chat's Select model sheet (model, effort, permissions) with an Agent row, and the Agent sheet that moves the chat to another agent from its next message. A pick shows at once and is taken back if the Mac refuses it.
 import { useEffect, useRef } from 'react';
-import { View } from 'react-native';
+import type { Owned } from '../remote/client';
 import { setChatAccount, setModel, setPermission, type ChatControls } from '../remote/controls';
 import { harnessChip } from '../presentation/chatChips';
+import { modelName } from '../presentation/modelName';
 import { withAccount, withEffort, withModel, withPermission } from '../remote/pickPatches';
 import { usePickQueue } from '../remote/usePickQueue';
 import { BottomSheet } from './BottomSheet';
-import { ModelPill } from './ComposerBox';
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import { ModelSheet } from './NewChatSheets';
-import { chatV2 } from '../ui/chatFlag';
-import { ChatModelPillV2, ChatModelSheetsV2, type ChatModelSheetsProps } from '../ui/composer/ChatModelSheetsV2';
-import { t, useTranslation } from '../ui/i18n';
+import { t } from '../ui/i18n';
 
 /** "Opus 5.5" and its effort ("High"), or nothing until the Mac names a model. */
 export function pillWords(controls: ChatControls | null): { model: string; detail?: string } | null {
@@ -22,49 +20,13 @@ export function pillWords(controls: ChatControls | null): { model: string; detai
   if (agent && controls.switching) return { model: agent.label, detail: controls.sending ? t('chat.movingTo') : t('chat.nextMessage') };
   // a chat on a machine has no model of this Mac's to name: the pill names its agent, which is what the sheet it opens moves; so does a chat just moved to
   // another agent, whose model the Mac names when the controls are read again
-  if (!m || controls?.moved) return (controls?.machine || controls?.moved) && controls.harness ? { model: controls.harness.label } : null;
-  return {
-    model: m.label,
-    detail: m.efforts.find((e) => e.id === o!.effort)?.label,
-  };
+  if (controls?.moved || (!m && controls?.machine)) return controls.harness ? { model: controls.harness.label } : null;
+  const model = o && modelName(o.models, o.model);
+  return model ? { model, detail: m?.efforts.find((e) => e.id === o.effort)?.label } : null;
 }
 
 /** Which of the chat's model sheets is open; the chat owns it, so the sheets cover the whole chat while the pill sits in the composer. */
 export type ModelSheetOpen = 'model' | 'agent' | null;
-
-/** The pill in the composer's bar: the model and its effort; nothing until the Mac names a model. Quieter while the Mac has not answered a pick. */
-export function ChatModelPill({
-  controls,
-  open,
-  pendingAgent,
-}: {
-  controls: ChatControls | null;
-  open: () => void;
-  pendingAgent?: string;
-}) {
-  useTranslation();
-  const agent =
-    pendingAgent && (controls?.harnesses.find((h) => h.id === pendingAgent)?.label ?? harnessChip(pendingAgent) ?? pendingAgent);
-  const words = agent ? { model: agent, detail: t('chat.confirmingSwitch') } : pillWords(controls);
-  // A target name and switch status compete for the same small width in the composer bar.
-  const stacked = !!(agent || controls?.switching || (controls?.moved && controls.saving));
-  return words ? (
-    <View
-      style={{
-        flexShrink: 1,
-        minWidth: 0,
-        opacity: controls?.saving && !controls.moved ? 0.6 : 1,
-      }}
-      accessibilityLiveRegion={pendingAgent || controls?.moved || controls?.switching ? 'polite' : 'none'}
-    >
-      {chatV2() ? (
-        <ChatModelPillV2 words={words} stacked={stacked} open={open} />
-      ) : (
-        <ModelPill model={words.model} detail={words.detail} stacked={stacked} onPress={open} />
-      )}
-    </View>
-  ) : null;
-}
 
 /** What an agent row says to VoiceOver after its name: why it cannot be chosen, or that it is where the chat is or goes. */
 export function agentSaid(
@@ -77,12 +39,24 @@ export function agentSaid(
   return switching ? 'the next message continues here' : 'current agent';
 }
 
-/** The sheets the pill opens, drawn at the chat's root (an overlay inside the composer would be clipped to it): the rebuilt sheet in v2 (plan D13), today's two sheets otherwise. */
-export function ChatModelSheets(props: ChatModelSheetsProps) {
-  return chatV2() ? <ChatModelSheetsV2 {...props} /> : <ChatModelSheetsClassic {...props} />;
-}
+export type ChatModelSheetsProps = {
+  sheet: ModelSheetOpen;
+  setSheet: (sheet: ModelSheetOpen) => void;
+  request: Owned;
+  chatId: string;
+  /** the chat's controls (useChatControls); null shows no pill */
+  controls: ChatControls | null;
+  reload: () => void;
+  /** the agent the chat list says the chat runs on, so a move that waits can be called off ("Stay on …") */
+  ownHarness?: string;
+  /** a pick the Mac refused: its words, shown by the chat */
+  failed: (message: string) => void;
+  /** Takes back the line a pick set when the next one works, if it is still the one showing. */
+  clear?: (message: string) => void;
+};
 
-function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness, failed, clear, sheet, setSheet }: ChatModelSheetsProps) {
+/** The sheets the pill opens, drawn at the chat's root (an overlay inside the composer would be clipped to it). */
+export function ChatModelSheets({ request, chatId, controls, reload, ownHarness, failed, clear, sheet, setSheet }: ChatModelSheetsProps) {
   const said = useRef<string | null>(null);
   const picks = usePickQueue({ request, chatId, reload, failed, clear, said });
   // the sheet's line is about the sheet as it was: opening or closing one, or the chat's agent or its held move changing, takes it back

@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
 import { useState } from 'react';
 import { scripted } from './support/phone/m3';
-import { mockPhoneUi } from './support/phone/phoneUiMock';
 import { deferred } from './support/async-scenarios';
 const sheetPath = '../mobile/src/components/ChatModelSheet';
 const hookPath = '../mobile/src/remote/useChatControls';
 const clientPath = '../mobile/src/remote/client';
-const { ChatModelPill, ChatModelSheets, pillWords } = await import(sheetPath);
+const pillsPath = '../mobile/src/components/ChatPills';
+const { ChatModelSheets, pillWords } = await import(sheetPath);
+const { ChatPills } = await import(pillsPath);
 const { useChatControls } = await import(hookPath);
 const { ownedRequest } = await import(clientPath);
 
@@ -19,33 +20,42 @@ test('the composer names a switch while it waits and says when the new agent tak
   assert.deepEqual(pillWords(target), { model: 'Codex', detail: 'Next message' });
 });
 
-test('classic and V2 give the switch target and status their own line without changing the ordinary pill', async () => {
-  const ui = mockPhoneUi();
+test('a move to another agent is said in the pill, also to a screen reader, and stays there where there is little room', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const controls = {
-    options: { models: [{ id: 'm', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }], model: 'm', effort: 'high' },
     harness: { id: 'codex', label: 'Codex' },
     harnesses: [{ id: 'codex', label: 'Codex' }],
-    switching: false,
+    options: {
+      model: 'm1',
+      models: [{ id: 'm1', label: 'M1', efforts: [] }],
+      permissions: [],
+      permission: 'auto-review',
+      permissionLabel: 'Auto-review',
+    },
+    methods: {},
   };
-  const open = () => {};
-  const read = () => JSON.parse(host.querySelector('button')?.getAttribute('data-style') ?? '{}').flexDirection;
+  const draw = (over: object, more: object = {}) =>
+    act(async () =>
+      root.render(createElement(ChatPills, { controls: { ...controls, ...over }, openModel: () => {}, openPermission: () => {}, ...more })),
+    );
+  const live = () => host.querySelector('[aria-live]')?.getAttribute('aria-live');
   try {
-    for (const mode of ['classic', 'v2'] as const) {
-      ui.set(mode);
-      await act(async () => root.render(createElement(ChatModelPill, { controls, open })));
-      assert.equal(read(), 'row');
-      await act(async () => root.render(createElement(ChatModelPill, { controls, open, pendingAgent: 'codex' })));
-      assert.match(host.textContent!, /CodexConfirming switch/);
-      assert.equal(read(), 'column');
-      await act(async () => root.render(createElement(ChatModelPill, { controls: { ...controls, switching: true }, open })));
-      assert.match(host.textContent!, /CodexNext message/);
-      assert.equal(read(), 'column');
-    }
+    await draw({});
+    assert.equal(live(), 'none');
+    await draw({}, { pendingAgent: 'codex' });
+    assert.match(host.textContent!, /CodexConfirming switch…/);
+    assert.ok(host.querySelector('button[aria-label="Model, Codex Confirming switch…"]'));
+    assert.equal(live(), 'polite');
+    await draw({ switching: true });
+    assert.match(host.textContent!, /CodexNext message/);
+    assert.equal(live(), 'polite');
+    assert.doesNotMatch(host.textContent!, /Auto-review/, 'the permission gives its words up, not the move');
+    assert.ok(host.querySelector('button[aria-label="Permission, Auto-review"]'), 'its sign says them');
+    await draw({ harness: { id: 'claude', label: 'Claude Code' } }, { pendingAgent: 'acp:new' });
+    assert.match(host.textContent!, /Confirming switch…/, 'an agent the computer has not listed is named as well as can be');
   } finally {
-    ui.set('classic');
     await act(async () => root.unmount());
     host.remove();
   }
@@ -138,7 +148,12 @@ async function mount(runtime: any, ownHarness: string | undefined = 'claude') {
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, { controls: s.controls, pendingAgent: s.pendingAgent, open: () => setSheet('model') }),
+      createElement(ChatPills, {
+        controls: s.controls,
+        pendingAgent: s.pendingAgent,
+        openModel: () => setSheet('model'),
+        openPermission: () => setSheet('permission'),
+      }),
       createElement(ChatModelSheets, {
         request,
         chatId: 'c',
@@ -381,6 +396,23 @@ test('what an older Mac cannot set is left out of the sheet; a Mac that names no
   const none = await mount(mac({ state: { model: null } }).runtime);
   assert.equal(none.host.querySelector('button[aria-label^="Model"]'), null);
   assert.equal(pillWords(null), null);
+});
+
+test('a model the computer no longer lists keeps its name and its button, the way to another one', async () => {
+  const m = mac({ state: { model: 'gpt-5-codex', effort: 'high' } });
+  const v = await mount(m.runtime);
+  await click('Model, GPT-5 Codex');
+  await click('M2');
+  const set = (m.calls as any[]).filter(([method]) => method === 'options.set').map(([, p]) => [p.model, p.effort]);
+  assert.deepEqual(set, [['m2', 'medium']]);
+  assert.ok(v.host.querySelector('button[aria-label^="Model, M2"]'));
+  // a machine's chat has no model of this Mac's: its agent stays the name
+  const box = {
+    machine: { name: 'Box', current: 'claude' },
+    harness: { id: 'claude', label: 'Claude Code' },
+    options: { models: [], model: 'x' },
+  };
+  assert.deepEqual(pillWords(box), { model: 'Claude Code' });
 });
 
 test('a Mac that does not name the chat’s agent still shows the pill and the sheet, without the Agent row', async () => {

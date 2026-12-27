@@ -79,7 +79,7 @@ test("a newer tap ends the older one's retries instead of reconnecting for it", 
   assert.deepEqual(r.ctl.ui().target, { pairId: 'p_a', chatId: 'c2' });
 });
 
-test('a tap for a chat on another computer connects to it even while the first one is online', async () => {
+test('a tap for a chat on another computer finds it there while the first one stays on screen: the chat it names brings its computer in', async () => {
   const r = controllerRig({ pairs: ['p_a', 'p_b'] });
   r.chats.p_a = ['a1'];
   r.chats.p_b = ['b1'];
@@ -89,6 +89,7 @@ test('a tap for a chat on another computer connects to it even while the first o
   assert.deepEqual(r.ctl.ui().target, { pairId: 'p_b', chatId: 'b1' });
   assert.deepEqual(
     r.log.filter((l) => l.startsWith('connect:')),
-    ['connect:p_a', 'connect:p_b'],
+    ['connect:p_a'],
   );
+  assert.deepEqual(r.calls, ['chats.recent:0+50', 'chats.recent:0+50']);
 });

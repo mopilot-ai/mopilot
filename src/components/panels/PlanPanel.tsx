@@ -2,6 +2,7 @@
 import { useRemoteFolderValue } from '../../lib/chatMachine';
 import { RemoteFolderContext, useLinkCwd } from '../../lib/remoteFolder';
 import { useMemo, useState, type ReactNode } from 'react';
+import { turnFolder } from '../../lib/turnFolder';
 import { useStore } from '../../store/core';
 import { useSession } from '../../store/session/useSession';
 import { planDocument, planReply, type PlanDocument, type PlanSelection } from '../../store/plans/document';
@@ -29,6 +30,7 @@ export function PlanPanel({ threadId, plan }: { threadId: string; plan?: PlanSel
   const activeTurnId = useStore((s) => s.runtime[threadId]?.activeTurnId);
   const doc = useMemo(() => planDocument(turns, approvals, plan, activeTurnId), [turns, approvals, plan, activeTurnId]);
   const checklist = useChatChecklist(threadId);
+  const moved = useStore((s) => s.chatMoved[threadId]);
   const steps = !plan && checklist && (
     <section className="plan-checklist" aria-label="Checklist">
       {doc && <h3>Checklist</h3>}
@@ -64,10 +66,12 @@ export function PlanPanel({ threadId, plan }: { threadId: string; plan?: PlanSel
         {replyAction}
       </section>
     );
+  // a plan from before a move names files in the folder its turn ran in (the plan was read from that turn)
+  const planned = turnFolder(moved, turns.find((turn) => turn.id === doc.turnId)!, cwd);
   return (
     // a plan of a chat on a machine opens its file links there
     <RemoteFolderContext.Provider value={remoteFolder}>
-      <PlanSnapshot key={JSON.stringify([threadId, doc.turnId, doc.id])} doc={doc} threadId={threadId} cwd={cwd} steps={steps} />
+      <PlanSnapshot key={JSON.stringify([threadId, doc.turnId, doc.id])} doc={doc} threadId={threadId} cwd={planned} steps={steps} />
     </RemoteFolderContext.Provider>
   );
 }
@@ -140,6 +144,7 @@ function PlanSnapshot({ doc, threadId, cwd, steps }: { doc: PlanDocument; thread
           <span>Comment on line {editing.line}</span>
           <blockquote>{editing.attachment.text}</blockquote>
           <AnnotationComment
+            threadId={threadId}
             value={retained.annotation ?? ''}
             onChange={(text) => update(editing.attachment, text)}
             onSave={(text) => {

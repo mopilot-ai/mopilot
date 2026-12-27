@@ -102,3 +102,72 @@
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/* The model picker's search: the results (they scroll, the field above them stays), a model's row with its number and star, and the starred models' heading. */
+.mp-results {
+  max-height: min(320px, 45vh);
+}
+.mp-model {
+  position: relative;
+}
+/* the star sits in the row's right edge, so the row's highlight runs under it; its space is kept whether it shows or not */
+.mp-model > .menu-item {
+  padding-right: 34px;
+}
+.mp-model .menu-title {
+  min-width: 0;
+}
+.mp-model .menu-desc {
+  -webkit-line-clamp: 1;
+}
+/* the number is one column: every row's ends at the same place */
+.mp-num {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  min-width: 2.6em;
+  text-align: right;
+  font: inherit;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+.mp-star {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  translate: 0 -50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+}
+.mp-model:hover .mp-star,
+.mp-model:has(.kbd-active) .mp-star,
+.mp-star:focus-visible,
+.mp-star.on {
+  opacity: 1;
+}
+.mp-star:hover {
+  color: var(--text);
+}
+.mp-star.on {
+  color: var(--accent);
+}
+.hp-harnesses .menu-desc.mp-note {
+  -webkit-line-clamp: unset;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}

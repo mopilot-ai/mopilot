@@ -67,7 +67,7 @@ test('a task moved to a machine needs a folder there, says how it signs in, and 
   assert.ok(maybeText(d, 'build-box runs it on schedule, even while this Mac is off.', '.sched-where-note'));
   // a machine runs in its folder: no worktree toggle, and the harness note is the machine's
   await click(byText(d, 'Advanced'));
-  assert.equal(d.querySelector('[aria-label="Run on this computer"]'), null);
+  assert.equal(d.querySelector('[aria-label="Run in a new worktree"]'), null);
   await click(d.querySelector('[aria-label="Run with"]'));
   assert.deepEqual(
     [...d.querySelectorAll('[role=menuitem]')].map((e) => e.firstChild?.textContent),
@@ -116,7 +116,7 @@ test('picking a machine starts in the folder last used there, and an agent it la
   // back to this Mac: no machine fields, and the folder the task had here
   await pick(d, 'Runs on', 'This Mac');
   assert.equal(d.querySelector('[aria-label="Folder on the machine"]'), null);
-  assert.ok(d.querySelector('[aria-label="Run on this computer"]'));
+  assert.ok(d.querySelector('[aria-label="Run in a new worktree"]'));
   calls.length = 0;
   await click(byText(d, 'Save'));
   assert.equal(savedTask().host_id, undefined);

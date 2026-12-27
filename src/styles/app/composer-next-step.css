@@ -1,0 +1,22 @@
+/* "Tab" beside a suggested next message: it lies on the empty input's first line */
+.next-step {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  height: 0;
+  position: relative;
+  z-index: 1;
+}
+.next-step-take {
+  line-height: 1.4;
+  margin: 8px 8px 0 0;
+  padding: 0 6px;
+  border: 1px solid var(--surface-border);
+  border-radius: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.next-step-take:hover {
+  color: var(--text-ui);
+  background: var(--row-hover);
+}

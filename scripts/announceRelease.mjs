@@ -49,6 +49,23 @@ export function addedRelease(before, after) {
   return now && (!was || higher(rank(now.version), rank(was.version))) ? now : null;
 }
 
+/** What says there is no note, then a reason in brackets, then the end of it: of the line, of a sentence, or a colon or dash before the reason. */
+const NO_NOTE =
+  /^(none|n\/a|nothing|internal([ -]only)?( changes?)?|no ((user[- ]facing|user[- ]visible|visible) )?changes?)(\s*\([^)]*\))?(\s+-|\s*($|[.!:;–—]|-(\s|$)))/i;
+/**
+ * Whether a release note says there is nothing to tell people, with or without a reason ("None (CI only).", "None. Tests
+ * only."). A sentence that goes on is a note: "None of your chats disappear", "None (the default) can now be picked".
+ * release-train.mjs asks it for the feed; it stands here because the announcement's workflow checks out this file alone.
+ */
+export const saysNone = (/** @type {string} */ note) => NO_NOTE.test(note.replace(/^\s*[-*•]\s+|[*_`]/g, ''));
+
+/** A feed's notes without the lines that say none: a feed can hold some from before the train left them all out. */
+export const withoutNone = (/** @type {string} */ notes) =>
+  notes
+    .split('\n')
+    .filter((line) => !saysNone(line))
+    .join('\n');
+
 /** Text of a note without its Markdown: link text instead of links, no emphasis or code marks. */
 function plain(text) {
   return text
@@ -58,9 +75,9 @@ function plain(text) {
     .trim();
 }
 
-/** Up to six short lines from release notes: their bullets, or else the bold lead of each paragraph; never a catch-all "Other fixes". */
+/** Up to six short lines from release notes: their bullets, or else the bold lead of each paragraph; never a catch-all "Other fixes" or a "None". */
 export function highlights(notes) {
-  const lines = String(notes ?? '').split('\n');
+  const lines = withoutNone(String(notes ?? '')).split('\n');
   let items = lines.filter((l) => /^\s*[-*•]\s+\S/.test(l)).map((l) => l.replace(/^\s*[-*•]\s+/, ''));
   if (!items.length) items = lines.map((l) => /^\s*\*\*([^*]+?)\*\*/.exec(l)?.[1] ?? '').filter(Boolean);
   return items

@@ -95,3 +95,18 @@ test('a missing, detached, foreign, destroyed or unregistered frame cannot obtai
   assert.equal(service.open(event), null);
   assert.throws(() => service.owner(event, owner), /earlier page/);
 });
+
+test('the leases of the pages open now are listed, and a page that goes away leaves the list', () => {
+  const service = createSpeechWindows();
+  assert.deepEqual(service.leases(), []);
+  const a = page();
+  const b = page();
+  const first = service.open(a);
+  const second = service.open(b);
+  assert.deepEqual(service.leases().sort(), [first, second].sort());
+  // a reload gives the page a new lease and takes the old one off the list
+  const reloaded = service.open(a);
+  assert.deepEqual(service.leases().sort(), [reloaded, second].sort());
+  b.sender.emit('destroyed');
+  assert.deepEqual(service.leases(), [reloaded]);
+});

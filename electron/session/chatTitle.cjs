@@ -4,10 +4,31 @@
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { noteIgnored, messageOf } = require('../ignored.cjs');
+const { clock } = require('../platform/ports/clock.cjs');
+const { generatedTitle } = require('../../shared/title.mjs');
+
+/** The longest a harness's title writer may take (as harness/autoTitle.cjs holds a new chat's). */
+const TITLE_MS = 30_000;
+
+/**
+ * `p`'s value, or null once `ms` pass first (the work itself is left to finish or fail on its own).
+ * @template T
+ * @param {Promise<T>} p @param {number} ms
+ * @returns {Promise<T | null>}
+ */
+function within(p, ms) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = clock.setTimeout(resolve, ms, null);
+    timer.unref?.();
+  });
+  return /** @type {Promise<T | null>} */ (Promise.race([p, late]).finally(() => clock.clearTimeout(timer)));
+}
 
 /**
  * @typedef {{ kind: string, nativeId: string, key: string }} Target a native session behind a chat
- * @typedef {{ rename(t: Target, name: string): Promise<unknown> | unknown, read?(t: Target): Promise<string | null> | string | null }} Family
+ * @typedef {{ rename(t: Target, name: string): Promise<unknown> | unknown, generate?(t: Target, prompt: string, chatId: string): Promise<unknown> | unknown, read?(t: Target): Promise<string | null> | string | null }} Family
  */
 
 /**
@@ -45,8 +66,56 @@ function createChatTitles({ record, families }) {
     }
   }
 
+  /**
+   * Name the chat in every session behind it. Each is named even when another fails (an earlier session deleted or
+   * archived on its harness must not keep the others from the name): the failures are answered, by why; when no session
+   * took the name, the first one is thrown.
+   * @param {string} chatId @param {string} name
+   * @returns {Promise<{ failed: string[] }>}
+   */
+  async function rename(chatId, name) {
+    const all = targets(chatId);
+    if (!all.length) throw new Error(`Chat ${chatId} is not known.`);
+    /** @type {unknown[]} */
+    const failed = [];
+    let named = 0;
+    for (const t of all) {
+      try {
+        const family = familyOf(t);
+        if (!family) throw new Error(`A ${t.kind} session can't be renamed here.`);
+        await family.rename(t, name);
+        named++;
+      } catch (error) {
+        failed.push(error);
+      }
+    }
+    if (!named) throw failed[0];
+    return { failed: failed.map(messageOf) };
+  }
+
   return {
     targets,
+    rename,
+
+    /**
+     * A new title for the chat from its first message, written by the harness it runs on now. Only written: the window
+     * names the chat with it (the explicit Regenerate title action, which may replace a name the user typed). A harness
+     * without a title writer, or a writer that answers nothing, throws.
+     * @param {string} chatId @param {string} prompt the chat's first message
+     * @returns {Promise<{ name: string }>}
+     */
+    async write(chatId, prompt) {
+      const here = targets(chatId).at(-1);
+      if (!here) throw new Error(`Chat ${chatId} is not known.`);
+      const generate = familyOf(here)?.generate;
+      if (!generate) throw new Error("This chat's agent can't write titles.");
+      const raw = await within(
+        Promise.resolve().then(() => generate(here, prompt, chatId)),
+        TITLE_MS,
+      );
+      if (typeof raw !== 'string' || !raw.trim()) throw new Error('No title came back.');
+      return { name: generatedTitle(raw, prompt) };
+    },
 
     /**
      * The chat's name: its first session's, where the sidebar lists it, else the newest one a later session has.
@@ -59,33 +128,6 @@ function createChatTitles({ record, families }) {
         if (name) return name;
       }
       return null;
-    },
-
-    /**
-     * Name the chat in every session behind it. Each is named even when another fails (an earlier session deleted or
-     * archived on its harness must not keep the others from the name): the failures are answered, by why; when no session
-     * took the name, the first one is thrown.
-     * @param {string} chatId @param {string} name
-     * @returns {Promise<{ failed: string[] }>}
-     */
-    async rename(chatId, name) {
-      const all = targets(chatId);
-      if (!all.length) throw new Error(`Chat ${chatId} is not known.`);
-      /** @type {unknown[]} */
-      const failed = [];
-      let named = 0;
-      for (const t of all) {
-        try {
-          const family = familyOf(t);
-          if (!family) throw new Error(`A ${t.kind} session can't be renamed here.`);
-          await family.rename(t, name);
-          named++;
-        } catch (error) {
-          failed.push(error);
-        }
-      }
-      if (!named) throw failed[0];
-      return { failed: failed.map(messageOf) };
     },
 
     /**

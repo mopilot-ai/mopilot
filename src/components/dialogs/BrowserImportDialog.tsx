@@ -1,7 +1,9 @@
 // The "Import from your browser" dialog, laid out as Codex's: pick the browser profile, switch on what to bring (saved passwords, cookies, browsing history, bookmarks), Import; each row then shows its progress and result in place, and Retry runs the ones that failed.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { native, type ImportKind, type ImportKindResult, type ImportSource } from '../../lib/native';
+import { native, type ImportKind, type ImportKindResult, type ImportSite, type ImportSource } from '../../lib/native';
+import { BrowserImportSites } from './BrowserImportSites';
+import { BrowserImportInto, intoRequest } from './BrowserImportInto';
 import { setPrefs } from '../../store/core';
 import { noteIgnored } from '../../lib/ignored';
 import { IMPORT_EVENT, importErrorText } from '../../lib/browserImport';
@@ -9,6 +11,7 @@ import { staleGrantHint } from '../../../shared/staleGrant.mjs';
 import { X, KeyRound, Cookie, History, Bookmark, Check, CircleAlert, LoaderCircle, FileText } from '../ui/icons';
 import { imeComposing } from '../../lib/focus';
 import { pluralize } from '../../lib/format';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 /** The rows, in Codex's order (it has extensions where we have bookmarks). */
 const ROWS: { kind: ImportKind; label: string; icon: ReactNode; importing: string; noun: string }[] = [
@@ -19,7 +22,7 @@ const ROWS: { kind: ImportKind; label: string; icon: ReactNode; importing: strin
 ];
 /** The order main runs the categories in (importer.cjs KINDS), for "Importing …" while one runs. */
 const RUN_ORDER: ImportKind[] = ['bookmarks', 'history', 'cookies', 'passwords'];
-type Phase = 'choose' | 'running' | 'done';
+type Phase = 'choose' | 'sites' | 'running' | 'done';
 type Kinds = Record<ImportKind, boolean>;
 type Results = Partial<Record<ImportKind, ImportKindResult>>;
 
@@ -60,6 +63,8 @@ function summary(row: (typeof ROWS)[number], r: ImportKindResult): string {
 
 export function BrowserImportDialog() {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box, open);
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [choiceKey, setChoiceKey] = useState('');
   const [kinds, setKinds] = useState<Kinds>({ bookmarks: true, history: true, cookies: true, passwords: true });
@@ -79,6 +84,10 @@ export function BrowserImportDialog() {
   const [file, setFile] = useState<{ name: string; trashed?: boolean } | null>(null);
   /** "Check again" found the browser still blocked: the switch may be on for an older copy of the app */
   const [rechecked, setRechecked] = useState(false);
+  /** "Choose which sites": the list the started job offers, and the ones left checked */
+  const [picking, setPicking] = useState(false);
+  const [offered, setOffered] = useState<{ sites: ImportSite[]; keep: Results } | null>(null);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 
   const choices = sources ? choicesOf(sources) : [];
   const choice = choices.find((c) => c.key === choiceKey) ?? null;
@@ -126,6 +135,7 @@ export function BrowserImportDialog() {
       setError(null);
       setResults({});
       setAsked([]);
+      setPicking(false);
       setOpen(true);
       void load((e as CustomEvent).detail);
     };
@@ -156,7 +166,27 @@ export function BrowserImportDialog() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, close]);
 
-  /** Prepares the import (the Mac asks for the browser's key) and runs it, for every site, as Codex does. */
+  /** the browser profile cookies and passwords go into (BrowserImportInto) */
+  const into = useRef('default');
+  /** Step 2 for the started job: the categories, with the chosen sites' cookies and passwords. */
+  const run = useCallback(async (jobId: string, sites: string[], keep: Results) => {
+    const mine = request.current;
+    setPhase('running');
+    const out = await native.browser.import.run({ jobId, sites, ...intoRequest(into.current) });
+    if (request.current !== mine) return;
+    job.current = null;
+    if (!out.ok) {
+      setError(importErrorText(out.code, browserName.current));
+      setPhase('choose');
+      return;
+    }
+    const all = { ...keep, ...out.results };
+    setResults(all);
+    setPhase('done');
+    if (Object.values(all).some((r) => r?.status === 'ok' && (r.imported ?? 0) > 0)) setPrefs({ browserImportPrompt: 'done' });
+  }, []);
+
+  /** Prepares the import (the Mac asks for the browser's key) and runs it for every site, as Codex does, unless the user chooses. */
   const begin = useCallback(
     async (wanted: ImportKind[], keep: Results) => {
       if (!choice || pending.current) return;
@@ -180,29 +210,44 @@ export function BrowserImportDialog() {
           return;
         }
         job.current = started.jobId;
-        const out = await native.browser.import.run({ jobId: started.jobId, sites: started.sites.map((s) => s.site) });
-        if (request.current !== mine) return;
-        job.current = null;
-        if (!out.ok) {
-          setError(importErrorText(out.code, browserName.current));
-          setPhase('choose');
+        const names = started.sites.map((s) => s.site);
+        if (picking && names.length) {
+          setChecked(new Set(names));
+          setOffered({ sites: started.sites, keep });
+          setPhase('sites');
           return;
         }
-        const all = { ...keep, ...out.results };
-        setResults(all);
-        setPhase('done');
-        if (Object.values(all).some((r) => r?.status === 'ok' && (r.imported ?? 0) > 0)) setPrefs({ browserImportPrompt: 'done' });
+        await run(started.jobId, names, keep);
       } finally {
         pending.current = false;
       }
     },
-    [choice],
+    [choice, picking, run],
   );
+
+  /** "Import" under the site list. */
+  const confirm = async () => {
+    // the list is shown only for a started job
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      await run(
+        job.current!,
+        offered!.sites.map((s) => s.site).filter((s) => checked.has(s)),
+        offered!.keep,
+      );
+    } finally {
+      pending.current = false;
+    }
+  };
 
   if (!open) return null;
   const shown = ROWS.filter((r) => !choice || usable(r.kind));
   const chosen = shown.filter((r) => kinds[r.kind]).map((r) => r.kind);
   const needsFile = fromFile && chosen.includes('passwords') && !file;
+  const bySite = chosen.includes('cookies') || chosen.includes('passwords');
+  // with no site checked, only the other categories are left to bring
+  const nothingChecked = !checked.size && asked.every((k) => k === 'cookies' || k === 'passwords');
   const chooseFile = async () => {
     const picked = await native.browser.import.choosePasswordFile().catch((e) => {
       noteIgnored('choose a passwords file', e);
@@ -232,7 +277,9 @@ export function BrowserImportDialog() {
           : imported
             ? 'Your data is now available in the built-in browser'
             : 'No browser data was available to import'
-        : 'Choose data to bring over to the built-in browser';
+        : phase === 'sites'
+          ? 'Choose which sites to bring over'
+          : 'Choose data to bring over to the built-in browser';
 
   /** A row's right side: the switch while choosing, then its progress and result. */
   const status = (row: (typeof ROWS)[number]) => {
@@ -269,7 +316,7 @@ export function BrowserImportDialog() {
 
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && phase !== 'running' && close()}>
-      <div className="dialog import-dialog" role="dialog" aria-labelledby="import-title">
+      <div ref={box} className="dialog import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title" tabIndex={-1}>
         <div className="dialog-head">
           <span id="import-title">{title}</span>
           <button className="icon-btn xs" onClick={close} aria-label="Close">
@@ -300,6 +347,7 @@ export function BrowserImportDialog() {
             </select>
           )}
         </label>
+        <BrowserImportInto target={into} disabled={phase !== 'choose'} />
 
         {choice?.source.status === 'needs_full_disk_access' ? (
           <div className="import-note" role="status">
@@ -324,7 +372,9 @@ export function BrowserImportDialog() {
           choice && phase === 'choose' && <p className="import-muted">Close {choice.source.name} completely before importing</p>
         )}
 
-        {shown.length > 0 && choice && (
+        {phase === 'sites' && <BrowserImportSites sites={offered!.sites} checked={checked} onChange={setChecked} />}
+
+        {shown.length > 0 && choice && phase !== 'sites' && (
           <div className="import-rows">
             {shown.map((row) => {
               const r = results[row.kind];
@@ -383,6 +433,12 @@ export function BrowserImportDialog() {
             )}
           </div>
         )}
+        {phase === 'choose' && bySite && (
+          <label className="import-pick">
+            <input type="checkbox" checked={picking} onChange={(e) => setPicking(e.target.checked)} />
+            Choose which sites
+          </label>
+        )}
         {phase === 'choose' && secret && (
           <p className="import-muted">
             Your Mac will ask to allow access to "{choice?.source.name} Safe Storage". Passwords stay encrypted in MoPilot and agents never
@@ -415,8 +471,8 @@ export function BrowserImportDialog() {
               </button>
               <button
                 className="btn primary sm"
-                disabled={phase !== 'choose' || !chosen.length || needsFile}
-                onClick={() => void begin(chosen, {})}
+                disabled={phase === 'sites' ? nothingChecked : phase !== 'choose' || !chosen.length || needsFile}
+                onClick={() => void (phase === 'sites' ? confirm() : begin(chosen, {}))}
               >
                 Import
               </button>

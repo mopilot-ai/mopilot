@@ -15,7 +15,7 @@ import { codexState } from '../../harness/codexState';
 import { codexQuitText } from '../../harness/codexQuit';
 import { addClaudeAccount, pinClaudeChat, reloginClaudeAccount, removeClaudeAccount, switchClaudeAccount } from './claude';
 import { modelLabel } from '../../lib/format';
-import { getMoPilot, useMoPilot } from '../../lib/mopilot';
+import { useMoPilot } from '../../lib/mopilot';
 import { sessionOf, useSessionField } from '../../store/session/useSession';
 import { configuredSwitchModel } from '../../../shared/switchModel.mjs';
 import { chatEffortChoice, chatModelChoice, effectiveEffort, effectiveModel } from '../../../shared/modelChoice.mjs';
@@ -30,17 +30,9 @@ import { currentFamily, firstTierOf } from '../../harness/family';
 import { claudeModelFor } from '../../harness/claudeTranslate';
 import { claudeModelServed } from '../../../shared/mopilotCaps.mjs';
 import { useClaudeKey } from './billing';
-import { getClaudeKey } from '../../harness/claudeKeyState';
+import { harnessAccounts, useHarnessAccounts } from './harnessAccounts';
 import { activeTier, codexTiers } from '../../harness/tiers';
-import {
-  claudeAccounts,
-  claudeKeyForAll,
-  codexAccounts,
-  codexLimitSnapshot,
-  type Account,
-  type HarnessAccounts,
-  type LimitSnapshotLike,
-} from '../../harness/accounts';
+import { codexLimitSnapshot, type Account, type LimitSnapshotLike } from '../../harness/accounts';
 import { userError } from '../../../shared/userError.mjs';
 import {
   HARNESS_LABEL,
@@ -341,29 +333,7 @@ export function useHarnessStatus(h: HarnessId): HarnessStatus {
   );
 }
 
-export const harnessAccounts = (h: HarnessId, s: AppState = getState()): HarnessAccounts =>
-  h === 'codex'
-    ? codexAccounts({ ...s, balanceMicros: getMoPilot().balanceMicros })
-    : claudeAccounts(s.claude.status, s.claudeAccounts, s.claudeUsage, claudeKeyForAll(getClaudeKey()));
-
-export function useHarnessAccounts(h: HarnessId): HarnessAccounts {
-  const pool = useStore((s) => s.accounts);
-  const account = useStore((s) => s.account);
-  const rateLimits = useStore((s) => s.rateLimits);
-  const requiresAuth = useStore((s) => s.requiresAuth);
-  const claude = useStore((s) => s.claude.status);
-  const claudePool = useStore((s) => s.claudeAccounts);
-  const claudeUsage = useStore((s) => s.claudeUsage);
-  const claudeKey = useClaudeKey();
-  const balanceMicros = useMoPilot().balanceMicros;
-  return useMemo(
-    () =>
-      h === 'codex'
-        ? codexAccounts({ accounts: pool, account, rateLimits, requiresAuth, balanceMicros })
-        : claudeAccounts(claude, claudePool, claudeUsage, claudeKeyForAll(claudeKey)),
-    [h, pool, account, rateLimits, requiresAuth, balanceMicros, claude, claudePool, claudeUsage, claudeKey],
-  );
-}
+export { harnessAccounts, useHarnessAccounts };
 
 /** Make an account the one its harness uses for new chats, or sign it in again when its login lapsed. */
 export function chooseAccount(a: Account) {
@@ -388,6 +358,7 @@ export function addHarnessAccount(h: HarnessId) {
 
 /** Forget an account (Codex: removes it; Claude: signs it out). */
 export function removeHarnessAccount(a: Account) {
+  // what the user said about a removed login, and its usage history, go in main once the login is gone from its list
   return a.harness === 'claude' ? removeClaudeAccount(a.id) : removeAccount(a.id);
 }
 

@@ -1,5 +1,6 @@
 // Codex in the pickers and Settings pages (see ../parts.tsx).
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
+import { codexState } from '../../../harness/codexState';
 import { missingHint } from '../../../../shared/host/agentReadiness.mjs';
 import { useEffect, useState } from 'react';
 import {
@@ -11,7 +12,7 @@ import {
   setAutoSwitch,
   setCodexMode,
 } from '../../../store/accounts';
-import { get as getState, useStore } from '../../../store/core';
+import { get as getState, useStore, toast } from '../../../store/core';
 import { native } from '../../../lib/native';
 import { noteIgnored } from '../../../lib/ignored';
 import { assetUrl } from '../../../lib/paths';
@@ -25,6 +26,8 @@ import type { HarnessStatus } from '../../../harness/types';
 import type { HarnessBinary } from '../../../lib/cliSource';
 import { useCodexBinaries } from '../../../harness/codexBinaries';
 import { CodexExpiredBanner } from './ExpiredBanner';
+import { useAccountMeta } from '../../../session/harness/accountMeta';
+import { metaKey } from '../../../../shared/accountMeta.mjs';
 
 // The ChatGPT mark, read at runtime from the user's own ChatGPT.app (nothing copied into this repo).
 // It's a macOS template image, so it is drawn as a mask in the current text color.
@@ -78,6 +81,7 @@ function useBilling(): BillingProps {
   const accounts = useStore((s) => s.accounts);
   const mp = useMoPilot();
   const active = accounts.accounts.find((a) => a.id === accounts.active);
+  const notes = useAccountMeta();
   // Replace and Remove act on the key in use, else the one saved key
   const key =
     (active?.kind === 'apiKey' && !active.mopilot ? active : null) ?? accounts.accounts.find((a) => a.kind === 'apiKey' && !a.mopilot);
@@ -97,7 +101,7 @@ function useBilling(): BillingProps {
         : mode === 'apiKey'
           ? `${endpointLabel(active?.baseUrl, 'OpenAI')} API key · billed per token`
           : chatgpt.length
-            ? `ChatGPT · ${active?.email ?? 'signed in'}`
+            ? `ChatGPT · ${(active && notes[metaKey('codex', active.id)]?.name) ?? active?.email ?? 'signed in'}`
             : 'Not signed in with ChatGPT',
     // Your own provider is Claude Code's only: Codex never offers it
     onSwitch: (m) => (m === 'routed' ? Promise.resolve() : setCodexMode(m)),
@@ -127,7 +131,15 @@ export const codexParts: HarnessParts = {
   useBinary: useCodexBinary,
   Banner: CodexExpiredBanner,
   // its app-server starts again only when it is down: a running one carries chats a restart would end
-  recheck: async () => (await import('../../../store/connection')).restartCodexIfDown(),
+  recheck: async () => {
+    await (await import('../../../store/connection')).restartCodexIfDown();
+    // a healthy one changes nothing on the page: the check still answers
+    const s = getState();
+    // the pooled login in use can have lapsed while its app-server runs on: the page says so, and so does this
+    const lapsed = s.accounts.accounts.some((a) => a.id === s.accounts.active && a.status === 'expired');
+    const state = codexState(s) ?? (lapsed ? 'signin' : null);
+    toast(!state ? 'Codex is ready.' : state === 'signin' ? 'Codex isn’t signed in.' : 'Codex isn’t ready yet.');
+  },
 };
 
 /** What CodexBinaryRow gives its Version row; the binary the status names while the installs can't be read. */

@@ -4,6 +4,8 @@
 // local tools see no change. A tab on another Host is `["host", hostId, tabId]`: the same chat can hold tabs on two Hosts after a
 // continue, and a key without the Host would name one tab on either (design/host/index.html, package 3.4, scenario I2).
 
+const { CHROME_HOST } = require('../../../shared/browser.mjs');
+
 /** The Host this app runs on: the chat's tabs here are Electron views, not a Host's headless Chromium. */
 const LOCAL_HOST = 'local';
 
@@ -38,4 +40,4 @@ function decodeTabKey(key) {
   return { hostId, tabKey };
 }
 
-module.exports = { LOCAL_HOST, encodeTabKey, decodeTabKey };
+module.exports = { LOCAL_HOST, CHROME_HOST, encodeTabKey, decodeTabKey };

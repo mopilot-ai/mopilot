@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { refusedSend } from './support/refusedSend.ts';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -61,7 +62,7 @@ function world(o: { readPr?: (url: string, cwd: string) => Promise<any>; at?: nu
     chatStarter: starter,
     controller: { state: { get: (id: string) => ({ turn: working.has(id) ? 'running' : 'idle', queue: [] }) } },
     send: async (chatId: string, item: any) => {
-      if (failSend) throw new Error('send failed');
+      if (failSend) return refusedSend(item, 'send failed');
       sent.push({ chatId, text: item.content?.[0]?.text ?? item.text ?? JSON.stringify(item) });
       return { action: 'started' };
     },
@@ -177,17 +178,28 @@ test("a paused bot's pull-request wait waits; one whose chat is gone or whose bo
   w.service.updateBot(w.bot.id, { paused: false });
   w.records.get(chatId).meta.archived = 1;
   await w.service.checkPrs();
-  assert.equal(w.store.waits.get(wait.id).outcome, 'chat gone');
-  // a wake that cannot be sent is reported, and the wait stays open to try again
+  // its chat gone, the wait still stands: it is a promise to the person, delivered in the Home Chat
+  assert.equal(w.store.waits.get(wait.id).status, 'open');
+  w.service.cancelWait(w.bot.id, wait.id);
+  // a wake that cannot be sent is not tried every minute: it waits for the owner under Needs you, with its cause and Try again
   delete w.records.get(chatId).meta.archived;
   const next = w.service.watchPr(w.bot.id, chatId, { url: PR });
   await w.service.checkPrs();
   w.setRead(async () => ({ state: 'MERGED', head: 'h1', pending: 0, checks: 1, mergeable: 'MERGEABLE', events: [] }));
   w.failSends(true);
+  // the wake is tried three times, one at each look, before it waits for the owner
+  await w.service.checkPrs();
+  await w.service.checkPrs();
+  assert.equal(w.store.waits.get(next.id).spec.undelivered, undefined);
   await w.service.checkPrs();
   assert.equal(w.store.waits.get(next.id).status, 'open');
   assert.match(w.errors.at(-1)!.message, /send failed/);
+  assert.equal(w.store.waits.get(next.id).spec.undelivered.cause, 'The message could not be sent.');
   w.failSends(false);
+  const before = w.sent.length;
+  await w.service.checkPrs();
+  assert.equal(w.sent.length, before, 'an undelivered wake waits for the owner');
+  await w.service.retryWait(w.bot.id, next.id);
   await w.service.checkPrs();
   assert.match(JSON.stringify(w.sent.at(-1)), /It was merged/);
   w.done();
@@ -251,7 +263,7 @@ test('a run that cannot start is recorded as failed; one running too long fails;
   w.failSends(true);
   const failed = await w.service.runNow(w.bot.id, 'look');
   assert.equal(failed.status, 'failed');
-  assert.equal(failed.note, 'send failed');
+  assert.equal(failed.note, 'The message could not be sent.');
   w.failSends(false);
   const run = await w.service.runNow(w.bot.id, 'look');
   await assert.rejects(w.service.runNow(w.bot.id, 'look'), /already running/);
@@ -272,7 +284,8 @@ test('a tidy-up runs after a night with chats, applies checked operations with o
   const w = world({ at: new Date(2026, 11, 2, 2).getTime() });
   const { chatId: home } = await w.service.openChat(w.bot.id, 'home');
   const memory =
-    '# Memory\n\n- 2026-12-01 Uses pnpm\n- 2026-12-01 The web app uses pnpm\n- Always ask first\n- 2026-11-30 a\n- 2026-11-30 b\n- 2026-11-30 c\n- 2026-11-30 d\n- 2026-11-30 e\n- 2026-11-30 f\n- 2026-11-30 g\n';
+    '# Memory\n\n- 2026-12-01 Uses pnpm\n- 2026-12-01 The web app uses pnpm\n- Always ask first\n- 2026-11-30 a\n- 2026-11-30 b\n- 2026-11-30 c\n- 2026-11-30 d\n- 2026-11-30 e\n- 2026-11-30 f\n- 2026-11-30 g\n' +
+    Array.from({ length: 55 }, (_, i) => `- 2026-11-29 filler ${i}\n`).join('');
   fs.writeFileSync(path.join(w.root, w.bot.slug, 'MEMORY.md'), memory);
   assert.throws(() => w.service.tidyMemory(w.bot.id, home, []), /Only a tidy-up run/);
   w.tick(2 * 3_600_000);

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Server } from '../ui/icons';
 import { type ChatMachine, useChatMachine } from '../../lib/chatMachine';
-import { machineStatus } from '../../lib/machineStatus';
+import { machineStatus, startable } from '../../lib/machineStatus';
 import { native } from '../../lib/native';
 import { toast } from '../../store/core';
 import { userError } from '../../../shared/userError.mjs';
@@ -18,7 +18,7 @@ export function MachineAwayStrip({ machine }: { machine: ChatMachine | null }) {
   const line = machine.row ? machineStatus(machine.row, { now: Date.now(), signin: null, installing: undefined }) : null;
   const title = line ? `${machine.name} · ${line.text}` : `${machine.name} is offline`;
   // the Host is down while ssh works: starting it is the fix (the row offers the same); else the way forward is asking again
-  const stopped = machine.row?.hostStopped === true;
+  const stopped = !!machine.row && startable(machine.row);
   const check = async () => {
     setBusy(true);
     try {

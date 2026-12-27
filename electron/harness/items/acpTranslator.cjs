@@ -7,6 +7,7 @@ const { core, requiredCore } = require('../../platform/core.cjs');
 const { labeled } = require('../../perf/stalls.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { historySource } = require('../acp/audio.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { stopErrorText } = require('../../../shared/acpStop.mjs');
 
 /**
@@ -214,7 +215,8 @@ async function readChatTurns(host, key, threadId, { cwd = '', find = false, othe
     read = await openHistory(source, threadId, (await otherwise()) ?? '', key);
   }
   try {
-    return { turns: await historyTurns(read.id, live), cwd: read.cwd };
+    // what was stored before its value was saved as a secret
+    return { turns: redactor.value(await historyTurns(read.id, live)), cwd: read.cwd };
   } finally {
     releaseHistory(read.id);
   }

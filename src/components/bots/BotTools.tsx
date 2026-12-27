@@ -1,69 +1,67 @@
-// A bot's tools and event automations in its Settings: which of the MCP gateway's servers its chats may use (none by default; the gateway still asks before each tool that may change something), and the "whenever this happens on GitHub or Linear" automations it keeps, each with Remove.
+// A bot's tools in its Settings, as MoPilot's own Settings rows: which of the MCP gateway's servers its chats may use (none by default; the gateway still asks before each tool that may change something), the folders its owner named to it, and the "whenever this happens on GitHub or Linear" automations it keeps, each with Remove.
 import { native } from '../../lib/native';
 import { ignoring } from '../../lib/ignored';
+import { abbreviateHome } from '../../lib/paths';
 import type { MollyBot } from '../../../shared/model/molly';
+import { Group, Row, Toggle } from '../pages/settings/Controls';
 import { mollyCall, useMollyState } from './useMolly';
-import { Card } from './parts';
-import styles from './bots.module.css';
 
 const save = (bot: MollyBot, patch: Parameters<typeof native.molly.settings>[1], failed: string) =>
-  // a failure was shown as a toast by mollyCall
-  void mollyCall(() => native.molly.settings(bot.id, patch), failed).catch(ignoring(failed));
+  // a failure was shown as a toast by mollyCall; the switch shows what the bot has again
+  mollyCall(() => native.molly.settings(bot.id, patch), failed).catch(ignoring(failed));
 
-export function BotTools({ bot }: { bot: MollyBot }) {
+export function BotTools({ bot, automations = false }: { bot: MollyBot; automations?: boolean }) {
   const { state } = useMollyState();
   const servers = (state?.ok && state.toolServers) || [];
   const chosen = bot.settings.tools;
+  const events = bot.settings.events.filter((e) => e.source !== 'webhook');
+  const folders = bot.settings.folders ?? [];
   return (
     <>
-      <Card
-        title="Tools"
-        meta="The MCP servers MoPilot runs for your chats that this bot's chats may use. A bot gets none until you choose."
-      >
-        {servers.length === 0 ? <p className={styles.empty}>No MCP servers yet.</p> : null}
+      <Group title="Tools">
+        {servers.length === 0 ? <Row title="No servers yet" desc="Add them under Connectors." /> : null}
         {servers.map((server) => (
-          <label key={server.key} className={styles.field}>
-            <input
-              type="checkbox"
-              checked={chosen.includes(server.key)}
-              onChange={() =>
-                save(
-                  bot,
-                  { tools: chosen.includes(server.key) ? chosen.filter((k) => k !== server.key) : [...chosen, server.key] },
-                  'Could not change its tools',
-                )
+          <Row key={server.key} title={server.name} desc={server.status}>
+            <Toggle
+              on={chosen.includes(server.key)}
+              label={server.name}
+              onChange={(on) =>
+                save(bot, { tools: on ? [...chosen, server.key] : chosen.filter((k) => k !== server.key) }, 'Could not change its tools')
               }
-            />{' '}
-            {server.name} <span className={styles.meta}>{server.status}</span>
-          </label>
+            />
+          </Row>
         ))}
-      </Card>
-      <Card
-        title="Event automations"
-        meta={`What ${bot.name} does whenever something happens on GitHub or Linear. It makes these when you agree in chat.`}
-      >
-        {bot.settings.events.length === 0 ? <p className={styles.empty}>None yet.</p> : null}
-        {/* webhooks are listed and removed in their own card */}
-        {bot.settings.events
-          .filter((e) => e.source !== 'webhook')
-          .map((e) => (
-            <div key={e.id} className={styles.row}>
-              <span className={styles.grow}>
-                <strong>
-                  {e.source}: {e.event}
-                </strong>{' '}
-                · {e.prompt}
-              </span>
+      </Group>
+      {folders.length > 0 ? (
+        <Group title="Folders you named">
+          {folders.map((folder) => (
+            <Row key={folder} title={abbreviateHome(folder)}>
               <button
-                type="button"
-                className={styles.button}
-                onClick={() => save(bot, { events: bot.settings.events.filter((x) => x.id !== e.id) }, 'Could not remove it')}
+                className="btn-pill"
+                aria-label={`Remove ${abbreviateHome(folder)}`}
+                onClick={() => void save(bot, { folders: folders.filter((f) => f !== folder) }, 'Could not remove it')}
               >
                 Remove
               </button>
-            </div>
+            </Row>
           ))}
-      </Card>
+        </Group>
+      ) : null}
+      {automations ? (
+        <Group title="Event automations">
+          {events.length === 0 ? <Row title="None yet." /> : null}
+          {events.map((e) => (
+            <Row key={e.id} title={`${e.source}: ${e.event}`} desc={e.prompt}>
+              <button
+                className="btn-pill"
+                onClick={() => void save(bot, { events: bot.settings.events.filter((x) => x.id !== e.id) }, 'Could not remove it')}
+              >
+                Remove
+              </button>
+            </Row>
+          ))}
+        </Group>
+      ) : null}
     </>
   );
 }

@@ -167,14 +167,14 @@ export function registerUploadsBatchesCases() {
     ac.abort();
     const ctx = { ...w.ctx, signal: ac.signal };
     await assert.rejects(
-      w.call('browser_batch', { actions: [{ name: 'tabs_context' }, { name: 'tabs_context' }] }, ctx),
-      code('batch_failed', /^1\. browser_tabs_context failed: the turn was stopped\.\nNot executed: the 1 later action\.\nSTATE c1$/),
+      w.call('browser_batch', { actions: [{ name: 'tabs_create' }, { name: 'tabs_create' }] }, ctx),
+      code('batch_failed', /^1\. browser_tabs_create failed: the turn was stopped\.\nNot executed: the 1 later action\.\nSTATE c1$/),
     );
     await assert.rejects(
-      w.call('browser_batch', { actions: [{ name: 'tabs_context' }, { name: 'tabs_context' }, { name: 'tabs_context' }] }, ctx),
+      w.call('browser_batch', { actions: [{ name: 'tabs_create' }, { name: 'tabs_create' }, { name: 'tabs_create' }] }, ctx),
       code('batch_failed', /Not executed: the 2 later actions\.\nSTATE c1$/),
     );
-    assert.equal(w.tabs.called('list').length, 0);
+    assert.equal(w.tabs.called('create').length, 0);
   });
 
   test('browser_batch refuses unknown, nested and nameless steps', async () => {

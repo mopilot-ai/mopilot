@@ -37,7 +37,7 @@ test('a MoMo literal command remains ordinary input even when the native catalog
     await m.key('Enter');
     await settle();
     assert.equal(last('compact'), undefined);
-    assert.deepEqual(last('send'), ['send', 't1', '/compact literal words', [], { plan: false, human: true }]);
+    assert.deepEqual(last('send'), ['send', 't1', '/compact literal words', [], { plan: false, human: true, typed: true }]);
   } finally {
     await m.unmount();
   }

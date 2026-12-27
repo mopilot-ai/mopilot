@@ -8,7 +8,7 @@
 // Electron can't stand in for node: the RunAsNode fuse is off, see scripts/check-fuses.mjs.)
 const path = require('node:path');
 const fs = require('node:fs');
-const { GROUP_GRACE_MS, signalTree, watchTree } = require('./processTree.cjs');
+const { GROUP_GRACE_MS, signalTree, signalTreeNow, watchTree } = require('./processTree.cjs');
 const { core, coreCall } = require('./core.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { processCompletion } = require('./processCompletion.cjs');
@@ -210,11 +210,12 @@ function reused(proc) {
  * or loses must not leave its commands running (#1347).
  * @template {StoppableChild & { held?: Promise<boolean> }} C
  * @param {(command: string, args: string[], options: object) => C} spawn
- * @param {string} bin @param {string[]} args @param {{ managed?: boolean, [key: string]: any }} options
+ * @param {string} bin @param {string[]} args @param {{ managed?: boolean, endsWithApp?: boolean, [key: string]: any }} options
+ *   `endsWithApp`: stopped as the app leaves, for a program nothing else would end (it has no input to see closed)
  * @param {typeof spawnArgs} [toSpawnArgs]
  * @returns {C}
  */
-function spawnGroup(spawn, bin, args, { managed = false, ...options }, toSpawnArgs = spawnArgs) {
+function spawnGroup(spawn, bin, args, { managed = false, endsWithApp = false, ...options }, toSpawnArgs = spawnArgs) {
   const proc = spawn(...toSpawnArgs(bin, args, { ...options, group: true }));
   // only a real child leads a group: a stand-in a test spawned has no group, and its made-up pid is never signalled
   const { ChildProcess } = require('node:child_process');
@@ -227,18 +228,60 @@ function spawnGroup(spawn, bin, args, { managed = false, ...options }, toSpawnAr
     // what it starts is recorded while it runs: the commands of a harness that dies outside MoPilot is out of its tree by then (#1486)
     const watch = (proc.watch = watchTree(Number(proc.pid), managed));
     // the recording is read by the exit handlers the caller adds next; it stops being updated once the process is gone
-    /** @type {import('node:events').EventEmitter} */ (/** @type {unknown} */ (proc)).once('exit', () => setImmediate(() => watch.stop()));
+    const events = /** @type {import('node:events').EventEmitter} */ (/** @type {unknown} */ (proc));
+    events.once('exit', () => setImmediate(() => watch.stop()));
+    if (endsWithApp)
+      events.once(
+        'exit',
+        whenAppLeaves(() => killTree(proc)),
+      );
   }
   return proc;
 }
+
+/** Whether the app's quit is committed: it may be gone before anything a stop still waits for. */
+let leaving = false;
+
+/** What runs at that moment: the stops still waiting for the process table, and the programs that end with the app. @type {Set<() => unknown>} */
+const leavers = new Set();
+
+/**
+ * The app's quit is committed (electron/app/lifecycle.cjs). From now on a stop signals before it returns: read later, the
+ * process table came after the app was gone, and a program that has no input to see closed (opencode's own server) ran on.
+ */
+function appLeaves(is = true) {
+  leaving = is;
+  if (is) for (const stop of leavers) atLeave(stop);
+}
+
+/** @param {() => unknown} stop */
+function atLeave(stop) {
+  leavers.delete(stop);
+  try {
+    stop();
+  } catch (error) {
+    noteIgnored('stop a program as the app leaves', error);
+  }
+}
+
+/** Run `stop` when the app leaves, at once when it is leaving already; the returned function takes it back. @param {() => unknown} stop */
+function whenAppLeaves(stop) {
+  if (leaving) atLeave(stop);
+  else leavers.add(stop);
+  return () => leavers.delete(stop);
+}
+
+/** Whether a program started now would have to be stopped at once. */
+const appLeaving = () => leaving;
 
 /**
  * Signal a child's process group and every group descending from it (POSIX, electron/platform/processTree.cjs), then SIGKILL
  * what is left after GROUP_GRACE_MS. Only for a group spawnGroup made (its id is the child's pid), never pid 0 or 1,
  * and never once that pid belongs to another process. False for a child it does not apply to; otherwise the promise
- * of whether anything was there to signal (read from the process table first, without blocking main).
+ * of whether anything was there to signal (read from the process table first, without blocking main), or that answer
+ * itself once the app is leaving.
  * @param {StoppableChild} proc @param {NodeJS.Signals} sig
- * @returns {false | Promise<boolean>}
+ * @returns {boolean | Promise<boolean>}
  */
 function signalGroup(proc, sig, wait = false) {
   if (process.platform === 'win32' || !proc.group || !(Number(proc.pid) > 1)) return false;
@@ -254,13 +297,20 @@ function signalGroup(proc, sig, wait = false) {
   };
   const leads = ownsRoot();
   if (!leads && !proc.watch?.known.size && !proc.retiringGroups?.size) return false;
-  return signalTree(leads ? Number(proc.pid) : null, sig, {
+  if (leaving && !wait) return signalTreeNow(leads ? Number(proc.pid) : null, sig, { known: proc.watch?.known });
+  const later = signalTree(leads ? Number(proc.pid) : null, sig, {
     known: proc.watch?.known,
     births: proc.watch?.births,
     ownedGroups: wait ? (proc.retiringGroups ??= new Map()) : undefined,
     valid: (group) => group !== Number(proc.pid) || ownsRoot(),
     wait,
   });
+  if (!wait) {
+    // the app may leave before the table is read: the stop is then done there and then
+    const read = whenAppLeaves(() => signalTreeNow(ownsRoot() ? Number(proc.pid) : null, sig, { known: proc.watch?.known }));
+    void later.then(read, read);
+  }
+  return later;
 }
 
 /** Retire a managed child before a package operation releases ownership. The caller also waits for its close event.
@@ -292,7 +342,7 @@ function killTree(proc) {
     const tree = signalGroup(proc, 'SIGTERM');
     if (!tree) return proc.kill();
     // nothing of its tree was there (a child that already exited, or a ps that failed): the child alone
-    void tree.then((signalled) => signalled || proc.kill());
+    void Promise.resolve(tree).then((signalled) => signalled || proc.kill());
     return true;
   }
   endWindowsTree(proc.pid, () => proc.kill(), core(), proc.job);
@@ -358,7 +408,7 @@ async function endHeld(proc, addon = core()) {
  * still running in its group, or on Windows in its job. A child killTree stopped is left alone (its group was
  * signalled already); so is one with no group of its own, and on Windows one the core did not hold.
  * @param {StoppableChild | null | undefined} proc
- * @returns {false | Promise<boolean>}
+ * @returns {boolean | Promise<boolean>}
  */
 function endGroup(proc) {
   if (!proc || proc.stopped) return false;
@@ -388,6 +438,9 @@ module.exports = {
   processCompletion,
   ensureRetirementMonitor,
   endGroup,
+  appLeaves,
+  appLeaving,
+  whenAppLeaves,
   GROUP_GRACE_MS,
   psQuote,
   endWindowsTree,

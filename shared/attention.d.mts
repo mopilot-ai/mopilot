@@ -1,6 +1,7 @@
 // Types of shared/attention.mjs, and of the attention feed's items as the windows get them.
 
-export type AttentionKind = 'approval' | 'question' | 'failed' | 'finished';
+/** `handoff`: a step only the person finishes, a sign-in in a browser tab handed to them; `detail` says which. */
+export type AttentionKind = 'approval' | 'question' | 'handoff' | 'failed' | 'finished';
 
 /** One chat in the attention feed. `title` and `detail` may be empty; `machine`: the Host's name for a chat on a machine. */
 export interface AttentionItem {
@@ -14,6 +15,7 @@ export interface AttentionItem {
   host: { machineId: string; chatId: string } | null;
 }
 
+export const NEED_KEYS: readonly string[];
 export const ASK_METHODS: readonly string[];
 export const AWAY_MS: number;
 export function needOf(session: unknown): 'approval' | 'question' | null;

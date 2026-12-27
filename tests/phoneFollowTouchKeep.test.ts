@@ -94,6 +94,19 @@ test('a finger that keeps moving is not silent: its moves start the timer again,
   assert.ok(v.ends() >= 1, 'a stray move holds nothing');
 });
 
+test('a tap on a field among the messages keeps the keyboard it was just given; one beside it puts the keyboard away', async () => {
+  await open();
+  const field = document.body.appendChild(document.createElement('input'));
+  field.focus();
+  const tap = (target: unknown) => act(async () => g.__scrollEvents.onTouchEnd({ target, nativeEvent: { changedTouches: [{}] } }));
+  g.__keyboardDismissed = 0;
+  await tap(field);
+  assert.equal(g.__keyboardDismissed, 0);
+  await tap(document.body);
+  assert.equal(g.__keyboardDismissed, 1);
+  field.remove();
+});
+
 test('the silence timer that fires during a drag looks again later: a finger left resting whose end was lost does not hold the view for good', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const t = await open();

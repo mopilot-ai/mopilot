@@ -276,7 +276,8 @@ class ClaudeAdapter {
     const text = String(item.text ?? '');
     const attachments = Array.isArray(item.attachments) ? item.attachments : [];
     const to = origin ?? 'any';
-    claudePreflight(this, chatId, key);
+    // main's own compaction of an idle chat does not move the person's chat to another login: it is held before that (idleCompaction.cjs)
+    if (!opts.silent) claudePreflight(this, chatId, key);
     const st = this.settings(chatId, opts);
     keepTurnSelection(this, chatId, opts, st);
     const clientId = clientIdOf(item);
@@ -345,7 +346,19 @@ class ClaudeAdapter {
       if (!current() || !ownsNative(this, key)) return { started: true, turnId: `ct-${clientId}`, itemId: clientId };
       this.live.set(key, reportedSettings(this, key, want, reportVersion));
       markStarted(this, key, sess);
-      this.emit({ kind: 'turnStarted', key, chatId, clientId, text, want, elsewhere: Array.isArray(elsewhere) ? elsewhere : [] }, to);
+      this.emit(
+        {
+          kind: 'turnStarted',
+          key,
+          chatId,
+          clientId,
+          text,
+          want,
+          elsewhere: Array.isArray(elsewhere) ? elsewhere : [],
+          ...(opts.silent ? { silent: true } : {}),
+        },
+        to,
+      );
       return { started: true, turnId: `ct-${clientId}`, itemId: clientId };
     } catch (e) {
       this.firstOutput.open(key);
@@ -517,6 +530,11 @@ class ClaudeAdapter {
    * ended (continueAfterSwitch). No window is needed (WP3-7).
    */
   limited(chatId, key, account, reason, scope = { login: true }) {
+    // main's own compaction of an idle chat ran into it: the login is marked, but the person's chat is not moved, carded or failed for it
+    if (this.state.get(chatId).activeTurn?.silent) {
+      if (reason === 'limit') this.marks.limited(scope, account, this.clock(), LIMIT_HOLD_MS);
+      return;
+    }
     this.discardStaleContinuation(chatId);
     if (this.resume.has(chatId) || this.stuck.has(chatId)) return;
     const goal = this.goal(chatId);

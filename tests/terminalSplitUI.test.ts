@@ -65,6 +65,7 @@ installNativeStub(native);
 mock.module('../src/components/markdown/Markdown.tsx', { namedExports: markdownStub({ dark: true }) });
 const { createElement, act, useState } = await import('react');
 const { TermView } = await import('../src/components/panels/TerminalPanel.tsx');
+const { isLiveTerminal } = await import('../src/lib/terminalClose.ts');
 const { TerminalSplit, applyPaneAction, paneTab, restoredText, terminalLines, placeAll } = await import(
   '../src/components/panels/TerminalSplit.tsx'
 );
@@ -200,6 +201,17 @@ test('focus moves with ⌥⌘] / ⌥⌘[, a click or keyboard focus; closing a p
   await r.unmount();
 });
 
+test('⇧⌘W with the focus on no pane of the split closes its first pane', async () => {
+  const layout = { dir: 'row', a: { pane: 't' }, b: { pane: 'p1' }, ratio: 0.5 };
+  const { seen, el } = harness({ id: 't', cwd: '/work', title: 'work' }, { layout, focused: 'gone' });
+  const r = await render(el);
+  await settle(act);
+  await act(async () => terms[0].keyHandler!(key({ key: 'w', code: 'KeyW', metaKey: true, shiftKey: true })));
+  await settle(act);
+  assert.deepEqual(last(seen).layout, { pane: 'p1' });
+  await r.unmount();
+});
+
 test('a pane whose shell exits leaves the split; the last one’s exit is the tab’s, as before', async () => {
   const { seen, el } = harness({ id: 't', cwd: '/r', title: 'r' });
   const r = await render(el);
@@ -217,6 +229,37 @@ test('a pane whose shell exits leaves the split; the last one’s exit is the ta
   await act(async () => ptyListener({ id: 't', type: 'exit', exitCode: 3 }));
   assert.deepEqual(seen.exits, [3]);
   await r.unmount();
+});
+
+test('a command that leaves its lines keeps its pane beside others; a shell added to its tab closes as any shell does', async () => {
+  const { seen, el } = harness({ id: 'cmd', cwd: '/r', title: 'r', command: ['npm', 'test'], keep: 'any' });
+  const r = await render(el);
+  await settle(act);
+  await act(async () => terms[0].keyHandler!(key({ key: 'd', code: 'KeyD', metaKey: true })));
+  await settle(act);
+  const shell = spawned()[1];
+  const tab = () => ({ kind: 'terminal', id: 'cmd', termLayout: last(seen).layout });
+  const layouts = seen.layouts.length;
+  await act(async () => ptyListener({ id: 'cmd', type: 'exit', exitCode: 0 }));
+  assert.equal(seen.layouts.length, layouts, 'its output is still beside the shell');
+  assert.equal(isLiveTerminal(tab()), true, 'the shell is there to type in');
+  await act(async () => ptyListener({ id: shell, type: 'exit', exitCode: 1 }));
+  assert.deepEqual(last(seen).layout, { pane: 'cmd' });
+  assert.deepEqual([seen.exits, isLiveTerminal(tab())], [[], false]);
+  await r.unmount();
+  // the command's pane closed by hand first: the shell's exit is the tab's, whatever it answered
+  const other = harness({ id: 'cmd2', cwd: '/r', title: 'r', command: ['npm', 'test'], keep: 'failed' });
+  const again = await render(other.el);
+  await settle(act);
+  await act(async () => terms.at(-1)!.keyHandler!(key({ key: 'd', code: 'KeyD', metaKey: true })));
+  await settle(act);
+  const left = spawned().at(-1)!;
+  await menuKey(again.host, 'cmd2', 'close-terminal-pane');
+  await settle(act);
+  assert.deepEqual(last(other.seen).layout, { pane: left });
+  await act(async () => ptyListener({ id: left, type: 'exit', exitCode: 130 }));
+  assert.deepEqual(other.seen.exits, [130]);
+  await again.unmount();
 });
 
 test('a divider drag places the panes each frame and commits the ratio on release', async () => {

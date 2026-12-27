@@ -132,6 +132,7 @@ function unfiltered(file: string, text: string) {
 
 const SOURCE = 'loads chats from where they live, a source the lists filter';
 const ORDER = "keeps the store's order of every chat the window knows (MoMo's page needs its chat there); the lists filter it";
+const SNOOZE = "wakes a chat at the time stored on it; MoMo's chats have no row to snooze from, so none holds one";
 const OWNER = 'finds the chat that owns a native session or a tool call, not a list';
 const ARCHIVE_WRITE = "writes the window's archive; Archived chats filters it where it renders (momoOwned)";
 /**
@@ -165,9 +166,12 @@ const ALLOWED: [string, string, string][] = [
   ['electron/app/ipc/chatList.cjs', 'nativeIdsOf(live.chats.records)', 'segment ids for listChats to find owners'],
   ['electron/app/ipc/chatList.cjs', 'ownerOf(live.chats?.records', OWNER],
   ['electron/app/ipc/molly.cjs', 'ownerOf(live.chats?.records', OWNER],
+  ['electron/molly/chats.cjs', 'const ids = [...chats.records]', "the Bots page lists one bot's own chats under that bot"],
   ['electron/molly/chats.cjs', 'return [...chats.records]', "the Bots page lists one bot's own chats under that bot"],
+  ['electron/molly/linkCheck.cjs', 'chats.records?.has(ref)', 'asks whether one named chat exists, and lists nothing'],
   ['electron/molly/service.cjs', 'chats.records?.get(chatId)', "reads one chat's meta to tell whose chat it is, and lists nothing"],
   ['electron/molly/homeRestore.cjs', 'chats.records?.get(chatId)', "reads one chat's meta to find its bot's folder, and lists nothing"],
+  ['electron/molly/workers.cjs', 'chats.records?.get(', "reads one chat's meta to tell whose chat it is, and lists nothing"],
   ['electron/capabilities/tools/agentUiWiring.cjs', 'ownerOf(live.chats?.records', OWNER],
   [
     'electron/capabilities/tools/agentUiWiring.cjs',
@@ -178,6 +182,7 @@ const ALLOWED: [string, string, string][] = [
   ['electron/app/chromePanelRecent.cjs', 'nativeIdsOf(live.chats.records)', 'segment ids for listChats to find owners'],
   ['electron/app/automations.cjs', 'chatOwning(live.chats?.records', OWNER],
   ['electron/app/routines.cjs', 'ownerOf(live.chats?.records', OWNER],
+  ['electron/app/secretsWiring.cjs', 'ownerOf(live.chats?.records', OWNER],
   ['electron/app/ipc/prMonitor.cjs', 'ownerOf(live.chats.records', OWNER],
   ['electron/app/ipc/prStack.cjs', 'ownerOf(live.chats.records', OWNER],
   ['electron/session/peerRuntime.cjs', 'ownerOf(chats.records', OWNER],
@@ -233,8 +238,10 @@ const ALLOWED: [string, string, string][] = [
     'of o.chats.records',
     "Settings lists the apps each chat may control so the user can revoke them: a grant MoMo's chat holds stays revocable",
   ],
+  ['electron/app/ipc/snooze.cjs', 'return live.chats?.records', SNOOZE],
+  ['electron/session/chatSnooze.cjs', 'of this.chats.records', SNOOZE],
+  ['electron/app/noticeHooks.cjs', 'records?.get(chatId)?.meta?.snooze', "one chat's own snooze, read by its id"],
   ['electron/harness/claude/index.cjs', "'claude:list'", SOURCE + ' (Claude Code sessions to the window)'],
-  ['electron/harness/claude/transcripts.cjs', 'listSessions(', SOURCE + " (Claude Code's own list)"],
   ['electron/harness/claude/sessionList.cjs', 'listSessions(', SOURCE + " (Claude Code's own list, in pages)"],
   ['electron/harness/codexApi.cjs', 'threadList(p', SOURCE + " (Codex's own list)"],
   ['src/store/core.ts', 'threadOrder', ORDER],
@@ -274,6 +281,11 @@ const ALLOWED: [string, string, string][] = [
     'src/components/sidebar/homeTarget.ts',
     's.threadOrder',
     "the new chat's default project may have changed (a memo key); nothing is listed",
+  ],
+  [
+    'src/session/listedChats.ts',
+    'Object.keys(threads).filter(out)',
+    "the chats the machine filter leaves out of lists that leave MoMo's out anyway",
   ],
   ['src/session/chatRunning.ts', 'Object.values(s.threads)', "whether a chat runs in a folder; MoMo's workspace is no user folder"],
   ['src/lib/chatSearch.ts', 'Object.keys(archived)', 'archived Claude ids for search, whose results allowed() filters'],

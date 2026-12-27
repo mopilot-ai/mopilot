@@ -39,6 +39,16 @@
   display: flex;
   gap: 10px;
 }
+.mode-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.mode-name {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
 .mode-thumb {
   width: 76px;
   height: 52px;
@@ -170,6 +180,7 @@
   margin: 4px 0 10px;
 }
 .limit-bar {
+  position: relative;
   height: 6px;
   border-radius: 3px;
   background: rgba(var(--gray-ink), 0.2);
@@ -274,6 +285,10 @@
 .projects-head .settings-title {
   margin-bottom: 0;
 }
+.projects-add {
+  display: flex;
+  gap: 8px;
+}
 .projects-search {
   margin: 24px 0 18px;
 }
@@ -323,6 +338,7 @@
   white-space: pre-wrap;
   font-size: var(--fs-small, 12px);
   color: var(--text-3);
+  user-select: text;
 }
 /* Add machine: the one-line progress and its Details */
 .host-install {

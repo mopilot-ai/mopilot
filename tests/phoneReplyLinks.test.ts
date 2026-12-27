@@ -11,6 +11,8 @@ const { MessageBubble } = await import(bubblePath);
 const { Markdown } = await import(markdownPath);
 const { ChatLinkContext } = await import(linksPath);
 const { showLocale } = await import(i18nPath);
+const actionMenuPath = '../mobile/src/components/ActionMenu';
+const { ActionMenuHost } = await import(actionMenuPath);
 const g = globalThis as any;
 
 async function mount(node: any) {
@@ -83,7 +85,7 @@ test('a long press on a link offers Open in browser and Copy link; each does wha
   await v.done();
 });
 
-test('the link menu is in the language shown, a chat link opens its chat from it, and without a system sheet the link takes no long press', async () => {
+test('the link menu is in the language shown, a chat link opens its chat from it, and without a system sheet the same menu is a sheet of rows', async () => {
   const opened: string[] = [];
   const v = await mount(
     createElement(ChatLinkContext.Provider, { value: (id: string) => opened.push(id) }, reply('Back to [that chat](mopilot:chat/abc).')),
@@ -98,12 +100,26 @@ test('the link menu is in the language shown, a chat link opens its chat from it
   g.__phonePlatform = 'android';
   try {
     g.__actionSheet = undefined;
-    const android = await mount(createElement(ChatLinkContext.Provider, { value: () => {} }, reply('See https://example.com/a')));
-    assert.equal(
-      links(android.host)[0].__longPress,
-      undefined,
-      'no system sheet: the link takes no long press, so the message keeps its own menu',
+    g.__clipboard = undefined;
+    const android = await mount(
+      createElement(
+        'div',
+        null,
+        createElement(ChatLinkContext.Provider, { value: () => {} }, reply('See https://example.com/a')),
+        createElement(ActionMenuHost),
+      ),
     );
+    await act(async () => links(android.host)[0].__longPress());
+    assert.equal(g.__actionSheet, undefined, 'no iOS sheet is asked for');
+    const dialog = document.querySelector('[role=dialog]')!;
+    assert.ok(dialog.textContent!.includes('https://example.com/a'), 'the menu is headed by the address');
+    assert.deepEqual(
+      [...dialog.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent),
+      ['Cancel', 'Open in browser', 'Copy link'],
+    );
+    await act(async () => ([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Copy link') as any).click());
+    assert.equal(g.__clipboard, 'https://example.com/a');
+    assert.equal(document.querySelector('[role=dialog]'), null);
     await android.done();
   } finally {
     g.__phonePlatform = undefined;

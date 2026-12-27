@@ -39,6 +39,7 @@ const STOP_AWAY = "Can't reach the machine, so Stop did not arrive. The run goes
  * @param {(hostId: string) => { status?: string, name?: string, hostKey?: string, harnesses?: { id: string, planMode?: boolean, permissions?: string[] }[] } | undefined} o.rowOf the registry's row for a machine (its name, and its agents with what its Host said of each)
  * @param {() => QueueState} o.state the sessions' state, where a chat's queue is shown
  * @param {(item: any, origin: number | null) => any} o.tray a message as the chat's queue stores it
+ * @param {(text: string) => void} [o.left] a machine took a message, given as the user wrote it: what it names on this Mac does not wait for it any more
  * @param {(chatId: string) => void} [o.paused] tells the user a run was paused for unanswered approvals
  * @param {(chatId: string, item: any) => Promise<{ action?: string, error?: string } | null | undefined>} [o.localSend] delivers a message to a chat that runs here (a chat continued back to this Mac)
  * @param {number} [o.approvalMs] how long cards may wait before a timeout counts
@@ -65,6 +66,7 @@ function createRemoteSend({
   rowOf,
   state,
   tray,
+  left = () => undefined,
   paused,
   localSend,
   followMove,
@@ -106,8 +108,10 @@ function createRemoteSend({
     const start = beginning.get(chatId);
     return start?.sideChat ? start : undefined;
   };
-  const accepted = (/** @type {string} */ chatId) => {
+  /** The Host has a message of the chat: it said so, or its record shows it when the answer was lost (remoteSendProjection.cjs `seen`). */
+  const accepted = (/** @type {string} */ chatId, /** @type {any} */ entry) => {
     if (sideStart(chatId)) beginning.delete(chatId);
+    if (entry) left(entry.options.item.text);
   };
   /** The connection followed for each machine; a machine removed and added again is a new connection. @type {Map<string, { host: RemoteHost, off: () => void }>} */
   const followed = new Map();
@@ -204,11 +208,7 @@ function createRemoteSend({
       return await drainChat(chatId);
     } catch (error) {
       report(/** @type {Error} */ (error));
-      return {
-        sent: 0,
-        stopped: /** @type {const} */ ('failed'),
-        error: /** @type {Error} */ (error),
-      };
+      return { sent: 0, stopped: /** @type {const} */ ('failed'), error: /** @type {Error} */ (error) };
     }
   }
 
@@ -240,7 +240,7 @@ function createRemoteSend({
         if (!action) return;
         // a message the Host took behind its running turn is not done: keep its row, as "queued on the host", until that turn starts
         if (action !== 'queued') outbox.ack(chatId, [entry.key]);
-        accepted(chatId);
+        accepted(chatId, entry);
         checks.clear(entry.key);
         refused.delete(entry.key);
         signin.delete(entry.key);
@@ -335,13 +335,7 @@ function createRemoteSend({
       });
     } catch (error) {
       report(/** @type {Error} */ (error));
-      return {
-        failed: {
-          action: 'failed',
-          id: key,
-          error: 'This message could not be saved, so it was not sent.',
-        },
-      };
+      return { failed: { action: 'failed', id: key, error: 'This message could not be saved, so it was not sent.' } };
     }
     // The first queued message of a side chat can be edited or removed. The start belongs to the chat until accepted.
     if (!start?.sideChat) beginning.delete(chatId);

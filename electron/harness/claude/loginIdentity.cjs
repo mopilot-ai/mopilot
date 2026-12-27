@@ -8,6 +8,7 @@
 const { clock } = require('../../platform/ports/clock.cjs');
 const { fs } = require('../../platform/ports/fs.cjs');
 const path = require('node:path');
+const { claimSlot, moveNotes } = require('../../identity/contract/loginNotes.cjs');
 const { LoginIdentity, identityOf, readConfigFile } = require('./loginReader.cjs');
 
 const DEFAULT_ID = 'default';
@@ -23,7 +24,8 @@ const CHECK_ROOT = 'claude-login-check';
 /**
  * @typedef {{ configFile: (id?: string) => string, defaultInfo: { email: string | null, loggedIn?: boolean }, cliLogin: Reader,
  *   identity: (id: string) => Reader | null, broadcast: (evt: any) => void, changed: () => void, userData: string,
- *   checks: Map<string, Reader>, state: { accounts: AddedLogin[], defaultAccount?: Account | null } }} Logins
+ *   meta?: (import('../../identity/contract/loginNotes.cjs').Notes & { paused: (harness: string, id: string) => boolean, get: (harness: string, id: string) => { name?: string } | null }) | null,
+ *   history?: import('../../identity/contract/loginNotes.cjs').Readings | null, checks: Map<string, Reader>, state: { accounts: AddedLogin[], defaultAccount?: Account | null } }} Logins
  */
 
 /** @param {Logins} logins @param {string} id */
@@ -97,13 +99,17 @@ function loginEmail(logins, id) {
  */
 function loginRow(logins, a, planEmail) {
   const serverId = serverIdOf(logins, a.id);
+  // the user paused it from automatic switching (identity/accountMeta.cjs)
+  const paused = !!logins.meta?.paused('claude', a.id);
+  const given = logins.meta?.get('claude', a.id)?.name;
+  const name = given ? { name: given } : {};
   if (a.id === DEFAULT_ID) {
     const cli = cliLogin(logins);
-    return { email: cli.email, identity: cli.identity, serverId };
+    return { email: cli.email, identity: cli.identity, serverId, paused, ...name };
   }
   const shown = shownLogin(logins, a);
   const addedAs = shown.addedAs ? { addedAs: shown.addedAs } : {};
-  return { email: shown.email ?? planEmail ?? null, identity: shown.identity, ...addedAs, serverId };
+  return { email: shown.email ?? planEmail ?? null, identity: shown.identity, ...addedAs, serverId, paused, ...name };
 }
 
 /**
@@ -122,12 +128,17 @@ function serverIdOf(logins, id) {
 /**
  * The reader of the CLI's own login for `logins` (harness/claude/accounts.cjs): an answer is kept as the last known account
  * (claude-accounts.json defaultAccount) and shown at once.
- * @param {{ state: { defaultAccount?: any }, changed: () => void }} logins @param {string} userData
+ * @param {{ state: { defaultAccount?: any }, changed: () => void, meta?: import('../../identity/contract/loginNotes.cjs').Notes | null,
+ *   history?: import('../../identity/contract/loginNotes.cjs').Readings | null }} logins
+ * @param {string} userData
  */
 const cliLoginOf = (logins, userData) =>
   new LoginIdentity(path.join(userData, 'claude-cli-login'), {
     onRead: (last) => {
-      if (last.who) logins.state.defaultAccount = last.who;
+      if (last.who) {
+        logins.state.defaultAccount = last.who;
+        claimSlot(logins.meta, logins.history, 'claude', DEFAULT_ID, last.who.accountUuid);
+      }
       logins.changed();
     },
   });
@@ -234,6 +245,7 @@ function reloginAdded(logins, id) {
  * What a new sign-in of added login `id` repeats, by server account and never by email (#1312): whether a login still
  * signed in is that account (a duplicate), and the lapsed logins it replaces. A lapsed login can no longer be read, so
  * it is the account it was added as when the server never said. The new login is named first by what its sign-in wrote.
+ * A replaced login's name, pause and usage history go to the new one.
  * @param {Logins} logins @param {string} id
  * @returns {{ duplicate: boolean, lapsed: AddedLogin[] }}
  */
@@ -244,10 +256,11 @@ function signInRepeats(logins, id) {
   if (!account) return { duplicate: false, lapsed: [] };
   const others = logins.state.accounts.filter((x) => x.id !== id);
   const signedIn = [{ id: DEFAULT_ID, loggedIn: logins.defaultInfo.loggedIn }, ...others].filter((x) => x.loggedIn);
-  return {
-    duplicate: signedIn.some((x) => serverIdOf(logins, x.id) === account),
-    lapsed: others.filter((x) => !x.loggedIn && (serverIdOf(logins, x.id) ?? x.addedAs?.accountUuid) === account),
-  };
+  const duplicate = signedIn.some((x) => serverIdOf(logins, x.id) === account);
+  const lapsed = others.filter((x) => !x.loggedIn && (serverIdOf(logins, x.id) ?? x.addedAs?.accountUuid) === account);
+  // before the caller discards them, which forgets what was said about them
+  if (!duplicate) for (const old of lapsed) moveNotes(logins.meta, logins.history, 'claude', old.id, id);
+  return { duplicate, lapsed };
 }
 
 /**

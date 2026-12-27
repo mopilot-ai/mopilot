@@ -1,5 +1,5 @@
 // Browser sign-in dialog and account/app-server recovery banners.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useStore, toast, toastFailure } from '../../store/core';
 import { navigate } from '../../store/panes';
 import { cancelAccountLogin } from '../../store/accounts';
@@ -11,10 +11,13 @@ import { AlertTriangle, Spinner, X, Copy } from '../ui/icons';
 import { codexCopyName } from '../../harness/codexQuit';
 import { CodexQuitActions } from '../harness/codex/QuitActions';
 import { imeComposing } from '../../lib/focus';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 export function AccountSignInDialog() {
   const login = useStore((s) => s.accounts.login);
   const target = useStore((s) => (login?.targetId ? s.accounts.accounts.find((a) => a.id === login.targetId) : null));
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box, !!login);
   useEffect(() => {
     if (!login) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && cancelAccountLogin();
@@ -24,7 +27,7 @@ export function AccountSignInDialog() {
   if (!login) return null;
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && cancelAccountLogin()}>
-      <div className="dialog acct-dialog">
+      <div ref={box} className="dialog acct-dialog" role="dialog" aria-modal="true" aria-label="Sign in" tabIndex={-1}>
         <div className="dialog-head">
           <span>{target ? `Sign in again as ${target.email ?? 'this account'}` : 'Add a ChatGPT account'}</span>
           <button className="icon-btn xs" onClick={() => cancelAccountLogin()} aria-label="Cancel">

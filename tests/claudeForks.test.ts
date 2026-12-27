@@ -4,12 +4,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fakes, load, fakeBin, until, lastQuery } from './support/electron-claude.ts';
 import { ChatsStore } from '../electron/platform/chats.cjs';
 
 const require = createRequire(import.meta.url);
 const { createForks } = require('../electron/harness/claude/forks.cjs');
+const { createLinkedClaudeFork, COPY_MAX } = require('../electron/harness/claude/linkedFork.cjs');
+const { forkPoint } = require('../electron/harness/claude/transcriptEdits.cjs');
+const { createTranscriptReader } = require('../electron/platform/claudeTranscriptRead.cjs');
+const { allTurns, releaseHistory } = require('../electron/platform/claudeHistory.cjs');
+// by file URL: the installed SDK, not the mock the Electron fixture puts in its place
+const sdk = await import(new URL('../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs', import.meta.url).href);
 
 function forks(o: { taken?: (key: string) => boolean; forked?: unknown } = {}) {
   const calls: unknown[][] = [];
@@ -21,6 +28,7 @@ function forks(o: { taken?: (key: string) => boolean; forked?: unknown } = {}) {
     }),
     sessions: new Map<string, unknown>(),
     retiring: new Map<string, unknown>(),
+    resumeAt: new Map<string, string>(),
   };
   const f = createForks(
     state,
@@ -43,6 +51,31 @@ test('a fork ends at the turn asked for, or takes the whole chat', async () => {
     ['fork', 'src', undefined],
     ['fork', 'src', undefined],
   ]);
+});
+
+test('a chat too large to be read whole is not forked: the SDK would copy it in the memory of this process', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'large-fork-'));
+  const file = path.join(dir, 'src.jsonl');
+  fs.writeFileSync(file, '');
+  const { calls, state } = forks();
+  const f = createForks(
+    state,
+    () => null,
+    async () => true,
+    async () => file,
+  );
+  try {
+    fs.truncateSync(file, COPY_MAX + 1); // a hole: no byte of it is on the disk
+    for (const turn of ['p1', null]) await assert.rejects(f.fork('src', turn), /This chat is too large to copy/);
+    // a moved chat's fork and a linked session's
+    await assert.rejects(f.fork('src', null, false, dir), /This chat is too large to copy/);
+    await assert.rejects(createLinkedClaudeFork({ sdk: state.sdk, findTranscript: async () => file })('src', dir), /too large to copy/);
+    assert.deepEqual(calls, []);
+    fs.truncateSync(file, 0);
+    assert.deepEqual(await f.fork('src', null), { sessionId: 'f1' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('only a fork made here, once, is discarded: never another session, nor one discarded already', async () => {
@@ -152,57 +185,125 @@ test('the chat store names a session as a chat’s own first segment or a switch
   for (const key of ['later', 'own', 'claude:other']) assert.equal(store.names(key), false, key);
 });
 
-test('a fork from a turn before a compaction ends at that turn, not at the whole chat', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sage-fork-compact-'));
-  const file = path.join(dir, 'src.jsonl');
-  const at = '2026-10-22T12:00:00Z';
-  const line = (uuid: string, parentUuid: string | null, type: string, extra: object = {}) => ({
-    uuid,
-    parentUuid,
-    type,
-    sessionId: 'src',
-    timestamp: at,
-    ...extra,
-  });
-  const text = (uuid: string, parent: string | null, extra: object = {}) =>
-    line(uuid, parent, 'user', { message: { role: 'user', content: uuid }, ...extra });
+/** One chat's lines, each hanging on the one before it, and the turns the core makes of them beside where a fork from each ends. */
+async function forkEnds(build: (chat: ReturnType<typeof lines>) => object[]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fork-ends-'));
+  const sid = randomUUID();
+  const file = path.join(dir, `${sid}.jsonl`);
   fs.writeFileSync(
     file,
-    [
-      text('p1', null),
-      line('r1', 'p1', 'assistant', { message: { id: 'r1', role: 'assistant', content: [{ type: 'text', text: 'r1' }] } }),
-      line('b1', null, 'system', { subtype: 'compact_boundary', logicalParentUuid: 'r1' }),
-      text('s1', 'b1', { isCompactSummary: true }),
-      text('p2', 's1'),
-    ]
-      .map((r) => JSON.stringify(r))
-      .join('\n') + '\n',
+    build(lines(sid))
+      .map((record) => `${JSON.stringify(record)}\n`)
+      .join(''),
   );
-  const { forkPoint } = require('../electron/harness/claude/transcriptEdits.cjs');
-  const calls: unknown[][] = [];
+  const reader = createTranscriptReader({ noteIgnored: () => undefined });
+  const { read } = await reader.readTurnPage({ sdk }, { sessionId: sid, file, chatId: 'chat', cwd: '/work' });
+  const turns: string[] = (await allTurns(read)).map((t: any) => t.id.replace(/^(h|auto)-/, ''));
+  releaseHistory(read);
+  const messages = (await reader.readMessages(sdk, file, sid)).filter((m: any) => m.type !== 'system');
+  fs.rmSync(dir, { recursive: true, force: true });
+  return turns.map((id) => [id, forkPoint(messages, id)]);
+}
+function lines(sessionId: string) {
+  let last: string | null = null;
+  const line = (uuid: string, type: string, extra: object) => {
+    const record = { uuid, parentUuid: last, type, sessionId, timestamp: '2026-10-22T12:00:00Z', ...extra };
+    last = uuid;
+    return record;
+  };
+  const said = (uuid: string, content: unknown = uuid, extra: object = {}) =>
+    line(uuid, 'user', { message: { role: 'user', content }, ...extra });
+  return {
+    line,
+    said,
+    reply: (uuid: string, ...content: object[]) => line(uuid, 'assistant', { message: { id: uuid, role: 'assistant', content } }),
+    text: (value: string) => ({ type: 'text', text: value }),
+    tool: (id: string, type = 'tool_use') => ({ type, id, name: 'Bash', input: { command: id } }),
+    result: (uuid: string, id: string, extra: object = {}) => said(uuid, [{ type: 'tool_result', tool_use_id: id, content: 'ok' }], extra),
+  };
+}
+
+test('a fork from a turn ends where that turn ends on screen: with what was typed, or reported, while Claude worked', async () => {
+  const reported = '<task-notification><task-id>b1</task-id><status>completed</status><summary>Build done</summary></task-notification>';
+  const ends = await forkEnds(({ line, said, reply, text, tool, result }) => [
+    // typed while a tool ran, as Claude Code keeps it today
+    said('p1'),
+    reply('c1', tool('t1')),
+    result('o1', 't1'),
+    { type: 'queue-operation', operation: 'remove', reason: 'absorbed_mid_turn', commandUuid: 'q1' },
+    line('a1', 'attachment', { attachment: { type: 'queued_command', prompt: 'typed', source_uuid: 'q1', commandMode: 'prompt' } }),
+    reply('r1', text('both done')),
+    // and as it did before, an image with it
+    said('p2'),
+    reply('c2', text('on it'), tool('t2')),
+    result('o2', 't2'),
+    said('m2', [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }]),
+    reply('r2', { type: 'thinking', thinking: 'hm' }),
+    said('m3'),
+    reply('r3', tool('t3'), text('done')),
+    // a background task's report while Claude worked is this turn's; one after the reply wakes a turn of its own
+    said('p4'),
+    reply('c4', tool('t4', 'server_tool_use')),
+    said('n4', reported),
+    reply('r4', text('noted')),
+    said('n5', reported),
+    reply('r5', text('and again')),
+    // stopped by the user: what is typed then is the next turn's
+    said('p6'),
+    reply('c6', tool('t6')),
+    result('o6', 't6'),
+    said('stop', [text('[Request interrupted by user for tool use]')]),
+    // a tool's result that ended the turn, as a reply does
+    said('p7'),
+    reply('c7', tool('t7')),
+    result('o7', 't7', { mcpMeta: { _meta: { 'claude/endTurn': true } } }),
+    said('p8'),
+    said('n8', 42),
+    reply('r8', text('  '), text('bye')),
+  ]);
+  assert.deepEqual(ends, [
+    ['p1', 'r1'],
+    ['p2', 'r3'],
+    ['p4', 'r4'],
+    ['n5', 'r5'],
+    ['p6', 'o6'],
+    ['p7', 'o7'],
+    ['p8', 'r8'],
+  ]);
+});
+
+test('in a fork of a turn that was stopped, a fork from that turn again leaves out what was said in the fork', async () => {
+  const forkedFrom = { sessionId: 'src', messageUuid: 'x' };
+  const ends = await forkEnds(({ said, reply, text, tool, result }) => [
+    said('p1', 'p1', { forkedFrom }),
+    { ...reply('c1', tool('t1')), forkedFrom },
+    result('o1', 't1', { forkedFrom }),
+    said('p2'),
+    reply('r2', text('done')),
+  ]);
+  assert.deepEqual(ends, [
+    ['p1', 'o1'],
+    ['p2', 'r2'],
+  ]);
+});
+
+test('a fork is made of the chat as it shows, without the notices the app put into it', async () => {
+  const { calls, state } = forks();
+  const shown = [
+    { uuid: 'p1', type: 'user', message: { content: 'p1' } },
+    { uuid: 'a1', type: 'assistant' },
+    { uuid: 'notice', type: 'system' },
+  ];
   const f = createForks(
-    {
-      sdk: async () => ({
-        // the SDK's reader starts after the compaction
-        getSessionMessages: async () => [
-          { uuid: 'b1', type: 'system' },
-          { uuid: 's1', type: 'user', isCompactSummary: true, isMeta: true },
-          { uuid: 'p2', type: 'user', message: { content: 'p2' } },
-        ],
-        forkSession: async (...a: unknown[]) => (calls.push(a), { sessionId: 'f1' }),
-      }),
-      sessions: new Map(),
-      retiring: new Map(),
-    },
+    state,
     forkPoint,
     async () => true,
-    async () => file,
+    async () => null,
+    async (id: string) => (calls.push(['shown', id]), shown),
   );
   await f.fork('src', 'p1');
-  await f.fork('src', 'p2');
   assert.deepEqual(calls, [
-    ['src', { upToMessageId: 'r1' }],
-    ['src', { upToMessageId: 'p2' }],
+    ['shown', 'src'],
+    ['fork', 'src', { upToMessageId: 'a1' }],
   ]);
-  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -16,11 +16,12 @@ export async function repositoryDiffFiles(
   cwd: string,
   scope: 'branch' | 'uncommitted',
   fresh = false,
+  from?: string,
 ): Promise<DiffFile[]> {
   if (!cwd) return [];
   if (scope === 'uncommitted') return parseUnifiedDiff(await git.diff(cwd, undefined, fresh));
   const run = (args: string[]) => git.run(cwd, ['--no-lazy-fetch', ...args]);
-  const base = await branchComparisonBase(run);
+  const base = from ?? (await branchComparisonBase(run));
   let result = base ? await run(['diff', base, ...GIT_DIFF_FLAGS]) : { ok: false, stdout: '', stderr: BRANCH_BASE_UNAVAILABLE };
   if (!result.ok && (base === null || base === 'HEAD')) {
     const head = await run(['rev-parse', '--verify', 'HEAD']);

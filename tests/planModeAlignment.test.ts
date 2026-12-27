@@ -264,3 +264,123 @@ test('ACP plan mode: AcpTurns + sendPrompt enter/leave plan mode via quirks, pre
   await sendPrompt(freshHost, freshChat.key, { blocks: [{ type: 'text', text: 'leave plan' }], plan: false });
   assert.deepEqual(freshCalls, [['mode', 'mopilot-ask']], 'subsequent plan: false exits plan mode');
 });
+
+/** A host with one open opencode chat in its `mode` config option, recording what is set and said. */
+function optionHost(mode: string) {
+  const said: any[] = [];
+  const chat: any = {
+    key: 'k',
+    harness: 'opencode',
+    planBefore: null,
+    state: {
+      configOptions: [{ id: 'mode', type: 'select', currentValue: mode, options: ['build', 'plan'].map((value) => ({ value })) }],
+    },
+  };
+  const host: any = {
+    chats: new Map([['k', chat]]),
+    quirksOf: () => ({ plan: { configOption: 'mode', value: 'plan' } }),
+    assertChatCurrent() {},
+    emitEvent: (e: any) => said.push(e.state.planPicked),
+    setConfigOption: async (_key: string, _id: string, value: string) => void (chat.state.configOptions[0].currentValue = value),
+    setMode: async () => undefined,
+  };
+  return { host, chat, said };
+}
+
+test('a pick is said from one place; picking the plan mode forgets the mode Plan would have gone back to', async () => {
+  const { pickSetting } = require('../electron/harness/acp/planMode.cjs');
+  const { host, chat, said } = optionHost('build');
+  chat.planBefore = { via: 'config', configId: 'mode', value: 'build' };
+  await pickSetting(host, 'k', { configId: 'model', value: 'p/two' });
+  assert.ok(chat.planBefore, 'a model pick says nothing about Plan');
+  await pickSetting(host, 'k', { configId: 'mode', value: 'plan' });
+  assert.equal(chat.planBefore, null);
+  await pickSetting(host, 'k', { modeId: 'ask' });
+  assert.deepEqual(said, ['model', 'mode', 'ask']);
+});
+
+test("Plan switched off leaves the agent's plan mode at once between turns, else when the turn ends", async () => {
+  const { planSwitched, leaveDuePlan, applyPlanMode } = require('../electron/harness/acp/planMode.cjs');
+  const { host, chat } = optionHost('plan');
+  const mode = () => chat.state.configOptions[0].currentValue;
+  const planned = () => {
+    chat.state.configOptions[0].currentValue = 'plan';
+    chat.planBefore = { via: 'config', configId: 'mode', value: 'build' };
+  };
+  planned();
+  chat.openedInPlan = true;
+  await planSwitched(host, 'k', false);
+  assert.equal(mode(), 'build');
+  planned();
+  chat.prompting = {};
+  await planSwitched(host, 'k', false);
+  assert.equal(mode(), 'plan', 'a running turn keeps its mode');
+  chat.prompting = null;
+  leaveDuePlan(host, chat);
+  await applyPlanMode(host, chat, false);
+  assert.equal(mode(), 'build');
+  assert.equal(chat.planLeaving, null);
+  // back on before the turn ended: nothing is left to leave
+  planned();
+  chat.prompting = {};
+  await planSwitched(host, 'k', false);
+  await planSwitched(host, 'k', true);
+  chat.prompting = null;
+  leaveDuePlan(host, chat);
+  assert.equal(mode(), 'plan');
+  // a mode that can't be set is noted, not thrown into the turn's end
+  chat.prompting = {};
+  await planSwitched(host, 'k', false);
+  chat.prompting = null;
+  host.setConfigOption = async () => Promise.reject(new Error('gone'));
+  leaveDuePlan(host, chat);
+  await chat.planLeaving;
+  await planSwitched(host, 'gone', false);
+  await planSwitched(undefined, 'k', false);
+});
+
+test('the plan mode picked during a turn outlives a Plan switched off before it: the next message still only plans', async () => {
+  const { planSwitched, leaveDuePlan, pickSetting } = require('../electron/harness/acp/planMode.cjs');
+  const { host, chat } = optionHost('plan');
+  chat.planBefore = { via: 'config', configId: 'mode', value: 'build' };
+  chat.prompting = {};
+  await planSwitched(host, 'k', false);
+  await pickSetting(host, 'k', { configId: 'mode', value: 'plan' });
+  chat.prompting = null;
+  leaveDuePlan(host, chat);
+  await chat.planLeaving;
+  assert.equal(chat.state.configOptions[0].currentValue, 'plan');
+  // another setting picked in that turn says nothing about Plan: the turn's end leaves it as asked
+  chat.prompting = {};
+  await planSwitched(host, 'k', false);
+  await pickSetting(host, 'k', { modeId: 'fast' });
+  chat.prompting = null;
+  leaveDuePlan(host, chat);
+  await chat.planLeaving;
+  assert.equal(chat.state.configOptions[0].currentValue, 'build');
+});
+
+test("session:patch turning Plan off takes an ACP chat's agent out of its plan mode", async () => {
+  const { register } = require('../electron/app/ipc/sessions.cjs');
+  const handlers = new Map<string, any>();
+  const { host, chat } = optionHost('plan');
+  chat.planBefore = { via: 'config', configId: 'mode', value: 'build' };
+  register(
+    { handle: (name: string, handler: any) => handlers.set(name, handler), on() {} },
+    {
+      execWindows: new Set(),
+      viewedBy: new Map(),
+      chromeHandoffRoute: () => 'extension',
+      live: {
+        controller: { ref: () => ({ key: 'k' }) },
+        sessions: { clientPatch: () => ({}) },
+        chats: { records: new Map() },
+        acpHost: host,
+        peerRuntime: { registerIpc() {} },
+      },
+    },
+  );
+  handlers.get('session:patch')({}, 'chat', { plan: false });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(chat.state.configOptions[0].currentValue, 'build');
+});

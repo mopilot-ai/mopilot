@@ -72,26 +72,3 @@ test('on Android nothing listens: the window resizes for the keyboard itself', a
     delete (globalThis as any).__phonePlatform;
   }
 });
-
-test('a bottom sheet rides the inset it is given (New chat passes its keyboard lift), and none by default', async () => {
-  const sheetPath = '../mobile/src/components/BottomSheet';
-  const { BottomSheet } = await import(sheetPath);
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  // the stand-in renders a view's style as JSON in data-style
-  const paddingOf = () => JSON.parse((host.firstElementChild as HTMLElement).getAttribute('data-style') ?? '{}').paddingBottom;
-  const sheet = (props: object) =>
-    createElement(BottomSheet, { open: true, title: 'Dictate', onClose() {}, ...props }, createElement('span', null, 'Use text'));
-  await act(async () => root.render(sheet({})));
-  assert.equal(paddingOf(), 0, 'frames that already avoid the keyboard (Thread, MoMo) are not lifted twice');
-  await act(async () => root.render(sheet({ keyboardInset: { value: 320 } })));
-  assert.equal(paddingOf(), 320, 'the sheet sits 320 pt up, on top of the keyboard');
-  await act(async () => root.unmount());
-});
-
-test('New chat gives its Dictate sheet the keyboard lift', async () => {
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('../mobile/src/screens/NewChat.tsx', import.meta.url), 'utf8');
-  assert.match(source, /title="Dictate"[\s\S]{0,120}keyboardInset=\{lift\}/);
-});

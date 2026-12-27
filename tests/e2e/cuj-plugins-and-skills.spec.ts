@@ -46,6 +46,16 @@ test('plugins-and-skills on Codex: install and uninstall a plugin, turn a person
   expect(installs[0].params).toMatchObject({ pluginName: 'notes-helper', marketplacePath: '/fake/marketplace' });
   // the sidebar's Installed list has it, and Plugin actions → Uninstall removes it
   await expect(page.getByRole('complementary').getByRole('button', { name: 'Notes Helper' })).toBeVisible();
+  // the composer's + menu offers the installed plugin, and its row mentions it in the message
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Add files and more' }).click();
+  await page.locator('.add-panel-item', { hasText: 'Notes Helper' }).click();
+  const mentioned = page.locator('.composer .attachment', { hasText: 'notes-helper' });
+  await expect(mentioned).toBeVisible();
+  await mentioned.getByRole('button', { name: 'Remove' }).click();
+  await expect(mentioned).toHaveCount(0);
+  await page.getByRole('button', { name: 'Plugins' }).first().click();
+  await page.locator('.ext-harness-tabs .segmented button', { hasText: 'Codex' }).click();
   await row.getByRole('button', { name: 'Plugin actions' }).click();
   await page.getByRole('menuitem', { name: 'Uninstall' }).click();
   await expect(page.getByText('Removed Notes Helper').first()).toBeVisible();
@@ -83,6 +93,9 @@ test('plugins-and-skills on Codex: install and uninstall a plugin, turn a person
   await expect(home(page)).toBeVisible();
   // the skill arrives as an inline mention in the composer (#305); type once it is there
   await expect(composer(page).locator('.composer-skill')).toHaveText('Tidy Notes');
+  // the chip in the message field opens the skill
+  await composer(page).locator('.composer-skill').click();
+  await expect(page.getByRole('region', { name: 'Skill details' })).toBeVisible();
   await composer(page).click();
   await page.keyboard.type('tidy it');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

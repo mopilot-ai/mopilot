@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
-import { scripted } from './support/phone/m3';
 
-const appPath = '../mobile/src/MobileApp';
+const rowPath = '../mobile/src/components/ChatRow';
 const composerPath = '../mobile/src/components/Composer';
 const welcomePath = '../mobile/src/screens/Welcome';
-const { MobileApp } = await import(appPath);
+const { ChatRow } = await import(rowPath);
 const { Composer } = await import(composerPath);
 const { Welcome } = await import(welcomePath);
 const segPath = '../mobile/src/components/Segmented';
@@ -33,37 +32,24 @@ async function mount(node: any) {
 }
 const styleOf = (el: Element | null | undefined) => JSON.parse((el as HTMLElement).dataset.style ?? '{}');
 
-test('at large text the computer’s name on its card and a chat title cut to one line instead of growing the rows off the screen', async () => {
-  const online = {
-    phase: 'online',
-    generation: 1,
-    user: { id: 'u' },
-    pairs: [{ pairId: 'p', macId: 'm', name: 'Mac' }],
-    selectedPair: 'p',
-    error: null,
-  };
-  const s = scripted(
-    (m) =>
-      m === 'chats.recent'
-        ? { chats: [{ id: 'c', title: 'A chat with a long title that should show on two lines before it is cut' }] }
-        : undefined,
-    online,
-  );
-  s.runtime.start = async () => {};
-  const v = await mount(
-    createElement(MobileApp, { runtime: s.runtime, media: { library: async () => ({ picked: [], refused: [] }) } as any }),
-  );
-  const lines = (text: string) => {
-    const n = [...v.host.querySelectorAll('span')].find((span) => span.textContent === text)!;
-    return n.getAttribute('numberoflines') ?? n.getAttribute('numberOfLines');
-  };
-  assert.equal(lines('Mac'), '1', 'the computer’s name on its card');
-  assert.equal(
-    lines('A chat with a long title that should show on two lines before it is cut'),
-    '1',
-    'a row is two lines: title, then its line',
-  );
-  await v.done();
+test('a chat title takes one line at the standard size and two at large text, where its row grows with it', async () => {
+  const title = 'A chat with a long title that should show on two lines before it is cut';
+  for (const [scale, lines] of [
+    [1, '1'],
+    [2.4, '2'],
+  ] as const) {
+    (globalThis as any).__phoneFontScale = scale;
+    try {
+      const v = await mount(createElement(ChatRow, { chat: { id: 'c', title }, open: () => {} }));
+      const text = [...v.host.querySelectorAll('span')].find((span) => span.textContent === title)!;
+      assert.equal(text.getAttribute('numberoflines') ?? text.getAttribute('numberOfLines'), lines, `at ${scale}`);
+      const row = styleOf(v.host.querySelector('button'));
+      assert.deepEqual([row.minHeight, row.height], [64, undefined], 'the row has a least height, not a fixed one');
+      await v.done();
+    } finally {
+      delete (globalThis as any).__phoneFontScale;
+    }
+  }
 });
 
 test('icon glyphs in fixed circles and marks keep their size, and the tab badge can grow', async () => {
@@ -78,7 +64,7 @@ test('icon glyphs in fixed circles and marks keep their size, and the tab badge 
     stopDisabled: false,
     send: () => {},
     stop: () => {},
-    menu: createElement('span'),
+    voice: { phase: 'idle', meter: { ms: 0, levels: [] }, error: null },
     onAttach: () => {},
   };
   const composer = await mount(createElement(Composer, props));
@@ -104,24 +90,23 @@ const sources = (dir: string): string[] =>
 
 const FIXED_HEIGHTS = new Set([
   'components/PlanSheet.tsx:5', // the sheet's drag handle
-  'components/BottomSheet.tsx:5', // the grabber
-  'components/AddToSessionSheet.tsx:32', // the round check on a ticked photo: a glyph that does not scale
-  'components/AttachmentStrip.tsx:28', // the round × and ! on a file tile: glyphs that do not scale
-  'screens/Welcome.tsx:72', // the mark
-  'components/JumpToLatest.tsx:36', // the round down-arrow above the composer: a glyph that does not scale
-  'components/JumpToLatest.tsx:12', // the dot on it that says an answer waits
+  'components/QuestionStep.tsx:20', // an option's empty ring: a drawing, not text
+  'components/AttachmentStrip.tsx:32', // the × on a file tile, and the disc it is drawn on: a glyph that does not scale
+  'components/AttachmentStrip.tsx:20',
+  'components/ComposerNote.tsx:28', // the × that puts a line away: a glyph that does not scale
   'components/Motion.tsx:4', // one of the three thinking dots
-  'components/StepGlyph.tsx:24', // the round glyph of a steps row: a symbol that does not scale
   'screens/MomoPage.tsx:56', // the round mark on MoMo's page, holding the spark (a drawing, not text)
   'screens/MomoCapsule.tsx:7', // the status capsule's dot
   'screens/Momo.tsx:48', // the glass capsule that holds the ⋯ glyph
   'screens/MomoChat.tsx:44', // MoMo's round send and stop buttons: glyphs that do not scale
   'screens/MomoVoice.tsx:44', // MoMo's round microphone, Cancel and Stop buttons: glyphs that do not scale
-  'screens/NewChat.tsx:8', // the computer chip's state dot
-  'components/MachineSheets.tsx:8', // a machine's state dot
-  'components/HomeSections.tsx:4', // the floating New session pill's shadow offset, not a box
-  'components/Segmented.tsx:1', // the selected pill's shadow offset, not a box
+  'components/HomeSections.tsx:16', // the bars that stand for a title and a fact while the list loads: drawings, not text
+  'components/HomeSections.tsx:12',
+  'components/Icon.tsx:1', // the two bars of the menu glyph: a drawing
+  'remote/pageView.ts:0', // the view's starting offset and height before any scroll report, not a box
   'remote/useEndMeasure.ts:0', // the list's end marker: a view with no content that only says where the rows end, so no text to grow
+  'components/sheetGeometry.ts:4', // the sheet's grabber, in the shared geometry module
+  'ui/ds/Hairline.tsx:1', // the line between two rows, not a box with text
 ]);
 
 test('fixed heights are only dots, handles, the camera view and round buttons that hold a glyph that does not scale', () => {

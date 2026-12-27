@@ -76,10 +76,13 @@ function world({
 
 test('a default error sink and a generic store failure still report the page', () => {
   const failing = world({ openFail: new Error('boom') });
-  assert.deepEqual(failing.service.state(), { ok: false, error: { code: 'damaged', message: 'boom' } });
+  assert.deepEqual(failing.service.state(), {
+    ok: false,
+    error: { code: 'damaged', message: 'Your bots could not be read. A copy was kept.' },
+  });
   assert.throws(
     () => failing.service.list(),
-    (e: any) => e.code === 'damaged' && e.message === 'boom',
+    (e: any) => e.code === 'damaged' && e.message === 'Your bots could not be read. A copy was kept.',
   );
   fs.rmSync(failing.root, { recursive: true, force: true });
   // no onError given: a failure is recorded only as the page's state
@@ -98,7 +101,7 @@ test('a default error sink and a generic store failure still report the page', (
     broadcast: () => undefined,
     fsOps: fs,
   });
-  assert.equal((bare.state() as any).error.message, 'quiet');
+  assert.equal((bare.state() as any).error.message, 'Your bots could not be read. A copy was kept.', 'never the raw error');
 });
 
 test('a bot made without an id source, and deeper slug collisions', async () => {
@@ -192,7 +195,10 @@ test('a tick that loses the store between its enabled check and sync stops quiet
 
 test('the page reports a damaged store without an error message, and the timer can stop', () => {
   const w = world({ openFail: Object.assign(new Error(), { name: 'StoreNewerError' }) });
-  assert.deepEqual(w.service.state(), { ok: false, error: { code: 'newer', message: '' } });
+  assert.deepEqual(w.service.state(), {
+    ok: false,
+    error: { code: 'newer', message: 'These bots were made by a newer MoPilot. Update MoPilot to open them.' },
+  });
   w.service.clearError();
   const stop = w.service.start();
   stop();
@@ -229,7 +235,7 @@ test('a store that throws null still has a message, and list() covers both error
     broadcast: () => undefined,
     fsOps: fs,
   });
-  assert.deepEqual(nullish.state(), { ok: false, error: { code: 'damaged', message: 'The bots database could not be opened.' } });
+  assert.deepEqual(nullish.state(), { ok: false, error: { code: 'damaged', message: 'Your bots could not be read. A copy was kept.' } });
   assert.throws(() => nullish.list());
 });
 

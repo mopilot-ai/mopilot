@@ -53,11 +53,9 @@ export function AskSettings({ bot }: { bot: MollyBot }) {
   return (
     <Card
       title="Requests from outside"
-      meta={`Someone writes "/${bot.slug} ..." at the start of a line in a GitHub or Linear comment, or a Slack message. Only you, and the people listed here, can ask; they act as you on this computer, so add only people you would trust at your keyboard.`}
+      meta={`Start a comment with "/${bot.slug}" to ask. Add only people you would trust at your keyboard.`}
     >
-      {bot.answersRequests === false && (
-        <p className={styles.meta}>This bot's harness can't answer requests yet; they wait here. A Claude Code bot can.</p>
-      )}
+      {bot.answersRequests === false && <p className={styles.meta}>This agent can't answer requests yet. A Claude Code bot can.</p>}
       <div className={styles.field}>
         <label htmlFor="bot-ask-mode">What {bot.name} does with them</label>
         <select
@@ -96,7 +94,7 @@ export function AskSettings({ bot }: { bot: MollyBot }) {
             disabled={busy}
             onChange={(e) => void save({ asks: { fullAccess: e.target.checked } }, 'Could not change requests')}
           />{' '}
-          Let a request's chat start at the bot's own permission (otherwise Ask for approval at most)
+          Start request chats at the bot's own permission
         </label>
       </div>
       <div className={styles.actions}>

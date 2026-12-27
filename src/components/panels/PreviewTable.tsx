@@ -26,24 +26,43 @@ export function PreviewTable({ sheets }: { sheets: PreviewSheet[] }) {
           Showing up to {PREVIEW_ROWS.toLocaleString()} rows and {PREVIEW_COLUMNS} columns.
         </div>
       )}
-      {sheet.rows.length ? (
+      {sheet.rows.length || sheet.columns ? (
         <div className="preview-table-scroll">
           <table aria-label={sheet.name}>
+            {sheet.columns && (
+              <thead>
+                <tr>
+                  <td />
+                  {withKeys(sheet.columns, (name) => name).map(({ key, item }) => (
+                    <th key={key} scope="col">
+                      {item}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            )}
             <tbody>
               {withKeys(sheet.rows, (row) => JSON.stringify(row)).map(({ key, item: row, index }) => (
                 <tr key={key}>
-                  <th scope="row">{index + 1}</th>
-                  {withKeys(row, (text) => text).map(({ key, item }) => (
-                    <td key={key}>{item}</td>
-                  ))}
+                  <th scope="row">{(sheet.first ?? 1) + index}</th>
+                  {withKeys(row, (text) => String(text)).map(({ key, item }) =>
+                    item === null ? (
+                      <td key={key} className="preview-null">
+                        NULL
+                      </td>
+                    ) : (
+                      <td key={key}>{item}</td>
+                    ),
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <div className="empty-state">This sheet is empty.</div>
+        <div className="empty-state">{sheet.empty ?? 'This sheet is empty.'}</div>
       )}
+      {sheet.columns && !sheet.rows.length && <div className="empty-state">{sheet.empty}</div>}
     </div>
   );
 }

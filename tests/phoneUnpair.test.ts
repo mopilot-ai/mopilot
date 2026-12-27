@@ -5,19 +5,13 @@ import { createUnpairing, type RemoveComputerDeps } from '../mobile/src/removeCo
 
 function rig(over: Partial<RemoveComputerDeps> = {}) {
   const log: string[] = [];
-  const state = { generation: 1, selected: null as string | null, connected: false, pairs: new Set(['a', 'b']), shown: [] as number[] };
+  const state = { generation: 1, selected: null as string | null, pairs: new Set(['a', 'b']), shown: [] as number[] };
   const deps: RemoveComputerDeps = {
     blocked: () => null,
     hasPair: async (id) => state.pairs.has(id),
     signedIn: () => true,
     generation: () => state.generation,
     selectedPair: () => state.selected,
-    reaching: () => null,
-    relayConnected: () => state.connected,
-    connectRelay: async () => {
-      log.push('connect');
-      state.connected = true;
-    },
     relayRemove: async (id) => {
       log.push(`relay:${id}`);
     },
@@ -29,7 +23,6 @@ function rig(over: Partial<RemoveComputerDeps> = {}) {
     disconnect: () => {
       log.push('disconnect');
       state.generation++;
-      state.connected = false;
       state.selected = null;
     },
     publishError: (note) => log.push(`note:${note}`),
@@ -39,17 +32,16 @@ function rig(over: Partial<RemoveComputerDeps> = {}) {
 }
 const NOTE = /Remove this phone on your computer as well/;
 
-test('a closed connection is opened for the relay, then closed again, and the pair is gone', async () => {
+test('the relay is asked, the channel closes, and the pair is gone without cutting a connection that is not this computer’s', async () => {
   const r = rig();
   await r.unpair('a');
-  assert.deepEqual(r.log, ['connect', 'relay:a', 'close:a', 'disconnect', 'note:null']);
+  assert.deepEqual(r.log, ['relay:a', 'close:a', 'note:null']);
   assert.equal(r.state.pairs.has('a'), false);
   assert.equal(r.state.shown.length, 1, 'the list was shown once');
 });
 
-test('the open connection is used as it is, and a computer that is not the open one leaves it alone', async () => {
+test('a computer that is not the chosen one leaves the connection alone', async () => {
   const r = rig();
-  r.state.connected = true;
   r.state.selected = 'b';
   await r.unpair('a');
   assert.deepEqual(r.log, ['relay:a', 'close:a', 'note:null']);
@@ -57,9 +49,8 @@ test('the open connection is used as it is, and a computer that is not the open 
   assert.equal(r.state.selected, 'b');
 });
 
-test('removing the open computer ends its session', async () => {
+test('removing the chosen computer ends its session', async () => {
   const r = rig();
-  r.state.connected = true;
   r.state.selected = 'a';
   await r.unpair('a');
   assert.deepEqual(r.log, ['relay:a', 'close:a', 'disconnect', 'note:null']);
@@ -83,7 +74,7 @@ test('a refused removal while a pairing is unfinished says why and changes nothi
 test('signed out, the keys are deleted without asking the relay', async () => {
   const r = rig({ signedIn: () => false });
   await r.unpair('a');
-  assert.deepEqual(r.log, ['close:a', 'disconnect', 'note:null']);
+  assert.deepEqual(r.log, ['close:a', 'note:null']);
 });
 
 test('a relay that refuses or is unreachable still lets the keys go, and the person is told', async () => {
@@ -132,20 +123,19 @@ test('a silent relay is given up on after the bound', async () => {
   }
 });
 
-test('a storage failure still closes the connection opened for the relay, and rejects', async () => {
+test('a storage failure rejects after the channel closed', async () => {
   const r = rig({
     removePair: async () => {
       throw new Error('storage unavailable');
     },
   });
   await assert.rejects(r.unpair('a'), /storage unavailable/);
-  assert.deepEqual(r.log, ['connect', 'relay:a', 'close:a', 'disconnect']);
+  assert.deepEqual(r.log, ['relay:a', 'close:a']);
 });
 
 test('something else taking over the connection while the relay answers is not cut off, and gets no note', async () => {
   let release!: () => void;
   const r = rig({ relayRemove: () => new Promise((resolve) => (release = () => resolve(undefined))) });
-  r.state.connected = true;
   r.state.selected = 'b';
   const done = r.unpair('a');
   for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -208,15 +198,9 @@ test('forgetting from a relay notice shows the list, and retries when a connecti
   assert.deepEqual(r.state.shown, [], 'nothing was removed, nothing to show');
 });
 
-test('an attempt to reach this computer is called off before the removal, and a refused removal leaves it running', async () => {
-  const r = rig({ reaching: () => 'a' });
-  await r.unpair('a');
-  assert.deepEqual(r.log, ['disconnect', 'connect', 'relay:a', 'close:a', 'disconnect', 'note:null']);
-  assert.equal(r.state.pairs.has('a'), false);
-  const other = rig({ reaching: () => 'b' });
-  await other.unpair('a');
-  assert.equal(other.log[0], 'connect', 'an attempt at another computer is not touched');
-  const refused = rig({ reaching: () => 'a', blocked: () => 'Finish or cancel pairing first' });
+test('a removal that cannot start stops nothing', async () => {
+  const refused = rig({ blocked: () => 'Finish or cancel pairing first' });
   await assert.rejects(refused.unpair('a'), /Finish or cancel/);
-  assert.deepEqual(refused.log, [], 'a removal that cannot start stops nothing');
+  assert.deepEqual(refused.log, []);
+  assert.equal(refused.state.generation, 1);
 });

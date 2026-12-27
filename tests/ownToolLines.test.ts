@@ -88,12 +88,14 @@ function registeredTools(): string[] {
     ['../electron/capabilities/tools/mcpRegistry.cjs', 'registerMcpRegistryTool'],
     ['../electron/capabilities/tools/sessions.cjs', 'registerSessionTools'],
     ['../electron/capabilities/tools/sessionRead.cjs', 'registerSessionReadTools'],
+    ['../electron/capabilities/tools/secretTools.cjs', 'registerSecretTools'],
     ['../electron/capabilities/tools/sessionControl.cjs', 'registerSessionControlTools'],
     ['../electron/momo/memoryTools.cjs', 'registerMemoryTools'],
     ['../electron/momo/sources/tools.cjs', 'registerSourceTools'],
     ['../electron/momo/sources/writeTools.cjs', 'registerWriteTools'],
     ['../electron/momo/outputsTools.cjs', 'registerOutputsTools'],
     ['../electron/momo/draftTools.cjs', 'registerDraftTools'],
+    ['../electron/molly/tools.cjs', 'registerMollyTools'],
   ];
   for (const [file, fn] of modules) require(file)[fn](registry, {});
   const computer = require('../electron/capabilities/tools/computerSpecs.cjs');

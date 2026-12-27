@@ -42,8 +42,7 @@ test('the manifest names the host, the launcher and exactly the extension’s or
   });
 });
 
-test('the folder: the Chrome folder pairing pages open in, alone (the scratch one when a run names one), when it exists; macOS only', () => {
-  assert.deepEqual(nh.hostFolders({ platform: 'win32', env: {} }), []);
+test('the folder on a Mac: the Chrome folder pairing pages open in, alone (the scratch one when a run names one), when it exists', () => {
   const all = () => true;
   assert.deepEqual(nh.hostFolders({ platform: 'darwin', env: { MOPILOT_CHROME_RELAY_USER_DATA_DIR: '/s/c' }, exists: all }), [
     '/s/c/NativeMessagingHosts',
@@ -201,9 +200,16 @@ test('the server: a verified host gets the pending claim, or none; a refused one
   assert.deepEqual(await open('try', { pid: 9 }), { type: 'refused', reason: 'no pid' });
   assert.deepEqual(opens, ['try', 'other']);
   code = 'y';
-  await request(socket, hello({ request: { type: 'claim', auto: true } }));
-  await request(socket, hello({ request: { type: 'claim', auto: 'yes' } }));
-  assert.deepEqual(asks.slice(-2), [{ auto: true }, { auto: false }]);
+  // with the port in the code it has, where it reached nobody
+  await request(socket, hello({ request: { type: 'claim', auto: true, port: 50001 } }));
+  for (const by of ['user', 'page', 'other'])
+    await request(socket, hello({ request: { type: 'claim', auto: by === 'other' ? 'yes' : true, by } }));
+  assert.deepEqual(asks.slice(-4), [
+    { auto: true, port: 50001, by: undefined },
+    { auto: true, port: undefined, by: 'user' },
+    { auto: true, port: undefined, by: 'page' },
+    { auto: false, port: undefined, by: undefined },
+  ]);
   assert.deepEqual(JSON.parse(await request(socket, 'not json\n')), { type: 'error', reason: 'unreadable request' });
   assert.deepEqual(JSON.parse(await request(socket, hello({ type: 'other' }))), { type: 'error', reason: 'unknown request' });
   assert.deepEqual(JSON.parse(await request(socket, hello({ request: { type: 'unpair' } }))), { type: 'error', reason: 'unknown request' });
@@ -288,7 +294,7 @@ test('the channel: hostClaim is the pending claim code while it is good; with th
   const code = ch.hostClaim();
   assert.match(code, new RegExp(`^mopilot-claim:1:${pairing.get().port}:[A-Za-z0-9_-]{32}$`));
   route = false;
-  assert.equal(await ch.pair(), 'opened');
+  assert.equal(await ch.pair(), 'offered', 'with a code on the page the user goes on in Chrome');
   assert.match(opened[1], /#pair=mopilot-claim%3A1%3A/);
   assert.notEqual(ch.hostClaim(), code, 'a new offer replaces the claim the host hands over');
   assert.equal(ch.hostClaim({ auto: true }), ch.hostClaim(), 'an offer from Settings answers the extension asking by itself');
@@ -392,7 +398,8 @@ test('setup: the host is served and installed where ids are given, the pairing p
   );
   assert.deepEqual([tried, signals.at(-1)], [{ type: 'opened' }, ['open', 'try']]);
   s.stop();
-  // a host that fails the checks: the next pages carry the code again
+  // a host that fails the checks: the next pages carry the code, until one passes
+  let refused: string | null = 'the host was not started by Google Chrome';
   const refusing = appRelay.setupChromeRelay({
     ...base,
     pairing: memoryPairing({ secret: 'E'.repeat(43), port: 0, paired: false }),
@@ -401,7 +408,7 @@ test('setup: the host is served and installed where ids are given, the pairing p
       binary: '/b/sage-mcp',
       ids: [STORE],
       folders: [folder],
-      verify: async () => 'the host was not started by Google Chrome',
+      verify: async () => refused,
     },
   });
   stops.push(() => refusing.stop());
@@ -411,12 +418,13 @@ test('setup: the host is served and installed where ids are given, the pairing p
   refusing.relay.emit('ask', false);
   const sock2 = /--chrome-native-host '([^']*)'/.exec(fs.readFileSync(path.join(dir, 'launch2'), 'utf8'))?.[1] as string;
   await until(async () => (await refusing.relay.pair()) === 'opened' && opened.at(-1)?.endsWith('#pair=host'));
-  assert.equal(
-    JSON.parse(await request(sock2, `${JSON.stringify({ type: 'hello', pid: 7, request: { type: 'claim' } })}\n`)).type,
-    'refused',
-  );
-  assert.equal(await refusing.relay.pair(), 'opened');
+  const asks = async () =>
+    JSON.parse(await request(sock2, `${JSON.stringify({ type: 'hello', pid: 7, request: { type: 'claim' } })}\n`)).type;
+  assert.equal(await asks(), 'refused');
+  assert.equal(await refusing.relay.pair(), 'offered');
   assert.match(opened.at(-1) as string, /#pair=mopilot-claim/);
+  refused = null;
+  assert.deepEqual([await asks(), await refusing.relay.pair()], ['claim', 'opened']);
   refusing.stop();
   // the developer default: no ids, no host; files give the pairing
   const warn = mock.method(console, 'debug', () => undefined);
@@ -427,7 +435,7 @@ test('setup: the host is served and installed where ids are given, the pairing p
     });
     stops.push(() => plain.stop());
     await until(() => plain.relay.extServer?.listening);
-    assert.equal(await plain.relay.pair(), 'opened');
+    assert.equal(await plain.relay.pair(), 'offered');
     assert.match(opened.at(-1) as string, /#pair=mopilot-claim/);
     plain.stop();
     // a host that can't be installed is noted; the extension is still served

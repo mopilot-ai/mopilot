@@ -317,3 +317,65 @@ test('presence on a Host pair is the heartbeat: answered, never broadcast', asyn
   assert.deepEqual(app.socket.last(), { t: 'ok', op: 'presence', rid: 'b' });
   assert.equal(r.hub.presence.size, 0);
 });
+
+const AUTH_AT = (r: any) => r.clock.advance(11 * 60_000);
+
+test('a Host socket held past the renewal time stays open: an old client that sends auth is answered ok and nothing changes', async () => {
+  const r = await rig();
+  const app = await r.connect(lane());
+  await app.say({ t: 'host.register', host: HOST, pair: PAIR, hash: hash(SECRET) });
+  const host = await r.connect(hostIdentity());
+  const before = r.hub.conns.get(HOST)!.identity;
+  AUTH_AT(r);
+  tickHub(r.hub, 3, 60_000);
+  r.hub.conns.get(HOST)!.missed = 0;
+  await host.say({ t: 'auth', token: `mh1.${HOST}.${SECRET}`, rid: 'a' });
+  assert.deepEqual(host.socket.last(), { t: 'ok', op: 'auth', rid: 'a' });
+  assert.equal(host.socket.closedWith, null);
+  assert.equal(r.hub.conns.get(HOST)!.identity, before, 'the identity is untouched');
+  // whatever the token says, it does not extend or change what the socket may do
+  r.identities.set('acct', { userId: 'u9', deviceId: HOST, kind: 'desktop', expMs: Date.UTC(2040, 0, 1) });
+  await host.say({ t: 'auth', token: 'acct' });
+  assert.equal(r.hub.conns.get(HOST)!.identity.kind, 'host');
+  assert.equal(r.hub.conns.get(HOST)!.identity.userId, 'u1');
+  await host.say({ t: 'auth' });
+  assert.equal(host.socket.closedWith, null);
+});
+
+test('a Host that sends no auth (the new client) stays open past the renewal time too', async () => {
+  const r = await rig();
+  const app = await r.connect(lane());
+  await app.say({ t: 'host.register', host: HOST, pair: PAIR, hash: hash(SECRET) });
+  const host = await r.connect(hostIdentity());
+  for (let i = 0; i < 3; i++) {
+    AUTH_AT(r);
+    tickHub(r.hub, 3, 60_000);
+    host.h.pong();
+  }
+  assert.equal(host.socket.closedWith, null);
+  assert.equal(r.hub.conns.has(HOST), true);
+});
+
+test('an auth from a Host whose credential is gone closes it 4403 like a revoked one', async () => {
+  const r = await rig();
+  const app = await r.connect(lane());
+  await app.say({ t: 'host.register', host: HOST, pair: PAIR, hash: hash(SECRET) });
+  const host = await r.connect(hostIdentity());
+  // the credential went while the socket stayed (a revoke this process did not see)
+  await r.hub.hosts.revoke({ hostId: HOST, userId: 'u1' });
+  await host.say({ t: 'auth', token: 'x' });
+  assert.deepEqual(host.socket.closedWith, { code: 4403, reason: 'revoked' });
+  assert.equal(r.hub.conns.has(HOST), false);
+});
+
+test('an account socket that sends auth with a bad token is still closed 4401, and a good refresh still renews', async () => {
+  const r = await rig();
+  const app = await r.connect(lane());
+  await app.say({ t: 'auth', token: 'nobody' });
+  assert.deepEqual(app.socket.closedWith, { code: 4401, reason: 'auth' });
+  const mac = await r.connect({ userId: 'u1', deviceId: 'mac2', kind: 'desktop', expMs: Date.UTC(2031, 0, 1) });
+  r.identities.set('fresh', { userId: 'u1', deviceId: 'mac2', kind: 'desktop', expMs: Date.UTC(2032, 0, 1) });
+  await mac.say({ t: 'auth', token: 'fresh', rid: 'k' });
+  assert.deepEqual(mac.socket.last(), { t: 'ok', op: 'auth', rid: 'k' });
+  assert.equal(r.hub.conns.get('mac2')!.identity.expMs, Date.UTC(2032, 0, 1));
+});

@@ -1,7 +1,7 @@
 // Settings → Git's worktree cleanup: the list, what each deletion would lose, the two confirms, and the run that deletes what was confirmed and nothing that changed since.
 import { create } from 'zustand';
 import { native } from '../lib/native';
-import { errorText, noteIgnored } from '../lib/ignored';
+import { errorText, ignoring, noteIgnored } from '../lib/ignored';
 import { basename, dirname, isUnder } from '../lib/paths';
 import type { CleanupLoss, CleanupOutcome, CleanupRow } from '../lib/native/git';
 import { get, threadTitle, toast } from './core';
@@ -88,12 +88,15 @@ export function blockerText(row: CleanupRow) {
 }
 
 let reads = 0;
+/** When the list shown was asked for. */
+let askedAt = 0;
 /**
  * Read the worktrees under `root`; only the latest read is shown, and only rows that can still be deleted stay selected.
  * While a run is under way only the folder is noted: the run reads it when it ends.
  */
 export async function loadCleanup(root: string) {
   const read = ++reads;
+  const at = Date.now();
   set((s) => ({ root, rows: null, error: null, step: s.root === root ? s.step : null }));
   if (now().deleting) return;
   const r = await openChatFolders()
@@ -108,7 +111,19 @@ export async function loadCleanup(root: string) {
     error: r.error,
     selected: s.selected.filter((p) => r.rows.some((row) => row.path === p && !row.blocker)),
   }));
+  askedAt = at;
+  await dropCleaned();
 }
+
+/** What a cleanup rule removed since the list was asked for leaves it: reading every worktree again would take a while. */
+export const dropCleaned = () =>
+  native.git
+    .worktreeRemovals()
+    .then(({ removals }) => {
+      const gone = new Set(removals.filter((r) => r.at >= askedAt).map((r) => r.path));
+      set((s) => ({ rows: s.rows && s.rows.filter((r) => !gone.has(r.path)), selected: s.selected.filter((p) => !gone.has(p)) }));
+    })
+    .catch(ignoring('take what the cleanup rules removed off the list'));
 
 const readRow = async (root: string, path: string) => native.git.worktreeCleanupRead(root, path, await openChatFolders());
 

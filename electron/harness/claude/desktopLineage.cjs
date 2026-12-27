@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { fs } = require('../../platform/ports/fs.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { createStatCache, statSig } = require('../../platform/statCache.cjs');
 
 /** How many session files are read at once. */
 const BATCH = 16;
@@ -37,16 +38,28 @@ function lineageOf(sessions) {
   return out;
 }
 
+/** What is kept of each session file between runs: ids and a time, never its title or prompts. */
+const keptSessions = (/** @type {() => string} */ appData, /** @type {(() => string) | undefined} */ dir) =>
+  /** @type {ReturnType<typeof createStatCache<DesktopSession | null>>} */ (
+    createStatCache({
+      name: 'claude-desktop-lineage.json',
+      version: 1,
+      key: appData,
+      valid: (v) => v === null || typeof v?.local === 'string',
+      dir,
+    })
+  );
+
 /**
  * Reads claude-code-sessions/<account>/<org>/local_*.json under Claude desktop's data folder; a file is parsed again
- * only when its size or modification time changed, and reads asked while one runs share it.
- * @param {{ appData: () => string, fsp?: typeof fs.promises }} o `appData`: Claude desktop's data folder
+ * only when its stat changed, in this run or since the last, and reads asked while one runs share it.
+ * @param {{ appData: () => string, fsp?: typeof fs.promises, dir?: () => string }} o `appData`: Claude desktop's data
+ *   folder; `dir`: where what was read is kept
  */
 function createDesktopLineage(o) {
   const appData = o.appData;
   const fsp = o.fsp ?? fs.promises;
-  /** @type {Map<string, { stamp: string, session: DesktopSession | null }>} */
-  const parsed = new Map();
+  const parsed = keptSessions(appData, o.dir);
   /** @type {Promise<Record<string, { parentId: string, createdAt: number }>> | null} */
   let running = null;
 
@@ -71,12 +84,12 @@ function createDesktopLineage(o) {
 
   async function readOne(file) {
     try {
-      const st = await fsp.stat(file);
-      const stamp = `${st.size}:${st.mtimeMs}`;
-      const hit = parsed.get(file);
-      if (hit && hit.stamp === stamp) return hit.session;
-      const session = sessionOf(JSON.parse(await fsp.readFile(file, 'utf8')));
-      parsed.set(file, { stamp, session });
+      const sig = statSig(await fsp.stat(file));
+      let session = parsed.get(file, sig);
+      if (session === undefined) {
+        session = sessionOf(JSON.parse(await fsp.readFile(file, 'utf8')));
+        parsed.set(file, sig, session);
+      }
       return session;
     } catch (error) {
       // a file Claude desktop is writing or just removed: read again next time
@@ -89,7 +102,7 @@ function createDesktopLineage(o) {
   async function readAll() {
     const files = await sessionFiles();
     const known = new Set(files);
-    for (const file of parsed.keys()) if (!known.has(file)) parsed.delete(file);
+    parsed.prune((file) => known.has(file));
     /** @type {DesktopSession[]} */
     const sessions = [];
     for (let i = 0; i < files.length; i += BATCH)

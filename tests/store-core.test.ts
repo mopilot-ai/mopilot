@@ -545,7 +545,7 @@ test('chat config, drafts and the local project list', () => {
 
 test('pass-throughs to the harness modules and main', async () => {
   S.removeQueued('t', 'q');
-  S.sendQueuedNow('t', 'q');
+  void [S.sendQueuedNow('t', 'q'), S.sendAllQueued('t')];
   S.stopAllTasks('t');
   S.setUltracode('t', true);
   S.editClaudeMessage('t', 'turn');
@@ -553,7 +553,7 @@ test('pass-throughs to the harness modules and main', async () => {
   S.pinLease('t', true);
   await flush();
   assert.deepEqual(callsOf('proxy.removeQueued'), [['t', 'q']]);
-  assert.deepEqual(callsOf('proxy.sendNow'), [['t', 'q']]);
+  assert.deepEqual([callsOf('proxy.sendNow'), callsOf('proxy.sendAllQueued')], [[['t', 'q']], [['t']]]);
   // no tasks known here: main is asked about the chat's current session
   assert.deepEqual(callsOf('claude.claudeStopAllTasks'), [['t', []]]);
   assert.deepEqual(callsOf('claude.setClaudeUltracode'), [['t', true]]);

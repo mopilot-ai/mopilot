@@ -5,8 +5,9 @@ const path = require('node:path');
 const { noteIgnored } = require('../ignored.cjs');
 
 class PrivateSocketListener {
-  constructor({ prefix, createServer, tmpdir = os.tmpdir }) {
-    this.options = { prefix, createServer, tmpdir };
+  /** `recordOwner`: the folder keeps an `owner` file with this process's pid, so a later run can tell the folder is left over. */
+  constructor({ prefix, createServer, tmpdir = os.tmpdir, recordOwner = false }) {
+    this.options = { prefix, createServer, tmpdir, recordOwner };
     this.attempt = null;
     this.server = null;
     this.dir = null;
@@ -39,6 +40,7 @@ class PrivateSocketListener {
       attempt.dir = fs.mkdtempSync(path.join(this.options.tmpdir(), this.options.prefix));
       this.dir = attempt.dir;
       fs.chmodSync(attempt.dir, 0o700);
+      if (this.options.recordOwner) fs.writeFileSync(path.join(attempt.dir, 'owner'), `${process.pid}\n`, { mode: 0o600 });
       file = path.join(attempt.dir, 's.sock');
       const server = this.options.createServer();
       attempt.server = server;

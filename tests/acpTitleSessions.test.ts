@@ -13,7 +13,7 @@ import { acpFixtureStop } from './support/acp-fixture-stop.mjs';
 
 const require = createRequire(import.meta.url);
 const acp = require('../electron/harness/acp.cjs');
-const { AcpTitleSessions, safeMode } = require('../electron/harness/acp/titleSessions.cjs');
+const { AcpTitleSessions, safeMode, smallModel } = require('../electron/harness/acp/titleSessions.cjs');
 const { ItemsLog } = require('../electron/platform/chats.cjs');
 const pty = require('../electron/platform/pty.cjs');
 
@@ -77,6 +77,19 @@ test('the title is the text the hidden session answers with; its updates and req
   assert.equal(titles.take(agent, 'session/update', { sessionId: 's-title' }), false);
   assert.equal(titles.answer(agent, 'session/request_permission', { sessionId: 'other' }), undefined);
   assert.equal(titles.of(agent, undefined), null);
+});
+
+test('a caller with its own words gets its own prompt to the hidden session, not the title request', async () => {
+  const titles = new AcpTitleSessions();
+  const { agent, calls } = stubAgent({
+    prompt: async ({ sessionId }) => {
+      titles.of(agent, sessionId).text += 'Fix login';
+      return { stopReason: 'end_turn' };
+    },
+  });
+  assert.equal(await titles.write(agent, '/work', 'write a commit message', 1000, {}, (p: string) => `ASK: ${p}`), 'Fix login');
+  const prompt = calls.find(([m]) => m === 'session/prompt')![1].prompt[0].text;
+  assert.equal(prompt, 'ASK: write a commit message');
 });
 
 test('no session, a blank answer, a refused prompt and an exited agent leave no title and no session open', async () => {
@@ -249,4 +262,36 @@ test("a harness whose sessions show in MoPilot's own lists writes no title sessi
   host.rename('not-acp', 'x');
   host.rename(KEY, 7 as any);
   assert.equal((await host.titleOf(KEY)).name, 'fix the login bug');
+});
+
+const picker = (currentValue: string, ...values: string[]) => ({
+  id: 'model',
+  category: 'model',
+  currentValue,
+  options: values.map((value) => ({ value })),
+});
+
+test('the small model is the cheapest one named as small, of the current provider; else there is none', () => {
+  const pick = (...a: Parameters<typeof picker>) => smallModel([{ id: 'x', category: 'mode' }, picker(...a)])?.value;
+  assert.equal(pick('claude-opus-5', 'claude-opus-5', 'claude-haiku-5', 'claude-sonnet-5'), 'claude-haiku-5');
+  assert.equal(pick('a/big-pro', 'a/big-pro', 'b/x-nano', 'a/x-mini'), 'a/x-mini');
+  assert.equal(pick('claude-opus-5', 'claude-opus-5', 'claude-sonnet-5'), undefined);
+  assert.equal(
+    smallModel([{ id: 'm', category: 'model', options: [{ group: 'g', options: [{ value: 'x-flash' }, {}] }] }])?.value,
+    'x-flash',
+  );
+  assert.equal(smallModel([{ id: 'm', category: 'model' }]), null);
+  assert.equal(smallModel(undefined), null);
+  assert.equal(smallModel([]), null);
+});
+
+test('a write that must be small selects that model first, and sends nothing where none is offered', async () => {
+  const titles = new AcpTitleSessions();
+  const small = stubAgent({ session: { sessionId: 's', configOptions: [picker('big-max', 'big-max', 'x-mini')] } });
+  await titles.write(small.agent, '/w', 'p', 100, {}, (p: string) => p, true);
+  assert.deepEqual(small.calls[1], ['session/set_config_option', { sessionId: 's', configId: 'model', value: 'x-mini' }]);
+  assert.equal(small.calls[2][0], 'session/prompt');
+  const none = stubAgent({ session: { sessionId: 's' } });
+  assert.equal(await titles.write(none.agent, '/w', 'p', 100, {}, (p: string) => p, true), null);
+  assert.ok(!none.calls.some(([m]) => m === 'session/prompt'));
 });

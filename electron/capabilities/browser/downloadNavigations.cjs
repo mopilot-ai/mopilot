@@ -52,10 +52,11 @@ function wasDownload(wc, url, now = Date.now()) {
  * @returns {Promise<boolean>}
  */
 function becameDownload(wc, url, errorText, ms = ABORT_WAIT_MS) {
-  // a download ends its page's navigation with an abort (ERR_ABORTED), or ERR_BLOCKED_BY_CLIENT once it is cancelled
-  if (!wc || !/ERR_ABORTED|ERR_BLOCKED_BY_CLIENT/.test(String(errorText))) return Promise.resolve(false);
+  // a download ends its page's navigation with an abort (ERR_ABORTED), or ERR_BLOCKED_BY_CLIENT once it is cancelled;
+  // loadURL rejects with ERR_FAILED instead, and before the session has said the download started
+  if (!wc || !/ERR_ABORTED|ERR_BLOCKED_BY_CLIENT|ERR_FAILED\b/.test(String(errorText))) return Promise.resolve(false);
   if (wasDownload(wc, url)) return Promise.resolve(true);
-  if (!String(errorText).includes('ERR_ABORTED')) return Promise.resolve(false);
+  if (!/ERR_ABORTED|ERR_FAILED\b/.test(String(errorText))) return Promise.resolve(false);
   return new Promise((resolve) => {
     const key = keyOf(wc);
     let set = waiting.get(key);

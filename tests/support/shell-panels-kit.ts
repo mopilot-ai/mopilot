@@ -25,7 +25,7 @@ export type Calls = unknown[][];
 /** An external store with the store module's surface the panels use; every action is recorded. */
 export function fakeStore(initial: Record<string, any>) {
   // the window's room for its side panels (src/lib/shellFit.ts): both fit unless a test says otherwise
-  let state: Record<string, any> = { shellFit: { sidebar: true, summary: true }, shellForced: {}, ...initial };
+  let state: Record<string, any> = { shellFit: { sidebar: true, summary: true }, shellForced: {}, chatMoved: {}, ...initial };
   const listeners = new Set<() => void>();
   const calls: Calls = [];
   const emit = () => listeners.forEach((cb) => cb());

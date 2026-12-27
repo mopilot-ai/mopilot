@@ -90,3 +90,14 @@ test('themes are found by id, and the named accents are unique', () => {
 function accentColor(name: string) {
   return ACCENT_CHOICES.find((a) => a.value === name)!.color;
 }
+
+test('Line height and Chat width set nothing at Normal, so the stylesheets stand', () => {
+  const vars = (more: object) => appearanceVars({ ...base, ...more } as any, 14, true);
+  const normal = vars({ lineHeight: 'normal', chatWidth: 'normal' });
+  assert.equal(normal['--lh-chat'], undefined);
+  assert.equal(normal['--composer-w'], undefined);
+  assert.equal(vars({ lineHeight: 'compact' })['--lh-chat'], '1.45');
+  assert.equal(vars({ lineHeight: 'relaxed' })['--lh-chat'], '1.85');
+  assert.equal(vars({ chatWidth: 'wide' })['--composer-w'], '960px');
+  assert.equal(vars({ chatWidth: 'full' })['--composer-w'], '100%');
+});

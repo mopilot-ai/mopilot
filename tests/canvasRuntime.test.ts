@@ -291,3 +291,45 @@ test('the bundled entry reads its own input and a failed bootstrap cannot later 
     post.mock.restore();
   }
 });
+
+test('a plain link in a canvas opens through the app, not by navigating the preview frame', async () => {
+  const sent: any[] = [];
+  const post = mock.method(window, 'postMessage', (message: unknown) => sent.push(message));
+  const root = document.createElement('div');
+  document.body.append(root);
+  const runtime = canvasRuntime(window as any, root, { id: 'links', dark: false, state: {} });
+  const press = (name: string) => {
+    const event = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+    [...root.querySelectorAll('a, button')].find((e) => e.textContent === name)!.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    await act(() =>
+      runtime.mount(() =>
+        h(
+          'div',
+          null,
+          h('a', { href: 'https://example.com/docs' }, 'Docs'),
+          h('a', { href: '#later' }, 'Later'),
+          h('a', { href: 'https://example.com/own', onClick: (e: any) => e.preventDefault() }, 'Handled'),
+          h('button', null, 'Plain'),
+        ),
+      ),
+    );
+    const links = () => sent.filter((m) => m.type === 'link').map((m) => m.href);
+    await act(() => void assert.equal(press('Docs'), true));
+    assert.deepEqual(links(), ['https://example.com/docs']);
+    await act(() => void assert.equal(press('Later'), false));
+    await act(() => void press('Handled'));
+    await act(() => void assert.equal(press('Plain'), false));
+    assert.equal(links().length, 1);
+    await act(() => runtime.dispose());
+    document.body.append(Object.assign(document.createElement('a'), { href: 'https://example.com/after', textContent: 'After' }));
+    document.body.lastElementChild!.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert.equal(links().length, 1, 'a disposed canvas listens no more');
+  } finally {
+    post.mock.restore();
+    root.remove();
+    document.body.replaceChildren();
+  }
+});

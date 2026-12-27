@@ -272,3 +272,36 @@ test('the mopilot executable runs main with this process’s argv and environmen
   }
   assert.equal(code, EXIT.notRunning);
 });
+
+test('chat new prints only the chat id on stdout, so $(mopilot chat new …) is the id; the access goes to stderr and into --json', async () => {
+  const endpoint = () => ({ address: 'a', token: 't' });
+  const send = async () => ({ chatId: 'c9', access: 'Approve for me', warning: 'Waiting to be sent.' });
+  let o = io();
+  assert.equal(await main({ argv: ['chat', 'new', '--harness', 'codex', 'hi'], env: {}, ...o, send, endpoint }), EXIT.ok);
+  assert.equal(o.out.join(''), 'c9\n');
+  assert.equal(o.err.join(''), 'Access: Approve for me\nWaiting to be sent.\n');
+  o = io();
+  assert.equal(await main({ argv: ['chat', 'new', '--harness', 'codex', 'hi', '--json'], env: {}, ...o, send, endpoint }), EXIT.ok);
+  assert.deepEqual(JSON.parse(o.out.join('')), {
+    ok: true,
+    result: { chatId: 'c9', access: 'Approve for me', warning: 'Waiting to be sent.' },
+  });
+  assert.equal(o.err.join(''), '');
+  o = io();
+  await main({ argv: ['chat', 'new', '--harness', 'codex', 'hi'], env: {}, ...o, send: async () => ({ chatId: 'c1' }), endpoint });
+  assert.deepEqual([o.out.join(''), o.err.join('')], ['c1\n', '']);
+});
+
+test('chat list names a harness whose chats it lacks on stderr, never among the rows, and in --json (#6568)', async () => {
+  const endpoint = () => ({ address: 'a', token: 't' });
+  const result = { chats: [{ id: 'c1', title: 'One' }], more: false, unavailable: [{ harness: 'claude', error: 'claude list timed out' }] };
+  let o = io();
+  assert.equal(await main({ argv: ['chat', 'list'], env: {}, ...o, send: async () => result, endpoint }), EXIT.ok);
+  assert.deepEqual([o.out.join(''), o.err.join('')], ['c1\t\tOne\n', 'Missing: claude chats (claude list timed out)\n']);
+  o = io();
+  await main({ argv: ['chat', 'list', '--json'], env: {}, ...o, send: async () => result, endpoint });
+  assert.deepEqual([JSON.parse(o.out.join('')), o.err.join('')], [{ ok: true, result }, '']);
+  o = io();
+  await main({ argv: ['chat', 'list'], env: {}, ...o, send: async () => ({ chats: [] }), endpoint });
+  assert.equal(o.err.join(''), '');
+});

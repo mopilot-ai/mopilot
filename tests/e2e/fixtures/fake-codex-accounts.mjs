@@ -10,8 +10,36 @@
 // (account/login/start chatgptAuthTokens) the same prompt runs as usual. "AUTHEXPIRED" asks the client for fresh tokens
 // (account/chatgptAuthTokens/refresh), as the app-server does on a 401: an error answer ends the turn as unauthorized.
 // A ".fake-expired" file in $CODEX_HOME is a sign-in that can't be refreshed: account/read with refreshToken has no account.
+// A ".fake-limited-logins" file in $CODEX_HOME (a JSON list of account ids, acct-third) names the logins USAGELIMIT refuses
+// instead of the CLI's own alone, so a test can run a second login out of usage after the first. A ".fake-usage" file in a login's
+// home ({ "used": 70, "resetIn": 14400 }: percent of the 5-hour window and seconds to its reset) is what that login's usage read says.
 import fs from 'node:fs';
 import path from 'node:path';
+
+/** The account ids the test says are out of usage, or null when it says none. @param {string} home */
+function limitedLogins(home) {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(home, '.fake-limited-logins'), 'utf8'));
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The 5-hour window the fake reports: what the login's home says (its ".fake-usage" file), else FAKE_CODEX_USAGE's 42%, else none.
+ * @param {string} home @param {number} now seconds
+ */
+export function primaryUsage(home, now) {
+  try {
+    const u = JSON.parse(fs.readFileSync(path.join(home, '.fake-usage'), 'utf8'));
+    if (Number.isFinite(u?.used))
+      return { usedPercent: u.used, windowDurationMins: 300, resetsAt: now + (Number.isFinite(u.resetIn) ? u.resetIn : 3600) };
+  } catch {
+    // no such file: the environment says
+  }
+  return process.env.FAKE_CODEX_USAGE ? { usedPercent: 42, windowDurationMins: 300, resetsAt: now + 3600 } : null;
+}
 
 /**
  * @param {string} home $CODEX_HOME
@@ -71,13 +99,16 @@ export function createFakeCodexAccounts(home, notify, ask) {
       // tokens the client supplies stay in the app-server's memory, as the real one does: $CODEX_HOME/auth.json keeps the CLI's own login
       if (p.type === 'chatgptAuthTokens') return (auth.in = true), (auth.tokensFor = p.chatgptAccountId ?? null), { type: p.type };
       if (p.type !== 'chatgpt') return auth.save(true), { type: p.type };
-      setTimeout(() => {
-        auth.save(true);
-        notify('account/login/completed', { loginId: 'login-1', success: true, error: null });
-        notify('account/updated', { authMode: 'chatgpt', planType: 'plus' });
-      }, 100);
+      // FAKE_CODEX_LOGIN_HANG leaves the browser sign-in unanswered, as a closed tab does
+      if (!process.env.FAKE_CODEX_LOGIN_HANG)
+        setTimeout(() => {
+          auth.save(true);
+          notify('account/login/completed', { loginId: 'login-1', success: true, error: null });
+          notify('account/updated', { authMode: 'chatgpt', planType: 'plus' });
+        }, 100);
       return { type: 'chatgpt', loginId: 'login-1', authUrl: 'https://auth.example.test/codex' };
     },
+    'account/login/cancel': () => ({}),
     'account/logout': () => {
       auth.save(false);
       setImmediate(() => notify('account/updated', { authMode: null, planType: null }));
@@ -87,7 +118,9 @@ export function createFakeCodexAccounts(home, notify, ask) {
 
   /** The error a prompt's turn ends on because of its login (USAGELIMIT, AUTHEXPIRED), or null to run it as usual. */
   async function turnRefusal(text) {
-    if (text.includes('USAGELIMIT') && (auth.tokensFor ?? auth.own()) === auth.own())
+    const who = auth.tokensFor ?? auth.own();
+    const listed = limitedLogins(home);
+    if (text.includes('USAGELIMIT') && (listed ? listed.includes(who) : who === auth.own()))
       return { message: "You've hit your usage limit.", codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null };
     if (!text.includes('AUTHEXPIRED')) return null;
     const res = await ask('account/chatgptAuthTokens/refresh', { reason: 'unauthorized', previousAccountId: auth.tokensFor }, 30_000);

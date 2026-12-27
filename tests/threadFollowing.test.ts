@@ -296,3 +296,21 @@ test('a gentle upward wheel stays paused within the old bottom tolerance and kee
   assert.equal(t.follows(), false, 'a gentle upward gesture does not immediately rejoin within 40px of the bottom');
   await t.v.unmount();
 });
+
+test('a chat left above its loaded page asks for earlier pages to stand there again', async () => {
+  let asked = 0;
+  impl['store:loadOlderTurns'] = async () => void asked++;
+  chat([turn('t1', [user('u1', 'hello')])]);
+  const before = (await import('../src/store/core.ts')).useStore.getState();
+  setStore({
+    prefs: { ...before.prefs, reopenWhereLeft: true },
+    readingPlaces: { [T]: { message: 'earlier', offset: 0, last: 'x' } },
+    runtime: { [T]: { loaded: true, turns: [turn('t1', [user('u1', 'hello')])], olderCursor: 'c1' } },
+  });
+  const v = await render(view());
+  await flush();
+  await flush();
+  assert.equal(asked, 1);
+  await v.unmount();
+  setStore({ prefs: before.prefs, readingPlaces: {} });
+});

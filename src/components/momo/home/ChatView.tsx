@@ -9,6 +9,7 @@ import { clock } from './homeCopy';
 import { Refusal } from './Refusal';
 import { probe } from './renderProbe';
 import { useMomoAct } from './useMomoHome';
+import { CopyFace, useHiddenCopy } from '../../../session/hiddenCopy';
 import styles from './home.module.css';
 
 function Brief({ b, at, home }: { b: MomoBriefView; at: number; home: string }) {
@@ -91,6 +92,7 @@ const DELIVERY: Record<string, readonly [string, string]> = {
 
 function UserRow({ row, name }: { row: Extract<MomoChatRow, { kind: 'user' }>; name: string }) {
   const { act, busy, failed } = useMomoAct();
+  const hidden = useHiddenCopy();
   const d = momoDeliveryNeedsCheck(row.delivery) ? (DELIVERY[row.delivery] ?? DELIVERY['not-sure']) : null;
   return (
     <>
@@ -119,8 +121,12 @@ function UserRow({ row, name }: { row: Extract<MomoChatRow, { kind: 'user' }>; n
                 Send now
               </button>
             ) : null}
-            <button type="button" className={styles.btn} onClick={() => void navigator.clipboard?.writeText(row.text)}>
-              Copy text
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => void (hidden.pass(row.text) && navigator.clipboard?.writeText(row.text))}
+            >
+              <CopyFace asking={hidden.armed !== null}>Copy text</CopyFace>
             </button>
           </div>
           <Refusal failed={failed} />

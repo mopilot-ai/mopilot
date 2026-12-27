@@ -18,7 +18,7 @@ function runQuiet(argv, o, spawn = spawnQuiet) {
     const max = o.maxOutput ?? MAX_OUTPUT;
     spawn(
       argv,
-      { cwd: os.tmpdir(), env: /** @type {Record<string, string>} */ (o.env), timeoutMs: o.timeoutMs },
+      { cwd: os.tmpdir(), env: /** @type {Record<string, string>} */ (o.env), timeoutMs: o.timeoutMs, endsWithApp: true },
       {
         onData: (d) => {
           if (output.length < max) output += d.slice(0, max - output.length);

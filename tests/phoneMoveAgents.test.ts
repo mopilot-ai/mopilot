@@ -220,6 +220,7 @@ test('from the chat’s ⋯ the agent the chat runs on reaches the sheet: the ma
   const runtime = {
     request: async (method: string) =>
       method === 'machine.hello' ? { capabilities: { machines: true } } : method === 'machines.list' ? { machines: MACHINES } : undefined,
+    snapshot: () => ({ phase: 'online', relinks: 0 }),
     onEvent: () => () => undefined,
   };
   const { request } = rig();

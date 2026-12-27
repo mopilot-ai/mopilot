@@ -8,15 +8,15 @@ import { readJsonLineLog } from '../../scripts/fixture-json-log.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures/app';
+import { test, expect, sendAppCommand } from './fixtures/app';
 import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { pickScope } from './fixtures/approvalScope';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { withPath } from './fixtures/nodeCommand';
-import { FAKE_SSH, FAKE_SSH_BIN } from './fixtures/fakeSsh';
+import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 
-// a basic harness is admitted only with sage-mcp, which builds only on macOS (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-pane-e2e-')));
 const FOLDER = path.join(ROOT, 'projects/app');
@@ -204,4 +204,21 @@ test('a dev server on the machine offers to open on this Mac', async ({ harness 
   await shootBoth(page, harness.app, 'remote-pane-open-here');
   await stop(page).first().click();
   await expect(stop(page)).toHaveCount(0, { timeout: 30_000 });
+  // the button forwards the port and opens the page in a tab of this Mac
+  await bar.getByRole('button', { name: 'Open on this Mac' }).click();
+  await expect(page.getByRole('textbox', { name: 'Browser address', exact: true })).toHaveValue(/(localhost|127\.0\.0\.1):\d+/, {
+    timeout: 30_000,
+  });
+  // an idle shell on the machine closes without a question
+  const asked: string[] = [];
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  await sendAppCommand(harness, 'open-terminal');
+  const panel = page.locator('.bottom-panel');
+  await expect(panel.locator('.xterm-rows')).toContainText(/\S/, { timeout: 30_000 });
+  await panel.getByTitle('Hide panel').click();
+  await expect(panel).toHaveCount(0);
+  expect(asked).toEqual([]);
 });

@@ -15,12 +15,12 @@ import {
   type RemoteHost,
   connectRemote,
   machineName,
+  pickMachineAgent,
   sshToSelf,
   startRemoteChat,
   startRemoteHost,
 } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
 const HOME = os.homedir();
@@ -91,6 +91,7 @@ test('a new chat on a machine with the Worktree switch on starts in a worktree t
   const page = harness.page;
   await connectRemote(page, remote, 'claude');
   await startRemoteChat(page, 'Kimi Code', 'first-worktree', false, async () => {
+    await pickMachineAgent(page, 'Claude Code');
     // the chip of a draft on This Mac, for the machine's folder: its checked-out branch, its branches in the picker, the Worktree switch off
     const chip = page.locator('.ctxbar .ctx-wt');
     try {
@@ -122,7 +123,7 @@ test('a new chat on a machine with the Worktree switch on starts in a worktree t
   // the machine made one worktree beside its repository, on a new branch that starts from dev
   const made = fs.readdirSync(WORKTREES);
   expect(made).toHaveLength(1);
-  expect(made[0]).toMatch(/^mopilot%2f[0-9a-f]{8}$/);
+  expect(made[0]).toMatch(/^mopilot~2f[0-9a-f]{8}$/);
   const worktree = path.join(WORKTREES, made[0]);
   expect(git(worktree, 'branch', '--show-current')).toMatch(/^mopilot\/[0-9a-f]{8}$/);
   expect(git(worktree, 'rev-parse', 'HEAD')).toBe(git(REMOTE_FOLDER, 'rev-parse', 'dev'));
@@ -143,7 +144,7 @@ test('a new chat on a machine with the Worktree switch on starts in a worktree t
   await expect(project().locator('.project-row .lucide-square-terminal')).toBeVisible();
   await expect(project().locator('.project-row')).toHaveAttribute('aria-description', `On ${await machineName(page)}`);
   await expect(project().locator('.thread-row')).toHaveCount(1);
-  await startRemoteChat(page, 'Kimi Code', 'second-worktree', true);
+  await startRemoteChat(page, 'Kimi Code', 'second-worktree', true, () => pickMachineAgent(page, 'Claude Code'));
   await expect(page.getByRole('main')).toContainText('fake-claude: second-worktree', { timeout: 120_000 });
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 90_000 });
   expect(fs.readdirSync(WORKTREES)).toHaveLength(2);
@@ -152,6 +153,6 @@ test('a new chat on a machine with the Worktree switch on starts in a worktree t
   await expect(project().locator('.thread-row')).toHaveCount(2);
   await expect(project().locator('.project-row .host-mark')).toHaveCount(1);
   await expect(project().locator('.thread-row .host-mark')).toHaveCount(0);
-  await expect(page.getByRole('complementary').locator('.project-row[aria-label^="mopilot%2f"]')).toHaveCount(0);
+  await expect(page.getByRole('complementary').locator('.project-row[aria-label^="mopilot~2f"]')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('remote-worktrees-grouped.png') });
 });

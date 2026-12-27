@@ -14,7 +14,6 @@ import { nodeCommand } from './fixtures/nodeCommand';
 import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
 import { asOtherClient, asOtherClientAsync, permissionSets } from './fixtures/secondClient';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only (its user is `admin`): it turns on sshd and writes the ssh config');
 
 // The fake ACP agent under a built-in id, so its modes have anchors on the Host (plan is read-only, yolo is full access):

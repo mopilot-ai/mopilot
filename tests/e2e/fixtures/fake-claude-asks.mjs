@@ -1,12 +1,17 @@
 // What the fake Claude CLI asks the app mid-turn, as the CLI's control requests do: an MCP form, a multi-select question and a tool approval to deny.
 //   - "ELICIT": an MCP form (elicitation) for a workspace;
 //   - "ASKMULTI": a multiSelect AskUserQuestion over three files;
+//   - "ASKMD": an AskUserQuestion whose question and options hold inline Markdown;
+//   - "ASKTWO": two single-choice questions in one AskUserQuestion;
 //   - "DENYME": a WebFetch approval;
 //   - "ASKPAIR": two WebFetch approvals asked at once, so two approval cards queue in the chat;
 //   - "SAFETYASK": a Bash approval in any mode, with a description and Claude Code's own reason, as its shell-parse safety check asks;
-//   - "READASK": a Bash approval for `git status`, a command that only reads.
+//   - "READASK": a Bash approval for `git status`, a command that only reads;
+//   - "LONGLINK" / "LONGPATH" / "LONGOPTION": a link to open, a command and a question, each holding a very long word with no break in it.
 // Each answer is logged ({kind: 'elicitation' | 'question' | 'denial'}) and comes back as a suffix for the reply.
 import { randomUUID } from 'node:crypto';
+import { cliFromShell } from './fake-claude-shell.mjs';
+import { SAFETY_REASON } from './fake-turn-details.mjs';
 
 const toolUseId = () => `toolu_fake_${randomUUID().slice(0, 8)}`;
 
@@ -16,7 +21,7 @@ const toolUseId = () => `toolu_fake_${randomUUID().slice(0, 8)}`;
  * @returns {Promise<string>} what goes after the reply
  */
 export async function askTheApp(text, { askSdk, log }) {
-  let reply = '';
+  let reply = cliFromShell(text); // CLISHELL / CLIDETACH: `mopilot` from the CLI's own shell (fake-claude-shell.mjs)
   if (text.includes('ELICIT')) {
     const r = (
       await askSdk({
@@ -50,6 +55,40 @@ export async function askTheApp(text, { askSdk, log }) {
     )?.response;
     log({ kind: 'question', response: r });
     reply += ` [answers: ${JSON.stringify(r?.updatedInput?.answers ?? null)}]`;
+  }
+  if (text.includes('ASKTWO')) {
+    const one = (question, header, ...labels) => ({
+      question,
+      header,
+      multiSelect: false,
+      options: labels.map((label) => ({ label, description: '' })),
+    });
+    const input = { questions: [one('Which colour?', 'Colour', 'red', 'blue'), one('Which size?', 'Size', 'small', 'large')] };
+    const r = (
+      await askSdk({ subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: toolUseId(), permission_suggestions: [] })
+    )?.response;
+    log({ kind: 'question', response: r });
+    reply += ' [asked]';
+  }
+  if (text.includes('ASKMD')) {
+    const input = {
+      questions: [
+        {
+          question: 'Run `npm test` **now**?',
+          header: 'Tests',
+          multiSelect: false,
+          options: [
+            { label: '**Yes**, run it', description: 'Runs `npm test`, see [the docs](https://example.com)' },
+            { label: '1. *Later*', description: '' },
+          ],
+        },
+      ],
+    };
+    const r = (
+      await askSdk({ subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: toolUseId(), permission_suggestions: [] })
+    )?.response;
+    log({ kind: 'question', response: r });
+    reply += ' [asked]';
   }
   if (text.includes('DENYME')) {
     const r = (
@@ -98,9 +137,35 @@ export async function askTheApp(text, { askSdk, log }) {
     log({ kind: 'read', response: r });
     reply += ` [read: ${r?.behavior}]`;
   }
+  const long = 'a-very-long-unbroken-name-'.repeat(12);
+  if (text.includes('LONGLINK')) {
+    const request = { subtype: 'elicitation', mcp_server_name: 'fake-mcp', mode: 'url', url: `https://example.test/${long}?code=${long}` };
+    const r = (await askSdk({ ...request, message: 'Sign in to go on', elicitation_id: toolUseId() }))?.response;
+    reply += ` [link: ${r?.action}]`;
+  }
+  if (text.includes('LONGPATH')) {
+    const r = (
+      await askSdk({
+        subtype: 'can_use_tool',
+        tool_name: 'Bash',
+        input: { command: `cat /${long}/${long}.ts`, description: `Read /${long}` },
+        tool_use_id: toolUseId(),
+        permission_suggestions: [],
+        description: `Read /${long}`,
+        decision_reason: SAFETY_REASON,
+      })
+    )?.response;
+    reply += ` [path: ${r?.behavior}]`;
+  }
+  if (text.includes('LONGOPTION')) {
+    const option = (label) => ({ label, description: `/${long}` });
+    const input = {
+      questions: [{ question: `Which of /${long}?`, header: 'Folder', multiSelect: false, options: [option(long), option('none')] }],
+    };
+    const r = (
+      await askSdk({ subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: toolUseId(), permission_suggestions: [] })
+    )?.response;
+    reply += ` [option: ${Object.values(r?.updatedInput?.answers ?? {}).join() === long}]`;
+  }
   return reply;
 }
-
-/** What Claude Code 2.1.330 says when it asks about a command it cannot parse, even in full access. */
-export const SAFETY_REASON =
-  "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. Read the command, and don't go ahead if you can't tell what it does.";

@@ -4,6 +4,7 @@ import type { Attachment, TurnState } from '../../shared/model/store';
 import { bangCommand } from './bangMessage';
 import { stripInjectedContext } from './format';
 import { basename } from './paths';
+import { withoutHandoffImages } from '../../shared/handoffImages.mjs';
 
 /** The most prompts one history keeps, newest kept. */
 export const HISTORY_MAX = 200;
@@ -60,7 +61,7 @@ function messagePrompt(content: unknown): Entry | null {
   const { text: typed, files, unattached } = trailingFiles(stripInjectedContext(raw).trim());
   const attachments: Attachment[] = [];
   const pictures: string[] = [];
-  for (const c of content) {
+  for (const c of withoutHandoffImages(content)) {
     const path = typeof c?.path === 'string' && c.path ? c.path : null;
     if ((c?.type === 'localImage' || c?.type === 'image') && path) attachments.push({ kind: 'image', path, name: basename(path) });
     else if (c?.type === 'image' && typeof c.url === 'string' && (c.url.startsWith('data:image/') || c.url.startsWith('host-image:')))

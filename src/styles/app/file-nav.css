@@ -1,0 +1,107 @@
+/* Code navigation's list under a file's header: outline, lookup results and file history (src/components/panels/files/FileNav.tsx). */
+.file-nav {
+  position: absolute;
+  z-index: 6;
+  top: 48px;
+  left: 8px;
+  right: 8px;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 0.5px solid var(--menu-border);
+  border-radius: 10px;
+  background: var(--menu-bg);
+  box-shadow: var(--shadow-card);
+}
+.file-nav-searching {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.file-nav-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+.file-nav-title,
+.file-nav-filter {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.file-nav-filter {
+  border: 0;
+  padding: 2px 4px;
+  background: none;
+  color: var(--text);
+}
+.file-nav-list {
+  overflow: auto;
+}
+.file-nav-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: left;
+}
+.file-nav-row:hover,
+.file-nav-row[aria-selected='true'] {
+  background: var(--row-hover);
+}
+.file-nav-row[aria-current='true'] .file-nav-name {
+  font-weight: 600;
+}
+.file-nav-badge {
+  flex: none;
+  width: 2ch;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+.file-nav-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-nav-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code, 12px);
+  color: var(--text-2);
+}
+.file-nav-meta {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.file-nav-note {
+  padding: 4px 8px;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.remote-file-head .cp-tool {
+  margin-left: auto;
+}
+.remote-file .file-nav {
+  top: 36px;
+}

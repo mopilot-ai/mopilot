@@ -61,6 +61,7 @@ const AGENT = {
   ERR_SSL_VERSION_OR_CIPHER_MISMATCH: ["the site can't provide a secure connection", "Retrying won't help; tell the user."],
   ERR_TOO_MANY_REDIRECTS: ['it redirected too many times', "Retrying won't help; tell the user (clearing its cookies may fix it)."],
   ERR_EMPTY_RESPONSE: ['the site sent no data'],
+  ERR_HTTP_RESPONSE_CODE_FAILURE: ['the site answered with an error and an empty page'],
 };
 
 /** The error's name ('ERR_CACHE_MISS') from Electron's description, CDP's errorText ('net::ERR_…') or the code alone. */

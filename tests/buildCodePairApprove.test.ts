@@ -30,7 +30,7 @@ if (process.argv[2] === '--build-fixture') {
       offerId: 'r_AAAAAAAAAAAAAAAAAAAAAA',
       safety: '123 456',
       peer: '07'.repeat(32),
-      name: 'Du’s MacBook',
+      name: 'Jo’s MacBook',
       carryHash: '051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf',
       link: 'h_abcdefghijklmnop',
       notAfter: 1800000120000,
@@ -38,7 +38,7 @@ if (process.argv[2] === '--build-fixture') {
     const text = execFileSync(bin, ['text'], { input: JSON.stringify(fields), encoding: 'utf8' }).trim();
     assert.equal(
       text,
-      'mopilot-code-pair-approval-v1|h_0123456789abcdef|r_AAAAAAAAAAAAAAAAAAAAAA|123 456|0707070707070707070707070707070707070707070707070707070707070707|b507895844054f540097cf4ebbad177ee4717915a243700d7a121ab6b64923ff|051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf|h_abcdefghijklmnop|1800000120000|1',
+      'mopilot-code-pair-approval-v1|h_0123456789abcdef|r_AAAAAAAAAAAAAAAAAAAAAA|123 456|0707070707070707070707070707070707070707070707070707070707070707|f107b1f2361d57e0f8651e6cf03525b99b61c81bd5ce6f8f708d74925a579551|051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf|h_abcdefghijklmnop|1800000120000|1',
     );
   });
 }

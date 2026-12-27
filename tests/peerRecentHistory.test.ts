@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createPeerNativeReader, claudePeerSource } = require('../electron/session/peerNativeHistory.cjs');
 const { readPeerRecentTurns, peerHistoryReader } = require('../electron/session/peerTranscript.cjs');
+const { createHistoryReader } = require('../electron/app/chromePanelHistory.cjs');
+const { createOpenReads, CARD_TURNS, CARD_BYTES } = require('../electron/app/chromePanelOpenRead.cjs');
 
 const MB = 1024 * 1024;
 const turn = (id: string, text?: string) => ({ id, items: text ? [{ id: `m-${id}:t7`, type: 'agentMessage', text }] : [] });
@@ -103,19 +105,20 @@ test('a launch that stays out of every cheap window is not worth the whole histo
   assert.equal(far.all.calls, 0);
 });
 
-test('a window with a compaction and too few rows goes to the whole read: the rows are in what the compaction folded away', async () => {
-  const { reader, asked, all } = claudeReader({
-    [1 * MB]: { compacted: true, turns: [turn('a'), turn('b')] },
-    [4 * MB]: { turns: [turn('a'), turn('b'), turn('c'), turn('d')] },
-  } as any);
-  const read = await reader.recent(SEG, undefined, { enough: atLeast(3) });
-  assert.deepEqual(asked, [1], 'a larger window would hold no more of it');
-  assert.equal(all.calls, 1);
-  assert.deepEqual(ids(read.turns), ['all-1', 'all-2']);
-  // enough rows after the compaction: the window is the read
-  const enough = claudeReader({ [1 * MB]: { compacted: true, turns: [turn('a'), turn('b'), turn('c'), turn('d')] } } as any);
-  assert.deepEqual(ids((await enough.reader.recent(SEG, undefined, { enough: atLeast(3) })).turns), ['b', 'c', 'd']);
-  assert.equal(enough.all.calls, 0);
+test('a reader to whom fewer turns will do is read no more than it says, once a whole turn is in hand', async () => {
+  const ends = {
+    [1 * MB]: { turns: [turn('a')] },
+    [4 * MB]: { turns: [turn('a'), turn('b')] },
+    [16 * MB]: { turns: [turn('a'), turn('b'), turn('c'), turn('d')] },
+  };
+  const { reader, asked } = claudeReader(ends);
+  const read = await reader.recent(SEG, undefined, { enough: atLeast(3), within: 4 * MB });
+  assert.deepEqual(asked, [1, 4]);
+  assert.deepEqual([ids(read.turns), read.truncated], [['b'], true]);
+  // with no whole turn in it yet, the read goes on
+  const further = claudeReader({ ...ends, [4 * MB]: { turns: [turn('a')] } });
+  assert.deepEqual(ids((await further.reader.recent(SEG, undefined, { enough: atLeast(9), within: 4 * MB })).turns), ['b', 'c', 'd']);
+  assert.deepEqual(further.asked, [1, 4, 16]);
 });
 
 test('a window with a single turn has nothing left once its partial first turn is out, and a larger one is read', async () => {
@@ -139,19 +142,32 @@ test('a window that lies wholly inside one turn, from 16 MB on, is that last hug
   assert.equal(read.turns[0].items[0].id, 'm-a:t0');
 });
 
-test('when no window holds enough the whole history is read, as before, numbered as a window is', async () => {
-  const { reader, asked, all } = claudeReader({
-    [1 * MB]: { turns: [turn('a'), turn('b')] },
-    [4 * MB]: { turns: [turn('a'), turn('b')] },
-    [16 * MB]: { turns: [turn('a'), turn('b')] },
-    [64 * MB]: { turns: [turn('a'), turn('b')] },
-  });
-  const read = await reader.recent(SEG, undefined, { enough: () => false });
-  assert.deepEqual(asked, [1, 4, 16, 64]);
-  assert.equal(all.calls, 1);
+test('when no window holds enough the whole history is read, numbered as a window is, or the end of one too large to be read whole', async () => {
+  const few = { turns: [turn('a'), turn('b')] };
+  const windows = { [1 * MB]: few, [4 * MB]: few, [16 * MB]: few, [64 * MB]: few };
+  const all = claudeReader({ ...windows, [Infinity]: { whole: true, turns: [turn('all-1', 'x'), turn('all-2', 'y')] } });
+  const read = await all.reader.recent(SEG, undefined, { enough: () => false });
+  assert.deepEqual(all.asked, [1, 4, 16, 64, Infinity]);
+  assert.equal(all.all.calls, 0, 'by the reader that knows how much of a transcript may be read');
   assert.deepEqual(ids(read.turns), ['all-1', 'all-2']);
   assert.equal(read.truncated, false);
   assert.equal(read.turns[0].items[0].id, 'm-all-1:t0');
+  const large = claudeReader({ ...windows, [Infinity]: { whole: false, turns: [turn('b'), turn('c'), turn('d')] } });
+  const end = await large.reader.recent(SEG, undefined, { enough: () => false });
+  assert.deepEqual([ids(end.turns), end.truncated], [['b', 'c', 'd'], true], 'that end begins with a whole turn, and earlier ones exist');
+});
+
+test('the replies of a transcript read only at its end are said to be cut, and those of any other are not', async () => {
+  const replies = (turns: any[]) =>
+    createPeerNativeReader({
+      claudeTurns: async () => assert.fail('only the replies are read'),
+      claudeReplies: async () => turns,
+      acpTurns: async () => ({ turns: [] }),
+      codexTurns: async () => ({ data: [] }),
+    })(SEG, undefined, { assistantOnly: true });
+  assert.equal((await replies([turn('a')])).truncated, false);
+  assert.equal((await replies([])).truncated, false);
+  assert.equal((await replies([turn('notice-earlier-messages-left-out'), turn('a')])).truncated, true);
 });
 
 test('a Claude source with no way to read an end reads the whole history; an aborted read, and a harness it does not know, fail', async () => {
@@ -310,6 +326,17 @@ test('a chat with one segment is read at its end, and says that earlier turns we
   assert.equal(read.turns[0].sourceSession, 'claude:n', 'as a whole read marks its turns');
   const whole = claudeReader({ [1 * MB]: { whole: true, turns: [turn('a')] } });
   assert.equal((await readPeerRecentTurns(claudeRecord, whole.reader, { enough: () => true })).earlierContentOmitted, false);
+});
+
+test("a phone's cards are read from the chat's last turns, and from a few MB of them when those are long", async () => {
+  const long = { turns: [turn('a'), turn('b')] };
+  const { reader, asked, all } = claudeReader({ [1 * MB]: long, [4 * MB]: long });
+  const records = new Map([['c1', claudeRecord]]);
+  const historyOf = createHistoryReader({ peerRuntime: { readHistory: peerHistoryReader({ records }, () => reader) } });
+  const opened = createOpenReads({ live: { chats: { records } }, reachable: () => true, historyOf });
+  const read = await opened.cardTurns('c1');
+  assert.deepEqual(asked, [1, 4], `no further than ${CARD_BYTES / MB} MB, though ${CARD_TURNS} turns were wanted`);
+  assert.deepEqual([ids(read.turns), all.calls], [['b'], 0]);
 });
 
 test('a chat that switched harness (more than one segment), a reader with no end read, and a read with no `enough` read the whole history', async () => {

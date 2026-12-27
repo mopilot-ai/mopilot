@@ -18,10 +18,11 @@ mockSource('src/session/clipboard.ts', { copyText: (t: string) => menuCalls.push
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { EditedFilesCard } = await import('../src/components/thread/EditedFilesCard.tsx');
+const { RemoteFolderContext } = await import('../src/lib/remoteFolder.ts');
 const files = Array.from({ length: 5 }, (_, i) => ({ path: `/repo/file${i}.ts`, label: `file${i}.ts`, added: i + 1, removed: i }));
 const defaults = { files, undone: false, busy: false, expanded: false, onExpand() {}, onView() {}, onUndo() {} };
 const render = (props = {}) => renderToStaticMarkup(createElement(EditedFilesCard, { ...defaults, ...props }));
-async function mount(overrides: Record<string, any> = {}) {
+async function mount(overrides: Record<string, any> = {}, machine: { machineId: string; folder: string } | null = null) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -41,7 +42,7 @@ async function mount(overrides: Record<string, any> = {}) {
     ...overrides,
   };
   function render() {
-    root.render(createElement(EditedFilesCard, props));
+    root.render(createElement(RemoteFolderContext.Provider, { value: machine }, createElement(EditedFilesCard, props)));
   }
   await act(render);
   return {
@@ -288,4 +289,19 @@ test('an absolute row path is revealed as it stands, with or without a chat fold
       await m.close();
     }
   }
+});
+
+test('in a chat on a machine a file’s menu does nothing to this Mac’s file at the same path', async () => {
+  const card = await mount({}, { machineId: 'm1', folder: '/repo' });
+  menuCalls.length = 0;
+  await card.rightClick(card.rows()[0]);
+  const rows = [...card.host.querySelectorAll<HTMLButtonElement>('[role=menuitem]')];
+  assert.deepEqual(
+    rows.map((row) => [row.textContent!.replace(/This file.*/, ''), row.disabled]),
+    [
+      ['Copy path', false],
+      ['Reveal in Finder', true],
+    ],
+  );
+  await card.close();
 });

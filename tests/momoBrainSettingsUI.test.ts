@@ -62,7 +62,7 @@ const VIEWS: Record<string, any> = {
       acct('codex', 'old', 'Old', { status: 'expired', state: 'lapsed' }),
     ],
   },
-  claude: { accounts: [acct('claude', 'du@work', 'du@work.com')] },
+  claude: { accounts: [acct('claude', 'jo@work', 'jo@work.com')] },
 };
 VIEWS.codex.active = VIEWS.codex.accounts[0];
 VIEWS.claude.active = VIEWS.claude.accounts[0];
@@ -194,8 +194,8 @@ test('one row, one picker: a pick on each harness family goes through MoMo’s m
   await click(picker(row));
   await click(byText(host, 'row claude'));
   assert.equal(byText(host, 'model claude').getAttribute('data-current'), '', 'not the brain’s harness: no model marked');
-  await click(account(host, 'du@work.com'));
-  assert.deepEqual(b.sets.at(-1), { harness: 'claude', account: 'du@work', model: 'sonnet', modelLabel: 'Sonnet' });
+  await click(account(host, 'jo@work.com'));
+  assert.deepEqual(b.sets.at(-1), { harness: 'claude', account: 'jo@work', model: 'sonnet', modelLabel: 'Sonnet' });
   // a model from another harness starts on that harness's own account
   await click(picker(row));
   await click(byText(host, 'row claude'));
@@ -243,7 +243,7 @@ test('At limit: one rule, named, with the choices the brain’s harness allows; 
   await click(byText(host, 'Skip this run', '[role=menu] *'));
   assert.deepEqual(saves.at(-1), ['atLimit', 'skip']);
   // Claude Code with one account: no next account, so Next account pauses there
-  await b.read({ harness: 'claude', account: 'du@work' });
+  await b.read({ harness: 'claude', account: 'jo@work' });
   await saved({ atLimit: 'nextAccount' });
   assert.equal(limit(row).textContent, 'Pause');
   assert.deepEqual(await choices(), ['Pause', 'Skip this run']);
@@ -293,7 +293,7 @@ test('read from the main chat, changed through it, the latest change wins, its n
   assert.equal(picker(main).disabled, true, 'until main answers');
   // a change from another window lands before the first read: the read is older and is not shown
   await b.push({ harness: 'codex', account: 'team', model: 'gpt-5.5', modelLabel: 'GPT-5.5' });
-  await b.read({ harness: 'claude', account: 'du@work', model: 'opus', modelLabel: 'Opus' });
+  await b.read({ harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: 'Opus' });
   assert.equal(picker(main).textContent, 'Codex · GPT-5.5 · Team');
   assert.equal(picker(main).disabled, false);
   await click(picker(main));

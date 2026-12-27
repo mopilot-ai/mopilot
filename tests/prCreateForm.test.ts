@@ -18,10 +18,10 @@ const draft = (extra = {}) => ({
   ...extra,
 });
 const refused = (text: string) => ({ status: 'refused', reason: 'x', text });
-async function mount(api: any, strict = false) {
+async function mount(api: any, strict = false, write?: () => Promise<{ title: string; body: string } | null>) {
   let closed = 0;
   store.calls.length = 0;
-  const element = h(PrCreateForm, { chatId: 'chat', api, onClose: () => void closed++ });
+  const element = h(PrCreateForm, { chatId: 'chat', api, onClose: () => void closed++, write });
   const r = await render(strict ? h(StrictMode, null, element) : element);
   await settle(act);
   const field = (label: string) => r.host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
@@ -197,4 +197,36 @@ test('results that land after the form closed change nothing on screen; Strict M
   await settle(act);
   assert.equal(f.field('Pull request title').value, 'Newest');
   await f.unmount();
+});
+
+test('written words fill the form once the draft is read, editable, and never replace what the user typed meanwhile', async () => {
+  let release!: (v: { title: string; body: string } | null) => void;
+  const write = () => new Promise<{ title: string; body: string } | null>((r) => (release = r));
+  const f = await mount({ createDraft: async () => draft(), create: async () => ({ status: 'created', url, bound: true }) }, false, write);
+  // today's words are there while it writes, and Create waits for the written ones
+  assert.equal(f.field('Pull request title').value, 'Add merge');
+  assert.match(f.host.textContent ?? '', /Writing the title and description/);
+  assert.equal(f.button('Create pull request').disabled, true);
+  await act(async () => typeInto(f.field('Pull request title'), 'My own title'));
+  await act(async () => release({ title: 'Written title', body: 'Written body' }));
+  await settle(act);
+  assert.equal(f.field('Pull request title').value, 'My own title');
+  assert.equal(f.field('Pull request description').value, 'Written body');
+  assert.doesNotMatch(f.host.textContent ?? '', /Writing the title/);
+  assert.equal(f.button('Create pull request').disabled, false);
+  await f.unmount();
+});
+
+test('words that could not be written, or that arrive after the form closed, leave the commits’ words', async () => {
+  const f = await mount({ createDraft: async () => draft() }, false, async () => null);
+  assert.equal(f.field('Pull request title').value, 'Add merge');
+  assert.doesNotMatch(f.host.textContent ?? '', /Writing the title/);
+  await f.unmount();
+  const thrown = await mount({ createDraft: async () => draft() }, false, async () => Promise.reject(new Error('limit')));
+  assert.equal(thrown.field('Pull request description').value, 'Why it matters');
+  await thrown.unmount();
+  let release!: (v: { title: string; body: string } | null) => void;
+  const late = await mount({ createDraft: async () => draft() }, false, () => new Promise((r) => (release = r)));
+  await late.unmount();
+  await act(async () => release({ title: 'Too late', body: '' }));
 });

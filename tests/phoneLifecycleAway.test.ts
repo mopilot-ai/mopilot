@@ -30,7 +30,7 @@ mock.module(require.resolve('@react-native-community/netinfo'), {
     },
   },
 });
-const { isActive, onForeground } = await import(lifecycleModulePath);
+const { isActive, netTypeOf, onForeground } = await import(lifecycleModulePath);
 
 test('the listener is told how long the app was away, counted from the first time it left the front', () => {
   let clock = 1_000;
@@ -62,23 +62,74 @@ test('the app is in front only while its state is active', () => {
   assert.equal(isActive(), true);
 });
 
-test('a network change is told once the starting state has been reported, and listening ends with the foreground', () => {
-  let changes = 0;
+test('the network is told as the phone starts listening and again at every change, named by kind', () => {
+  const nets: string[] = [];
   const off = onForeground(
     () => undefined,
     0,
-    () => void changes++,
+    (net: string) => void nets.push(net),
   );
-  assert.equal(changes, 0, 'the state it starts in is not a change');
-  network.fire!({ type: 'cellular' });
+  assert.deepEqual(nets, ['wifi'], 'the state it starts in is told once');
+  network.fire!({ type: 'cellular', isConnected: true });
   network.fire!({ type: 'none' });
-  assert.equal(changes, 2);
+  network.fire!({ type: 'wifi', isConnected: false });
+  network.fire!({ type: 'unknown', isConnected: null });
+  network.fire!({ type: 'ethernet', isConnected: true });
+  assert.deepEqual(nets, ['wifi', 'cellular', 'none', 'none', 'unknown', 'other']);
   off();
   assert.equal(network.removed, 1);
-  // a listener that asks for no network news does not listen to it
   network.removed = 0;
   onForeground(() => undefined)();
-  assert.equal(network.removed, 0);
+  assert.equal(network.removed, 0, 'a listener that asks for no network news does not listen to it');
+});
+
+test('netTypeOf names the network the system reports', () => {
+  assert.equal(netTypeOf({ type: 'wifi', isConnected: true }), 'wifi');
+  assert.equal(netTypeOf({ type: 'cellular', isConnected: true }), 'cellular');
+  assert.equal(netTypeOf({ type: 'none', isConnected: false }), 'none');
+  assert.equal(netTypeOf({ type: 'wifi', isConnected: false }), 'none');
+  assert.equal(netTypeOf({ type: 'vpn', isConnected: true }), 'other');
+});
+
+test('the app going behind is told once per absence, and a pulled control centre is not that', () => {
+  let behind = 0;
+  const off = onForeground(
+    () => undefined,
+    0,
+    undefined,
+    () => void behind++,
+  );
+  appState!('inactive');
+  assert.equal(behind, 0);
+  appState!('background');
+  assert.equal(behind, 1);
+  appState!('active');
+  appState!('inactive');
+  appState!('active');
+  assert.equal(behind, 1);
+  off();
+});
+
+test('an app started behind the lock screen says so at once', () => {
+  const state = AppStateMock.currentState;
+  AppStateMock.currentState = 'background';
+  let behind = 0;
+  onForeground(
+    () => undefined,
+    0,
+    undefined,
+    () => void behind++,
+  )();
+  assert.equal(behind, 1);
+  AppStateMock.currentState = 'active';
+  onForeground(
+    () => undefined,
+    0,
+    undefined,
+    () => void behind++,
+  )();
+  assert.equal(behind, 1, 'in front: nothing to say');
+  AppStateMock.currentState = state;
 });
 
 test('the network library is told to make no reachability requests of its own', () => {

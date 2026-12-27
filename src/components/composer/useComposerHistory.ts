@@ -5,9 +5,8 @@ import type { Dispatch, KeyboardEvent, MutableRefObject, SetStateAction } from '
 import { useStore, toast } from '../../store/core';
 import { promptHistory, RECENT } from '../../lib/promptHistory';
 import type { HistoryPrompt } from '../../lib/promptHistory';
-import { recoverPictures } from '../../store/failedTurnRetry';
+import { recoverPictures, withPreview } from '../../store/failedTurnRetry';
 import { sentImage } from '../../lib/sentImages';
-import { native } from '../../lib/native';
 import { ignoring } from '../../lib/ignored';
 import type { Attachment } from '../../store/types';
 
@@ -57,13 +56,6 @@ async function complete(
   const hydrated = await Promise.all(saved.map(withPreview));
   if (!current()) return { attachments: files };
   return { attachments: [...files, ...admitAll(hydrated, admit)] };
-}
-
-/** A picture file with its preview read, when it has none yet. */
-async function withPreview(a: Attachment): Promise<Attachment> {
-  if (a.kind !== 'image' || a.previewUrl) return a;
-  const previewUrl = await native.fs.readImageDataUrl(a.path).catch(ignoring('read a recalled picture for its preview'));
-  return previewUrl ? { ...a, previewUrl } : a;
 }
 
 /**

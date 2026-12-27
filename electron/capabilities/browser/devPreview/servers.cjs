@@ -7,6 +7,7 @@ const { noteIgnored } = require('../../../ignored.cjs');
 const { ToolError } = require('../../contract/registry.cjs');
 const { clip } = require('../../../../shared/clippedText.mjs');
 const { getEnv, launchSpec, pathLookup, realIo, endWindowsTree } = require('../../../platform/winbin.cjs');
+const { killGroup } = require('../../../platform/endsWithProcess.cjs');
 const { stripAnsi, findLocalUrl, portOf, probePort, READY_MS } = require('./launch.cjs');
 const { SavedPreviews } = require('./saved.cjs');
 
@@ -22,10 +23,15 @@ class DevPreviews {
    *           platform?: string, now?: () => number, pollMs?: number, killMs?: number, maxLines?: number,
    *           maxPerChat?: number, onReady?: (server: any) => void, onExit?: (server: any) => void,
    *           io?: { exists: (p: string) => boolean, readFile: (p: string) => string | null },
-   *           stateFile?: string, canRestore?: (record: any) => Promise<boolean> }} [o]
+   *           stateFile?: string, canRestore?: (record: any) => Promise<boolean>,
+   *           spawnSync?: Parameters<typeof killGroup>[2],
+   *           endsWithApp?: (end: () => unknown) => () => void }} [o] `endsWithApp`: ends a server still there when the
+   *   app's process ends (electron/platform/endsWithProcess.cjs); the returned function takes it back
    */
   constructor(o = {}) {
     this.spawnFn = o.spawn ?? childProcess.spawn;
+    this.spawnSync = o.spawnSync;
+    this.endsWithApp = o.endsWithApp ?? (() => () => undefined);
     this.io = o.io ?? realIo();
     this.probe = o.probe ?? ((port, host) => probePort(port, { host }));
     this.env = o.env ?? (() => ({ ...process.env }));
@@ -58,8 +64,6 @@ class DevPreviews {
     };
     /** server id -> server */
     this.servers = new Map();
-    /** servers stopped (SIGTERM sent) whose process hasn't exited yet */
-    this.dying = new Set();
   }
 
   /** The chat's servers, oldest first. */
@@ -182,6 +186,9 @@ class DevPreviews {
     }
     s.proc = proc;
     s.pid = proc.pid ?? null;
+    // one that ignored the SIGTERM of a stop is still there when the app's process ends; the core's way (Windows) would
+    // wait, and nothing that waits still runs then
+    s.forget = this.endsWithApp(() => (this.platform === 'win32' ? killGroup(s.pid, 'win32', this.spawnSync) : this.#signal(s, 'SIGKILL')));
     proc.stdout?.on('data', (d) => this.#log(s, 'stdout', d));
     proc.stderr?.on('data', (d) => this.#log(s, 'stderr', d));
     proc.on('error', (e) => {
@@ -237,7 +244,7 @@ class DevPreviews {
   #exited(s, code, signal) {
     if (s.exited) return;
     s.exited = true;
-    this.dying.delete(s);
+    s.forget?.();
     clearTimeout(s.timer);
     s.exitCode = code;
     s.signal = signal;
@@ -306,8 +313,7 @@ class DevPreviews {
       const t = setTimeout(() => !s.exited && this.#signal(s, 'SIGKILL'), this.killMs);
       t.unref?.();
     }
-    // the exit event marks it stopped; until then it no longer counts as the chat's, but killNow still reaches it
-    this.dying.add(s);
+    // from here on it no longer counts as the chat's, whether it is gone yet or not
     s.live = false;
     s.status = 'stopped';
     this.#settle(s, 'exited');
@@ -341,16 +347,7 @@ class DevPreviews {
     }
   }
 
-  /**
-   * The process is exiting (app quit, or main going down): every server still running, or stopped but not
-   * gone yet, is killed now (SIGKILL), synchronously; no timer would run after this.
-   */
-  killNow() {
-    for (const s of [...this.servers.values(), ...this.dying]) if (s.proc && !s.exited) this.#signal(s, 'SIGKILL');
-    this.dying.clear();
-  }
-
-  /** The chat is over (archived): its servers stop. */
+  /** The chat is over (archived) or left its project (moved): its servers stop. */
   stopChat(chatId) {
     if (this.saved) {
       const saved = this.saved;
@@ -365,6 +362,7 @@ class DevPreviews {
     for (const s of this.list(chatId)) {
       this.#kill(s);
       this.servers.delete(s.id);
+      this.#changed(s);
     }
   }
 

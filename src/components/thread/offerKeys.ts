@@ -28,8 +28,8 @@ export function useOfferKeys(ref: RefObject<HTMLElement | null>, enabled: boolea
     if (seen) seen.observe(el);
     else shown = true;
     const onKey = (e: KeyboardEvent) => {
-      // An option or composer popup owns its Escape and Enter before the offer card does.
-      if (document.querySelector('.popover-layer, .tooltip.interactive')) return;
+      // An option or composer popup owns its Escape and Enter before the offer card does, and so does a window over the card.
+      if (document.querySelector('.popover-layer, .tooltip.interactive, [aria-modal="true"]')) return;
       // so does a text field of its own (find in the chat, an inline rename): only the composer's keys answer the card
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('input, textarea, [contenteditable="true"]') && !target.closest('[data-composer-chat]')) return;

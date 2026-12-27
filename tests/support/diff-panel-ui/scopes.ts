@@ -72,7 +72,7 @@ export function registerScopes() {
     await act(async () => label(r.host, 'File actions').click());
     assert.deepEqual(
       [...r.host.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent),
-      ['Copy path', 'Reveal in Finder', 'Attach as context'],
+      ['Copy path', 'Copy file', 'Reveal in Finder', 'Attach as context'],
     );
     await act(async () => store.set({ runtime: { t1: { turns: [turn('', 'turn1')] } } }));
     assert.equal(one(r.host, '.empty-state').textContent, 'No changes in this turn');
@@ -107,6 +107,8 @@ export function registerScopes() {
         ['Last Turn', 'false'],
         ['Uncommitted changes', 'true'],
         ['Branch changes', 'false'],
+        ['Commits', 'false'],
+        ['Compare with…', 'false'],
       ],
     );
     await act(async () => menuItem(r.host, 'Last Turn').click());
@@ -131,7 +133,7 @@ export function registerScopes() {
     await act(async () => one(solo.host, '.cp-scope').click());
     assert.deepEqual(
       [...solo.host.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent),
-      ['Uncommitted changes', 'Branch changes'],
+      ['Uncommitted changes', 'Branch changes', 'Commits', 'Compare with…'],
     );
   });
 
@@ -142,7 +144,7 @@ export function registerScopes() {
     await act(async () => menuItem(r.host, 'Uncommitted changes').click());
     assert.deepEqual(store.calls, [
       ['setState', { diffPanel: { scope: 'uncommitted' } }],
-      ['setPrefs', { changesScope: 'uncommitted' }],
+      ['setPrefs', { changesScopeByProject: { '/repo': 'uncommitted' }, changesScope: 'uncommitted' }],
     ]);
     await r.unmount();
     const next = await mount({}, 't1', {}, store.get().prefs);
@@ -174,7 +176,7 @@ export function registerScopes() {
     await act(async () => label(r.host, 'Changes options').click());
     assert.deepEqual(
       [...r.host.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent),
-      ['Copy diff', 'Show whitespace'],
+      ['Copy diff', 'Hide whitespace changes', 'Hide test files'],
     );
     await act(async () => store.set({ prefs: { changesLastTurnOnly: false } }));
     assert.equal(one(r.host, '.cp-scope span').textContent, 'Branch', 'turning git diffs back on restores the requested scope');

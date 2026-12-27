@@ -20,6 +20,7 @@ const { PLAN_PROVIDER } = require('../identity/contract/codexProvider.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { unrecordedError } = require('./codexUnrecorded.cjs');
 const { userError } = require('../../shared/userError.mjs');
+const { createInbound } = require('../../shared/secretInbound.cjs');
 const { computerDown } = require('../capabilities/contract/codexSkyDown.cjs');
 
 /** The chat's line when Codex Computer Use's service didn't start: this chat can't switch, new chats use MoPilot's. */
@@ -36,6 +37,20 @@ const SKY_DOWN_NOTE = "Codex Computer Use didn't start. Start a new chat to use 
 // and typed against the adapter: codexConnection (requests, restarts) <- codexGoals <- codexEvents (app-server
 // messages) <- codexLeases <- codexApi <- codexTurns.
 class CodexAdapter extends CodexTurns {
+  /**
+   * Stop the app-server until something needs it (Resources' End). The next start is like the first of the run: goals
+   * left active are paused and a window that waits connects (onFirstStart).
+   */
+  stopServer() {
+    this.server.stop();
+    this.recoveredOnce = false;
+  }
+
+  /** A side or temporary chat with something said lives only in the app-server: stopping it loses that conversation. */
+  hasTemporaryChats() {
+    return this.leaseList().some((id) => this.meta.get(id)?.ephemeral && this.state.has(this.chatOf(id)));
+  }
+
   /** @returns {import('../../shared/peerMessages').PeerAdapterCapabilities} */
   peerCapabilities() {
     return { messaging: true, read: true, steer: true, toolChannel: 'channel.codex.threadConfigMcp' };
@@ -131,6 +146,8 @@ class CodexAdapter extends CodexTurns {
     this.remoteControl = new CodexRemoteControl({ request: (method, params) => this.request(method, params), note: noteIgnored });
     /** Codex's own composer predictions waiting for their thread/prediction/updated (codexPromptSuggestion.cjs). */
     this.predictions = new CodexPredictions();
+    /** What this app-server sends, a saved secret as its name and dots; it knows what each request asked, for its answer. */
+    this.inbound = createInbound();
     /** What reads each server event before the adapter does (electron/session/voice.cjs ends a writer its server closed). */
     this.serverObservers = new Set([(evt) => evt.kind === 'message' || this.predictions.clear()]);
     /**

@@ -8,7 +8,8 @@ for (const fontSize of [14, 24]) {
     test.use({
       harnesses: 'both',
       // zoomLevel keeps 24 a chat font size: alone it migrates to a 1.7x zoom, which hides the sidebar here (#4158)
-      seed: { uiState: { prefs: { fontSize, zoomLevel: 0 } } },
+      // a channel picked while signed in keeps its row, the dropdown looked at here
+      seed: { uiState: { prefs: { fontSize, zoomLevel: 0, updateChannel: 'beta' } } },
       mainRequire: [path.join(__dirname, 'fixtures', 'update-hook.cjs')],
     });
 

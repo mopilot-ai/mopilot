@@ -48,6 +48,14 @@ test('orchestrationView gives windows the links and deliveries without the bookk
           expiresAt: 1e15,
           waiting: true,
         },
+        // a bot's worker: a folder of main's choosing, worktree unless told not to
+        t5: {
+          parentId: 'p',
+          kind: 'own_initiative',
+          args: { background: BACKGROUND, title: 'Worker', prompt: 'w', inFolder: '/shop' },
+          status: 'open',
+          expiresAt: 1e15,
+        },
         t4: {
           parentId: 'p',
           kind: 'offer',
@@ -93,6 +101,18 @@ test('orchestrationView gives windows the links and deliveries without the bookk
       expiresAt: 1e15,
       waiting: true,
       place: 'folder',
+    },
+    t5: {
+      parentId: 'p',
+      kind: 'own_initiative',
+      title: 'Worker',
+      prompt: 'w',
+      status: 'open',
+      chatId: null,
+      expiresAt: 1e15,
+      waiting: false,
+      folder: '/shop',
+      place: 'worktree',
     },
     t4: {
       parentId: 'p',

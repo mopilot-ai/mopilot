@@ -126,8 +126,11 @@
   color: var(--text-4);
   margin: 6px 4px 0;
 }
-/* the target line: a long path wraps whole, so its tail is never cut off by the card */
+/* the target line, in line with the command's words above it (.approval-detail pads 12px, .approval-cmd 8px): a long path wraps whole, so its tail is never cut off by the card */
 .approval-runs-on {
+  margin: 8px 20px 10px;
+  line-height: 1.45;
+  color: var(--text-3);
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -143,6 +146,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  user-select: text;
 }
 .approval-foot {
   display: flex;
@@ -320,6 +324,24 @@
   color: var(--text-3);
   font-size: var(--fs-small);
   line-height: 1.5;
+}
+/* the folder the command runs in: read before the command, so it is not the faintest line on the card */
+.sage-access-hint.sage-gate-folder {
+  margin-bottom: 0;
+  color: var(--text-2);
+}
+/* the "Only run if" command a chat proposes: all of it, wrapped, never cut */
+.sage-gate-command {
+  margin: 8px 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(var(--ink), 0.04);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .desktop-access-apps {
   list-style: none;

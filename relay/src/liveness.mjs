@@ -6,18 +6,112 @@ import { isHostKind, peerChanged } from './hosts.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 
-/** A Mac's presence as the relay holds it; a line is logged when it changes. @param {Hub} hub @param {string} deviceId @param {'online' | 'sleeping'} state */
+/**
+ * A Mac's presence as the relay holds it; a line is logged when it changes.
+ * @param {Hub} hub @param {string} deviceId @param {'online' | 'sleeping'} state
+ * @returns {boolean} false when it only says again that it sleeps, as it does in every dark wake: its phones know, and it was not there meanwhile
+ */
 export function setPresence(hub, deviceId, state) {
-  if (hub.presence.get(deviceId)?.state !== state) hub.log('presence', { device: deviceId, state });
+  cancelHeld(hub, deviceId);
+  const was = hub.presence.get(deviceId)?.state;
+  if (was === 'sleeping' && state === was) return false;
+  if (was !== state) hub.log('presence', { device: deviceId, state });
   hub.presence.set(deviceId, { state, at: hub.now() });
+  return true;
+}
+
+/** What a phone's hello says of its Mac: how it is and, when it sleeps, since when. @param {Hub} hub @param {string} deviceId */
+export function presenceTold(hub, deviceId) {
+  const mac = hub.presence.get(deviceId);
+  return { presence: mac?.state ?? 'gone', ...(mac?.state === 'sleeping' ? { presenceAt: mac.at } : {}) };
 }
 
 /** Drops a device's presence, logging `gone` when it had one. @param {Hub} hub @param {string} deviceId */
 export function forgetPresence(hub, deviceId) {
+  cancelHeld(hub, deviceId);
   if (hub.presence.delete(deviceId)) hub.log('presence', { device: deviceId, state: 'gone' });
 }
 
-/** Every ping interval: ping each socket, end the ones that missed `missedPings`, and end the ones whose token ran out without a refresh. */
+/** A Mac that closes with this code took its line for dead and opens another (electron/remote/relayClient.cjs CLOSE_STALE): it is not leaving. */
+const COMING_BACK = 4000;
+/** So long a Mac that is coming back has before its phones hear that it went: of the 188 times they heard it for this reason in 11 days of December 2026, it was back within this in 150. */
+const BACK_MS = 10_000;
+
+/**
+ * What a hub keeps for the news it holds back about a Mac that went, the word to its phones (`gone`) and the machineOffline push: the clock they wait on (a test replaces it), how long the push waits, and each Mac's one pending timer.
+ * @param {number} [ms] @returns {{ timers: { set: (fn: () => unknown, ms: number) => any, clear: (timer: any) => void }, ms: number, pushes: Map<string, any>, gone: Map<string, any> }}
+ */
+export const newOfflineHold = (ms = 120_000) => ({
+  timers: { set: setTimeout, clear: clearTimeout },
+  ms,
+  pushes: new Map(),
+  gone: new Map(),
+});
+
+/** Drops what is held about a Mac (it is back, says it is sleeping, or was removed). @param {Hub} hub @param {string} deviceId */
+export function cancelHeld(hub, deviceId) {
+  for (const held of [hub.hold.pushes, hub.hold.gone]) {
+    const timer = held.get(deviceId);
+    if (timer) hub.hold.timers.clear(timer);
+    held.delete(deviceId);
+  }
+}
+
+/** Tells the phones of a Mac that is coming back that it went, unless it is there in time; until then they are told nothing. @param {Hub} hub @param {string} deviceId */
+function holdGone(hub, deviceId) {
+  const timer = hub.hold.timers.set(async () => {
+    hub.hold.gone.delete(deviceId);
+    if (hub.conns.has(deviceId)) return;
+    forgetPresence(hub, deviceId);
+    try {
+      await hub.broadcastPresence(deviceId);
+    } catch (e) {
+      hub.log('error', { device: deviceId, message: messageOf(e) });
+    }
+  }, BACK_MS);
+  timer.unref?.();
+  hub.hold.gone.set(deviceId, timer);
+}
+
+/**
+ * Holds the machineOffline push of a Mac that vanished for `offlinePushMs`; a Mac has at most one pending. It goes out only if the
+ * Mac is still gone then (nothing cancelled it). The timer is unref'ed and cleared by a shutdown.
+ * @param {Hub} hub @param {string} deviceId
+ */
+export function holdOfflinePush(hub, deviceId) {
+  if (hub.hold.pushes.has(deviceId)) return;
+  const timer = hub.hold.timers.set(() => {
+    hub.hold.pushes.delete(deviceId);
+    if (hub.conns.has(deviceId) || hub.presence.get(deviceId)?.state === 'sleeping') return;
+    return sendOfflinePush(hub, deviceId);
+  }, hub.hold.ms);
+  timer.unref?.();
+  hub.hold.pushes.set(deviceId, timer);
+}
+
+/** @param {Hub} hub @param {string} deviceId */
+export async function sendOfflinePush(hub, deviceId) {
+  try {
+    for (const p of await hub.store.phonesOfMac(deviceId)) {
+      if (hub.draining || hub.conns.has(deviceId)) return;
+      await hub.push.request({ pairId: p.pairId, phoneDeviceId: /** @type {string} */ (p.phoneDeviceId) }, 'machineOffline', p.pairId);
+    }
+  } catch (e) {
+    hub.log('error', { device: deviceId, message: messageOf(e) });
+  }
+}
+
+/**
+ * How many rounds a phone gets for each one of a Mac's. On a weak link one frame can take longer than three rounds, and the pong waits behind
+ * it: judged like a Mac, a phone would be cut in the middle of an upload, dial again and be cut again.
+ */
+const PHONE_ROUNDS = 3;
+
+/** Whether this socket's turn comes only every PHONE_ROUNDS: a phone, or an app's Host lane (it may be a phone's). @param {import('./connection.mjs').Conn} conn */
+const restsThisRound = (conn) =>
+  (conn.identity.kind === 'phone' || conn.identity.kind === 'hostlink') && conn.rounds++ % PHONE_ROUNDS !== 0;
+
+/** Every ping interval: ping each socket whose turn it is, end the ones that missed `missedPings`, and end the ones whose token ran out without a refresh. */
 export function tickHub(/** @type {Hub} */ hub, /** @type {number} */ missedPings, /** @type {number} */ graceMs) {
   const now = hub.now();
   for (const conn of [...hub.conns.values()]) {
@@ -27,6 +121,8 @@ export function tickHub(/** @type {Hub} */ hub, /** @type {number} */ missedPing
     } else if (conn.paused) {
       // a socket the relay stopped reading cannot be heard answering a ping; it is judged again once it is read
       conn.missed = 0;
+    } else if (restsThisRound(conn)) {
+      // not its turn: neither pinged nor judged
     } else if (conn.missed >= missedPings) {
       conn.why ??= 'ping_miss';
       conn.socket.terminate();
@@ -36,7 +132,9 @@ export function tickHub(/** @type {Hub} */ hub, /** @type {number} */ missedPing
       try {
         conn.socket.ping();
       } catch {
+        // a socket that cannot even be written to is judged in the next round, a phone's too
         conn.missed = missedPings;
+        conn.rounds = 0;
       }
     }
   }
@@ -90,6 +188,7 @@ export async function sweepHub(/** @type {Hub} */ hub) {
 /** Stops the hub: see Hub.shutdown. */
 export async function shutdownHub(/** @type {Hub} */ hub, /** @type {number} */ graceMs) {
   hub.draining = true;
+  for (const id of [...hub.hold.pushes.keys(), ...hub.hold.gone.keys()]) cancelHeld(hub, id);
   const deadline = Date.now() + graceMs;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
@@ -144,12 +243,11 @@ export async function closeHub(
     if (kind !== 'desktop' || hub.draining) return;
     // a Mac that said it was sleeping stays "sleeping"; otherwise it is gone, and a Mac that vanished raises machineOffline
     if (hub.presence.get(deviceId)?.state === 'sleeping') return;
+    if (code === COMING_BACK) return holdGone(hub, deviceId);
     forgetPresence(hub, deviceId);
     await hub.broadcastPresence(deviceId);
     if (clean.has(code) || (code >= 4000 && code < 5000)) return;
-    for (const p of await hub.store.phonesOfMac(deviceId)) {
-      await hub.push.request({ pairId: p.pairId, phoneDeviceId: /** @type {string} */ (p.phoneDeviceId) }, 'machineOffline', p.pairId);
-    }
+    holdOfflinePush(hub, deviceId);
   } finally {
     hub.all.delete(conn);
   }

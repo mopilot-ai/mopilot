@@ -18,9 +18,10 @@ import type { HarnessFamily } from '../harness/family';
 import type { ServerNotification } from '../protocol/ServerNotification';
 import type { GetAccountRateLimitsResponse } from '../protocol/v2/GetAccountRateLimitsResponse';
 import { set, get, patchRuntime, upsertThread, patchTurn, patchItem, patchStreamedItem, toast, touchChat } from './core';
-import { restartedTurn, settleOtherTurns } from './pendingTurns';
+import { isLocalCopy, restartedTurn, settleOtherTurns } from './pendingTurns';
 import { suggestOtherHarness, chatFamily, noteReportedWindow } from './chats';
 import { reportFinishedTurn } from './turnUsage';
+import { silentTurnBegan, silentTurnEnded } from './silentTurns';
 import { loadThreads, refreshAccount, refreshRateLimits } from './connection';
 import { syncCodexProjects } from './projects';
 import { setGoalState } from './actions';
@@ -33,9 +34,7 @@ import { outputCompletion } from './outputCompletion';
 import { runtime } from './runtime';
 import { createStreamNotifications } from '../lib/streamNotifications';
 
-/* ------------------------------------------------------------------ */
-/* server -> client requests (approvals, user input)                   */
-/* ------------------------------------------------------------------ */
+/* server -> client requests (approvals, user input) */
 /** An approval or user-input card; main answers or declines every other server request (contract/serverRequests.cjs). */
 export function onServerRequest(threadId: string | null, _req: { id: number | string; method: string; params: unknown }) {
   // the card itself comes from main's SessionState (syncPending), the same in every window
@@ -233,9 +232,8 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
         const turns = settleOtherTurns([...r.turns, { ...turnFromServer(turn), items: [] }], turn.id);
         return { turns, activeTurnId: turn.id, retry: null, turnStartTokens };
       });
-      // any turn is activity, also one the user didn't send here (a goal's next round, another app's); Claude's and
-      // the basic harnesses' translators report their turns here too
-      touchChat(p.threadId, undefined, undefined, true);
+      // any turn is activity, also one the user didn't send here (a goal's next round, another app's), on every harness
+      if (!silentTurnBegan(p.threadId, turn.id)) touchChat(p.threadId, undefined, undefined, true);
       break;
     }
     case 'turn/completed': {
@@ -256,11 +254,12 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
         );
         return { turns, activeTurnId: r.activeTurnId === turn.id ? null : r.activeTurnId, retry: null };
       });
-      onTurnFinished(p.threadId, turn);
-      // the turn's end (or its stop) is a turn edge, as in Claude Code, on every harness
-      touchChat(p.threadId, undefined, undefined, true);
-      // The account pool may move the chat to another Codex account and continue; suggest the other
-      // harness only if nothing picked the chat back up.
+      // no unread mark, sidebar move or turn edge for a compaction main started itself (silentTurns.ts)
+      if (!silentTurnEnded(p.threadId, turn.id)) {
+        onTurnFinished(p.threadId, turn);
+        touchChat(p.threadId, undefined, undefined, true);
+      }
+      // The account pool may move the chat to another Codex account and continue; suggest the other harness if nothing did.
       if (['usageLimitExceeded', 'rateLimitExceeded'].includes(turn.error?.codexErrorInfo as string)) {
         const tid = p.threadId;
         setTimeout(() => {
@@ -279,9 +278,7 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
         const times = { ...t.itemTimes, [item.id]: { start: p.startedAtMs ?? Date.now() } };
         if (item.type === 'userMessage') {
           // replace optimistic copy
-          const idx = t.items.findIndex(
-            (i) => i.type === 'userMessage' && i.id.startsWith('local-') && (!item.clientId || i.clientId === item.clientId),
-          );
+          const idx = t.items.findIndex((i) => isLocalCopy(i, item, turnId));
           if (idx >= 0) {
             const items = [...t.items];
             items[idx] = item;
@@ -308,11 +305,7 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
       patchTurn(threadId, turnId, (t) => {
         const times = { ...t.itemTimes, [item.id]: { start: t.itemTimes[item.id]?.start ?? Date.now(), end: Date.now() } };
         if (item.type === 'userMessage') {
-          const idx = t.items.findIndex(
-            (i) =>
-              i.type === 'userMessage' &&
-              (i.id === item.id || (i.id.startsWith('local-') && (!item.clientId || i.clientId === item.clientId))),
-          );
+          const idx = t.items.findIndex((i) => i.type === 'userMessage' && (i.id === item.id || isLocalCopy(i, item, turnId)));
           if (idx >= 0) {
             const items = [...t.items];
             items[idx] = item;

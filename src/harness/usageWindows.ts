@@ -2,22 +2,13 @@
 // starts over and whether it still limits, and a Codex account's windows from its last reading. Pure; the meters that draw them are in components/accounts.
 import type { AccountLimits } from '../lib/native';
 import { USAGE_READ_FRESH_MS } from '../../shared/claudeRateLimit.mjs';
+import { windowLabel } from '../../shared/usageWindowLabel.mjs';
 import type { HarnessId, UsageWindow } from './types';
 
 /** What every surface says when there is no reading to show, for a login or a basic harness alike. */
 export const NO_USAGE_TEXT = 'Usage not available';
 
-/** A window's short name from its length: 45m, 5h, Weekly, 2d; "Limit" when the length is not known. */
-export const windowLabel = (mins: number | null | undefined) =>
-  !mins
-    ? 'Limit'
-    : mins < 60
-      ? `${mins}m`
-      : mins <= 300
-        ? `${Math.round(mins / 60)}h`
-        : mins >= 10000
-          ? 'Weekly'
-          : `${Math.round(mins / 1440)}d`;
+export { windowLabel };
 
 /** What a harness calls its all-models weekly window; a harness missing here shows the plain label. */
 const WEEKLY_NAME: Partial<Record<HarnessId, string>> = { claude: 'Weekly · All models' };

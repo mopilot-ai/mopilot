@@ -129,4 +129,14 @@ async function createPullRequest(run, cwd, input) {
   return { status: /** @type {const} */ ('web'), why };
 }
 
-module.exports = { draftPullRequest, createPullRequest, currentBranch, signInProblem, safeRef, SIGN_IN, NO_ANSWER, MAX_COMMITS };
+module.exports = {
+  draftPullRequest,
+  createPullRequest,
+  currentBranch,
+  remoteDefault,
+  signInProblem,
+  safeRef,
+  SIGN_IN,
+  NO_ANSWER,
+  MAX_COMMITS,
+};

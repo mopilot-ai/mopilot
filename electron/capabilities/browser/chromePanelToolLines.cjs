@@ -6,6 +6,8 @@
 // tense. A call carries no state in a harness that does not say it: it reads as done, as it always has.
 const { OWN_LINES } = require('../../../shared/ownToolLines.mjs');
 const { toolInvocation } = require('../../../shared/toolInvocation.mjs');
+const { prefixUnits } = require('../../../shared/textPrefix.mjs');
+const { prettyCommand } = require('../../../shared/userText.mjs');
 
 /** @typedef {'running' | 'done' | 'failed'} StepState */
 
@@ -62,6 +64,7 @@ const TOOLS = table({
   resize_window: line('Resizing the window', 'Resized the window', 'Couldn’t resize the window'),
   file_upload: line('Uploading a file', 'Uploaded a file', 'Couldn’t upload the file'),
   request_signin: line('Handing the tab to you', 'Handed the tab to you', 'Couldn’t hand over the tab'),
+  request_tab: line('Asking you to share a tab', 'Asked you to share a tab', 'Couldn’t ask you to share a tab'),
   open_application: line('Opening an app', 'Opened an app', 'Couldn’t open the app'),
   request_access: line('Asking to use apps', 'Asked to use apps', 'Couldn’t ask to use apps'),
 });
@@ -80,7 +83,7 @@ const NAVIGATE = table({
  */
 function shortTool(/** @type {unknown} */ tool) {
   const parts = (typeof tool === 'string' ? tool : '').split(/__|[./:]/);
-  return parts[parts.length - 1].replace(/^(?:sage_)?(?:browser|desktop|chrome)_(?=[a-z])/, '').replace(/_mcp$/, '');
+  return parts[parts.length - 1].replace(/^(?:sage_)?(?:chrome_browser|browser|desktop|chrome)_(?=[a-z])/, '').replace(/_mcp$/, '');
 }
 
 /**
@@ -147,4 +150,72 @@ function stateOfCall(item, ended = false) {
   return item.status === 'inProgress' && !ended ? 'running' : 'done';
 }
 
-module.exports = { toolLine, stateOfCall, say, line };
+/** A command's line: its first line, cut to this many characters. */
+const MAX_COMMAND = 80;
+/** Files an edit names before "and N more". */
+const NAMED_FILES = 2;
+
+/**
+ * A command in one short line: the model's own description of it (the same in every state: it is the model's wording),
+ * else its first line, cut short: "Running npm test", "Ran npm test", "npm test failed" (a command that ran and failed is
+ * not one that could not run).
+ */
+function commandLine(/** @type {any} */ item, /** @type {StepState} */ state) {
+  if (typeof item.description === 'string' && item.description.trim()) {
+    const description = item.description.trim().split('\n')[0];
+    return description.length > MAX_COMMAND ? `${prefixUnits(description, MAX_COMMAND)}…` : description;
+  }
+  const command = typeof item.command === 'string' ? prettyCommand(item.command).trim() : '';
+  if (!command) return say(line('Running a command', 'Ran a command', 'A command failed'), state);
+  const [first] = command.split('\n');
+  const cut = first.length > MAX_COMMAND ? `${prefixUnits(first, MAX_COMMAND)}…` : first !== command ? `${first} …` : first;
+  return say(line(`Running ${cut}`, `Ran ${cut}`, `${cut} failed`), state);
+}
+
+/** An edit in one short line, naming its files: "Edited a.md, b.html and 2 more" ("Created" when every one is new). */
+function editLine(/** @type {any} */ item, /** @type {StepState} */ state) {
+  const changes = Array.isArray(item.changes) ? item.changes : [];
+  const paths = [...new Set(changes.map((c) => (typeof c?.path === 'string' ? c.path : '')).filter((p) => p && !/[\\/]$/.test(p)))];
+  const bases = paths.map((p) => p.replace(/^.*[\\/]/, ''));
+  const counts = new Map();
+  for (const name of bases) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const names = paths.map((p, i) => (counts.get(bases[i]) > 1 ? p : bases[i]));
+  const created = changes.length > 0 && changes.every((c) => c?.kind?.type === 'add');
+  const [doing, done, failed] = created ? ['Creating', 'Created', 'Couldn’t create'] : ['Editing', 'Edited', 'Couldn’t edit'];
+  const more = names.length - NAMED_FILES;
+  const what = names.length ? `${names.slice(0, NAMED_FILES).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'files';
+  return say(line(`${doing} ${what}`, `${done} ${what}`, `${failed} ${what}`), state);
+}
+
+/**
+ * A step the agent took, in one short line, as its state words it (a call with no status reads as done).
+ * @param {any} item @param {boolean} [ended] the item's turn was stopped or failed: a call it left running runs no more
+ */
+function stepOf(item, ended = false) {
+  const state = stateOfCall(item, ended);
+  const query = typeof item.query === 'string' ? item.query : '';
+  switch (item.type) {
+    case 'commandExecution':
+      return commandLine(item, state);
+    case 'fileChange':
+      return editLine(item, state);
+    case 'webSearch':
+      return say(
+        query
+          ? line(`Searching for ${query}`, `Searched for ${query}`, `Couldn’t search for ${query}`)
+          : line('Searching the web', 'Searched the web', 'Couldn’t search the web'),
+        state,
+      );
+    case 'mcpToolCall':
+    case 'dynamicToolCall':
+      return toolLine(item, state);
+    case 'collabAgentToolCall':
+      return say(line('Running a sub-agent', 'Ran a sub-agent', 'Couldn’t run the sub-agent'), state);
+    case 'plan':
+      return say(line('Updating the plan', 'Updated the plan', 'Couldn’t update the plan'), state);
+    default:
+      return null;
+  }
+}
+
+module.exports = { toolLine, stateOfCall, stepOf, MAX_COMMAND };

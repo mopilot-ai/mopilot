@@ -13,7 +13,7 @@ const FALLBACK: Record<string, string> = {
 
 /** Where a started session runs and with what context, for its card before it has anything else to say. */
 export function startedFallback(call: Extract<SessionToolCall, { kind: 'started' }>): string {
-  const where = call.worktree ? 'in its own worktree' : 'in this folder';
+  const where = call.worktree ? 'in its own worktree' : call.project ? `in ${call.project}` : 'in this folder';
   const how = call.fallback ? (FALLBACK[call.fallback] ?? 'fresh') : call.context === 'fork' ? 'with this conversation' : 'from a brief';
   return `${call.name} · ${where}, ${how}`;
 }

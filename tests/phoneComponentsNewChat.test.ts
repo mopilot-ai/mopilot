@@ -1,9 +1,9 @@
-// New chat on the phone: the greeting, the Start path, attachments behind +, dictation behind the mic, and an honest start that survives leaving.
+// New chat on the phone: the greeting, the Start path, attachments behind +, the mic, and an honest start that survives leaving.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, flush, click, inputText } from './support/phone/component-kit';
+import { act, flush, click } from './support/phone/component-kit';
 import { scripted, fakeMedia } from './support/phone/m3';
-import { PROMPT, mount, has, button, chip, tap, typeIn, attach, dictate, tile } from './support/phone/newchat-kit';
+import { PROMPT, mount, has, button, chip, tap, typeIn, attach, tile } from './support/phone/newchat-kit';
 
 // a chat started in one test is remembered for the next New chat (mobile/src/remote/lastPicks.ts): each test starts with none
 const { forgetPicks } = await import('../mobile/src/remote/lastPicks');
@@ -14,15 +14,15 @@ test('a new chat starts with the agent, project, model, effort and a capped perm
   const snapshot = runtime.snapshot;
   runtime.snapshot = () => ({ ...snapshot(), user: { id: 'u', name: 'Dax Hill' } });
   const { host, opened, sents, sendings } = await mount(runtime, fakeMedia().media);
-  has(host, /Back at it, Dax/);
+  has(host, /What are we building\?/);
   // the chips above the composer: agent, computer, project; the model pill in its bar
   assert.ok(chip(host, 'Agent').textContent!.includes('Claude Code'));
   assert.ok(chip(host, 'Computer').textContent!.includes('Computer'));
   assert.ok(chip(host, 'Project').textContent!.includes('No project'));
   assert.equal(button(host, 'Model, claude model Low')!.textContent, 'claude modelLow');
-  // empty, the bar ends with the mic and a send that cannot go yet
+  // empty, the bar ends with the mic; Start takes its place beside it with the first word
   assert.ok(button(host, 'Dictate'));
-  assert.equal(button(host, 'Start chat')!.disabled, true);
+  assert.equal(button(host, 'Start chat'), undefined);
   await click('Model, claude model Low');
   has(host, /Select model/);
   assert.equal(button(host, 'claude model')!.getAttribute('aria-selected') ?? 'true', 'true');
@@ -85,7 +85,10 @@ test('a failed load offers retry, a failed menu says so, and a failed start keep
   const { host } = await mount(runtime, fakeMedia().media);
   has(host, /offline or asleep/);
   has(host, /Could not load/);
-  assert.equal(button(host, 'Add to session'), undefined, 'nothing to attach to before the Mac answers');
+  assert.ok(
+    button(host, 'Add to session') && button(host, 'Dictate'),
+    'the composer is whole before the Mac answers: nothing joins it later',
+  );
   fail = false;
   (runtime as any).bad = true;
   await click('Retry');
@@ -111,7 +114,7 @@ test('uploads block Start until done, can be cancelled and retried, and a failed
   const { host } = await mount(runtime, media);
   await typeIn('Go');
   await attach('Photo library');
-  assert.doesNotMatch(host.textContent!, /Add to session/, 'the sheet closes for the picker');
+  assert.equal(host.querySelector('[role="menuitem"]'), null, 'the menu leaves for the picker');
   assert.ok(tile(host, 'photo.jpg', 'sending 0%'));
   has(host, /Wait for uploads/);
   assert.equal(button(host, 'Start chat')!.disabled, true);
@@ -130,7 +133,7 @@ test('uploads block Start until done, can be cancelled and retried, and a failed
   assert.equal(host.querySelector('[aria-label^="photo.jpg"]'), null);
   await attach('Camera');
   has(host, /Allow camera access/);
-  assert.deepEqual(log, ['recent', 'library', 'recent', 'library', 'recent', 'camera']);
+  assert.deepEqual(log, ['library', 'library', 'camera']);
   release(null);
 });
 
@@ -142,73 +145,51 @@ test('a cancelled picker adds nothing, and past ten files the rows are no longer
   const b = await mount(runtime, fakeMedia().media);
   for (let i = 0; i < 10; i++) await attach('Photo library');
   await click('Add to session');
-  assert.equal(button(b.host, 'Photos')!.disabled, true);
-  assert.equal(button(b.host, 'Camera')!.disabled, true);
-  assert.equal(button(b.host, 'Add files'), undefined);
-  has(b.host, /Up to ten files/);
+  for (const row of ['Camera', 'Photos', 'Files']) assert.equal(button(b.host, `${row}, Up to ten files`)!.disabled, true, row);
 });
 
-test('a voice note is transcribed on the Mac and shown for editing before it joins the message', async () => {
+test('a voice note is transcribed on the Mac and joins the message, to be read and changed before the chat starts', async () => {
   let heard = 'spoken words';
   const { runtime, calls } = scripted((m) => (m === 'chat.transcribe' ? { text: heard } : undefined));
   const { media, log } = fakeMedia();
   const { host } = await mount(runtime, media);
-  await dictate();
-  has(host, /Stop and transcribe/);
+  const typed = () => host.querySelector<HTMLInputElement>(`input[placeholder="${PROMPT}"]`)!.value;
+  await click('Dictate');
   await click('Stop and transcribe');
   const audio = calls.find((c) => c[0] === 'chat.attach')![1];
   assert.deepEqual([audio.purpose, audio.mime, audio.data], ['audio', 'audio/wav', 'UklGRg==']);
   assert.deepEqual(calls.find((c) => c[0] === 'chat.transcribe')![1], { stream: audio.stream, mime: 'audio/wav' });
-  has(host, /Nothing is sent yet/);
-  await inputText('Transcript', 'edited words');
-  await click('Use text');
-  // the sheet closes and the words join the message; send can go now, and the mic stays beside it
-  assert.doesNotMatch(host.textContent!, /Nothing is sent yet/);
-  assert.equal(host.querySelector<HTMLInputElement>(`input[placeholder="${PROMPT}"]`)!.value, 'edited words');
+  assert.equal(typed(), 'spoken words');
   assert.equal(button(host, 'Start chat')!.disabled, false);
-  assert.ok(button(host, 'Dictate'));
   await typeIn('Existing');
   heard = 'more';
-  await click('Model, claude model Low');
-  await click('Close');
-  // dictation adds to the text through the voice sheet
-  await typeIn('');
-  await dictate();
+  await click('Dictate');
   await click('Stop and transcribe');
-  await typeIn('Existing');
-  await click('Use text');
-  assert.equal(host.querySelector<HTMLInputElement>(`input[placeholder="${PROMPT}"]`)!.value, 'Existing more');
+  assert.equal(typed(), 'Existing more');
+  heard = ' ';
+  await click('Dictate');
+  await click('Stop and transcribe');
+  has(host, /No speech was heard/);
+  assert.equal(typed(), 'Existing more');
   assert.equal(
     calls.some((c) => c[0] === 'chat.start'),
     false,
+    'nothing starts by itself',
   );
-  heard = ' ';
-  await typeIn('');
-  await dictate();
-  await click('Stop and transcribe');
-  has(host, /No speech was heard/);
-  // each Use text closes the sheet, and the voice note it held cancels on the way out
-  assert.deepEqual(
-    log.filter((x) => x !== 'cancel'),
-    ['start', 'stop', 'start', 'stop', 'start', 'stop'],
-  );
-  assert.ok(log.includes('cancel'));
+  assert.deepEqual(log, ['start', 'stop', 'start', 'stop', 'start', 'stop']);
 });
 
 test('a refused microphone shows why, and a recording can be cancelled', async () => {
   const { runtime } = scripted(() => undefined);
   const denied = await mount(runtime, fakeMedia({ startError: 'Allow microphone access in Settings to dictate.' }).media);
-  await dictate();
+  await click('Dictate');
   has(denied.host, /Allow microphone access/);
   const a = fakeMedia();
   const { host } = await mount(runtime, a.media);
-  await dictate();
+  await click('Dictate');
   await click('Cancel recording');
-  has(host, /Record voice note/);
-  await click('Close');
-  assert.equal(button(host, 'Record voice note'), undefined);
-  // closing the sheet drops whatever it held: the voice note cancels on the way out
-  assert.deepEqual(a.log, ['start', 'cancel', 'cancel']);
+  assert.ok(button(host, 'Dictate'));
+  assert.deepEqual(a.log, ['start', 'cancel']);
 });
 
 test('leaving mid-flight is safe: a late start result is ignored', async () => {
@@ -283,31 +264,30 @@ test("Back and Android's back button leave New chat, a lost start is not offered
     const press = () => ((globalThis as any).__phoneBackListeners as Array<() => boolean>).at(-1)!();
     await tap(chip(host, 'Agent'));
     await act(async () => void press());
-    assert.equal(backs(), 0, 'the sheet closed, the page stayed');
+    assert.equal(backs(), 0, 'the picker closed back to the setup sheet, the page stayed');
     assert.doesNotMatch(host.textContent!, /Gemini|Codex/);
+    assert.match(host.textContent!, /Your draft stays/, 'back at the setup sheet');
+    await act(async () => void press());
+    assert.equal(backs(), 0, 'the setup sheet closed, the page stayed');
     await act(async () => void press());
     assert.equal(backs(), 1);
     assert.equal(startMemory.lost(runtime), false);
-    await click('Back');
+    await click('Close');
     assert.equal(backs(), 2);
   } finally {
     delete (globalThis as any).__phonePlatform;
   }
 });
 
-test('in New chat the sheet offers the chosen permission and the computer, and each opens its page', async () => {
+test('in New chat + offers the model, the chosen permission and the computer too, and each opens its page', async () => {
   const { runtime } = scripted(() => undefined);
   const { host } = await mount(runtime, fakeMedia().media);
   await click('Add to session');
   await click('Permission, Ask');
   has(host, /Select model/);
-  assert.doesNotMatch(host.textContent!, /Add to session/, 'the sheet leaves before the page opens');
+  assert.equal(host.querySelector('[role="menuitem"]'), null, 'the menu leaves before the page opens');
   await click('Close');
   await click('Add to session');
-  // the chip under the sheet has the same name: the row is the one drawn last
-  const rows = [...document.querySelectorAll('button[aria-label="Computer, Computer"]')];
-  await act(async () => (rows.at(-1) as HTMLElement).click());
-  await flush();
-  assert.doesNotMatch(host.textContent!, /Add to session/, 'the sheet leaves before the page opens');
+  await click('Computer, Computer');
   assert.ok(button(host, 'Close'), 'the computer sheet is open');
 });

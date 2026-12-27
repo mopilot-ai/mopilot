@@ -14,6 +14,7 @@ const { chatRef } = require('../shared/remote/ref.mjs');
 const { RelayClient } = require('../electron/remote/relayClient.cjs');
 const { openRemote } = require('../electron/remote/runtime.cjs');
 const { recentIgnored } = require('../electron/ignored.cjs');
+const { raiseNeed, settleNeed } = require('../electron/session/needsYou.cjs');
 const { parseSnapshot } = require('../relay/src/activity.mjs');
 
 test('nothing busy and nothing shown means nothing is sent', async () => {
@@ -284,9 +285,10 @@ async function bootRemote(extra: Record<string, unknown>) {
     publish: (p: any) => void published.push(p),
   };
   const records = new Map([['c1', { meta: {} }]]);
+  const live: any = { mopilot: { relayToken: async () => 'jwt' }, controller: { state: store }, chats: { records }, ...extra };
   const remote = openRemote({
     userData: tempDir(),
-    live: { mopilot: { relayToken: async () => 'jwt' }, controller: { state: store }, chats: { records }, ...extra },
+    live,
     flagOn: () => true,
     safeStorage: fakeSafe(),
     fs,
@@ -307,7 +309,7 @@ async function bootRemote(extra: Record<string, unknown>) {
       };
       look();
     });
-  return { remote, sockets, store, published, turns, nextActivity };
+  return { remote, live, sockets, store, published, turns, nextActivity };
 }
 
 test('the remote runtime sends a snapshot when a chat’s turn changes, forwards it while on and rejects while off', async () => {
@@ -339,6 +341,20 @@ test('without a chat-name source the runtime still reports the chat, with no tit
   assert.deepEqual([sent.state.needs, sent.state.running], [1, 0]);
   assert.equal('st' in sent.state.rows[0], false);
   r.remote.close();
+});
+
+test('a sign-in handed to the user keeps the chat waiting on the phone after its turn ended; a closed remote follows it no more', async () => {
+  const r = await bootRemote({});
+  r.turns.set('c1', 'idle');
+  raiseNeed(r.live, 'c1', 'mac-signin:t1', { site: 'github.com', credential: true });
+  const sent = await r.nextActivity();
+  assert.deepEqual([sent.state.needs, sent.state.running, sent.state.kind], [1, 0, 'needs']);
+  assert.doesNotMatch(JSON.stringify(sent), /github/, 'the site stays on the Mac');
+  settleNeed(r.live, 'c1', 'mac-signin:t1');
+  r.remote.close();
+  const before = r.sockets[0].sentOf('activity').length;
+  raiseNeed(r.live, 'c1', 'mac-signin:t2', { site: 'github.com' });
+  assert.equal(r.sockets[0].sentOf('activity').length, before);
 });
 
 test('everything the bridge sends is accepted by the relay as it is, sealed titles included, and nothing is dropped', async () => {

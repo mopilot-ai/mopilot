@@ -6,9 +6,12 @@ The new-chat branch picker's search takes `#12`, or a GitHub pull request's or i
 - **A pull request** (`electron/platform/prSource.cjs`): the chat works on its head. With Worktree on, the worktree checks out origin's open branch, or a copy, `pr/<n>`, for a fork's pull request or one no longer open. With Worktree off, origin's open branch is switched to in the folder; a copy is refused there.
 - **An issue** (`electron/platform/issueSource.cjs`): the chat starts as it would with no issue, on the branch picked before it, or on the default for the Worktree switch. The issue is read again when the chat starts. Its first message carries the issue's title and text as a hidden prefix, the same path a handoff summary takes. The chip above the composer names it and can drop it. A voice chat has no typed first message, so it neither reads nor uses up a picked issue.
 
+The Issues page's "Start in new chat" (behind `shared.codeHost.pages`, [code hosts](code-hosts.md#pages)) makes the
+same pick as the search, for a GitHub, Linear or Jira issue chosen from a list.
+
 ## Linear
 
-With Linear connected (Settings → Connectors → Linear), the same search takes a Linear issue's key (`ENG-12`, upper case as Linear shows it) or its `linear.app` link (`electron/platform/linearSource.cjs`). Without Linear connected, such a key is a branch search like any other, and with it, branches named like it stay listed under the issue.
+With Linear connected (Settings → Connectors → Apps → Linear), the same search takes a Linear issue's key (`ENG-12`, upper case as Linear shows it) or its `linear.app` link (`electron/platform/linearSource.cjs`). Without Linear connected, such a key is a branch search like any other, and with it, branches named like it stay listed under the issue.
 
 - **The key.** It is the user's own personal API key, pasted by them. It is checked with Linear (`viewer`), kept encrypted with safeStorage in an owner-only file under the app's data folder, and only its last four characters are ever shown. It goes to `api.linear.app` and nowhere else.
 - **Reading the issue.** The issue is read again when the chat starts, and its text is carried like a GitHub issue's (below). Linear's errors are said plainly: a revoked or wrong key, rate limits, no answer, and an issue no one can see. An outage is never reported as a missing issue.

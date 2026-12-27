@@ -10,7 +10,9 @@ const { chatAccountOf } = require('./chromePanelChatAccount.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { saveMeta } = require('../../shared/metaSave.mjs');
 const { acpModeControl, selectValues, permissionOf } = require('../../shared/acpMode.mjs');
-const { effectivePermission, PLAN_PERMISSION_HINT } = require('../../shared/effectivePermission.mjs');
+const { effectivePermission, standingMode } = require('../../shared/effectivePermission.mjs');
+const { accessStops } = require('../session/switchPreflight.cjs');
+const { pickSetting } = require('../harness/acp/planMode.cjs');
 
 /** @typedef {{ id: string, label: string, description: string | null, efforts: { id: string, label: string }[], defaultEffort: string | null, more: boolean, autoMode?: boolean }} PanelModel */
 /** @typedef {{ id: string, label: string, detail: string, disabled?: string }} PanelPermission */
@@ -89,12 +91,20 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         // as the app's menu: a model that can't auto-approve can't take "Approve for me"
         r.id === 'auto-review' && model?.autoMode === false ? { ...r, disabled: "This model can't auto-approve" } : r,
       );
+      const state = chatId ? live.controller.state.get(chatId) : null;
       const value = effectivePermission(
         chatId ? live.chats.records.get(chatId)?.meta?.config : null,
         prefs().permission,
-        chatId ? live.controller.state.get(chatId) : null,
+        // in Plan while its switch is on, and out of it once that is off: the agent hears of either only with the next message
+        state && { ...state, permission: state.plan === true ? 'plan' : standingMode(state) },
       );
-      if (value === 'plan') rows.unshift({ id: 'plan', label: 'Plan mode', detail: PLAN_PERMISSION_HINT, disabled: 'Plan mode is active' });
+      if (value === 'plan')
+        rows.unshift({
+          id: 'plan',
+          label: 'Plan mode',
+          detail: 'Reads and plans only. Pick another to leave it.',
+          disabled: 'Plan mode is active',
+        });
       return { title: 'What MoPilot can do', value, rows };
     },
     permit(/** @type {{ value: string, chatId?: string }} */ p) {
@@ -103,6 +113,8 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         const config = live.chats.records.get(p.chatId)?.meta?.config ?? {};
         if (!saveMeta(live.chats, p.chatId, { config: { ...config, permission: p.value } }))
           throw new Error('The chat’s permissions could not be saved.');
+        // the pick is the way out of Plan here: the side panel and the phone have no switch for it, and their messages leave the mode to the chat
+        if (live.controller.state.get(p.chatId)?.plan === true) live.controller.state.patch(p.chatId, { plan: false });
       }
       live.patchPrefs({ permission: p.value });
     },
@@ -273,8 +285,12 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         const control = acpModeControl(acpState(basic, chatId));
         if (!control?.options.some((o) => o.id === value)) throw new Error(`That mode isn't one this harness has.`);
         const key = sessionKey(chatId);
-        if (key && control.via === 'config') await live.acpHost.setConfigOption(key, control.configId, value);
-        else if (key) await live.acpHost.setMode(key, value);
+        if (key)
+          await pickSetting(
+            live.acpHost,
+            key,
+            control.via === 'config' ? { configId: String(control.configId), value } : { modeId: value },
+          );
         const all = prefs().basicDefaults ?? {};
         live.patchPrefs({ basicDefaults: { ...all, [basic]: { ...all[basic], mode: value } } });
       },
@@ -443,6 +459,9 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         state.patch(p.chatId, { pendingSwitch: { ...waiting, ...picked } });
         return;
       }
+      // nobody confirms a move from the panel or the phone: one the chat's access stops is refused now, with the reason (a basic agent that has not reported its modes is judged at the send)
+      const stops = accessStops(live, p.chatId, p.harness);
+      if (stops) throw new Error(stops);
       const family = FAMILY[kind.family];
       // a basic harness keeps its own model: nothing of its list is used
       const { models, model } = seen.models ?? { models: [], model: null };
@@ -457,6 +476,8 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
           model: basic ? '' : family.selection(undefined, kind.basic ?? '')[0],
           modelLabel: basic ? '' : (models.find((m) => m.id === model)?.label ?? model),
           mode: 'auto',
+          // nobody taps a choice here (the switch sheet's own pick keeps its tap)
+          auto: true,
           goal,
           multiAgent: false,
           account: null,

@@ -66,7 +66,7 @@ test('a site is its https origin; a key or the site’s browse link names an iss
 
 test('connecting checks the token with Jira, keeps it encrypted, and shows only the site and last four', async (t) => {
   const w = jira(t, () => ({ json: { displayName: 'Ada' } }));
-  assert.deepEqual(w.j.status(), { connected: false, site: null, last4: null });
+  assert.deepEqual(w.j.status(), { connected: false, site: null, last4: null, name: null });
   assert.deepEqual(await w.j.connect('acme', '', 'tok'), {
     ok: false,
     error: 'Enter your Jira site’s address, like https://your-team.atlassian.net.',
@@ -80,7 +80,7 @@ test('connecting checks the token with Jira, keeps it encrypted, and shows only 
     `Basic ${Buffer.from('ada@acme.com:secret-token1234').toString('base64')}`,
     'Cloud: email and API token',
   );
-  assert.deepEqual(w.j.status(), { connected: true, site: SITE, last4: '1234' });
+  assert.deepEqual(w.j.status(), { connected: true, site: SITE, last4: '1234', name: 'Ada' });
   const stored = fs.readFileSync(path.join(w.dir, 'jira-connection'), 'utf8');
   assert.ok(!stored.includes('secret-token1234'), 'never in plain text');
   assert.deepEqual(w.j.disconnect(), { ok: true });
@@ -106,6 +106,7 @@ test('a refused, unreachable, rate-limited or odd answer while connecting is sai
   assert.match((await w.j.connect(SITE, '', 'tok')).error, /couldn’t answer/, 'not JSON');
   reply = { json: {} };
   assert.deepEqual(await w.j.connect(SITE, '', 'tok'), { ok: true, name: '' });
+  assert.equal(w.j.status().name, null);
 });
 
 test('an unreadable saved connection counts as none, and one that can’t be kept is said', async (t) => {

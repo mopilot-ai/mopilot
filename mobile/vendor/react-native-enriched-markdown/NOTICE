@@ -1,0 +1,5 @@
+react-native-enriched-markdown, T3's fork, vendored for the iOS app only.
+Fork: https://github.com/pingdotgg/enriched-markdown, commit cc403e259d7b68e8135d408f177ddb2be1510387 (version 1.2.0-t3.21).
+Upstream: https://github.com/software-mansion/enriched-markdown, commit 44f1d1342ab2d5eb86c8311557e7a816f25b24cc. MIT licence, see LICENSE.
+Trimmed to what the iOS build needs: web, Android, macOS, docs, tests, vendoring scripts and the install-time downloads are removed.
+Code highlighting and LaTeX math are off (mobile/package.json, "enriched-markdown"); nothing is fetched at install time.

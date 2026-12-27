@@ -8,6 +8,7 @@ import { usePresentList } from '../ui/Presence';
 import { prefersReducedMotion } from '../../lib/paneMotion';
 import { giveBackToComposer, removeQueued, sendQueuedNow } from '../../store/send';
 import { toast, useStore } from '../../store/core';
+import { tabChipsEdited } from '../../lib/tabChips';
 import { isUserQueued, peerQueued, queuedLabel, sideQueued } from '../../lib/queued';
 import { waitLabel } from '../../lib/queueWait';
 import { sideSessionForItem, useOrchestrationSelect } from '../../lib/sideSessions';
@@ -24,6 +25,7 @@ import { QueuedPreview } from './QueuedPreview';
 import { HostFolderPicker } from './HostFolderPicker';
 import { ArrowDown, ArrowUp, Copy, CornerDownRight, Ellipsis, GripVertical, ListEnd, Pause, PenLine, Play, Trash2 } from '../ui/icons';
 import { setQueuePause, useQueueIsLocal, useQueueMove, useQueueSteers } from './queueControls';
+import { joinCount, reportQueuedSend, sendAllNow } from './queueSend';
 
 /** How long a queued row takes to leave (sent or removed): Claude Desktop's queued cards, --dur-base. */
 export const QUEUE_LEAVE_MS = 200;
@@ -62,6 +64,14 @@ export function QueuedList({ threadId, onEdit }: { threadId: string; onEdit?: (q
           <button type="button" className="queue-steer" onClick={() => setQueuePause(threadId, false)}>
             <Play size={13} aria-hidden />
             Resume
+          </button>
+        </div>
+      )}
+      {local && joinCount(queued) > 1 && (
+        <div className="queue-all">
+          <button type="button" className="queue-steer" onClick={() => void sendAllNow(threadId)}>
+            <CornerDownRight size={13} aria-hidden />
+            Send all
           </button>
         </div>
       )}
@@ -145,26 +155,7 @@ function QueuedRow({
     pending.current = true;
     setSending(true);
     try {
-      const result = await sendQueuedNow(threadId, q.id);
-      if (result.status === 'missing') toast('This message is no longer in the queue.', 'error');
-      else if (result.status === 'queued' && result.waitingFor === 'compaction')
-        toast('Message queued. It will send after compaction finishes.', 'info');
-      else if (result.status === 'queued' && result.waitingFor === 'compactionRetry')
-        toast('Message kept in the queue. Retry when you’re ready.', 'info');
-      else if (result.status === 'queued' && result.waitingFor === 'host')
-        toast('The host is not reachable yet. This message will send when it is.', 'info');
-      else if (result.status === 'queued')
-        toast(
-          result.error
-            ? `Message kept in queue: ${userError(result.error)}`
-            : 'Message moved to the front of the queue. It will send after the current turn.',
-          result.error ? 'error' : 'info',
-        );
-      else if (result.status === 'failed')
-        toast(
-          `Could not send queued message: ${userError(result.error, { fallback: 'The harness did not accept the message.' })}`,
-          'error',
-        );
+      reportQueuedSend(await sendQueuedNow(threadId, q.id));
     } catch (error) {
       toast(`Could not send queued message: ${userError(error)}`, 'error');
     } finally {
@@ -176,9 +167,8 @@ function QueuedRow({
     let removed = false;
     try {
       removed = await removeQueued(threadId, q.id);
-      if (removed) {
-        onRemoved?.();
-      }
+      // deleted for good: a Chrome tab picked for it is the user's again
+      if (removed) (onRemoved ?? (() => tabChipsEdited(q.text, '')))();
     } catch (error) {
       toast(
         `${removed ? 'Message removed, but could not restore its draft' : 'Could not remove queued message'}: ${userError(error)}`,

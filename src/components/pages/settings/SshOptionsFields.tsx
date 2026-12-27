@@ -20,7 +20,7 @@ export function SshOptionsFields({
   if (!open)
     return (
       <button type="button" className="link-btn ssh-options-open" onClick={() => setAsked(true)}>
-        Port, identity file, colour
+        Port, identity file, color
       </button>
     );
   const field = (key: 'port' | 'identity', label: string, placeholder: string) => (
@@ -37,7 +37,11 @@ export function SshOptionsFields({
         onChange={(e) =>
           onChange({ ...value, [key]: e.target.value, ...(key === 'identity' && { forgetIdentity: !e.target.value.trim() }) })
         }
-        onKeyDown={(e) => isEnter(e) && !disabled && onEnter()}
+        onKeyDown={(e) => {
+          if (!isEnter(e) || disabled) return;
+          e.preventDefault();
+          onEnter();
+        }}
       />
     </label>
   );
@@ -46,7 +50,7 @@ export function SshOptionsFields({
       {field('port', 'Port', '22')}
       {field('identity', 'Identity file', 'None')}
       <div className="ssh-option">
-        <span>Colour</span>
+        <span>Color</span>
         <ColorSwatches value={value.color} onChange={(color) => onChange({ ...value, color })} disabled={disabled} />
       </div>
     </div>

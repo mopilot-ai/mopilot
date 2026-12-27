@@ -36,7 +36,8 @@ test('a recorded real writer keeps the same birth across setsid and retires afte
   timeout: 20_000,
 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-recorded-group-move-'));
-  const writer = path.join(dir, 'writer.py');
+  // perl, not python3: macOS's python3 looks for Xcode's on its first start, which takes seconds on a Mac that has just booted
+  const writer = path.join(dir, 'writer.pl');
   const parent = path.join(dir, 'parent.cjs');
   const ready = path.join(dir, 'ready');
   const move = path.join(dir, 'move');
@@ -45,23 +46,22 @@ test('a recorded real writer keeps the same birth across setsid and retires afte
   const writes = path.join(dir, 'writes');
   fs.writeFileSync(
     writer,
-    `import os, signal, sys, time
-from pathlib import Path
-ready, move, moved, writes = map(Path, sys.argv[1:])
-signal.signal(signal.SIGTERM, lambda *_: None)
-ready.write_text(str(os.getpid()) + '\\n')
-while not move.exists(): time.sleep(0.01)
-os.setsid()
-moved.write_text('moved')
-while True:
-    with writes.open('a') as output: output.write('.')
-    time.sleep(0.005)
+    `use strict;
+use POSIX ();
+my ($ready, $move, $moved, $writes) = @ARGV;
+$SIG{TERM} = sub {};
+sub put { my ($how, $file, $text) = @_; open(my $out, $how, $file) or die; print $out $text; close $out; }
+put('>', $ready, "$$\\n");
+select(undef, undef, undef, 0.01) until -e $move;
+POSIX::setsid();
+put('>', $moved, 'moved');
+while (1) { put('>>', $writes, '.'); select(undef, undef, undef, 0.005); }
 `,
   );
   fs.writeFileSync(
     parent,
     `const fs = require('node:fs');
-require('node:child_process').spawn('/usr/bin/python3', process.argv.slice(2), { stdio: 'ignore' });
+require('node:child_process').spawn('/usr/bin/perl', process.argv.slice(2), { stdio: 'ignore' });
 const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(exit)})) { clearInterval(timer); process.exit(0); } }, 5);
 `,
   );

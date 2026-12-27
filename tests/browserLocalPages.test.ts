@@ -111,3 +111,19 @@ test('the legacy guest navigation loads the allowed page and refuses other files
   assert.throws(() => nav({ sender: {} }, 1, 'loadURL', 'file:///etc/passwd'), /http and https/);
   assert.deepEqual(loaded, [pathToFileURL(page).href]);
 });
+
+test('the legacy guest navigation: a download is no failed load, any other rejection is', async () => {
+  const handlers = new Map<string, (...a: any[]) => any>();
+  let answer = 'ERR_FAILED (-2) loading';
+  const wc = { emit() {}, loadURL: () => Promise.reject(new Error(answer)) };
+  registerPaneNavigation(
+    { handle: (c: string, f: any) => handlers.set(c, f) } as any,
+    { page: () => wc, create() {}, chatOf: (c: unknown) => c, ownerOf() {} } as any,
+  );
+  const nav = handlers.get('browser:navigateGuest')!;
+  const { noteDownload } = require('../electron/capabilities/browser/downloadNavigations.cjs');
+  noteDownload(wc, ['https://a.test/file.bin']);
+  assert.equal(await nav({ sender: {} }, 1, 'loadURL', 'https://a.test/file.bin'), undefined);
+  answer = 'ERR_CONNECTION_REFUSED (-102)';
+  await assert.rejects(nav({ sender: {} }, 1, 'loadURL', 'https://a.test/'), /REFUSED/);
+});

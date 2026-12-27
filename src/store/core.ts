@@ -15,6 +15,7 @@ import { setStreamBatch } from '../lib/streamNotifications';
 import { touched } from '../lib/chatActivity';
 import { NO_SPLIT, visibleChats } from './split';
 import { saveDraft } from './draftSave';
+import { setStoredDraft } from '../lib/composerActivity';
 import {
   DEFAULT_PREFS,
   type Attachment,
@@ -111,6 +112,7 @@ export const useStore = create<AppState>(() => ({
   codexBinInUse: null,
   worktreeOf: {},
   chatProject: {},
+  chatSection: {},
   claude: { status: { state: 'detecting', bin: null, version: null, plan: null, usage: null }, models: [] },
   claudeArchived: {},
   basicHarnesses: [],
@@ -124,9 +126,13 @@ export const useStore = create<AppState>(() => ({
   claudeChats: {},
   chatNotes: {},
   navigationBookmarks: {},
+  readingPlaces: {},
   chatForkOf: {},
   chatInitialTitles: {},
   chatRewoundAt: {},
+  chatSnooze: {},
+  chatMoved: {},
+  chatLimited: {},
   chatFallback: {},
   chatAutoRoutes: {},
   momoChats: {},
@@ -374,5 +380,6 @@ function firstLine(s: string) {
 export function setDraft(key: string, d: { text: string; attachments: Attachment[]; goal?: boolean }) {
   const previous = get().drafts[key];
   set((s) => ({ drafts: { ...s.drafts, [key]: d } }));
+  setStoredDraft(key, d);
   saveDraft(key, d, previous, (e) => toast(`Could not save the draft: ${errorText(e)}`, 'error'));
 }

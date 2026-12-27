@@ -84,16 +84,24 @@ test('the blocked page shows the address as text, only a web address, with Go ba
   assert.equal(blockedUrl('url=javascript%3Aalert(1)'), '');
   assert.equal(blockedUrl(''), '');
   assert.equal(blockedUrl(`#url=https://a.example/${'x'.repeat(3000)}`).length, 2000);
-  const els: Record<string, any> = {};
-  const history = { back: mock.fn() };
-  showBlocked({
-    document: { getElementById: (id: string) => (els[id] ??= el()) },
-    location: { hash: '#url=https%3A%2F%2Fblocked.example%2F%3Cb%3E' },
-    history,
-  });
-  assert.equal(els['blocked-url'].textContent, 'https://blocked.example/<b>');
-  els.back.listeners.click();
-  assert.equal(history.back.mock.callCount(), 1);
+  // with a page before it, Go back; the first page of an agent's new tab has none, so its button closes the tab
+  for (const [length, label, went, closed] of [
+    [2, '', 1, 0],
+    [1, 'Close tab', 0, 1],
+  ] as const) {
+    const els: Record<string, any> = {};
+    const g = {
+      document: { getElementById: (id: string) => (els[id] ??= el()) },
+      location: { hash: '#url=https%3A%2F%2Fblocked.example%2F%3Cb%3E' },
+      history: { length, back: mock.fn() },
+      close: mock.fn(),
+    };
+    showBlocked(g);
+    assert.equal(els['blocked-url'].textContent, 'https://blocked.example/<b>');
+    assert.equal(els.back.textContent, label, 'the page itself says Go back');
+    els.back.listeners.click();
+    assert.deepEqual([g.history.back.mock.callCount(), g.close.mock.callCount()], [went, closed], label);
+  }
 });
 
 test('PanelNotice: reads the tab in front, drops a late answer, Retry reloads then reads again, and a failure says so', async () => {
@@ -313,19 +321,6 @@ test('the side panel: the notice follows the tab in front and the background’s
   };
   await startSidePanel(q.g).ready;
   assert.equal(q.els.error.textContent, 'no draft');
-});
-
-test('the side panel: a state button that fails says why in the state, as a reply would', async () => {
-  const p = panelPage({ reply: (m: any) => (m.type === 'status' ? { status: 'offline', missing: true } : { status: 'offline' }) });
-  await startSidePanel(p.g).ready;
-  assert.equal(p.els['state-act'].textContent, 'Download MoPilot');
-  p.chrome.runtime.sendMessage = async () => {
-    throw new Error('Extension context invalidated.');
-  };
-  p.els['state-act'].dataset.send = 'download';
-  p.els['state-act'].listeners.click({ currentTarget: p.els['state-act'] });
-  await tick();
-  assert.equal(p.els['state-text'].textContent, 'Extension context invalidated.');
 });
 
 test('the blocked page entry starts the page on its window; a panel with no web page in front reads no notice', async () => {

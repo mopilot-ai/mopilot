@@ -5,13 +5,14 @@ import { Tap } from '../ui/ds/Tap';
 import { useQuoteJump } from './QuoteJumps';
 import { useTheme } from '../theme';
 import { LinkedText } from './LinkedText';
+import { quoteBar } from './QuotedParts';
 import { typo } from '../typography';
 
 export function UserText({ text, label, a11y }: { text: string; label: string; a11y?: object }) {
   const theme = useTheme();
   const jump = useQuoteJump();
   const split = splitQuote(text);
-  const bar = { borderLeftWidth: 3, borderLeftColor: theme.line, paddingLeft: 10 };
+  const bar = quoteBar(theme.line);
   const quoted = (words: string) => <Text style={{ ...typo.body, color: theme.ink2 }}>{words}</Text>;
   if (!split)
     return (

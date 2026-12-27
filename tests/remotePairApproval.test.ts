@@ -14,10 +14,10 @@ test('card: the confirmation goes through the real broker as a remotePair card a
   const broker = new ApprovalBroker({ controller });
   const confirm = createPairConfirm({ broker: () => broker, chatId: () => 'chat-1' });
   const ac = new AbortController();
-  const asked = confirm({ device: { id: 'phone-1', name: 'Du’s iPhone' }, safetyNumber: '042913', signal: ac.signal });
+  const asked = confirm({ device: { id: 'phone-1', name: 'Jo’s iPhone' }, safetyNumber: '042913', signal: ac.signal });
   assert.equal(cards[0].chatId, 'chat-1');
   assert.equal(cards[0].method, 'sage/remotePair');
-  assert.deepEqual(cards[0].params, { kind: 'remotePair', remotePair: { deviceName: 'Du’s iPhone', safetyNumber: '042913' } });
+  assert.deepEqual(cards[0].params, { kind: 'remotePair', remotePair: { deviceName: 'Jo’s iPhone', safetyNumber: '042913' } });
   assert.ok(KINDS.has('remotePair'));
   broker.answer(cards[0].id, { decision: 'allow' });
   assert.equal(await asked, 'allow');

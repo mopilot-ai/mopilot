@@ -46,7 +46,8 @@ Large weights are never committed.
 - **Pinned weights.** `upstream.json` pins about 96 MB of files with their sizes and SHA-256: the BGE model, the
   tokenizer, the intent model, the gzipped tier model and the license.
 - **Fetching.** `scripts/fetch-auto-route-assets.mjs` downloads and verifies them into
-  `build/vendor/auto-route/squilla`. `scripts/package.mjs` calls `scripts/auto-route/packaging.mjs`, which does the
+  `build/vendor/auto-route/squilla`. What no server answered is asked again for about a minute
+  (`scripts/download.mjs`), so one HTTP 503 does not end a package. `scripts/package.mjs` calls `scripts/auto-route/packaging.mjs`, which does the
   same and ships the folder as `Resources/auto-route`. Packaging keeps only the build's own `onnxruntime-node`
   binary and unpacks it from the asar.
 - **Where the runtime looks.** An explicit `assetsDir`, then `resourcesPath/auto-route/squilla`, then the checkout's

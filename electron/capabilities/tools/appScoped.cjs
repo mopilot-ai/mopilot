@@ -32,7 +32,8 @@ const {
   menuDisabledError,
   stillActing,
 } = require('./appScopedUtil.cjs');
-const { guarded, shuttingDown, tokenLiveness } = require('../contract/actionGuard.cjs');
+const { guarded, shuttingDown, tokenLiveness, stopSignal } = require('../contract/actionGuard.cjs');
+const { SCREEN, waitingStrip } = require('./deskQueue.cjs');
 const { waitForHandBack, stoppedWaiting } = require('./takeoverWait.cjs');
 const { AppScopedBatch } = require('./appScopedBatch.cjs');
 const { NO_LADDER } = require('./appScopedLadder.cjs');
@@ -78,7 +79,7 @@ class AppScopedControl extends AppScopedBatch {
     this.takeoverWaitMs = o.takeoverWaitMs ?? TAKEOVER_WAIT_MS;
     /** per chat: the stop epoch and, per app, the window last captured and each window's frame and elements */
     this.sessions = new Map();
-    /** lowercased bundle id -> { chatId, windows: Set<number> }: one chat acts in an app at a time */
+    /** lowercased bundle id -> { chatId, windows: Map<number, number> }: one chat acts in an app at a time (windows: how many of its calls took each) */
     this.locks = new Map();
     /** lowercased bundle id -> { chatId, name, waiters: Set<(err?) => void> }: apps the user took over from a chat */
     this.held = new Map();
@@ -114,6 +115,8 @@ class AppScopedControl extends AppScopedBatch {
         });
     }
     for (const h of this.held.values()) if (h.chatId === chatId) for (const done of [...h.waiters]) done(stoppedWaiting());
+    // a call of the chat waiting for the Mac stops
+    this.cu.queue.wake();
   }
 
   /** The turn ended: a batch stops, the chat's app locks go, and so does any take-over from its strip. */
@@ -187,6 +190,8 @@ class AppScopedControl extends AppScopedBatch {
       out.push(l.name);
       this.onLock(chatId, { bundleId: l.bundleId, name: l.name }, false);
     }
+    // a chat waiting for an app may take it now
+    if (out.length) this.cu.queue.wake();
     return out;
   }
 
@@ -197,9 +202,9 @@ class AppScopedControl extends AppScopedBatch {
     return [...this.locks.keys()].some((k) => this.liveLock(k));
   }
 
-  /** The chats working in apps in the background now (a live lock each): a person's Esc stops them too. */
+  /** The chats working in apps in the background now (a live lock each) or waiting for the Mac: a person's Esc stops them too. */
   workingChats() {
-    return [...new Set([...this.locks.keys()].map((k) => this.liveLock(k)?.chatId).filter((c) => !!c))];
+    return [...new Set([...this.locks.keys()].map((k) => this.liveLock(k)?.chatId).filter((c) => !!c)), ...this.cu.queue.waitingChats()];
   }
 
   lockedBy(bundleId, chatId) {
@@ -227,27 +232,85 @@ class AppScopedControl extends AppScopedBatch {
     return null;
   }
 
-  /** Takes the app for the chat: refused while another chat acts in it or holds the whole screen. */
+  /** Takes the app for the chat at once: refused while another chat acts in it or holds the whole screen. */
   lock(chatId, app, windowId) {
     // a stopped call never takes (or takes back) an app the turn already let go of
     stillActing();
     if (this.cu.closed) throw shuttingDown();
     const holder = this.cu.liveHolder();
-    if (holder && holder !== chatId)
-      throw new ToolError('Another chat has taken over the screen (display-scope control). Wait for it to finish, then try again.', 'busy');
+    if (holder && holder !== chatId) throw this.busyError(chatId, app);
     const k = app.bundleId.toLowerCase();
     const l = this.liveLock(k);
-    if (l && l.chatId !== chatId)
-      throw new ToolError(
-        `Another chat is working in ${app.name} in the background. Wait for it to finish, or work in another app.`,
+    if (l && l.chatId !== chatId) throw this.busyError(chatId, app);
+    if (l) {
+      l.windows.set(windowId, (l.windows.get(windowId) ?? 0) + 1);
+      return l;
+    }
+    // granted to the call's (chat, turn) token (liveLock)
+    const taken = { chatId, name: app.name, bundleId: app.bundleId, windows: new Map([[windowId, 1]]), live: tokenLiveness() };
+    this.locks.set(k, taken);
+    this.onLock(chatId, { bundleId: app.bundleId, name: app.name }, true);
+    return taken;
+  }
+
+  /**
+   * lock(), after waiting its turn: while another chat acts in the app, or holds the whole screen, the call waits (deskQueue.cjs);
+   * once the way is clear it does nothing more and says the screen may have changed.
+   */
+  async lockInTurn(chatId, app, windowId) {
+    // a stopped call never waits for an app the turn already let go of
+    stillActing();
+    const k = app.bundleId.toLowerCase();
+    return this.cu.queue.run(
+      {
+        chatId,
+        wants: [SCREEN, `app:${k}`],
+        holds: () => {
+          const holder = this.cu.liveHolder();
+          const l = this.liveLock(k);
+          return [...(holder ? [{ chat: holder, key: SCREEN }] : []), ...(l ? [{ chat: l.chatId, key: `app:${k}` }] : [])];
+        },
+        busy: () => this.busyError(chatId, app),
+        ...waitingStrip(this.cu, chatId, app.name),
+        signal: stopSignal(),
+      },
+      app.name,
+      () => this.lock(chatId, app, windowId),
+      () => this.desktop.giveScreenBack(chatId),
+    );
+  }
+
+  /**
+   * confirm(), with the app taken first: a call that has to wait does nothing after (lockInTurn), and the user's answer would be
+   * spent on it. An action the user turns down gives back what it took, and only that: another call of the chat may be at work in
+   * the app. One they took over meanwhile is theirs to hand back.
+   */
+  async confirmInTurn(c, action, irr, /** @type {number | null | undefined} */ id) {
+    const { chatId, app } = c;
+    const windowId = id ?? 0;
+    const l = await this.lockInTurn(chatId, app, windowId);
+    await this.confirm(c, action, irr).catch((e) => {
+      // (not a number once the turn's end let the app go while the card was up)
+      const calls = Number(l.windows.get(windowId));
+      if (calls > 1) l.windows.set(windowId, calls - 1);
+      else if (this.locks.get(app.bundleId.toLowerCase()) === l && !this.takenOver(chatId, app.bundleId))
+        this.releaseLocks(chatId, app.bundleId, windowId);
+      throw e;
+    });
+  }
+
+  /** What a call is told when another chat has the screen or the app and it cannot wait for it. */
+  busyError(chatId, app) {
+    const holder = this.cu.liveHolder();
+    if (holder && holder !== chatId)
+      return new ToolError(
+        'Another chat has taken over the screen (display-scope control). Wait for it to finish, then try again.',
         'busy',
       );
-    if (l) l.windows.add(windowId);
-    else {
-      // granted to the call's (chat, turn) token (liveLock)
-      this.locks.set(k, { chatId, name: app.name, bundleId: app.bundleId, windows: new Set([windowId]), live: tokenLiveness() });
-      this.onLock(chatId, { bundleId: app.bundleId, name: app.name }, true);
-    }
+    return new ToolError(
+      `Another chat is working in ${app.name} in the background. Wait for it to finish, or work in another app.`,
+      'busy',
+    );
   }
 
   async run(name, args, ctx = {}) {

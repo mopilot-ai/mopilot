@@ -121,3 +121,11 @@ test('a routine’s run starts with MoMo’s message: the routine by name and it
   assert.deepEqual(shown, [[run, { by: 'momo', title: 'Routine “Inbox sweep”', body: 'List mail that needs a reply' }]]);
   assert.equal(w.sent[0][1].text, routinePrompt(w.routines.get(r.id)));
 });
+
+test('a hidden input is saved as hidden, and only when it says so', (t) => {
+  const store = chatsStore(t);
+  const hidden = authoredInput(store, 'c1', '/compact', { by: 'mopilot', title: 'Compacted while idle', hidden: true }, 7);
+  assert.deepEqual(store.records.get('c1').meta.authored[hidden.id], { by: 'mopilot', title: 'Compacted while idle', hidden: true, at: 7 });
+  const shown = authoredInput(store, 'c1', 'x', { by: 'mopilot', title: 'Shown', hidden: false }, 8);
+  assert.equal('hidden' in store.records.get('c1').meta.authored[shown.id], false);
+});

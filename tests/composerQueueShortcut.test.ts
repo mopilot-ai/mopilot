@@ -64,13 +64,13 @@ for (const [family, harness, basic, cap] of [
           await settle();
           // main queues a steer the chat's agent can't take (tests/composerSendKeys.test.ts drives that for ACP)
           const steer = (followUp === 'steer') !== alternate;
-          assert.deepEqual(last('send'), ['send', 't1', text, [], { plan: false, human: true, steer }]);
+          assert.deepEqual(last('send'), ['send', 't1', text, [], { plan: false, human: true, typed: true, steer }]);
           assert.equal(m.text, '');
         }
         await m.type('button default');
         await click($('[aria-label="Send"]'));
         await settle();
-        assert.deepEqual(last('send')?.[4], { plan: false, human: true }, 'clicking Send retains the saved preference');
+        assert.deepEqual(last('send')?.[4], { plan: false, human: true, typed: true }, 'clicking Send retains the saved preference');
       } finally {
         await m.unmount();
       }
@@ -173,7 +173,7 @@ test('modified submit chords reach delivery while a mention menu is open, and pl
             'see @a',
             [],
             // the Queue setting: Cmd+Enter is the alternate chord of Enter, the submit chord of Cmd+Enter
-            { plan: false, human: true, steer: sendWith === 'enter' || shiftKey },
+            { plan: false, human: true, typed: true, steer: sendWith === 'enter' || shiftKey },
           ]);
         }
       }
@@ -223,7 +223,7 @@ test('queue intent keeps its attachments and plan when the turn finishes and pre
     await act(async () => store.set((s: any) => ({ runtime: {}, prefs: { ...s.prefs, followUp: 'steer' } })));
     await act(async () => refs.resolve([]));
     await settle();
-    assert.deepEqual(all('send'), [['send', 't1', 'later', [attachment], { plan: true, human: true, steer: false }]]);
+    assert.deepEqual(all('send'), [['send', 't1', 'later', [attachment], { plan: true, human: true, typed: true, steer: false }]]);
     assert.equal(m.text, '');
   } finally {
     refs.resolve([]);

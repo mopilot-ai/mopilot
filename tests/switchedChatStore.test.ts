@@ -76,6 +76,23 @@ test('a fork archived while it was read stays out; nothing missing reads nothing
   assert.deepEqual(st().threadOrder, ['listed']);
 });
 
+test('a moved chat of one session forks as a moved chat: into its folder, keeping where its earlier turns ran', async () => {
+  const saved: any[] = [];
+  impl['chats.forkMoved'] = async (...a: any[]) => (saved.push(a), { ok: true });
+  impl['api.threadRename'] = async () => ({});
+  impl['codex.fork'] = async (p: any) => ({ thread: { id: `${p.threadId}-f`, cwd: p.cwd } });
+  set({
+    threads: { one: { id: 'one', name: 'chat', cwd: '/new' } as any },
+    chatMoved: { one: { cwd: '/new', ran: [{ cwd: '/old', until: 5 }] } },
+  });
+  assert.equal(await store.forkThread('one'), 'one-f');
+  assert.equal(st().threads['one-f'].cwd, '/new');
+  assert.deepEqual(
+    saved.map(([source, fork, segs, cwd]) => [source, fork, segs.map((g: any) => [g.harness, g.nativeId, g.count]), cwd]),
+    [['one', 'one-f', [['codex', 'one-f', null]], '/new']],
+  );
+});
+
 test("a switched chat's fork forks every part itself, not through its current harness's fork", async () => {
   set({
     threads: { sw: { id: 'sw', name: 'chat' } as any },

@@ -14,7 +14,8 @@ export class PanelMenus {
    * @param {object} o
    * @param {any} o.document
    * @param {(method: string, params?: object) => Promise<any>} o.request one request to MoPilot
-   * @param {(text: string) => void} o.onError the panel's error line
+   * @param {(text: string, retry?: () => unknown) => void} o.onError the panel's error line
+   * @param {(text: string) => void} [o.onOver] takes what it says back
    * @param {(harness: string) => void} o.onHarness the next new chat's harness picked
    * @param {() => void} [o.onModelMenu] the model menu was opened: the harnesses it lists are asked again
    */
@@ -31,6 +32,10 @@ export class PanelMenus {
     this.confirmFull = false;
     /** the latest load: an older answer never replaces it */
     this.seq = 0;
+    /** whether its question is out */
+    this.asking = false;
+    /** why the menus couldn't be read, as the panel says it */
+    this.said = '';
     this.observed = null;
     /** @type {{ id: string, label: string }[]} the harnesses a chat can run on now */
     this.harnesses = [];
@@ -69,30 +74,59 @@ export class PanelMenus {
     return this.load({ chatId });
   }
 
+  /** No menus: a new chat that no harness can start yet. Why the last chat's couldn't be read is over with it. */
+  clear() {
+    this.seq++;
+    this.asking = false;
+    this.o.onOver?.(this.said);
+    this.said = '';
+    this.target = this.now = this.observed = null;
+    this.#shut();
+    this.render();
+  }
+
   /** Reads the menus for a chat or a new chat's harness. */
   async load(/** @type {{ harness?: string, chatId?: string }} */ target) {
-    const seq = ++this.seq;
     if (this.target?.chatId !== target.chatId || this.target?.harness !== target.harness) this.observed = null;
     this.target = target;
-    this.confirmFull = false;
-    this.close();
+    this.#shut();
     this.now = null;
+    await this.#ask(target);
+  }
+
+  /**
+   * Asks for the menus. Until they are read the chat's model and permissions can't be changed, so why they couldn't be is
+   * said with Retry, and opening the model menu asks again as well.
+   */
+  async #ask(/** @type {{ harness?: string, chatId?: string }} */ target) {
+    const seq = ++this.seq;
+    this.asking = true;
+    this.o.onOver?.(this.said);
+    this.said = '';
     this.render();
     try {
       const now = await this.o.request('options', target);
       if (seq !== this.seq) return;
       this.now = now;
     } catch (e) {
-      if (seq === this.seq) this.o.onError(String(/** @type {Error} */ (e).message));
+      if (seq !== this.seq) return;
+      this.said = String(/** @type {Error} */ (e).message);
+      this.o.onError(this.said, () => this.load(target));
     }
+    this.asking = false;
     this.render();
+  }
+
+  /** Closes the two, whose rows are about to be another chat's or nobody's. The + menu has none of those and stays: a read comes by itself, not by a press. */
+  #shut() {
+    this.confirmFull = false;
+    this.$('model-menu').hidden = true;
+    this.$('perm-menu').hidden = true;
   }
 
   /** Closes both, and the + menu (one menu open at a time). */
   close() {
-    this.confirmFull = false;
-    this.$('model-menu').hidden = true;
-    this.$('perm-menu').hidden = true;
+    this.#shut();
     this.$('plus-menu').hidden = true;
   }
 
@@ -100,7 +134,10 @@ export class PanelMenus {
     const open = this.$(id).hidden;
     this.close();
     this.$(id).hidden = !open;
-    if (open && id === 'model-menu') this.view = 'effort';
+    if (open && id === 'model-menu') {
+      this.view = 'effort';
+      if (this.target && !this.now && !this.asking) void this.#ask(this.target);
+    }
     if (open) this.render();
     // a harness still starting (or failing its check once) when the panel loaded may be ready now
     if (open && id === 'model-menu') this.o.onModelMenu?.();
@@ -249,6 +286,13 @@ export class PanelMenus {
         if (this.more) rows.push(...more.map(modelRow));
       }
     }
+    // what is missing here, and why
+    if (!now) {
+      const line = document.createElement('p');
+      line.className = 'none';
+      line.textContent = this.asking ? 'Loading…' : this.said;
+      rows.push(line);
+    }
     $('model-rows').replaceChildren(...rows);
     $('perm-menu').replaceChildren(
       ...(perm
@@ -326,6 +370,8 @@ export class PanelMenus {
       this.confirmFull = true;
       this.$('perm-menu').hidden = false;
       this.render();
+      // the question stands last, below the fold of a menu that fills a short panel
+      this.$('perm-menu').lastChild.scrollIntoView({ block: 'nearest' });
       return;
     }
     this.confirmFull = false;

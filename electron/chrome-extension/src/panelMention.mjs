@@ -36,8 +36,10 @@ export class PanelMention {
     this.$ = $;
     /** @type {{ tabs: any[], chats: any[] } | null} what the menu lists while it is open */
     this.lists = null;
-    /** @type {{ kind: 'tab' | 'chat', title: string, detail: string, token: string }[]} */
+    /** @type {{ kind: 'tab' | 'chat', title: string, detail: string, token: string, tabId?: number }[]} */
     this.rows = [];
+    /** @type {Map<number, string>} the tabs picked from this menu (tab id -> its token): only these may be handed over on Send */
+    this.picked = new Map();
     this.at = 0;
     /** where the @ the menu answers starts */
     this.start = -1;
@@ -81,7 +83,13 @@ export class PanelMention {
       ...tabs
         .filter((t) => hit(t.title, t.url))
         .slice(0, MAX_EACH)
-        .map((t) => ({ kind: /** @type {const} */ ('tab'), title: String(t.title || t.url), detail: String(t.url), token: tabToken(t) })),
+        .map((t) => ({
+          kind: /** @type {const} */ ('tab'),
+          title: String(t.title || t.url),
+          detail: String(t.url),
+          token: tabToken(t),
+          tabId: t.id,
+        })),
       ...chats
         .filter((c) => hit(c.title))
         .slice(0, MAX_EACH)
@@ -128,6 +136,8 @@ export class PanelMention {
         return b;
       }),
     );
+    // the arrow keys reach rows below the menu's fold
+    menu.children[this.at].scrollIntoView({ block: 'nearest' });
   }
 
   /** A key in the message box while the menu is open; true when the menu took it. */
@@ -135,8 +145,23 @@ export class PanelMention {
     return menuKey(this, e);
   }
 
+  /**
+   * The tabs picked here whose token is still in the text: what Send names as mentioned. A token that came from anywhere
+   * else (a page's selected text, a pasted message) is only words, so it names nothing.
+   */
+  mentioned(/** @type {string} */ text) {
+    return [...this.picked].filter(([, token]) => text.includes(token)).map(([id]) => id);
+  }
+
+  /** The message went out: the picks whose token left the box are spent. A draft typed meanwhile, or the text of a start that failed (it stays in the box), keeps its own. */
+  spent() {
+    const box = String(this.$('text').value);
+    for (const [id, token] of this.picked) if (!box.includes(token)) this.picked.delete(id);
+  }
+
   /** A row picked: its token in place of the @ typed, and a space after it. */
-  pick(/** @type {{ token: string }} */ r) {
+  pick(/** @type {{ token: string, tabId?: number }} */ r) {
+    if (Number.isSafeInteger(r.tabId)) this.picked.set(/** @type {number} */ (r.tabId), r.token);
     const text = this.$('text');
     const caret = text.selectionStart ?? text.value.length;
     const value = String(text.value);

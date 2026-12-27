@@ -1,5 +1,6 @@
 // The family heads a default sidebar fold must reach: open panes, running work and requests for input on every harness.
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
+import { AbsentChats } from '../../session/listedChats';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/core';
 import type { Thread } from '../../store/types';
@@ -17,7 +18,8 @@ export function useRequiredChats(roots: readonly Thread[], activeThread: string 
   const listed = useStore((s) => s.threadOrder);
   const momo = useStore((s) => s.momoChats);
   const bots = useStore((s) => s.botChats);
-  const families = familiesOf(lineage, listed, threads, momo, bots, 'listed');
+  const absent = useContext(AbsentChats);
+  const families = familiesOf(lineage, listed, threads, momo, bots, 'listed', undefined, absent);
   const members = roots.flatMap((root) => [
     { thread: root, root: root.id },
     ...(families.descendants.get(root.id) ?? []).map((id) => ({ thread: threads[id], root: root.id })),

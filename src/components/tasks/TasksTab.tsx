@@ -3,7 +3,7 @@ import { ChevronLeft, ExternalLink, Maximize2, Minimize2, Trash2, X } from '../u
 import { agentHash } from '../../lib/deepLink';
 import { native } from '../../lib/native';
 import { AgentPage } from '../agents/AgentPage';
-import { closePaneTab } from '../../store/panes';
+import { askClosePaneTab } from '../../store/paneTabPins';
 import { set as setState, useStore } from '../../store/core';
 import { popPaneView } from '../../store/panes';
 import type { PaneTab } from '../../store/state';
@@ -62,7 +62,7 @@ export function TasksTab({ tab, chatId, cwd }: { tab: PaneTab; chatId: string; c
           >
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
-          <button className="pane-icon-btn" aria-label="Close" title="Close" onClick={() => closePaneTab(tab.id)}>
+          <button className="pane-icon-btn" aria-label="Close" title="Close" onClick={() => askClosePaneTab(tab.id)}>
             <X size={16} />
           </button>
         </div>

@@ -1,9 +1,11 @@
 // Scheduled-page routing, task creation templates and scheduler availability notice.
+import { onNewScheduledTask } from '../../lib/newScheduledTask';
 import { useEffect, useRef } from 'react';
 import { canonicalTask } from '../../../shared/scheduleTask.mjs';
 import { useStore, toast, setPrefs } from '../../store/core';
 import { chatKind } from '../../store/chats';
 import { saveEditedAutomation, type Automation } from '../../lib/automations';
+import { leftAppsText } from '../../lib/scheduleTask';
 import { errorText } from '../../lib/ignored';
 import { useSched, reload, blank } from './scheduled/state';
 import { TaskDetail } from './scheduled/TaskDetail';
@@ -74,12 +76,11 @@ export function Scheduled() {
     };
   }, []);
   useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail;
+    return onNewScheduledTask((d) => {
       useSched.setState({
         editing: blank({
           kind: 'heartbeat',
-          name: d.name ?? '',
+          name: d.name,
           cwds: [d.cwd],
           target_thread_id: d.threadId,
           // a run continues that chat, so it runs with the chat's own harness, not the default for new chats
@@ -87,9 +88,7 @@ export function Scheduled() {
         }),
         selected: null,
       });
-    };
-    window.addEventListener('new-scheduled-task', h);
-    return () => window.removeEventListener('new-scheduled-task', h);
+    });
   }, []);
   let task: Automation | null = null;
   let selectionError = '';
@@ -110,7 +109,8 @@ export function Scheduled() {
       await reload();
       if (!ownsEditor()) return;
       useSched.setState({ editing: null, selected: saved.id });
-      toast('Scheduled task saved');
+      // a task with an "Only run if" command leaves the apps that would run it ungated: said once, here
+      toast(saved.left_apps?.length ? leftAppsText(saved.left_apps) : 'Scheduled task saved');
     } catch (e) {
       if (!ownsEditor()) return;
       toast(`Couldn't save the task: ${errorText(e)}`, 'error');
@@ -139,7 +139,7 @@ export function Scheduled() {
             🕗
           </span>
           <div className="sched-empty-title">Schedule a task</div>
-          <div className="sched-empty-sub">Codex, Claude Code or another harness can take care of ongoing tasks so you don't have to.</div>
+          <div className="sched-empty-sub">Codex, Claude Code or another agent can take care of ongoing tasks so you don't have to.</div>
           <div className="sched-templates">
             {TEMPLATES.map((t) => (
               <button

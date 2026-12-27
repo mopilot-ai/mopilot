@@ -159,14 +159,14 @@ export function registerOutlineCases() {
 
   test('tree truncates at maxChars and drops later lines and frame placeholders', () => {
     load('<div>Some loose text<button>Bravo</button></div>');
-    assert.deepEqual(run('tree', { maxChars: 10 }), { lines: [], frames: [], truncated: true });
+    assert.deepEqual(run('tree', { maxChars: 10 }), { lines: [], frames: [], truncated: true, credential: false });
 
     const $ = load('<button>A</button><iframe id=x title="Ads"></iframe>');
     define($('x'), 'contentDocument', { get: () => null });
     const full = run('tree');
     assert.equal(full.lines.length, 3);
     const cut = run('tree', { maxChars: full.lines[0].length + 5 });
-    assert.deepEqual(cut, { lines: [full.lines[0]], frames: full.frames, truncated: true });
+    assert.deepEqual(cut, { lines: [full.lines[0]], frames: full.frames, truncated: true, credential: false });
   });
 
   test('tree from a ref outlines that subtree, and reports stale refs', () => {
@@ -316,7 +316,7 @@ export function registerOutlineCases() {
     empty.removeChild(empty.documentElement);
     G.document = empty;
     try {
-      assert.deepEqual(run('tree'), { lines: [], frames: [], truncated: false });
+      assert.deepEqual(run('tree'), { lines: [], frames: [], truncated: false, credential: false });
       assert.deepEqual(run('find', { query: 'x' }), { lines: [], frames: [] });
     } finally {
       G.document = doc;

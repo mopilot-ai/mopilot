@@ -1,4 +1,4 @@
-// A segmented control as Claude for iOS draws it: a row of options on a sunken capsule, the selected one a raised pill with a soft shadow that slides to the option picked.
+// A segmented control as Claude for iOS draws it: a row of options on a track one step darker than the sheet it sits on (the fill alone vanishes on the cream sheet), the selected one a flat pill (no shadow) that slides to the option picked.
 import { useEffect, useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -14,8 +14,8 @@ export type SegmentItem = {
   onPress?: () => void;
 };
 
-/** The selected pill's shadow: barely there, as Claude's. */
-const RAISED = { shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } as const;
+/** An option is this high; with the 4 pt above and below that hit-slop adds, it is a 44 pt target. */
+const OPTION_HEIGHT = 36;
 
 /** The track's padding and the gap between options: the pill's travel is one option plus one gap. */
 const PAD = 3;
@@ -42,15 +42,12 @@ export function Segmented({ items, selected, margin = 0 }: { items: SegmentItem[
     <Animated.View
       accessibilityRole="tablist"
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ flexDirection: 'row', backgroundColor: theme.sunken, borderRadius: 999, padding: PAD, gap: GAP, marginHorizontal: margin }}
+      style={{ flexDirection: 'row', backgroundColor: theme.fill2, borderRadius: 999, padding: PAD, gap: GAP, marginHorizontal: margin }}
     >
       {index >= 0 && width > 0 && (
         <Animated.View
           pointerEvents="none"
-          style={[
-            { position: 'absolute', top: PAD, bottom: PAD, left: PAD, borderRadius: 999, backgroundColor: theme.segment, ...RAISED },
-            slide,
-          ]}
+          style={[{ position: 'absolute', top: PAD, bottom: PAD, left: PAD, borderRadius: 999, backgroundColor: theme.segment }, slide]}
         />
       )}
       {items.map((item) => {
@@ -65,7 +62,7 @@ export function Segmented({ items, selected, margin = 0 }: { items: SegmentItem[
             hitSlop={{ top: 4, bottom: 4 }}
             style={{
               flex: 1,
-              minHeight: 34,
+              minHeight: OPTION_HEIGHT,
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 999,

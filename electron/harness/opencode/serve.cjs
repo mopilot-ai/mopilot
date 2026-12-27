@@ -5,7 +5,7 @@
 const crypto = require('node:crypto');
 const { clock } = require('../../platform/ports/clock.cjs');
 const { proc } = require('../../platform/ports/proc.cjs');
-const { spawnGroup, killTree } = require('../../platform/winbin.cjs');
+const { spawnGroup, killTree, appLeaving } = require('../../platform/winbin.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 
 const START_TIMEOUT_MS = 20_000;
@@ -46,6 +46,8 @@ class OpencodeServe {
 
   /** @returns {Promise<{ origin: string, authorization: string }>} */
   start() {
+    // nobody would be left to stop it
+    if (appLeaving()) return Promise.reject(new Error('MoPilot is quitting'));
     const found = this.resolve();
     if (!found) return Promise.reject(new Error('opencode is not installed'));
     const password = crypto.randomBytes(24).toString('hex');
@@ -55,6 +57,8 @@ class OpencodeServe {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      // it has no input to see closed when the app is gone, however the app goes
+      endsWithApp: true,
     });
     this.child = child;
     const authorization = `Basic ${Buffer.from(`${USER}:${password}`).toString('base64')}`;

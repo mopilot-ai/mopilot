@@ -3,13 +3,15 @@
 import { identityKey } from '../../shared/identityKey.mjs';
 import type { AppState, FindingsWalk, PaneTab } from './state';
 import { chatPaneForView, parkChatPane } from './chatPanes';
-import { applySplit, focusedChat, focusPrimary, primaryChat, pruneSplitOwners, type SplitLayout } from './split';
+import { applySplit, focusedChat, focusPrimary, primaryChat, pruneSplitOwners, sidePaneOpen, type SplitLayout } from './split';
 import { replaceBlankPaneTab } from './sideChat';
+import { onDocked } from '../lib/docked';
 import { paneOpensFull } from '../lib/paneLayout';
 import { withAgentTabs, agentChatsUsing, viewChats, inView, frontTab, shownTabs, agentTabFor } from '../lib/agentTabs';
 import { isDesktopTabKey } from '../lib/hostTabKey';
 import { closedBrowserPanes } from '../lib/browserView';
 import { native } from '../lib/native';
+import { closeTerminals, terminalPtys } from '../lib/terminalClose';
 import { confirmDiscard } from '../lib/fileDrafts';
 import { workspacesShowing } from '../lib/filesWorkspace';
 import { isEnabled } from '../lib/flags';
@@ -22,6 +24,8 @@ import { quickChatSurface } from './boot';
 import { showThread } from './threads';
 import { openArtifactTab } from './artifactPanes';
 import { deletionVisibility } from './deletionVisibility';
+import { forgetPaneTabs } from './keptPaneTabs';
+import { forgetClosedTabs, noteClosedTabs } from './closedPaneTabs';
 
 /* ------------------------------------------------------------------ */
 /* navigation                                                          */
@@ -156,8 +160,7 @@ const paneViewChanged = (s: AppState, prev: AppState) =>
 
 /** The agent tab in front of this view's open pane, marked seen the first time it is there; null when nothing changes. */
 export function seenPatch(s: ViewOf & Pick<AppState, 'paneActive' | 'diffPanel'>): Pick<AppState, 'paneTabs'> | null {
-  // the pane is drawn beside a chat or the home page only (src/components/panels/SidePaneSlot.tsx)
-  if (!s.diffPanel.open || (s.route.name !== 'thread' && s.route.name !== 'home')) return null;
+  if (!sidePaneOpen(s)) return null;
   const front = frontTab(s.paneTabs, s.paneActive, windowChats(s), chatOf);
   const tab = s.paneTabs.find((t) => t.id === front);
   if (!tab || tab.kind !== 'browser' || !tab.agentChat || tab.seen) return null;
@@ -239,9 +242,13 @@ export function startAgentTabs() {
       /* the pushes above keep the map current without the snapshot */
     },
   );
-  useStore.subscribe((s, prev) => {
-    const seen = paneViewChanged(s, prev) ? seenPatch(s) : null;
+  const markSeen = (s: AppState) => {
+    const seen = seenPatch(s);
     if (seen) set(seen);
+  };
+  onDocked(() => markSeen(get()));
+  useStore.subscribe((s, prev) => {
+    if (paneViewChanged(s, prev)) markSeen(s);
     // a closed browser pane tab's page goes (main owns it as a view; a <webview> goes with the pane)
     if (s.paneTabs !== prev.paneTabs)
       // the page may be gone already
@@ -337,19 +344,26 @@ export function openPaneTab(kind: PaneTab['kind'], extra: Partial<PaneTab> = {},
     return;
   }
   const pathTab = kind === 'skill' || kind === 'file';
+  // one per chat, so its id names the chat: closing one chat's plan leaves another's alone
+  const chatTab = kind === 'plan' || kind === 'outputs' || kind === 'usage';
   const multi = kind === 'browser' || kind === 'terminal' || kind === 'chat' || pathTab;
-  const existing =
-    kind === 'plan' || kind === 'outputs' || kind === 'usage'
-      ? s.paneTabs.find((t) => t.kind === kind && t.ownerChat === extra.ownerChat)
-      : pathTab
-        ? s.paneTabs.find((t) => t.kind === kind && t.path === extra.path && t.ownerChat === extra.ownerChat)
-        : multi
-          ? null
-          : s.paneTabs.find((t) => t.kind === kind);
+  const existing = chatTab
+    ? s.paneTabs.find((t) => t.kind === kind && t.ownerChat === extra.ownerChat)
+    : pathTab
+      ? s.paneTabs.find((t) => t.kind === kind && t.path === extra.path && t.ownerChat === extra.ownerChat)
+      : multi
+        ? null
+        : s.paneTabs.find((t) => t.kind === kind);
   const tab: PaneTab = existing
     ? { ...existing, ...extra }
     : {
-        id: pathTab ? identityKey(kind, extra.ownerChat ?? null, extra.path ?? null) : multi ? `${kind}-${crypto.randomUUID()}` : kind,
+        id: pathTab
+          ? identityKey(kind, extra.ownerChat ?? null, extra.path ?? null)
+          : chatTab
+            ? identityKey(kind, extra.ownerChat ?? null)
+            : multi
+              ? `${kind}-${crypto.randomUUID()}`
+              : kind,
         kind,
         ...extra,
       };
@@ -409,10 +423,16 @@ export function closeOtherPaneTabs(id: string, which: 'others' | 'right') {
   const shown = shownTabs(s.paneTabs, windowChats(s), chatOf);
   const at = shown.findIndex((t) => t.id === id);
   if (at < 0) return;
-  const closing = which === 'others' ? shown.filter((t) => t.id !== id) : shown.slice(at + 1);
-  if (!confirmDiscard(editedPaths(s.paneTabs, closing))) return;
+  const closing = (which === 'others' ? shown.filter((t) => t.id !== id) : shown.slice(at + 1)).filter((t) => !t.pinned);
   const gone = new Set(closing.map((t) => t.id));
-  set({ paneTabs: s.paneTabs.filter((t) => !gone.has(t.id)), paneActive: gone.has(s.paneActive) ? id : s.paneActive });
+  // drafts go only once nothing else can keep the tabs open
+  const drop = () => {
+    if (!confirmDiscard(editedPaths(get().paneTabs, closing))) return;
+    const before = get().paneTabs;
+    set((now) => ({ paneTabs: now.paneTabs.filter((t) => !gone.has(t.id)), paneActive: gone.has(now.paneActive) ? id : now.paneActive }));
+    noteClosedTabs(before);
+  };
+  void closeTerminals(terminalPtys(closing), drop);
 }
 /** The tab menu's New tab to the right: a blank browser tab right after `id`, in front. */
 export function openBrowserTabAfter(id: string) {
@@ -432,6 +452,8 @@ export function renamePaneTab(id: string, name: string) {
 }
 /** A deleted chat takes the browser, terminal and file tabs it owned with it, so their pages and shells end. */
 export function closeOwnedPaneTabs(chatId: string) {
+  forgetPaneTabs(chatId);
+  forgetClosedTabs(chatId);
   const s = get();
   const tabs = s.paneTabs.filter((t) => t.ownerChat !== chatId);
   if (tabs.length === s.paneTabs.length) return;

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, ScrollView, Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
-import { GlassCircle } from '../components/Glass';
+import { BackDisc } from '../components/BackDisc';
 import { Icon } from '../components/Icon';
 import { FollowOverlays } from '../components/FollowOverlays';
 import { MenuButton, type MenuItem } from '../components/Menu';
@@ -37,6 +37,7 @@ import { StatusCapsule, statusWord } from './MomoCapsule';
 import { useChannelsPage } from './useChannelsPage';
 import { useReviewFocus } from './useReviewFocus';
 import { useSentLines } from '../momo/useSentLines';
+import { useSentPin } from '../chat/useSentPin';
 import { MomoPending } from './MomoPending';
 import { MomoDraftComposer, MomoTranscript, NUDGE_DONE, type NudgeAction, waitingKey } from './MomoChat';
 import { recheck } from './MomoComputers';
@@ -47,6 +48,7 @@ import { suggestionsShown, type Suggestion } from '../momo/suggestionsContract';
 import { useBriefStates } from '../momo/useBriefStates';
 import { MOMO_VOICE_METHOD, type MomoVoiceControl, MomoVoice, voiceShown } from './MomoVoice';
 import { typo } from '../typography';
+import { radii } from '../ui/ds/tokens';
 
 export { statusWord };
 
@@ -181,12 +183,13 @@ export function Momo({
     // The composer sends only a draft with words in it.
     const text = drafts.get();
     try {
-      sentLines.note(runtime.send(chatKey, text, [], [], true), text);
+      const id = runtime.send(chatKey, text, [], [], true);
+      sentLines.note(id, text);
+      place(id, id, text);
     } catch (e) {
       setActionError(messageOf(e));
       return;
     }
-    end.pin(text);
     Keyboard.dismiss();
     setActionError(null);
     unconfirmed.clear();
@@ -258,6 +261,13 @@ export function Momo({
   // a turn waiting for your answer is still open: what you send goes after it, not on hold
   const turnOpen = working || follow.thread?.session.turnStatus === 'awaitingUser';
   const held = heldItems(follow.thread?.session, queued, 'momo');
+  const page = {
+    pin: (_mark: string, text?: string) => end.pin(text),
+    jump: end.jump,
+    left: end.left,
+    holdsPin: end.holdsPin,
+  };
+  const place = useSentPin(page, turnOpen, sentLines.sent, sentLines.rows, sentLines.held, queued);
   // a send the Mac refused may mean the invite was withdrawn, as for any other request
   const refused = queued
     .filter((item) => item.status === 'failed')
@@ -306,22 +316,18 @@ export function Momo({
             {capsule}
           </View>
         }
-        left={
-          <GlassCircle label="Back" onPress={back}>
-            <Icon name="chevron.left" glyph="‹" size={20} color={theme.ink} />
-          </GlassCircle>
-        }
+        left={<BackDisc onPress={back} />}
         right={
           <View
             style={{
               height: 48,
               minWidth: 48,
-              borderRadius: 24,
+              borderRadius: radii.floating,
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: theme.surface,
               borderWidth: 1,
-              borderColor: theme.glassLine,
+              borderColor: theme.glassEdge,
             }}
           >
             <MenuButton label="More" items={menu} />
@@ -341,14 +347,14 @@ export function Momo({
               gap: 6,
               minHeight: 34,
               paddingHorizontal: 14,
-              borderRadius: 17,
+              borderRadius: radii.surface,
               backgroundColor: theme.surface,
               borderWidth: 1,
-              borderColor: theme.glassLine,
+              borderColor: theme.glassEdge,
               marginBottom: 6,
             }}
           >
-            <Icon name="hand.raised" glyph="✋" size={14} color={theme.amber} />
+            <Icon name="hand.raised" glyph="✋" size={14} color={theme.ink2} />
             <Text style={{ ...typo.subhead, color: theme.ink }}>{needsLine(waiting)}</Text>
           </Tap>
         )}

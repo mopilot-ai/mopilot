@@ -1,6 +1,7 @@
 // IPC for the MCP gateway (#2999 C2, electron/gateway; its Settings UI is C5): the managed servers and their states, adding and removing one, saving or forgetting its credential, and restarting it. A credential goes from the window to the vault and never comes back: the list says only whether one is saved. Every change reaches the windows as gateway:changed (electron/app/gatewayWiring.cjs), with no data in it.
 const { messageOf } = require('../../ignored.cjs');
 const { lockedOf } = require('../../gateway/upstream.cjs');
+const { reviewed } = require('../../gateway/review.cjs');
 
 const KEY_MAX = 8192;
 const NOT_OPEN = Object.freeze({ ok: false, error: 'The gateway has not started' });
@@ -31,7 +32,27 @@ function register(ipcMain, { live, shell }) {
       return fn(gateway, k, ...args);
     });
   on('gateway:list', (gateway) => gateway.view());
-  on('gateway:add', async (gateway, spec) => ({ key: (await gateway.add(spec)).key }));
+  // only a window adds, switches or imports a server: no tool an agent can call reaches these (tests/gatewayAgentBoundary.invariant.test.ts). A command is added only with the exact line the window showed.
+  on('gateway:add', async (gateway, spec, shown) => {
+    if (!reviewed(spec, shown)) throw new Error('Review the command before it can run');
+    return { key: (await gateway.add(spec)).key };
+  });
+  keyed('gateway:setEnabled', async (gateway, key, on) => {
+    if (typeof on !== 'boolean') throw new Error('Not on or off');
+    await gateway.setEnabled(key, on);
+    return {};
+  });
+  keyed('gateway:setAgent', async (gateway, key, agent, offered) => {
+    if (typeof agent !== 'string' || typeof offered !== 'boolean') throw new Error('Not an agent');
+    await gateway.setAgent(key, agent, offered);
+    return {};
+  });
+  on('gateway:importList', async (gateway) => ({ found: await gateway.importList() }));
+  on('gateway:import', async (gateway, picks) => {
+    const list = Array.isArray(picks) ? picks.slice(0, 64) : null;
+    if (!list?.every((p) => p && typeof p.id === 'string' && typeof p.command === 'string')) throw new Error('Not a list of servers');
+    return gateway.importServers(list.map((p) => ({ id: p.id, command: p.command })));
+  });
   keyed('gateway:remove', async (gateway, key) => (await gateway.remove(key), {}));
   keyed('gateway:connect', async (gateway, key, credential) => (await gateway.connect(key, credential), {}));
   keyed('gateway:disconnect', async (gateway, key) => (await gateway.disconnect(key), {}));

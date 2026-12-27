@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { BU, fakeSdk, switchingChat, world, z } from '../control-matrix-kit.ts';
 import { NOTES, fakeHelper, resolveEntry } from '../desktop-kit.ts';
 import { fakeBin, fakes, flush, lastQuery, load } from '../electron-claude.ts';
+import { tabBuffers } from '../tabBuffers.ts';
 
 const require = createRequire(import.meta.url);
 const { ToolError } = require('../../../electron/capabilities/contract/registry.cjs');
@@ -44,7 +45,16 @@ function fakeTabs() {
   const list = (chatId: string) => byChat.get(chatId) ?? [];
   const tab = (chatId: string) => {
     const dbg = Object.assign(new EventEmitter(), { isAttached: () => true });
-    const t: any = { id: `tab-${++n}`, chatId, url: 'about:blank', title: '', kind: 'tab', queue: Promise.resolve(), frames: new Map() };
+    const t: any = {
+      ...tabBuffers(),
+      id: `tab-${++n}`,
+      chatId,
+      url: 'about:blank',
+      title: '',
+      kind: 'tab',
+      queue: Promise.resolve(),
+      frames: new Map(),
+    };
     t.wc = t.backend = { isDestroyed: () => false, debugger: dbg };
     t.attach = async () => {};
     t.hold = () => {};

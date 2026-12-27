@@ -15,7 +15,7 @@ test('MoPilot identity takes precedence over the local system account', () => {
 
 test('signed-out identity uses the system user, then N/A without stale MoPilot details', () => {
   const mp = { signedIn: false, user: { id: 'old', name: 'Old login', email: 'old@example.com' } };
-  assert.deepEqual(profileIdentity(mp, ' binwang '), { label: 'binwang', initials: 'BI', colorKey: 'binwang' });
+  assert.deepEqual(profileIdentity(mp, ' birdsey '), { label: 'birdsey', initials: 'BI', colorKey: 'birdsey' });
   for (const value of [null, undefined, ' ', ''])
     assert.deepEqual(profileIdentity(mp, value), { label: 'N/A', initials: 'N/A', colorKey: null });
   assert.equal(profileIdentity(mp, '王明').initials, '王明');

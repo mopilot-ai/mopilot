@@ -2,7 +2,7 @@
 const HOME = /^(?:\/Users\/(?!Shared(?:\/|$))[^/]+|\/home\/[^/]+|\/root(?=\/|$)|[A-Za-z]:[\\/]Users[\\/](?!Public(?:[\\/]|$))[^\\/]+)/i;
 const ABSOLUTE = /^(?:[\\/]|[A-Za-z]:[\\/]|~)/;
 // control, format (right-to-left overrides, zero-width marks) and line characters: none may reorder, hide or break the line
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
+export const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
 /** The requests that act in a folder, by the method main or a window holds them under. MoPilot's own cards (`sage/*`) name their own target, and may act on another computer than the chat's. */
 const IN_FOLDER = new Set([
   'item/commandExecution/requestApproval',

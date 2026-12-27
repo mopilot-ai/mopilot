@@ -8,6 +8,8 @@ export interface Tab {
   windowsCommandLine?: string;
   env?: Record<string, string | null>;
   input?: string;
+  /** which end of its command leaves its lines on screen, in whatever tab its pane is then: a failure, or any end */
+  keep?: 'failed' | 'any';
   /** a sign-in command: its URLs open in the user's own browser */
   signIn?: boolean;
   title: string;

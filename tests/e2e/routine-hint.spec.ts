@@ -217,7 +217,8 @@ test.describe('Codex', () => {
 
   test('a run passes over a click that pages through the site and reads what follows, without clicking', async ({ page }) => {
     // G4 Codex escalations r1: a recorded click to the next page stopped the run after 1 of 8 steps, and the model redid all of it
-    const click = 'await tab.getByRole("button", { name: "Add stock" }).click(); return "paged"';
+    // the word it waits for is put together by the script: the message that asks for it must not hold it
+    const click = 'await tab.getByRole("button", { name: "Add stock" }).click(); return ["pa", "ged"].join("")';
     await home(page);
     await send(
       page,

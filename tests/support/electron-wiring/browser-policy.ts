@@ -221,6 +221,7 @@ export function registerBrowserPolicyCases() {
       'c',
       'browserPermission',
       { harness: 'acp:gemini', origin: 'https://meet.test', permissions: ['camera'] },
+      { signal: null },
     ]);
     const req = { chatId: null, origin: 'https://meet.test', permissions: ['camera'], wc: 'wc' };
     assert.deepEqual(await o.ask(req), { native: req });

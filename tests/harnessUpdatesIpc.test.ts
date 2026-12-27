@@ -61,9 +61,12 @@ test('the chats mid-turn on a harness: by their current harness, basic ones by i
     d: { turn: 'running' },
     e: { turn: 'running' },
     f: { turn: 'running' },
+    device: { turn: 'running' },
   };
-  const kinds: Record<string, string> = { a: 'codex', b: 'acp:kimi', c: 'codex', d: 'acp:qwen', f: 'acp:kimi' };
+  const kinds: Record<string, string> = { a: 'codex', b: 'acp:kimi', c: 'codex', d: 'acp:qwen', f: 'acp:kimi', device: 'codex' };
   const live = {
+    // a chat on a paired device: with no chat here it reads as a Codex one, but its harness runs there
+    remoteOwners: { get: (id: string) => (id === 'device' ? { id } : null) },
     sessions: { all: () => Object.keys(sessions), get: (id: string) => sessions[id] },
     controller: {
       ref: (id: string) => {
@@ -184,6 +187,7 @@ test('the handlers drive one service; the registry is read through main, Homebre
     fetch: async (url: string, o: any) => (fetched.push([url, o.headers]), { ok: true, json: async () => ({ version: '2.2.0' }) }),
   });
   assert.deepEqual([...w.handlers.keys()].sort(), [
+    'harnessUpdates:auto',
     'harnessUpdates:cancelAll',
     'harnessUpdates:cancelWait',
     'harnessUpdates:check',
@@ -191,6 +195,16 @@ test('the handlers drive one service; the registry is read through main, Homebre
     'harnessUpdates:update',
     'harnessUpdates:updateAll',
   ]);
+  // nothing chosen reads nothing; a choice at a start reads at once, and once
+  await w.invoke('harnessUpdates:auto', 'codex');
+  assert.equal(w.updates.checkedAt, null);
+  await w.invoke('harnessUpdates:auto', ['acp:kimi']);
+  const read = w.updates.checkedAt;
+  assert.ok(read);
+  await w.invoke('harnessUpdates:auto', []);
+  await w.invoke('harnessUpdates:auto', ['acp:kimi']);
+  assert.equal(w.updates.checkedAt, read);
+  await w.invoke('harnessUpdates:auto', []);
   const st = await w.invoke('harnessUpdates:check', 1);
   // Kimi at /k: MoPilot can't tell how it was installed, so nothing to read the newest from
   assert.deepEqual(
@@ -202,6 +216,10 @@ test('the handlers drive one service; the registry is read through main, Homebre
   assert.equal(await w.invoke('harnessUpdates:cancelWait', 'acp:kimi'), false);
   assert.deepEqual(await w.invoke('harnessUpdates:updateAll'), { ok: false, error: 'nothing' });
   assert.equal(await w.invoke('harnessUpdates:cancelAll'), false);
+  // the saved setting, read when Update all is pressed
+  assert.equal(w.updates.o.off('codex'), false);
+  w.deps.readState = () => ({ prefs: { agentUpdates: { codex: 'off' } } });
+  assert.equal(w.updates.o.off('codex'), true);
   // the latest readers main builds
   assert.equal(await w.updates.o.latest.npm('@moonshot-ai/kimi-code'), '2.2.0');
   assert.equal(fetched[0][0], 'https://registry.npmjs.org/@moonshot-ai/kimi-code/latest');

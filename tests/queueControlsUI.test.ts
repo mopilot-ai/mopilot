@@ -38,6 +38,10 @@ stubStore({
   sendQueuedNow: act_('send'),
   moveQueued: act_('move'),
   pauseQueue: act_('pause'),
+  sendAllQueued: async (...args: unknown[]) => {
+    calls.push(['sendAll', ...args]);
+    return { status: 'sent' };
+  },
   toast: (...a: unknown[]) => notices.push(a),
   useStore: (sel: (s: unknown) => unknown) => sel({ authoredInputs: {}, segments: {} }),
 });
@@ -209,4 +213,30 @@ test('before main has said, a basic-harness chat offers no Steer', async () => {
   steer = null;
   await render('acp:qwen:session-1');
   assert.deepEqual(steerLabels(), []);
+});
+
+test('Send all shows with two messages that can join, on this Mac only, and asks main to join them', async () => {
+  queue = [msg('a'), msg('b')];
+  await render();
+  const button = () => [...host.querySelectorAll<HTMLButtonElement>('.queue-all button')];
+  assert.deepEqual(
+    button().map((b) => b.textContent),
+    ['Send all'],
+  );
+  await click(button()[0]);
+  assert.deepEqual(calls, [['sendAll', 'chat']]);
+  // one message, a held message among two, and a machine's queue offer nothing to join
+  await act(async () => root!.unmount());
+  queue = [msg('a')];
+  await render();
+  assert.equal(button().length, 0);
+  await act(async () => root!.unmount());
+  queue = [msg('a'), { ...msg('b'), waitingFor: 'host' }];
+  await render();
+  assert.equal(button().length, 0);
+  await act(async () => root!.unmount());
+  queue = [msg('a'), msg('b')];
+  machine = { id: 'm' };
+  await render();
+  assert.equal(button().length, 0);
 });

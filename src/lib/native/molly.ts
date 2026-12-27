@@ -32,6 +32,8 @@ declare module '../native' {
     molly: {
       /** The whole page: every bot with its items, chats, activity, suggestions and waits; `{ ok: false }` while the flag is off or the store cannot open */
       state(): Promise<MollyState>;
+      /** The agent and permission a new bot starts with, shown before it is made */
+      newBotDefaults(): Promise<{ harness: string; permission: string }>;
       /** A new bot; a template fills the name and purpose left out and brings its skills */
       create(input: {
         name?: string;
@@ -57,19 +59,12 @@ declare module '../native' {
       remove(id: string): Promise<MollyBot>;
       /** Opens the bot's Home Chat (made when there is none, and its first-run message sent), or a new side chat */
       openChat(id: string, role?: 'home' | 'side'): Promise<{ chatId: string; created: boolean }>;
+      /** An item the owner opens: the bot is told and starts on it (`notStarted` says why not) */
       itemAdd(botId: string, input: { title: string; doneMeans?: string | null; description?: string | null }): Promise<MollyItem>;
-      itemUpdate(
-        botId: string,
-        number: number,
-        patch: {
-          status?: string;
-          comment?: string;
-          ask?: { text: string; options?: string[]; recommended?: number | null };
-          snoozedUntil?: number | null;
-          expectedVersion?: number;
-        },
-      ): Promise<MollyItem>;
+      /** The owner's words on an item: the answer to what the bot asked there, else a comment. The bot is told */
+      itemSay(botId: string, number: number, text: string): Promise<MollyItem>;
       itemClose(botId: string, number: number, options?: { note?: string | null; status?: 'done' | 'canceled' }): Promise<MollyItem>;
+      itemContinue(botId: string, number: number): Promise<MollyItem>;
       itemLink(botId: string, number: number, kind: 'session' | 'pr' | 'url' | 'file' | 'automation', ref: string): Promise<MollyItem>;
       /** Forgets one MEMORY.md line; resolves the history entry Undo puts back */
       memoryForget(botId: string, fact: string): Promise<MollyHistory>;
@@ -78,11 +73,14 @@ declare module '../native' {
       suggestDismiss(botId: string, id: string): Promise<MollySuggestion>;
       suggestStart(botId: string, id: string): Promise<MollyItem>;
       waitCancel(botId: string, id: string): Promise<MollyWait>;
+      /** Sends a wait again that could not be delivered after its tries */
+      waitRetry(botId: string, id: string): Promise<MollyWait>;
       /** Merges a change into the bot's settings (look around, tidy-up, requests from outside); each value is checked in main */
       settings(
         botId: string,
         patch: {
           lookAround?: Partial<MollySettings['lookAround']>;
+          folders?: string[];
           tidyUp?: Partial<MollySettings['tidyUp']>;
           asks?: Partial<MollySettings['asks']>;
           events?: MollySettings['events'];
@@ -117,6 +115,8 @@ declare module '../native' {
       groupPost(id: string, text: string): Promise<{ id: number; to: string[] }>;
       /** After a damaged store: forget the error and open a fresh one */
       acknowledge(): Promise<boolean>;
+      /** After a damaged store: show the kept copy in the file manager */
+      revealCopy(): Promise<boolean>;
       onChanged(cb: () => void): () => void;
     };
   }

@@ -5,7 +5,7 @@ import { ALLOW_ACTION, DENY_ACTION } from './approvalAction';
 export const OPEN_ACTION = 'open';
 export const REPLY_ACTION = 'reply';
 export const MAX_REPLY = 2000;
-/** The approval actions of a push from a Host (P5): Allow (after Face ID or the passcode) and Deny run in the background; both only act when the push opens to a Host card, else they open the app. */
+/** The approval actions of a push from a Host (P5): Allow (after Face ID or the passcode) and Deny run in the background, once the app has something that answers them (`setApprovalHandler`). */
 export { ALLOW_ACTION, DENY_ACTION, ANSWER_ACTION } from './approvalAction';
 
 /** The category a push of this kind names in `aps.category` (relay/src/pushPayload.mjs). */
@@ -21,11 +21,11 @@ type Spec = {
   }>;
 };
 
-const withActions = (kind: PushKind, openTitle: string): Spec => ({
+const withActions = (kind: PushKind, openTitle: string, approvals = false): Spec => ({
   id: categoryId(kind),
   actions: [
     { identifier: OPEN_ACTION, buttonTitle: openTitle },
-    ...(kind === 'needsYou'
+    ...(approvals
       ? [
           { identifier: ALLOW_ACTION, buttonTitle: 'Allow', background: 'unlocked' as const },
           { identifier: DENY_ACTION, buttonTitle: 'Deny', background: 'locked' as const },
@@ -35,9 +35,12 @@ const withActions = (kind: PushKind, openTitle: string): Spec => ({
   ],
 });
 
-/** Every kind but `machineOffline` (nothing to answer there) has the two actions. */
-export const CATEGORY_SPECS: readonly Spec[] = [
-  withActions('needsYou', 'Review'),
+/**
+ * Every kind but `machineOffline` (nothing to answer there) opens its chat and takes a reply. A chat that needs you offers Allow and Deny as well
+ * when something answers them (`approvals`): pressed with nobody to hear it, a button on the lock screen reads as an answer given.
+ */
+export const categorySpecs = (approvals: boolean): readonly Spec[] => [
+  withActions('needsYou', 'Review', approvals),
   withActions('momoNeedsYou', 'Review'),
   withActions('done', 'Open'),
 ];

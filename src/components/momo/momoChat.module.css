@@ -206,6 +206,11 @@
 .resume:disabled {
   opacity: 0.5;
 }
+.fixes {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
 .note {
   margin: 0;
   max-width: 480px;

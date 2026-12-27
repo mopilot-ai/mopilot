@@ -24,10 +24,10 @@ export const DEFS = [
   },
   {
     key: 'sessions.watchdog',
-    default: false,
+    default: true,
     owner: 'platform',
     remove: '2027-06-30',
-    mode: 'toggle',
+    mode: 'kill',
     description:
       'A linked session that may have stalled (a repeating call, failures in a row, long quiet, a card left unanswered) says so on its card and to the chat that started it; nothing is stopped or answered (electron/session/orchestration/watchdog.cjs)',
   },

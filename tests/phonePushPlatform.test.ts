@@ -230,7 +230,7 @@ test('iOS registers the Review/Open and Reply categories, every action opens the
     rec.categories.map(([id]: any) => id),
     ['mopilot.needsYou', 'mopilot.momoNeedsYou', 'mopilot.done'],
   );
-  const [open, , , reply] = rec.categories[0][1];
+  const [open, reply] = rec.categories[0][1];
   assert.deepEqual(open, {
     identifier: 'open',
     buttonTitle: 'Review',

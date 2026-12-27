@@ -193,6 +193,7 @@ test('a first pull request lookup error offers retry, and an older failed read c
   impl.gh = async () => fail('GitHub CLI is not logged in');
   const { host, unmount } = await mount();
   const retry = () => one(host, '.summary-row', 'Pull request unavailable');
+  assert.match(host.textContent!, /isn’t signed in\. Run `gh auth login`/, 'the row says why');
   const older = deferred<ReturnType<typeof ok>>();
   impl.gh = () => older.promise;
   await act(() => retry().click());

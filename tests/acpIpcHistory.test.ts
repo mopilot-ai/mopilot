@@ -42,3 +42,24 @@ test('with no saved diffs acp:turns gives the page as it is', async () => {
   register(ipcMain, host, { broadcast: () => {}, items });
   assert.deepEqual(await handlers.get('acp:turns')!({}, 'acp:kimi:1', 'chat', '/w'), { page: 'p', activeTurnId: 't', diffs: {} });
 });
+
+test("acp:setMode and acp:setConfigOption say the user's pick once the agent took it, and nothing when it refused", async () => {
+  const { handlers, ipcMain } = ipc();
+  const said: unknown[] = [];
+  const agent = Object.assign(new EventEmitter(), {
+    items: log,
+    chats: new Map(),
+    setMode: async (_key: string, modeId: string) => {
+      if (modeId === 'refused') throw new Error('no such mode');
+    },
+    setConfigOption: async () => undefined,
+    emitEvent: (event: unknown) => said.push(event),
+  });
+  register(ipcMain, agent, { broadcast: () => {}, diffs: () => ({}), items: log });
+  const pick = (planPicked: string) => ({ key: 'acp:kimi:1', kind: 'state', state: { planPicked } });
+  await handlers.get('acp:setMode')!({}, 'acp:kimi:1', 'plan');
+  await handlers.get('acp:setConfigOption')!({}, 'acp:kimi:1', 'mode', 'plan');
+  assert.deepEqual(said, [pick('plan'), pick('mode')]);
+  await assert.rejects(handlers.get('acp:setMode')!({}, 'acp:kimi:1', 'refused'), /no such mode/);
+  assert.equal(said.length, 2);
+});

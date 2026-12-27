@@ -39,6 +39,8 @@ export interface AccountRowView {
   windows: readonly UsageWindow[];
   /** the meter under a menu row for the window its `short` figure is about, with that window's reset date; null without a figure */
   meter: FigureMeter | null;
+  /** paused from automatic switching: it keeps what it serves and is skipped for the rest */
+  paused: boolean;
   active: boolean;
   /** what the row's main button does: use it for new chats, sign it in again, or confirm which account it is */
   action: 'use' | 'relogin' | 'verify' | null;
@@ -169,6 +171,7 @@ function rowView(a: Account, active: boolean, phase: HarnessPhase, meta: Account
     // a key's usage is empty already (accounts.ts); a Console login that reads /usage keeps its own windows
     windows: a.status === 'ok' && !credits ? a.usage.windows : [],
     meter,
+    paused: !!a.paused,
     active,
     action: a.status !== 'ok' ? 'relogin' : a.unverified || a.addedAs ? 'verify' : active ? null : 'use',
     // an unverified login's email may be another account's, so it is not called the CLI's login by that email
@@ -229,7 +232,7 @@ export const servingRow = (v: HarnessAccountView, id: string | null | undefined)
  */
 export function standInRow(v: HarnessAccountView, row: AccountRowView | null, autoSwitch: boolean, pinned: boolean) {
   if (!row || row.state !== 'limited' || !autoSwitch || pinned) return row;
-  const lane = v.accounts.filter((r) => r.state === 'signed-in' && r.account.kind === row.account.kind);
+  const lane = v.accounts.filter((r) => r.state === 'signed-in' && !r.paused && r.account.kind === row.account.kind);
   const best = mostLeft(
     lane.map((r) => r.account),
     v.active?.account.id,

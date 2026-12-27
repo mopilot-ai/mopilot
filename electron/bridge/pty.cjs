@@ -6,5 +6,6 @@ module.exports = {
   write: send('platform:pty:write', 2),
   resize: send('platform:pty:resize', 3),
   kill: invoke('platform:pty:kill', 1),
+  running: invoke('platform:pty:running', 1),
   onEvent: on('platform:pty:event'),
 };

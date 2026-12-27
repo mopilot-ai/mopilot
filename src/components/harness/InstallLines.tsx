@@ -9,7 +9,7 @@ import { platform } from '../../lib/platform';
 import { copyText } from '../../session/clipboard';
 import { openLink } from '../../session/open';
 import { errorText, ignoring } from '../../lib/ignored';
-import { toast, useStore } from '../../store/core';
+import { toast, useStore, toastFailure } from '../../store/core';
 import { recheckHarness, runTransport, useHarnessRuns, useRunOf, type HarnessRun } from '../../session/harness/harnessRuns';
 import { clockText, useElapsed, useFoundPoll } from './installWatch';
 import type { Presence } from '../../session/harness/installable';
@@ -101,7 +101,7 @@ function Outcome({
   another: (() => void) | null;
   onSetLocation: () => void;
 }) {
-  const dismiss = () => void native.harnessRuns.dismiss(run.id);
+  const dismiss = () => void native.harnessRuns.dismiss(run.id).catch(toastFailure("Couldn't dismiss"));
   if (item.state === 'present')
     return (
       <div className="install-outcome ok" role="status">
@@ -280,7 +280,11 @@ export function InstallLines({ item, onSetLocation }: { item: Presence; onSetLoc
       {running && (
         <div className="install-foot">
           {slow && <span className="install-slow">Taking long?</span>}
-          <button type="button" className="btn-pill" onClick={() => void native.harnessRuns.stop(run.id)}>
+          <button
+            type="button"
+            className="btn-pill"
+            onClick={() => void native.harnessRuns.stop(run.id).catch(toastFailure("Couldn't stop it"))}
+          >
             Stop
           </button>
           {slow && another && (

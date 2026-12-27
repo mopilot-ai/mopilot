@@ -17,7 +17,10 @@ export function terminalShortcut(
   event.preventDefault();
   event.stopPropagation();
   // A native menu binding (Cmd+K) already sends the contextual command; do not clear twice.
-  const menuOwns = SHORTCUT_ACTIONS.some((a) => a.menu && effectiveBindings(a, bindings, platform).includes(combo) && toAccelerator(combo));
+  // Find is never the menu's: off macOS its Ctrl+Shift+F is also Full view's key, which no menu item carries
+  const menuOwns =
+    action.id !== 'terminal-find' &&
+    SHORTCUT_ACTIONS.some((a) => a.menu && effectiveBindings(a, bindings, platform).includes(combo) && toAccelerator(combo));
   if (!menuOwns && (!event.repeat || action.repeat)) run(action.id);
   return false;
 }

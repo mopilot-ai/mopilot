@@ -19,8 +19,6 @@ import {
   options,
   setValue,
   flush,
-  lastPrefs,
-  toggle,
 } from './support/settings-harness.ts';
 
 await setup();
@@ -93,6 +91,11 @@ test('about shows each update state with the matching action', async () => {
       'Version 2.0.0 is ready. MoPilot restarts to install it when idle.',
       'Restart to update',
     ],
+    [
+      { status: 'waiting', waiting: 'wifi', version: '1.0.0', available: { version: '2.0.0', notes: '' } },
+      'Version 2.0.0 · Waiting for Wi-Fi',
+      'Download now',
+    ],
     [{ status: 'installing', version: '1.0.0' }, 'Restarting to install the update…', 'Check for updates'],
     [
       { status: 'ready', version: '1.0.0', manual: true, available: { version: '2.0.0', notes: '' } },
@@ -134,7 +137,14 @@ test('about shows each update state with the matching action', async () => {
     assert.equal(b.disabled, ['unsupported', 'checking', 'downloading', 'installing'].includes(st.status));
     if (!b.disabled) {
       await click(b);
-      const want = st.status !== 'ready' ? ['updates.check'] : st.manual ? ['updates.install'] : ['updates.install', { when: 'now' }];
+      const want =
+        st.status === 'waiting'
+          ? ['updates.download']
+          : st.status !== 'ready'
+            ? ['updates.check']
+            : st.manual
+              ? ['updates.install']
+              : ['updates.install', { when: 'now' }];
       assert.deepEqual(calls.at(-1), want);
     }
     assert.equal(
@@ -170,26 +180,6 @@ test("a ready update's What's new opens and closes under its row; other states o
     );
     await other.unmount();
   }
-});
-
-test('auto update and the update channel write prefs; dogfood is offered to staff only', async () => {
-  useStore.setState({ prefs: { ...useStore.getState().prefs, updateChannel: 'dogfood' } });
-  let r = await section('about');
-  assert.equal(text(row(r.host, 'Update channel').querySelector('.select-btn')), 'Beta');
-  await click(row(r.host, 'Update channel').querySelector('.select-btn')!);
-  assert.deepEqual(options(row(r.host, 'Update channel')), ['Stable', 'Beta']);
-  await pick(row(r.host, 'Update channel'), 'Stable');
-  assert.deepEqual(lastPrefs(), { updateChannel: 'stable' });
-  await toggle(r.host, 'Update automatically');
-  assert.deepEqual(lastPrefs(), { autoUpdate: false });
-  await r.unmount();
-  ctl.mopilotUser = { internal: true };
-  useStore.setState({ prefs: { ...useStore.getState().prefs, updateChannel: 'dogfood' } });
-  r = await section('about');
-  assert.equal(text(row(r.host, 'Update channel').querySelector('.select-btn')), 'Dogfood');
-  await click(row(r.host, 'Update channel').querySelector('.select-btn')!);
-  assert.deepEqual(options(row(r.host, 'Update channel')), ['Stable', 'Beta', 'Dogfood']);
-  await r.unmount();
 });
 
 test('about: Join the community opens the shared link, and says why when it cannot', async () => {

@@ -51,8 +51,9 @@ import { randomUUID } from 'node:crypto';
 import { authMethods, authenticate, authed as isAuthed, terminalLogin } from './fake-acp-signin.mjs';
 import { children, connectHttpMcp, connectMcp, lines, mcpWords } from './fake-acp-mcp.mjs';
 import { answerOwnCommand } from './fake-acp-cli.mjs';
+import { serveAsOpencode } from './fake-opencode-serve.mjs';
 import { dumpConfig, providerOptions, turnError } from './fake-acp-dsh.mjs';
-import { withoutMomoContext } from '../e2e/fixtures/fake-control-text.mjs';
+import { withoutMomoContext, whereReply } from '../e2e/fixtures/fake-control-text.mjs';
 import { heldNext, released } from '../e2e/fixtures/fake-turn-details.mjs';
 import { savedSession, sessionAnswers } from './fake-acp-state.mjs';
 import { cardSteps } from './fake-acp-cards.mjs';
@@ -88,9 +89,10 @@ function log(entry) {
 log({
   kind: 'argv',
   argv: process.argv.slice(2),
-  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(DSH_|FAKE_ACP_PROFILE$)/.test(k))),
+  env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(DSH_|FAKE_ACP_PROFILE$|NO_PROXY$|no_proxy$|HTTP_PROXY$)/.test(k))),
 });
 
+await serveAsOpencode(PROFILE, process.argv, log); // opencode's own server, which MoPilot starts to list models
 // `--dump-config` (dsh): the composed profile tree the way dsh prints it (fake-acp-dsh.mjs)
 if (process.argv.includes('--dump-config')) {
   process.stdout.write(dumpConfig(process.argv, PROFILE));
@@ -181,7 +183,7 @@ async function prompt({ sessionId, prompt: blocks }) {
   const text = textOf(blocks);
   let reply = /^Summarize the request below as a short chat title\b/.test(text)
     ? 'Fake chat title'
-    : `fake-acp: ${withoutMomoContext(text)}`;
+    : whereReply(`fake-acp: ${withoutMomoContext(text)}`, text, s.cwd, JSON.stringify([s.history, blocks]));
   try {
     if (text.includes('REFUSE')) return { stopReason: 'refusal' };
     if (text.includes('RATELIMITED')) throw new Error('Rate limit exceeded');
@@ -377,7 +379,7 @@ const handlers = {
     protocolVersion: PROFILE.protocolVersion ?? Math.min(1, Number(p.protocolVersion) || 1),
     agentCapabilities: {
       loadSession: !!PROFILE.loadSession,
-      promptCapabilities: { image: !!PROFILE.image, audio: false, embeddedContext: false },
+      promptCapabilities: { image: !!PROFILE.image, audio: !!PROFILE.audio, embeddedContext: false },
       // agy 1.5.20 declares no mcpCapabilities at all (profile noMcpCapabilities)
       ...(PROFILE.noMcpCapabilities ? {} : { mcpCapabilities: { http: true, sse: false } }),
       ...(PROFILE.resume || PROFILE.close

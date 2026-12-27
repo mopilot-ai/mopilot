@@ -16,6 +16,8 @@ function startFor(svc) {
 
 /** How long a list waits for the lines each chat's folder changed: Git answers a later list (the numbers are kept), never this one late. */
 const STATS_WAIT_MS = 150;
+/** How long the command line's list waits for the harnesses' own lists. */
+const CLI_LIST_WAIT_MS = 15_000;
 
 /** The numbers if they come within `ms`, else none, whatever the reader does (it may never answer); the list is not held for them. @param {() => Promise<Map<string, any>> | undefined} read @param {number} ms */
 async function statsWithin(read, ms) {
@@ -29,6 +31,14 @@ async function statsWithin(read, ms) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** A row's state now, and the words for it: what a waiting chat asks, when a running turn began. @param {Map<string, string>} asks */
+function factsOf(/** @type {any} */ svc, /** @type {string} */ chatId, asks) {
+  const state = stateOf(svc.ops.turn(chatId));
+  const ask = state === 'waiting' ? asks.get(chatId) : undefined;
+  const since = state === 'running' ? svc.rowFacts.since(chatId) : undefined;
+  return { state, ...(ask && { ask }), ...(since !== undefined && { since }) };
 }
 
 /** The account this Mac's word on MoMo is about (allowed, or said not to be); none when it says nothing of MoMo. */
@@ -94,22 +104,36 @@ module.exports = {
       },
     };
   },
-  'chats.recent': async (svc, _client, p) => {
+  'chats.recent': async (svc, client, p) => {
+    /** @type {{ harness: string, error: string }[]} */
+    const unavailable = [];
+    // the command line is told nothing later, so it waits for each harness's list and hears which one is missing (#6568)
+    const settle = client.kind === 'cli' ? [{ waitMs: CLI_LIST_WAIT_MS, unavailable }] : [];
     // one extra row tells whether another page follows without a second query
-    const rows = await svc.ops.recent(p.limit + 1, p.archived, p.offset);
+    const rows = await svc.ops.recent(p.limit + 1, p.archived, p.offset, p.query, ...settle);
     const chats = rows.slice(0, p.limit);
     // additive: the lines each chat's folder has changed since its last commit (an old Mac sends none; a chat Git could not answer for within the deadline has none)
-    const stats = await statsWithin(() => svc.ops.review?.statsFor?.(chats.map((c) => c.id)), STATS_WAIT_MS);
+    // additive too: what each waiting chat asks, read beside them and held no longer
+    const [stats, asks] = await Promise.all([
+      statsWithin(() => svc.ops.review?.statsFor?.(chats.map((c) => c.id)), STATS_WAIT_MS),
+      svc.rowFacts.asksWithin(
+        chats.filter((c) => stateOf(svc.ops.turn(c.id)) === 'waiting').map((c) => c.id),
+        STATS_WAIT_MS,
+      ),
+    ]);
     const host = svc.hostAllowed();
     return {
       chats: chats.map((c) => ({
         ...c,
-        state: stateOf(svc.ops.turn(c.id)),
+        ...factsOf(svc, c.id, asks),
         // additive, for an account with Host only: the machine it runs on, null for this Mac (none said is this Mac too)
         ...(host && { hostId: hostIdOf(svc, c.id) }),
         ...(stats.has(c.id) && { changes: stats.get(c.id) }),
       })),
       more: rows.length > p.limit,
+      ...(unavailable.length > 0 && { unavailable }),
+      // additive: the words these chats were searched by (an older Mac looks for nothing and repeats nothing)
+      ...(p.query && { query: p.query }),
       // additive: this Mac's clock, so a phone whose clock differs can read each chat's `at` against its own
       now: Date.now(),
     };

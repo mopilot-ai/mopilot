@@ -1,7 +1,7 @@
-// Mobile Remote end to end, scenario 10: the phone brings a computer back by itself. A Mac that restarts, a relay that restarts and a phone that loses its network are all retried with backoff, without a tap, a storm or a second socket, and the phone says whether the Mac is online, asleep or unreachable.
+// Mobile Remote end to end, scenario 10: the phone brings a computer back by itself. A Mac that restarts, a relay that restarts and a phone that loses its network are all waited out without a tap, a storm or a second socket, and the phone says whether the Mac is online, asleep or unreachable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRelay, startMac, startPhone, until, sleep, withPhoneTiming, type Relay } from './support/mobileStack.ts';
+import { startRelay, startMac, startPhone, until, sleep, type Relay } from './support/mobileStack.ts';
 import { fakeSafe } from './support/remoteKit.ts';
 
 async function connected(relay: Relay, macOpts: Parameters<typeof startMac>[1] = {}) {
@@ -28,18 +28,18 @@ test('a Mac that restarts is found again without a tap, and the followed chat ke
     const snap = phone.snap();
     if (snap.phase === 'offline') drops.push(snap.reconnect?.pairId);
   });
+  const generation = phone.snap().generation;
   mac.stop();
-  await until(() => phone.snap().phase === 'offline', 'the phone to see the Mac leave');
-  assert.equal(phone.snap().presence[pairId]?.state ?? 'gone', 'gone', 'the Mac is not reachable');
-  await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to start waiting for the Mac');
+  await until(() => phone.snap().presence[pairId]?.state === 'gone', 'the phone to hear that the Mac left');
+  assert.equal(phone.snap().phase, 'online', 'a Mac that only restarts is nothing to tell a person about yet');
+  await until(() => phone.snap().phase === 'offline', 'the phone to say so once it lasts');
+  assert.equal(phone.snap().calm.chip.kind, 'macOffline');
+  assert.equal(phone.snap().reconnect?.pairId, pairId, 'the phone is waiting for the Mac');
   off();
-  assert.ok(drops.length);
-  assert.ok(
-    drops.every((pair) => pair === pairId),
-    'the UI never sees a detached chat between the drop and automatic retry',
-  );
+  assert.ok(drops.length && drops.every((pair) => pair === pairId), 'the UI never sees a detached chat');
   const tries = phone.opened();
-  await until(() => phone.opened() > tries + 1, 'the phone to keep trying while the Mac is away');
+  await sleep(1500);
+  assert.equal(phone.opened(), tries, 'the relay says when the Mac is back: the open socket is kept, and nothing is dialled for it');
   assert.equal(phone.snap().phase, 'offline');
   assert.ok(phone.snap().presence[pairId].lastSeen, 'last seen is known');
 
@@ -47,6 +47,8 @@ test('a Mac that restarts is found again without a tap, and the followed chat ke
   again.known.add('c1');
   await until(() => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId, 'the phone to come back by itself');
   assert.equal(phone.snap().reconnect, null, 'the wait is over');
+  assert.equal(phone.snap().generation, generation, 'the screens go on where they were');
+  assert.ok(phone.snap().relinks > 0, 'and are told to read again what they show');
   assert.equal(phone.snap().presence[pairId].state, 'online');
   assert.equal((await phone.ask('machine.hello')).v, 1);
   await phone.ask('chat.follow', { chatId: 'c1' });
@@ -54,23 +56,22 @@ test('a Mac that restarts is found again without a tap, and the followed chat ke
   await until(() => turns(phone).includes('t1'), 'a live event after the resume');
 });
 
-test('a Mac that comes back is found at once, not at the end of the phone’s long wait', async () => {
+test('a Mac that comes back is found at once, on the socket that is already open', async () => {
   const relay = await startRelay();
   const safe = fakeSafe();
-  await withPhoneTiming({ baseMs: 150, capMs: 20_000 }, async () => {
-    const { mac, phone, pairId } = await connected(relay, { safe });
-    mac.stop();
-    await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to start waiting for the Mac');
-    // waits of 150, 300, 600 and 1200 ms: the next is 2.4 s away
-    await until(() => (phone.snap().reconnect?.attempt ?? 0) >= 4, 'the phone to be deep into its backoff', 6000);
-    const waitingSince = Date.now();
-    const again = await startMac(relay, { userData: mac.userData, safe });
-    again.known.add('c1');
-    await until(() => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId, 'the phone to come back', 2000);
-    assert.ok(Date.now() - waitingSince < 2000, `back in ${Date.now() - waitingSince} ms, well inside the 2.4 s wait`);
-    assert.equal(phone.snap().reconnect, null);
-    assert.equal((await phone.ask('machine.hello')).v, 1);
-  });
+  const { mac, phone, pairId } = await connected(relay, { safe });
+  mac.stop();
+  await until(() => phone.snap().phase === 'offline', 'the phone to say the Mac is away');
+  const tries = phone.opened();
+  const again = await startMac(relay, { userData: mac.userData, safe });
+  again.known.add('c1');
+  await until(() => again.relayState() === 'open', 'the Mac to reach the relay');
+  const back = Date.now();
+  await until(() => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId, 'the phone to come back', 2000);
+  assert.ok(Date.now() - back < 1000, `back ${Date.now() - back} ms after the Mac`);
+  assert.equal(phone.opened(), tries);
+  assert.equal(phone.snap().reconnect, null);
+  assert.equal((await phone.ask('machine.hello')).v, 1);
 });
 
 test('a relay restart is waited out: the phone reconnects on its own and the session works both ways', async () => {
@@ -96,16 +97,15 @@ test('a phone that lost its network backs off, does not storm, and returns when 
     const snap = phone.snap();
     if (snap.phase === 'offline') drops.push(snap.reconnect?.pairId);
   });
-  phone.goOffline();
-  await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to start waiting');
-  off();
-  assert.ok(drops.length && drops.every((pair) => pair === pairId), 'the socket close keeps the reconnect target on its first publish');
   const start = phone.opened();
-  await sleep(600);
+  phone.goOffline();
+  await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to say it is waiting');
+  off();
+  assert.ok(drops.length && drops.every((pair) => pair === pairId), 'the outage keeps the reconnect target on its first publish');
+  assert.equal(phone.snap().calm.line.kind, 'reconnecting');
   const tries = phone.opened() - start;
-  // base 30 ms doubling to 120 ms: well under one try per 25 ms even counting the forced ones
-  assert.ok(tries >= 3 && tries <= 12, `${tries} tries in 600 ms`);
-  assert.ok(phone.snap().reconnect!.attempt >= 2, 'the attempt count grows');
+  // the first at once, then half a second and more apart, never two inside a second
+  assert.ok(tries >= 2 && tries <= 5, `${tries} tries in the first three seconds`);
   phone.foreground();
   phone.foreground();
   phone.foreground();
@@ -125,10 +125,13 @@ test('the user can force it, and leaving stops the waiting', async () => {
   await assert.rejects(phone.runtime.connect(pairId), /offline/);
   assert.equal(phone.snap().phase, 'offline');
   assert.equal(phone.snap().reconnect?.pairId, pairId, 'a failed tap keeps the wait going');
+  phone.goOffline();
+  await sleep(50);
   phone.runtime.disconnect();
   assert.equal(phone.snap().reconnect, null, 'disconnecting ends the wait');
   const tries = phone.opened();
   await sleep(300);
+  await sleep(1200);
   assert.equal(phone.opened(), tries, 'no attempt after the user left');
 });
 
@@ -163,7 +166,10 @@ test('Try now keeps the computer shown as being brought back while it connects, 
   const seen: Array<string | undefined> = [];
   const off = phone.runtime.subscribe(() => seen.push(phone.snap().reconnect?.pairId));
   await assert.rejects(phone.runtime.connect(pairId), /offline/);
-  assert.ok(seen.length > 0 && seen.every((id) => id === pairId), 'the chat view never saw the wait end during a failed tap');
+  assert.ok(
+    seen.every((id) => id === pairId),
+    'the chat view never saw the wait end during a failed tap',
+  );
   assert.equal(phone.snap().reconnect?.pairId, pairId, 'the failed tap resumed the wait');
 
   const again = await startMac(relay, { userData: mac.userData, safe });
@@ -244,7 +250,7 @@ test('after the app is killed and opened again it connects to the computer by it
   await until(() => turns(reopened).includes('t1'), 'a live event after the cold start');
 });
 
-test('a cold start while the Mac is away waits with backoff, then connects when it is back, without a storm', async () => {
+test('a cold start while the Mac is away waits on one socket, then connects when it is back', async () => {
   const relay = await startRelay();
   const safe = fakeSafe();
   const { mac, phone, pairId } = await connected(relay, { safe });
@@ -253,10 +259,10 @@ test('a cold start while the Mac is away waits with backoff, then connects when 
   await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to notice');
   const reopened = await coldStart(relay, phone);
   await until(() => reopened.snap().reconnect?.pairId === pairId, 'the new launch to wait for the Mac');
+  await until(() => reopened.snap().presence[pairId]?.state === 'gone', 'the relay to say that the Mac is away');
   const start = reopened.opened();
-  await sleep(500);
-  const tries = reopened.opened() - start;
-  assert.ok(tries >= 2 && tries <= 10, `${tries} tries in 500 ms`);
+  await sleep(1500);
+  assert.equal(reopened.opened(), start, 'it waits on the open socket');
   const again = await startMac(relay, { userData: mac.userData, safe });
   again.known.add('c1');
   await until(() => reopened.snap().phase === 'online' && reopened.snap().selectedPair === pairId, 'the phone to find the Mac again');

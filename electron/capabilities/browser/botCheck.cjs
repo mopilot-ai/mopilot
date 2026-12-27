@@ -56,6 +56,8 @@ function botCheckIn(hit, el, name) {
 const HANDOFF = Object.freeze({
   /** the browser_* tools in the pane */
   pane: `Call browser_request_signin with the reason "Complete the CAPTCHA" so the user completes it themselves. ${HANDOFF_CONTINUES}`,
+  /** MoPilot's own Chrome tools (chrome_*): the tab is handed over where it is, in the user's Chrome (refusals.cjs reads "on this Chrome tab") */
+  own: `Call browser_request_signin with the reason "Complete the CAPTCHA" so the user completes it themselves on this Chrome tab. ${HANDOFF_CONTINUES}`,
   /** a browser that drives the user's Chrome, where the pane's hand-off can't reach */
   chrome: 'Ask the user in chat to complete the check themselves in their Chrome, then continue.',
   /** the Codex Browser plugin's iab backend: the thread may have no browser_* tools */
@@ -68,6 +70,7 @@ const HANDOFF = Object.freeze({
 /** What a password field's refusal tells the agent on each route: the user's Chrome has no sign-in tool (refusals.cjs reads "in their Chrome"). */
 const SIGN_IN = Object.freeze({
   pane: 'Call browser_request_signin so the user signs in themselves.',
+  own: 'Call browser_request_signin so the user signs in themselves on this Chrome tab.',
   chrome: 'Ask the user in chat to sign in themselves in their Chrome, then continue.',
 });
 

@@ -128,8 +128,8 @@ test('a send whose fate is unknown is "not confirmed", a refused one is "not sen
       retry: () => {},
     }),
   );
-  assert.match(host.textContent!, new RegExp(`Not confirmed: ${UNSURE.replace('.', '\\.')}`));
-  assert.match(host.textContent!, /Not sent: no/);
+  assert.match(host.textContent!, /Send not confirmed/);
+  assert.match(host.textContent!, /Not sent\. no/);
 });
 
 test('a waiting message is edited in place: Save keeps the new text, Discard keeps the old, and one that went out cannot be edited', async () => {
@@ -253,12 +253,16 @@ test('a refused message cannot be edited (sending it again is Retry)', () => {
 
 test('a message that was in flight when the connection went cannot be edited, not even once it waits again', async () => {
   let n = 0;
+  let up = true;
   const sent: any[] = [];
   const box = createOutbox({
-    online: () => true,
+    online: () => up,
     send: async (it) => {
       sent.push(it);
-      if (++n === 1) throw new Error('Connection closed');
+      if (++n === 1) {
+        up = false;
+        throw new Error('Connection closed');
+      }
     },
     lost: (e) => e instanceof Error && e.message === 'Connection closed',
     idempotent: () => true,
@@ -334,16 +338,17 @@ test('MoMo\'s stop and answer say "not confirmed" when they were in flight as th
   await view.unmount();
 });
 
-test("queueCalls hands the list the runtime's three calls", () => {
+test("queueCalls hands the list the runtime's calls", () => {
   const calls: string[] = [];
   const runtime: any = {
     cancelSend: (id: string) => (calls.push(`cancel ${id}`), true),
     retrySend: (id: string) => (calls.push(`retry ${id}`), true),
     editSend: (id: string, text: string) => (calls.push(`edit ${id} ${text}`), true),
+    holdSend: (id: string, on: boolean) => (calls.push(`hold ${id} ${on}`), true),
   };
   const c = queueCalls(runtime);
-  assert.deepEqual([c.cancel('a'), c.retry('b'), c.edit('c', 'x')], [true, true, true]);
-  assert.deepEqual(calls, ['cancel a', 'retry b', 'edit c x']);
+  assert.deepEqual([c.cancel('a'), c.retry('b'), c.edit('c', 'x'), c.hold('d', true)], [true, true, true, true]);
+  assert.deepEqual(calls, ['cancel a', 'retry b', 'edit c x', 'hold d true']);
 });
 
 test("sendActions maps the runtime's calls on the queue, and sendLost is a request cut off or made too early", () => {
@@ -352,15 +357,16 @@ test("sendActions maps the runtime's calls on the queue, and sendLost is a reque
     cancel: (id: string) => (seen.push(`cancel ${id}`), true),
     edit: (id: string, text: string) => (seen.push(`edit ${id} ${text}`), true),
     retry: (id: string) => (seen.push(`retry ${id}`), true),
+    hold: (id: string, on: boolean) => (seen.push(`hold ${id} ${on}`), true),
   };
   const a = sendActions(box);
-  assert.deepEqual([a.cancelSend('1'), a.editSend('2', 'y'), a.retrySend('3')], [true, true, true]);
-  assert.deepEqual(seen, ['cancel 1', 'edit 2 y', 'retry 3']);
+  assert.deepEqual([a.cancelSend('1'), a.editSend('2', 'y'), a.retrySend('3'), a.holdSend('4', false)], [true, true, true, true]);
+  assert.deepEqual(seen, ['cancel 1', 'edit 2 y', 'retry 3', 'hold 4 false']);
   assert.equal(sendLost(new Error('Connection closed')), true);
   assert.equal(sendLost(new Error('relay disconnected')), true);
   assert.equal(sendLost(new Error('Connect to a computer first')), true);
-  // a timeout leaves the connection up, so nothing would send the message again: it is not "lost" but not confirmed (see below)
-  assert.equal(sendLost(new Error('Request timed out')), false);
+  assert.equal(sendLost(new Error('Request timed out')), true);
+  assert.equal(sendLost(new Error('relay acknowledgement timed out')), true);
   assert.equal(sendLost(new Error('The harness did not accept the message.')), false);
   assert.equal(sendLost('relay disconnected'), false);
 });
@@ -372,7 +378,33 @@ test('a stop refused with something that is not an Error shows it as text, not a
   assert.doesNotMatch(t.host.textContent!, /not confirmed/);
 });
 
-test('a send that timed out with the connection still up is not confirmed and can be sent again, not left waiting for a reconnect that never comes', async () => {
+test('a send that timed out with the computer still there goes again by itself under the same id', async () => {
+  let n = 0;
+  const sent: string[] = [];
+  const ids: string[] = [];
+  let last: any[] = [];
+  const box = createOutbox({
+    online: () => true,
+    send: async (it) => {
+      sent.push(it.text);
+      ids.push(it.id);
+      if (++n === 1) throw new Error('Request timed out');
+    },
+    lost: sendLost,
+    idempotent: () => true,
+    ready: async () => true,
+    newId: () => 'send-1-test',
+    now: () => 1,
+    onChange: (items) => void (last = items),
+  });
+  box.add({ pairId: 'p', chatId: 'c', text: 'one', attachments: [] });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sent, ['one', 'one']);
+  assert.equal(ids[0], ids[1]);
+  assert.deepEqual(last, [], 'delivered');
+});
+
+test('a send that timed out on a computer that cannot recognise a repeat is not confirmed and waits for the person', async () => {
   let n = 0;
   const sent: string[] = [];
   let last: any[] = [];
@@ -383,7 +415,7 @@ test('a send that timed out with the connection still up is not confirmed and ca
       if (++n === 1) throw new Error('Request timed out');
     },
     lost: sendLost,
-    idempotent: () => true,
+    idempotent: () => false,
     ready: async () => true,
     newId: () => 'send-1-test',
     now: () => 1,
@@ -391,6 +423,7 @@ test('a send that timed out with the connection still up is not confirmed and ca
   });
   const id = box.add({ pairId: 'p', chatId: 'c', text: 'one', attachments: [] });
   await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sent, ['one'], 'an old computer would take it twice');
   assert.equal(last[0].status, 'failed');
   assert.equal(last[0].error, UNSURE);
   assert.equal(isUnconfirmed(last[0]), true);

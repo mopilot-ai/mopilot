@@ -1,5 +1,6 @@
 // What a question card was answered with, as the transcript keeps it: each question and the answer given (or none).
 import type { AnsweredQuestion } from '../../shared/model/requests';
+import { plainQuestion } from './questionText';
 export type { AnsweredQuestion } from '../../shared/model/requests';
 
 /*
@@ -18,6 +19,8 @@ export const OTHER_UNTYPED = 'Something else';
 export interface AskedQuestion {
   id: string;
   question: string;
+  /** what the card offered: a chosen one is kept without its marks, what the person typed as typed */
+  options?: readonly { label: string }[] | null;
   /** a password or token: what was typed is never kept, only that it was given */
   isSecret?: boolean;
 }
@@ -47,7 +50,8 @@ export function answeredQuestions(questions: readonly AskedQuestion[], result: Q
       const given = (Object.hasOwn(result.answers, q.id) ? result.answers[q.id].answers : []).map((a) => a.trim()).filter(Boolean);
       const none = given.length > 1 ? null : unanswered(given[0]);
       if (none) return { question: q.question.trim(), answer: null, ...(none === 'dismissed' ? { dismissed: true } : {}) };
-      return { question: q.question.trim(), answer: q.isSecret ? HIDDEN_ANSWER : given.join(', ') };
+      const shown = (a: string) => (q.options?.some((o) => o.label.trim() === a) ? plainQuestion(a) : a);
+      return { question: q.question.trim(), answer: q.isSecret ? HIDDEN_ANSWER : given.map(shown).join(', ') };
     });
 }
 

@@ -20,16 +20,24 @@ export function BackgroundMemorySettings() {
     } catch {
       setError(true);
     }
+    setAsked(true);
   }, []);
   useEffect(() => {
     void load();
     // a pass that landed changed the memory: its use is read again
     return native.momoMemory.onChanged(() => void load());
   }, [load]);
-  const status = error ? "Couldn't read its use." : 'Not running.';
+  const [asked, setAsked] = useState(false);
+  const status = error ? "Couldn't read its use." : asked ? 'Not running.' : 'Checking…';
   return (
     <Group title="Background memory" desc="MoMo saves facts and search aliases in the background, within one daily limit.">
-      <Row title="Daily limit" desc={limits ? use(limits.daily) : status} />
+      <Row title="Daily limit" desc={limits ? use(limits.daily) : status}>
+        {error && (
+          <button type="button" className="btn-pill" onClick={() => void load()}>
+            Try again
+          </button>
+        )}
+      </Row>
       {limits && (
         <>
           <Row title="Memory" desc={`${use(limits.memory)} Up to ${n(limits.maxTokensPerPass)} tokens a pass.`} />

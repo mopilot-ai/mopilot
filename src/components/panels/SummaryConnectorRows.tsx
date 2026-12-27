@@ -2,11 +2,14 @@
 // and a click that signs in or reconnects one that needs it on the chat's own harness, or opens its management page.
 import { useEffect, useRef, useState } from 'react';
 import type { HarnessFamily } from '../../harness/family';
-import { useStore, toastFailure } from '../../store/core';
+import { useStore, toast, toastFailure } from '../../store/core';
 import { reconnectConnector, signInConnector, watchSignIns, type HeldReconnects } from '../../session/harness/connectorActions';
 import { CONNECTORS_SHOWN, orderConnectors, usedServers } from '../../session/harness/connectorOrder';
 import type { Connector } from '../../session/harness/mcpRows';
 import { Plug } from '../ui/icons';
+import { native } from '../../lib/native';
+import { reachesOpenChats } from '../../lib/mcpServers';
+import { navigate } from '../../store/panes';
 
 /**
  * A row's progress since its click. `browser`: the harness finishes the sign-in itself, so another click starts over.
@@ -15,6 +18,11 @@ import { Plug } from '../ui/icons';
 type Phase = 'opening' | 'browser' | 'finish' | 'reconnecting';
 /** A phase holds for the row's action it was started for: one that changed state or action starts fresh. */
 type Started = { phase: Phase; action: Connector['action'] };
+
+/** A row's identity: a gateway server's key, never its name (two servers, a harness's own and the gateway's, may share a
+ * name); the harness's own rows have no key but their own, so a name collision between two of theirs is still
+ * possible and the row simply shows the last one under that id. */
+const idOf = (row: Connector) => row.gateway ?? row.name;
 
 /** What the row says at its end, and whether it asks for the user's click. */
 function trailing(row: Connector, phase: Phase | undefined, held: HeldReconnects): { text: string; warn?: boolean; hint?: string } | null {
@@ -25,7 +33,7 @@ function trailing(row: Connector, phase: Phase | undefined, held: HeldReconnects
     if (phase === 'browser')
       return { text: 'Finish in browser', warn: true, hint: 'Finish signing in in your browser. Click to start again.' };
     if (phase === 'finish') return { text: 'Reconnect', warn: true, hint: 'Finish signing in in your browser, then click to reconnect.' };
-    return { text: row.action === 'connect' ? 'Connect' : 'Reconnect', warn: true, hint: row.status };
+    return { text: row.action === 'connect' ? 'Connect' : row.action ? 'Reconnect' : 'Set up', warn: true, hint: row.status };
   }
   if (row.state === 'off') return { text: 'Off', hint: row.status };
   if (row.state === 'unavailable') return { text: 'Unavailable', hint: row.status };
@@ -57,32 +65,34 @@ export function SummaryConnectorRows({
   const [inside, setInside] = useState({ pointer: false, focus: false });
   const [frozen, setFrozen] = useState<string[] | null>(null);
   const fresh = orderConnectors(rows, usedServers(turns ?? []));
-  const names = fresh.map((row) => row.name);
-  const byName = new Map(fresh.map((row) => [row.name, row]));
-  const order = frozen ? [...frozen.filter((name) => byName.has(name)), ...names.filter((name) => !frozen.includes(name))] : names;
-  const ordered = order.map((name) => byName.get(name)!);
+  const ids = fresh.map(idOf);
+  const byId = new Map(fresh.map((row) => [idOf(row), row]));
+  const order = frozen ? [...frozen.filter((id) => byId.has(id)), ...ids.filter((id) => !frozen.includes(id))] : ids;
+  const ordered = order.map((id) => byId.get(id)!);
   const shown = all ? ordered : ordered.slice(0, CONNECTORS_SHOWN);
   const enter = (where: 'pointer' | 'focus', now: boolean) => {
     const next = { ...inside, [where]: now };
     setInside(next);
     if (!next.pointer && !next.focus) setFrozen(null);
-    else setFrozen((was) => was ?? names);
+    else setFrozen((was) => was ?? ids);
   };
   const phaseOf = (row: Connector) => {
-    const s = started[row.name];
-    return row.state === 'attention' && s?.action === row.action ? s.phase : undefined;
+    const s = started[idOf(row)];
+    return s && row.state === 'attention' && s.action === row.action ? s.phase : undefined;
   };
-  const set = (row: Connector, phase: Phase | undefined) =>
-    setStarted(({ [row.name]: _, ...rest }) => (phase ? { ...rest, [row.name]: { phase, action: row.action } } : rest));
+  const set = (row: Connector, phase: Phase | undefined) => {
+    const id = idOf(row);
+    setStarted(({ [id]: _, ...rest }) => (phase ? { ...rest, [id]: { phase, action: row.action } } : rest));
+  };
 
   // a row that connected (or changed what it needs) forgets its last click, so the next time it needs sign-in it offers
   // Connect again; a row missing only while the list is re-read keeps it
   useEffect(() => {
     setStarted((was) => {
-      const gone = rows.filter((row) => was[row.name] && (row.state !== 'attention' || was[row.name].action !== row.action));
+      const gone = rows.filter((row) => was[idOf(row)] && (row.state !== 'attention' || was[idOf(row)].action !== row.action));
       if (!gone.length) return was;
       const keep = { ...was };
-      for (const row of gone) delete keep[row.name];
+      for (const row of gone) delete keep[idOf(row)];
       return keep;
     });
   }, [rows]);
@@ -127,7 +137,30 @@ export function SummaryConnectorRows({
       },
     );
   };
+  // a server from Settings › Connectors › MCP servers signs in, reconnects and turns off through the gateway, whatever the chat's harness
+  const viaGateway = (row: Connector, phase: Phase | undefined, call: () => ReturnType<typeof native.gateway.signIn>, failure: string) => {
+    set(row, phase);
+    call()
+      .then((r) => {
+        if (!r.ok) toastFailure(failure)(r.error);
+        // an agent that takes a new tool only in a new chat says so; one whose open chats take it has nothing to add
+        else if (phase === 'opening' && !reachesOpenChats(family)) toast(`Signed in to ${row.name}. New chats can use it.`, 'success');
+      }, toastFailure(failure))
+      .finally(() => {
+        set(row, undefined);
+        refresh();
+      });
+  };
   const press = (row: Connector) => {
+    if (row.gateway) {
+      if (row.state !== 'attention') return manage();
+      if (phaseOf(row)) return;
+      const key = row.gateway;
+      if (row.action === 'connect') return viaGateway(row, 'opening', () => native.gateway.signIn(key), `Couldn't sign in to ${row.name}`);
+      if (row.action === 'reconnect')
+        return viaGateway(row, 'reconnecting', () => native.gateway.restart(key), `Couldn't reconnect ${row.name}`);
+      return navigate({ name: 'settings', section: 'connectors', find: 'MCP servers' });
+    }
     if (row.state !== 'attention' || !row.action) return manage();
     const now = phaseOf(row);
     if (now === 'opening' || now === 'reconnecting' || held.waiting.includes(row.name) || held.reconnecting.includes(row.name)) return;
@@ -150,18 +183,30 @@ export function SummaryConnectorRows({
       {shown.map((row) => {
         const end = trailing(row, phaseOf(row), held);
         return (
-          <button
-            key={row.name}
-            type="button"
-            className="summary-row summary-connector"
-            title={end?.hint ?? row.status}
-            aria-label={`${row.name}, ${end?.text ?? row.status}`}
-            onClick={() => press(row)}
-          >
-            <Plug size={14} aria-hidden="true" />
-            <span className="summary-label">{row.name}</span>
-            {end && <span className={end.warn ? 'summary-hint warn' : 'summary-hint'}>{end.text}</span>}
-          </button>
+          <div key={idOf(row)} className="summary-connector-item">
+            <button
+              type="button"
+              className="summary-row summary-connector"
+              title={end?.hint ?? row.status}
+              aria-label={`${row.name}, ${end?.text ?? row.status}`}
+              onClick={() => press(row)}
+            >
+              <Plug size={14} aria-hidden="true" />
+              <span className="summary-label">{row.name}</span>
+              {end && <span className={end.warn ? 'summary-hint warn' : 'summary-hint'}>{end.text}</span>}
+            </button>
+            {row.gateway && row.state === 'attention' && (
+              <button
+                type="button"
+                className="summary-row summary-connector-off"
+                onClick={() =>
+                  viaGateway(row, undefined, () => native.gateway.setEnabled(row.gateway!, false), `Couldn't turn off ${row.name}`)
+                }
+              >
+                Turn off this server
+              </button>
+            )}
+          </div>
         );
       })}
       {ordered.length > CONNECTORS_SHOWN && (

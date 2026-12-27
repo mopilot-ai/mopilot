@@ -1,32 +1,52 @@
-// Settings → Connections: the optional built-in connectors (GitHub, for every harness) and the macOS Quick Actions. Both are off until the user turns them on here; turning on is the only thing that downloads or writes outside the app's own folders.
+// Settings → Connectors: the Apps group (GitHub, Linear, Jira and the token code hosts, one row each). GitHub is off until the user turns it on here; turning on is the only thing that downloads or writes outside the app's own folders.
 
 import { useEffect, useState } from 'react';
 import { Group, Row, Toggle } from './Controls';
+import { LinearConnection } from './LinearConnection';
+import { JiraConnection } from './JiraConnection';
+import { CodeHostConnections } from './CodeHostConnections';
+import { UnreadRow } from './ConnectDialog';
 import { native } from '../../../lib/native';
 import { toast } from '../../../store/core';
 import type { BuiltinConnector } from '../../../lib/native/contracts/builtinConnectors';
-import type { QuickActionsStatus } from '../../../lib/native/contracts/quickActions';
 
 const failure = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** One group: a row for each service every agent can use. */
+export function Apps() {
+  return (
+    <Group title="Apps" desc="Every agent can use these.">
+      <BuiltinConnectors />
+      <LinearConnection />
+      <JiraConnection />
+      <CodeHostConnections />
+    </Group>
+  );
+}
 
 /** Built-in connectors, one switch each: on installs it for Codex, Claude Code and the other harnesses. */
 export function BuiltinConnectors() {
   const [list, setList] = useState<BuiltinConnector[]>([]);
+  // why the list could not be read: a row stays, with the read offered again
+  const [unread, setUnread] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again reads once more
   useEffect(() => {
     let live = true;
+    setUnread('');
     native.plugins.builtin.list().then(
       (l) => live && setList(l),
-      (e) => live && toast(failure(e), 'error'),
+      (e) => live && setUnread(failure(e)),
     );
     return () => {
       live = false;
     };
-  }, []);
-  if (!list.length) return null;
+  }, [attempt]);
+  if (unread) return <UnreadRow title="GitHub" error={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   return (
-    <Group title="Built-in connectors">
+    <>
       {list.map((c) => (
-        <Row key={c.id} title={c.title} desc={c.state === 'unavailable' ? c.why : `${c.description} Version ${c.version}.`}>
+        <Row key={c.id} title={c.title} desc={c.state === 'unavailable' ? c.why : c.description}>
           <Toggle
             on={c.state === 'on'}
             disabled={c.state === 'unavailable'}
@@ -41,46 +61,6 @@ export function BuiltinConnectors() {
           />
         </Row>
       ))}
-    </Group>
-  );
-}
-
-/** The Services-menu actions: Ask, New Chat Here (Finder) and Send to MoPilot. Not offered where they can't be installed. */
-export function QuickActions() {
-  const [status, setStatus] = useState<QuickActionsStatus | null>(null);
-  useEffect(() => {
-    let live = true;
-    native.app.quickActions.status().then(
-      (s) => live && setStatus(s),
-      (e) => live && toast(failure(e), 'error'),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (!status || status.state === 'unavailable') return null;
-  return (
-    <Group title="macOS">
-      <Row
-        title="Quick Actions"
-        desc={
-          status.state === 'stale'
-            ? 'Out of date. Turn off and on to update.'
-            : 'Ask, send files or start a chat from the Services menu and Finder.'
-        }
-      >
-        <Toggle
-          on={status.state !== 'off'}
-          label="Quick Actions"
-          onChange={async (on) => {
-            try {
-              setStatus(await native.app.quickActions.set(on));
-            } catch (e) {
-              toast(failure(e), 'error');
-            }
-          }}
-        />
-      </Row>
-    </Group>
+    </>
   );
 }

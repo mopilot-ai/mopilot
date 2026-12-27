@@ -38,6 +38,24 @@ function rig(t: any, options: any = {}) {
   return { dir, store, calls, host, input, put };
 }
 
+test("a pasted text crosses under its chip's name, and any other file under its own", async (t) => {
+  const r = rig(t);
+  const first = r.put('pasted-text-1797975958671-a1b2c3.txt', 'one');
+  const second = r.put('pasted-text-1797975958999-d4e5f6.txt', 'two');
+  const refs = await uploadFiles(
+    r.input([
+      { kind: 'file', path: first, name: 'pasted-text.txt' },
+      { kind: 'file', path: second, name: 'pasted-text-2.txt' },
+      { kind: 'file', path: r.put('notes.txt', 'three'), name: 'renamed.txt' },
+      { kind: 'file', path: r.put('plain.txt', 'four') },
+    ]),
+  );
+  assert.deepEqual(
+    refs.map((f: any) => f.name),
+    ['pasted-text.txt', 'pasted-text-2.txt', 'notes.txt', 'plain.txt'],
+  );
+});
+
 test('a file and a folder cross as digests, land in a private folder per message and are what the agent is handed', async (t) => {
   const r = rig(t);
   const note = r.put('notes.txt', 'hello');

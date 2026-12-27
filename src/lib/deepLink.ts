@@ -2,9 +2,9 @@
 // Ids can hold ':' and other reserved characters (acp:<harness>:<id>), so they are URI-encoded.
 
 import { wellFormedUriText } from '../../shared/uriText.mjs';
-import { threadHash } from '../../shared/deepLink.mjs';
+import { threadHash, chatLink, parseChatLink } from '../../shared/deepLink.mjs';
 
-export { threadHash };
+export { threadHash, chatLink, parseChatLink };
 
 /** The chat id a window hash asks for, or null when it names none or can't be decoded. */
 export function threadFromHash(hash: string): string | null {

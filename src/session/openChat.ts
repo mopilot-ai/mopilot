@@ -10,6 +10,7 @@ import * as splitView from '../store/splitView';
 import { threadHash } from '../lib/deepLink';
 import { native } from '../lib/native';
 import { noteIgnored } from '../lib/ignored';
+import { chatRoute } from '../lib/botChatRoute';
 import * as platform from '../lib/platform';
 
 export type OpenChatWhere = 'here' | 'split' | 'window';
@@ -34,7 +35,7 @@ export function openChat(chatId: string, where: OpenChatWhere) {
   if (where === 'split') return void splitView.openInSplit(chatId);
   if (where === 'window')
     return void native.win.open(threadHash(chatId)).catch((error) => noteIgnored('open a chat in a new window', error));
-  panes.navigate({ name: 'thread', id: chatId });
+  panes.navigate(chatRoute(chatId));
 }
 
 /** Conversation links set newWindow false: Cmd/Ctrl stays here; Option can still open a split. */

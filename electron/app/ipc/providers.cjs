@@ -47,6 +47,8 @@ function register(ipcMain, { handle, live, shellEnv, app }, io = {}) {
     return service;
   };
   handle('providers:catalog', (id) => serviceOf(id).catalog());
+  // a harness switch reads the same list for the target model's window (session/targetWindow.cjs); null for a harness with no server
+  live.providerCatalog = (/** @type {string} */ id) => (quirks(id)?.providerConnect === true ? serviceOf(id).catalog() : null);
   // a logo is the same for every harness: no service, no server
   handle('providers:logo', (provider) => logos.logo(provider));
   handle('providers:list', (id) => serviceOf(id).providers());

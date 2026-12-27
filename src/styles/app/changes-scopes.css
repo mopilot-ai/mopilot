@@ -1,0 +1,46 @@
+/* The Changes pane's commit and branch pickers, a commit's message above its files, and the line for hidden test files. */
+.changes-picker {
+  width: min(360px, calc(100vw - 32px));
+}
+.changes-picker .menu-scroll {
+  max-height: 320px;
+}
+.changes-picker .menu-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-scope > span:first-child {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-commit-message {
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--hairline-strong);
+  font-size: var(--fs-chat);
+  color: var(--text);
+  user-select: text;
+}
+.cp-commit-message pre {
+  margin: 6px 0 0;
+  font: inherit;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}
+.cp-commit-message .cp-commit-meta {
+  margin-top: 4px;
+  color: var(--text-3);
+}
+.cp-hidden-tests {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-chat);
+}

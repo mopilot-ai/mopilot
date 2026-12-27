@@ -1,0 +1,8 @@
+{
+  "name": "mopilot-chat-surface",
+  "version": "0.1.0",
+  "description": "One native owner for the chat's scroll (insets, offset, following, pinning) and for the dock that rides on the keyboard.",
+  "license": "UNLICENSED",
+  "author": "MoPilot",
+  "homepage": "https://mopilot.ai"
+}

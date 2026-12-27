@@ -15,9 +15,13 @@ export const CAPABILITY_REASONS = Object.freeze({
   'chrome.relayOff': 'MoPilot turned Chrome control off for now. It comes back on its own; use the built-in browser meanwhile.',
   'chrome.restart': 'Restart MoPilot to enable Chrome control.',
   'chrome.pair': 'Press Connect; if MoPilot then asks, click Allow in MoPilot.',
+  // where the extension has no native host (Windows, Linux), its page waits for a press in Chrome (#6654)
+  'chrome.pairInChrome': 'Press Connect, then finish in Chrome.',
   'chrome.allow': 'Allow MoPilot to use this Chrome.',
   'chrome.connect': 'Open Chrome with the extension on.',
   'chrome.install': 'Add the MoPilot extension to Chrome.',
+  // Chrome's Enhanced protection warns about an extension Google doesn't trust yet; its button is "Continue to install" (#6560)
+  'chrome.installEnhanced': 'Add the MoPilot extension to Chrome. If Chrome says it isn’t trusted, click Continue to install.',
   'chrome.extensionOff': 'Turn it on in Chrome’s Extensions menu.',
   'native.off': 'MoPilot turned native control off for now. It comes back on its own; MoPilot’s own control works meanwhile.',
   'native.choice': 'Codex uses MoPilot’s computer use. Turn on Codex Computer Use below to use it instead.',

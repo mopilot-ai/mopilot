@@ -1,20 +1,20 @@
 // Restore native hook notices and assistant error types the SDK strips, without restoring retired conversation branches.
-const fs = require('node:fs');
-const { createInterface } = require('node:readline');
-const { parseJsonRecord } = require('../../shared/jsonRecord.mjs');
+const { eachRecord } = require('./claudeTranscriptLines.cjs');
 
 const conversation = (m) => m.type === 'user' || m.type === 'assistant';
 const hidden = (m) => m.isSidechain || m.teamName || m.isMeta;
 const notice = (m) => m.type === 'system' && m.subtype === 'informational' && !hidden(m);
 
-/** What is kept of one transcript line: a notice whole, any other line only its metadata (never a second copy of conversation text or inline media). */
+/** What is kept of one transcript line: a notice whole, any other line only its metadata and links (never a second copy of conversation text or inline media). */
 const hookRecord = (m) =>
   notice(m)
     ? m
     : {
         type: m.type,
+        subtype: m.subtype,
         uuid: m.uuid,
         parentUuid: m.parentUuid,
+        logicalParentUuid: m.logicalParentUuid,
         isSidechain: m.isSidechain,
         teamName: m.teamName,
         isMeta: m.isMeta,
@@ -30,20 +30,8 @@ function hookRecordsOf(entries) {
 
 /** Read the metadata and notice bodies without keeping a second copy of conversation text or inline media. */
 async function readHookRecords(file) {
-  if (!file) return new Map();
-  const input = fs.createReadStream(file, { encoding: 'utf8' });
-  const lines = createInterface({ input, crlfDelay: Infinity });
   const records = new Map();
-  try {
-    for await (const line of lines) {
-      const parsed = parseJsonRecord(line);
-      if (!parsed.ok || typeof parsed.record.uuid !== 'string') continue;
-      records.set(parsed.record.uuid, hookRecord(parsed.record));
-    }
-  } finally {
-    lines.close();
-    input.destroy();
-  }
+  if (file) await eachRecord(file, (record) => typeof record.uuid === 'string' && records.set(record.uuid, hookRecord(record)));
   return records;
 }
 

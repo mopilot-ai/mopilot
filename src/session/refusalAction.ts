@@ -6,6 +6,7 @@ import type { HostMachineRow } from '../lib/hostMachines';
 import { hostUpdateLine } from '../lib/machineStatus';
 import { PERMISSION_LABEL } from '../harness/permissionsMenu';
 import { hostPermissionFamily } from '../../shared/host/permissions.mjs';
+import { withoutCliMark } from '../../shared/cliMark.mjs';
 import { newChatWithMessage, type RefusedMessage } from './refusalNewChat';
 import type { QueuedMessage } from '../../shared/model/session';
 
@@ -95,7 +96,7 @@ export async function runRefusalAction(r: Refusal, queued?: QueuedRefusal, folde
       });
       // it did not go (told by the send): the words are given back to the composer, and the pick is what it was
       if (sent === false) {
-        setDraft(queued.chatId, { text: queued.text, attachments: queued.attachments });
+        setDraft(queued.chatId, { text: withoutCliMark(queued.text), attachments: queued.attachments });
         setChatConfig(queued.chatId, { hostPermission: before } as never);
       }
       return;

@@ -40,6 +40,14 @@ const PANE_OPENERS: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "openArtifactTab: the user's Open or link, show_pane for the chat on screen, or a publish only when its chat is the focused one (onArtifactPublished)",
   },
+  'src/components/panels/BrowserProfileButton.tsx': {
+    count: 1,
+    why: '"Open this page in" of the toolbar the user pressed: the tab opens beside its page, in the pane on screen',
+  },
+  'src/store/closedPaneTabs.ts': {
+    count: 1,
+    why: '"Reopen closed tab": the key or menu the user pressed, and only a tab that belongs in the view (inView)',
+  },
   'src/lib/browserDuplicate.ts': {
     count: 1,
     why: "Duplicate fronts its copy only while the view shows it (deps.shows), checked after the history copy's await",

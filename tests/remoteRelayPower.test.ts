@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { watchRelayPower, ONLINE_POLL_MS } = require('../electron/remote/relayPower.cjs');
+const { watchRelayPower, ONLINE_POLL_MS, DARK_EVERY } = require('../electron/remote/relayPower.cjs');
 
-function rig(withNet = true) {
+function rig(withNet = true, dark?: () => Promise<boolean | null>) {
   const handlers = new Map<string, () => void>();
   const log: string[] = [];
   let online = true;
@@ -17,7 +17,7 @@ function rig(withNet = true) {
     on: (e: string, cb: () => void) => void handlers.set(e, cb),
     removeListener: (e: string, cb: () => void) => void (handlers.get(e) === cb && handlers.delete(e)),
   };
-  const watch = watchRelayPower({ powerMonitor, relay: () => relay, isOnline: withNet ? () => online : undefined });
+  const watch = watchRelayPower({ powerMonitor, relay: () => relay, isOnline: withNet ? () => online : undefined, dark });
   return {
     handlers,
     log,
@@ -153,4 +153,88 @@ test('a monitor that cannot say the idle state still turns the Mac online on an 
   handlers.get('unlock-screen')!();
   assert.deepEqual(log, ['sleeping', 'online']);
   w.stop();
+});
+
+/** The answers of macOS are promises: they have all come after this. */
+const answered = () => new Promise((resolve) => setImmediate(resolve));
+
+test('asked, macOS says what the Mac is: an app started again in a dark wake is asleep, whoever seems to be there', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    let isDark: boolean | null = true;
+    let asked = 0;
+    const { handlers, log, watch, setOnline, setIdle } = rig(true, async () => (asked++, isDark));
+    const polls = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        mock.timers.tick(ONLINE_POLL_MS);
+        await answered();
+      }
+    };
+    assert.equal(watch.presence(), 'online');
+    await answered();
+    assert.deepEqual(log.splice(0), ['presence:sleeping'], 'it has heard of no suspend');
+    assert.equal(watch.presence(), 'sleeping', 'what a connection made now says first');
+    // some Macs report input in a dark wake
+    asked = 0;
+    await polls(2 * DARK_EVERY);
+    assert.deepEqual([asked, log], [2, []], 'asked now and then, and still asleep');
+    // awake with nobody at the keys: online all the same; the socket is not kept waiting for the answer
+    isDark = false;
+    setIdle('idle');
+    handlers.get('resume')!();
+    assert.deepEqual(log.splice(0), ['reconnect:true']);
+    await answered();
+    assert.deepEqual(log.splice(0), ['presence:online']);
+    asked = 0;
+    await polls(2 * DARK_EVERY);
+    assert.deepEqual([asked, log], [0, []], 'an awake Mac is not asked');
+    // the next dark wake came without a suspend: the network that comes back tells
+    isDark = true;
+    setOnline(false);
+    await polls(1);
+    setOnline(true);
+    await polls(1);
+    assert.deepEqual(log.splice(0), ['reconnect:true', 'presence:sleeping']);
+    // the wake that follows has a `resume` that macOS answers too early, and nobody is there: found out all the same
+    handlers.get('resume')!();
+    await answered();
+    assert.deepEqual(log.splice(0), ['reconnect:true', 'presence:sleeping']);
+    isDark = false;
+    await polls(DARK_EVERY);
+    assert.deepEqual(log, ['presence:online', 'reconnect:true']);
+    watch.stop();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('an answer about an earlier moment changes nothing, one that fails is a guess, and an unlocked screen asks nothing', async () => {
+  const answers: ((isDark: boolean | null) => void)[] = [];
+  let fails = false;
+  const { handlers, log, watch, setIdle } = rig(false, () =>
+    fails ? Promise.reject(new Error('no pmset')) : new Promise((resolve) => answers.push(resolve)),
+  );
+  handlers.get('resume')!();
+  handlers.get('suspend')!();
+  answers.forEach((answer) => answer(false));
+  await answered();
+  assert.deepEqual(log.splice(0), ['reconnect:true', 'presence:sleeping'], 'it went to sleep before macOS had answered');
+  fails = true;
+  setIdle('idle');
+  handlers.get('resume')!();
+  await answered();
+  assert.deepEqual(log.splice(0), ['reconnect:true'], 'nobody there: still asleep');
+  setIdle('active');
+  handlers.get('resume')!();
+  await answered();
+  assert.deepEqual(log.splice(0), ['reconnect:true', 'presence:online']);
+  fails = false;
+  handlers.get('suspend')!();
+  handlers.get('unlock-screen')!();
+  assert.deepEqual(log.splice(0), ['presence:sleeping', 'presence:online', 'reconnect:true']);
+  handlers.get('resume')!();
+  watch.stop();
+  answers.at(-1)!(true);
+  await answered();
+  assert.deepEqual(log, ['reconnect:true'], 'and a watch that has stopped says nothing');
 });

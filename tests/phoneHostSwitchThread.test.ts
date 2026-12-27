@@ -62,7 +62,7 @@ async function mount() {
     session: async () => session,
     hostKeyOf: () => 'k',
     enrolled: (m: string) => m === 'h1',
-    reachable: () => true,
+    link: () => 'up',
     records: () => [{ machineId: 'h1', name: 'Studio' }],
     // each read of the controls asks the Host's agents once
     agents: () => (reads.n++, AGENTS),
@@ -107,19 +107,20 @@ async function mount() {
   await flush();
   return { host, kit, chatId: begun.chatId, phones };
 }
-/** The texts of the buttons on the page: the composer's pill is one of them, and the sheets are closed. */
-const buttons = (host: HTMLElement) => [...host.querySelectorAll('button')].map((b) => b.textContent);
+/** The composer's pill, which names the agent of the next message (the header names the one the chat runs on). */
+const pill = (host: HTMLElement) => host.querySelector('button[aria-label^="Model, "]') as HTMLElement;
 
 test('the pill follows the chosen agent at once, and the settled switch without leaving the chat', async () => {
   const t = await mount();
   assert.match(t.host.textContent!, /Claude Code/);
-  await click('Claude Code');
+  await act(async () => pill(t.host).click());
+  await flush();
   await click('Agent');
   await click('Codex');
   await flush();
   await flush();
   assert.ok(t.host.querySelector('button[aria-label="Model, Codex Next message"]'), 'the pill names the agent and its acknowledged move');
-  assert.ok(!buttons(t.host).includes('Claude Code'), 'and the pill no longer names the agent it runs on');
+  assert.doesNotMatch(pill(t.host).textContent!, /Claude Code/, 'and the pill no longer names the agent it runs on');
   // the Host settles it with the next message: its journal says so, and the turn ends
   const before = reads.n;
   const frame = (rev: number, item: object) => (
@@ -134,7 +135,7 @@ test('the pill follows the chosen agent at once, and the settled switch without 
   await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
   await flush();
   assert.ok(reads.n > before, 'the controls are read again once the chat shows the switch as a note');
-  assert.ok(buttons(t.host).includes('Codex'));
+  assert.equal(pill(t.host).textContent, 'Codex');
   assert.equal(t.kit.chats.agentOf(t.chatId), 'codex');
 });
 

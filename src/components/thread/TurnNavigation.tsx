@@ -6,10 +6,11 @@ import ReactMarkdown from 'react-markdown';
 import { toggleNavigationBookmark, useStore } from '../../store/core';
 import type { NavigationItem } from '../../session/threadNavigation';
 import { useEffectOn } from '../../lib/effects';
-import { adjacentMessage, navigationTops, useVisibleMessages } from './navigationVisibility';
+import { useVisibleMessages } from './navigationVisibility';
+import { useMessageSteps } from './useMessageSteps';
+import { TurnSearch } from './TurnSearch';
 import { Popover } from '../ui/Popover';
 import { Bookmark, ChevronUp, FileDiff, Spinner } from '../ui/icons';
-import { viewOwnsKey } from './approvalLogic';
 
 const EMPTY_BOOKMARKS: string[] = [];
 // Marks within this distance of the hovered or scrubbed one grow, as Codex's rail does. At rest every mark is the same length.
@@ -33,6 +34,7 @@ export const TurnNavigation = memo(function TurnNavigation({
   rendered,
   onLoadOlder,
   onNavigate,
+  heading,
 }: {
   threadId: string;
   items: NavigationItem[];
@@ -44,6 +46,7 @@ export const TurnNavigation = memo(function TurnNavigation({
   rendered?: ReadonlySet<string>;
   onLoadOlder: () => Promise<void>;
   onNavigate: (id: string, instant?: boolean) => void;
+  heading: () => string | null;
 }) {
   const focused = useStore((s) => s.focused);
   const saved = useStore((s) => s.navigationBookmarks[threadId] ?? EMPTY_BOOKMARKS);
@@ -200,34 +203,7 @@ export const TurnNavigation = memo(function TurnNavigation({
     else if (b.bottom > c.bottom) container.scrollTop += b.bottom - c.bottom;
   }, [activeId, hoverId]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        !event.altKey ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        !['ArrowUp', 'ArrowDown'].includes(event.key)
-      )
-        return;
-      const scroll = scrollRef.current;
-      if (!scroll || !scroll.clientHeight || !items.length) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.popover-layer, [role="dialog"]')) return;
-      if (!viewOwnsKey(target, scroll.closest('.thread-view'), inPane)) return;
-      const top = scroll.getBoundingClientRect().top + (event.key === 'ArrowDown' ? 24 : 8);
-      const tops = navigationTops(scroll, items);
-      const index = adjacentMessage(tops, top, event.key === 'ArrowDown');
-      const destination = items[index];
-      if (!destination) return;
-      event.preventDefault();
-      close();
-      onNavigate(destination.id);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [items, scrollRef, inPane, onNavigate, close]);
+  useMessageSteps({ threadId, items, scrollRef, inPane, onNavigate, onStep: close, heading });
 
   const selected = items.find((item) => item.id === previewId);
   const hoverIndex = hoverId ? items.findIndex((item) => item.id === hoverId) : -1;
@@ -321,6 +297,15 @@ export const TurnNavigation = memo(function TurnNavigation({
             {loadingOlder ? <Spinner size={13} /> : <ChevronUp size={14} />}
           </button>
         )}
+        <TurnSearch
+          key={threadId}
+          items={items}
+          onOpen={close}
+          onNavigate={onNavigate}
+          hasOlder={hasOlder}
+          loadingOlder={loadingOlder}
+          onLoadOlder={onLoadOlder}
+        />
         <div
           className="turn-navigation-list"
           ref={list}

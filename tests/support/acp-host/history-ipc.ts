@@ -185,6 +185,8 @@ export function registerHistoryIpcCases() {
     let sent: Promise<unknown> | null = null;
     for (const m of ['permission', 'list', 'search', 'close', 'setMode', 'setConfigOption', 'rename', 'remove'])
       host[m] = (...a: any[]) => (calls.push([m, ...a]), m === 'rename' ? sent : m);
+    // a picked mode or option is said as an event (electron/harness/acp/ipc.cjs); acpIpcHistory.test.ts asserts it
+    host.emitEvent = () => {};
     const broadcast: any[] = [];
     const perms: string[] = [];
     host.items = { flush: (key: string) => calls.push(['flush', key]), file: (key: string) => key };

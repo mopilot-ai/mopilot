@@ -41,13 +41,37 @@
 .divider-label::after {
   content: '';
   flex: 1;
+  min-width: 16px;
   height: 0.5px;
   background: var(--divider);
+}
+/* the words, then what belongs to them: a part that does not fit beside them goes under them whole */
+.divider-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 12px;
+  min-width: 0;
+}
+.divider-words {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.divider-words svg {
+  flex: none;
+}
+.compaction-sizes {
+  color: var(--text-3);
+  white-space: nowrap;
 }
 /* a compaction's divider keeps the summary it carries one click away */
 .compaction-toggle {
   color: var(--accent);
   font-size: var(--fs-small);
+  white-space: nowrap;
 }
 .compaction-summary {
   margin: -4px 0 12px;

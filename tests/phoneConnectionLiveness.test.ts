@@ -1,8 +1,8 @@
-// The phone's relay liveness below the runtime: a token-free ping (an error answer is still an answer), any message heard on the socket, and the Host lane that retires a socket that stopped answering so its sessions end and the next use reconnects.
-import { test, mock } from 'node:test';
+// The phone's relay liveness below the runtime: a token-free ping (an error answer is still an answer), any message heard on the socket, and the Host sessions that end when their lane is lost.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoneRelay } from '../shared/remote/phoneRelay.mjs';
-import { pingRelay, QUIET_MS, ANSWER_MS } from '../mobile/src/relayLiveness.ts';
+import { pingRelay } from '../mobile/src/relayTransport.ts';
 import { createDirectHosts } from '../mobile/src/remote/directHosts.ts';
 import { createNodePrimitives } from '../shared/remote/nodePrimitives.mjs';
 import { rig } from './support/phone/host-rig.ts';
@@ -24,6 +24,9 @@ test('pingRelay: an answer or the relay’s own error is alive; a socket that is
     pingRelay(() => Promise.reject('gone')),
     /gone/,
   );
+  // an answer that is late says nothing either way: the link has its own deadline
+  const late = Symbol('late');
+  assert.equal(await Promise.race([pingRelay(() => Promise.reject(new Error('request timed out'))), Promise.resolve(late)]), late);
 });
 
 test('the relay socket reports every message it hears, and nothing it cannot read', async () => {
@@ -51,74 +54,12 @@ test('the relay socket reports every message it hears, and nothing it cannot rea
   await again;
 });
 
-test('the Host lane: a quiet socket is pinged, an answered one stays, and one that stays silent is retired with its sessions', async () => {
-  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
-  try {
-    const sockets: any[] = [];
-    const sent: any[] = [];
-    const direct = createDirectHosts({
-      prim: createNodePrimitives(),
-      vault: {} as any,
-      relayUrl: 'wss://r/v1/ws',
-      auth: { relayToken: async () => 'tok' },
-      open: () => {
-        const ws: any = { send: (t: string) => sent.push(JSON.parse(t)), close: () => void (ws.closed = true) };
-        sockets.push(ws);
-        return ws;
-      },
-      request: async () => ({}),
-      deviceName: () => 'Phone',
-    });
-    let lost = 0;
-    const background = direct.phones.background;
-    direct.phones.background = (why?: string) => (assert.equal(why, 'The relay connection was lost.'), lost++, background(why));
-    direct.checkLane(); // no lane yet: nothing to ask
-    void direct.phones.setUp('m1').catch(() => undefined); // makes the lane and connects it
-    await turns();
-    const lane = direct.lane()!;
-    lane.check(); // nothing is watched yet
-    direct.checkLane(); // the network-change entry reaches the same lane
-    sockets[0].onmessage({ data: JSON.stringify({ t: 'hello' }) });
-    await turns();
-    assert.equal(lane.connected(), true);
-    // quiet for QUIET_MS: asked; the answer keeps the lane
-    mock.timers.tick(QUIET_MS);
-    const ping = sent.find((m) => m.t === 'ping');
-    assert.ok(ping, 'the lane is asked');
-    sockets[0].onmessage({ data: JSON.stringify({ t: 'ok', rid: ping.rid }) });
-    await turns();
-    assert.equal(lost, 0);
-    assert.equal(lane.connected(), true);
-    // a network change asks at once, and silence for ANSWER_MS retires the socket
-    lane.check();
-    mock.timers.tick(ANSWER_MS);
-    await turns();
-    assert.equal(lost, 1);
-    assert.equal(sockets[0].closed, true);
-    assert.equal(lane.connected(), false);
-    // the relay closing the lane by itself ends its sessions too
-    void direct.phones.setUp('m1').catch(() => undefined);
-    await turns();
-    const second = direct.lane()!;
-    sockets[1].onmessage({ data: JSON.stringify({ t: 'hello' }) });
-    await turns();
-    assert.equal(second.connected(), true);
-    sockets[1].onclose({ code: 1006 });
-    assert.equal(lost, 2);
-    // and a lane closed on purpose stops asking
-    mock.timers.tick(QUIET_MS * 3);
-    assert.equal(sent.filter((m) => m.t === 'ping').length, 2);
-  } finally {
-    mock.timers.reset();
-  }
-});
-
 test('a lane lost ends every open session with the reason, so what followed through it is read again', async () => {
   const r = rig();
   await r.phones.load();
   await r.settle(r.phones.refresh('ssh:box'));
   assert.equal(r.phones.supportsCards('ssh:box'), true);
-  r.phones.background('The relay connection was lost.');
+  r.phones.laneLost('The relay connection was lost.');
   assert.equal(r.phones.supportsCards('ssh:box'), false);
 });
 
@@ -134,7 +75,7 @@ test('a Host request in flight when the lane is retired fails as unreachable, an
   );
   await r.settle(new Promise((resolve) => setTimeout(resolve, 20))); // the Host has the request and does not answer
   assert.equal(r.seen.filter((m) => m.method === 'chat.answer').length, 1);
-  r.phones.background('The relay connection was lost.');
+  r.phones.laneLost('The relay connection was lost.');
   const error = await inFlight;
   assert.equal(error.code, 'unreachable', 'a lost path the outbox reads as the connection closing, and sends again under its key');
   held = false;
@@ -151,7 +92,7 @@ test('a Host lane retired while its token was being fetched opens no socket afte
     prim: createNodePrimitives(),
     vault: {} as any,
     relayUrl: 'wss://r/v1/ws',
-    auth: { relayToken: () => new Promise<string>((resolve) => (give = resolve)) },
+    auth: { relayToken: () => new Promise<string>((resolve) => (give = resolve)), relayExpiresAt: () => 0 },
     open: () => (opened++, { send() {}, close() {} }),
     request: async () => ({}),
     deviceName: () => 'Phone',

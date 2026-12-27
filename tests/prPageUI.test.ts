@@ -21,7 +21,10 @@ installNativeStub({
   flags: { isEnabled: (key: string) => key === 'shared.codeHost.pages' && flag, onChanged: () => () => undefined },
 });
 mockSource('src/session/open.ts', { openLink: (u: string) => opened.push(u) });
+/** the requests whose chat is still starting */
+const starting = new Set<string>();
 mockSource('src/components/pages/pullRequest/prChat.ts', {
+  useChatStarting: (request: string) => starting.has(request),
   startRepoChat: async (repo: string, text: string) => void chats.push([repo, text]),
 });
 mockSource('src/lib/visiblePoll.ts', {
@@ -105,8 +108,8 @@ test('loading, then the header, the strip and the conversation', async () => {
   assert.deepEqual(
     chats.map(([repo, said]) => [repo, said.split(' ')[0]]),
     [
-      ['demo', 'Review'],
-      ['demo', 'Address'],
+      ['acme/demo', 'Review'],
+      ['acme/demo', 'Address'],
     ],
   );
   await v.unmount();
@@ -301,5 +304,15 @@ test('the list marks the pull request picked, whatever the casing of its link', 
   assert.deepEqual(marked(), [listed[0].url]);
   await act(async () => useReview.setState({ selected: listed[1] }));
   assert.deepEqual(marked(), [listed[1].url]);
+  await v.unmount();
+});
+
+test('a button whose chat is still starting says so and takes no press', async () => {
+  starting.has = () => true;
+  const v = await mount();
+  await answer(0, page());
+  const busy = [...v.host.querySelectorAll('button')].filter((b) => b.textContent!.trim() === 'Starting…');
+  assert.ok(busy.length >= 1 && busy.every((b) => (b as HTMLButtonElement).disabled && b.getAttribute('aria-busy') === 'true'));
+  starting.has = Set.prototype.has;
   await v.unmount();
 });

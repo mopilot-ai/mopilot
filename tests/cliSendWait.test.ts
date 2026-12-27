@@ -150,8 +150,19 @@ test('the app hands the endpoint its controller’s turns once there is a contro
   const { openCommandLine } = require('../electron/app/commandLine.cjs');
   const options: any[] = [];
   const live: any = {};
+  // the endpoint exists only for someone who installed the command: main's sealed choice
+  const keychain: any = {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'keychain',
+    encryptString: (t: string) => Buffer.from(t),
+    decryptString: (b: Buffer) => b.toString(),
+  };
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-wait-'));
+  require('../electron/cli/choice.cjs').cliChoice({ userData, safeStorage: keychain }).set();
   const line = openCommandLine({
-    app: { getPath: () => os.tmpdir(), getVersion: () => '1', on: () => {}, commandLine: { getSwitchValue: () => '' } },
+    safeStorage: keychain,
+    sweep: async () => [],
+    app: { getPath: () => userData, getVersion: () => '1', on: () => {}, commandLine: { getSwitchValue: () => '' } },
     live,
     isFlagEnabled: () => true,
     makeServer: (o: unknown) => (options.push(o), { listen: async () => {}, close: () => {} }),

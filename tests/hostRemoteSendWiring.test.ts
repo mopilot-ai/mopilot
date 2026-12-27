@@ -151,6 +151,36 @@ test('remoteSendFor without a window set and without deps keeps working with its
   assert.equal(make().owns('c1'), false);
 });
 
+test('a tab of this Mac’s Chrome goes to no machine: its message gives it back once taken, and not while it waits or when it stays here', async (t) => {
+  const w = setup(t);
+  // the tabs that wait for a message, looked through for the one to give back
+  let looked = 0;
+  w.live.chromeRelay = { tabs: { shares: { picked: { [Symbol.iterator]: () => (looked++, [][Symbol.iterator]()) } } } };
+  const read = (ids: string) => `Read [Hotels](mopilot-tab://chrome?${ids})`;
+  const text = read('tabId=7&url=https%3A%2F%2Fexample.org%2F&held=tab_1');
+  const svc = w.live.remoteSend();
+  // a chat that a move to a machine left here after all
+  const here: string[] = [];
+  w.live.host = { send: async (_chatId: string, item: any) => (here.push(item.text), { action: 'started', id: 'l' }) };
+  svc.holdMove('c2', 'Box');
+  assert.equal(svc.hold('c2', { id: '00000000-0000-4000-8000-000000000002', text, attachments: [], opts: {} }, 5).action, 'queued');
+  await svc.endMove('c2');
+  assert.deepEqual([here, looked], [[text], 0]);
+  // a machine that is away, then back
+  w.own.set('c1', { hostId: 'box', ownerHostId: 'box', epoch: 1, folder: null });
+  await svc.send('c1', { id: KEY, text, attachments: [], opts: {} }, 5);
+  assert.deepEqual([w.queues.get('c1')!.map((q: any) => q.text), looked], [[text], 0]);
+  await w.comeBack();
+  assert.deepEqual([w.sent, looked], [[['c1', { text: read('url=https%3A%2F%2Fexample.org%2F') }, KEY]], 1]);
+  // the machine takes one and its answer is lost: the tab goes back when the machine's record shows the message
+  const lost = '00000000-0000-4000-8000-000000000003';
+  w.host.send = async () => Promise.reject(Object.assign(new Error('The machine is not reachable.'), { code: 'host_unreachable' }));
+  await svc.send('c1', { id: lost, text, attachments: [], opts: {} }, 5);
+  assert.equal(looked, 1);
+  svc.sent.seen('c1', undefined, lost);
+  assert.equal(looked, 2);
+});
+
 test('a message that cannot be kept is reported through the ignored-error log', async (t) => {
   const w = setup(t);
   w.own.set('c1', { hostId: 'box', ownerHostId: 'box', epoch: 1, folder: null });

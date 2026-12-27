@@ -88,6 +88,16 @@ test('an owner’s key prices its model and, below a model’s own price, every 
   for (const key of ['*', 'a*b', 'a b', '']) assert.throws(() => parsePrices({ [key]: { input: 1, output: 2 } }, bad), /./, key);
 });
 
+test('a price keeps the cache rates it gives and no others', () => {
+  assert.deepEqual(parsePrices({ a: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 3 } }, bad).a, {
+    input: 1,
+    output: 2,
+    cacheRead: 0.1,
+    cacheWrite: 3,
+  });
+  assert.throws(() => parsePrices({ a: { input: 1, output: 2, cacheRead: 'x' } }, bad), /cannot read/);
+});
+
 test('a long or hostile id is answered at once', () => {
   const started = performance.now();
   assert.equal(priceFor('['.repeat(100_000)), null);
@@ -99,4 +109,18 @@ test('a long or hostile id is answered at once', () => {
 test('every shipped price names one model and lists every rate', () => {
   for (const [, p] of Object.entries(LIST_PRICES))
     for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) assert.equal(typeof p[k], 'number', k);
+});
+
+test('the models in daily use have the list price their vendor publishes, a fast or long-context rate not applied', () => {
+  const published = {
+    'claude-opus-5-6': [4, 20, 0.2, 5],
+    'claude-sonnet-5-6': [2, 10, 0.1, 2.5],
+    'claude-fable-5-2': [8, 40, 0.2, 10],
+    'gpt-6.2-sol': [2, 10, 0.1, 2.5],
+    'gpt-6.2-astra': [8, 40, 0.4, 10],
+    'gpt-6.3-astra': [8, 40, 0.4, 10],
+  };
+  for (const [model, [input, output, cacheRead, cacheWrite]] of Object.entries(published))
+    assert.deepEqual(priceFor(model), { input, output, cacheRead, cacheWrite }, model);
+  assert.deepEqual(priceFor('claude-opus-5-6[1m]'), priceFor('claude-opus-5-6'));
 });

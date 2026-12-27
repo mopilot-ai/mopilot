@@ -44,15 +44,15 @@ async function openSheet(host: Element) {
 
 test('each failure is said as its cause with one action', () => {
   const at = (step: string, output: string, destination = 'me@box') =>
-    explainFailure({ step, output, target: 'Du’s Mac mini', destination });
+    explainFailure({ step, output, target: 'Jo’s Mac mini', destination });
   const cases: [string, string, RegExp, string][] = [
     ['connect', "This machine's host key changed since you last connected. If it wasn't reinstalled…", /identity changed/, 'copy'],
     ['connect', 'ssh: connect to host 192.168.1.5 port 22: Connection refused', /^Turn on Remote Login on /, 'wait'],
-    ['connect', 'ssh: Could not resolve hostname nowhere: nodename nor servname provided', /^Can’t find Du’s Mac mini$/, 'retry'],
-    ['connect', 'ssh: connect to host 10.0.0.9 port 22: Operation timed out', /^Du’s Mac mini didn’t answer$/, 'retry'],
+    ['connect', 'ssh: Could not resolve hostname nowhere: nodename nor servname provided', /^Can’t find Jo’s Mac mini$/, 'retry'],
+    ['connect', 'ssh: connect to host 10.0.0.9 port 22: Operation timed out', /^Jo’s Mac mini didn’t answer$/, 'retry'],
     ['connect', 'me@box: Permission denied (publickey,password).', /didn’t accept the sign-in/, 'account'],
     ['connect', 'FreeBSD amd64: only Linux and macOS machines are supported.', /MoPilot can’t run on/, 'copy'],
-    ['connect', 'something odd', /^Couldn’t install on Du’s Mac mini$/, 'retry'],
+    ['connect', 'something odd', /^Couldn’t install on Jo’s Mac mini$/, 'retry'],
     ['upload', 'cat: write error: No space left on device', /out of disk space/, 'retry'],
     ['key', "MoPilot couldn't add its key to the machine.", /Couldn’t set up sign-in/, 'retry'],
     ['node', 'something else broke', /Couldn’t set up Node/, 'retry'],
@@ -232,7 +232,7 @@ test('a machine not accepting ssh (a Mac with Remote Login off) says how to turn
   finish({
     ok: false,
     paired: false,
-    error: 'ssh: connect to host dus-mac-mini.local port 22: Connection refused',
+    error: 'ssh: connect to host jos-mac-mini.local port 22: Connection refused',
     id: '',
     steps: [{ id: 'connect', label: 'Connect', state: 'failed', output: '' }],
   });

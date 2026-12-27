@@ -24,7 +24,7 @@ test('a link to a tab, by our names or the reference’s', () => {
     ['connections/computer', 'this-mac'],
     ['connections/other', 'other'],
     ['connections/devices', 'other'],
-    ['connections/ssh', 'ssh'],
+    ['connections/ssh', 'other'],
   ])
     assert.deepEqual(at(path), { kind: 'tab', tab }, path);
   for (const path of ['connections/nope', 'connections/constructor', 'connections/ssh?alias=x', 'connections/ssh/add/more'])
@@ -128,7 +128,7 @@ test('main brings the window forward on a connections link and leaves any other'
   assert.equal(await open(`${APP_SCHEME}://chat/new?q=hi`), false);
   assert.deepEqual(log, []);
   assert.equal(await open(`${APP_SCHEME}://settings/connections/ssh`), true);
-  assert.deepEqual(log, [['app:command', 'connections-link', { kind: 'tab', tab: 'ssh' }], ['show'], ['focus']]);
+  assert.deepEqual(log, [['app:command', 'connections-link', { kind: 'tab', tab: 'other' }], ['show'], ['focus']]);
 });
 
 test('with the Quick Actions off, a connections link that came before the app was ready still arrives, and a chat link does not', async () => {
@@ -164,7 +164,8 @@ test('the window takes only well-formed links, the latest one', () => {
     { kind: 'other', folder: '', activate: true },
   ])
     assert.equal(asConnectionLink(arg), null, JSON.stringify(arg));
-  for (const tab of ['this-mac', 'other', 'ssh']) assert.deepEqual(asConnectionLink({ kind: 'tab', tab }), { kind: 'tab', tab });
+  assert.equal(asConnectionLink({ kind: 'tab', tab: 'ssh' }), null, 'main names no such tab');
+  for (const tab of ['this-mac', 'other']) assert.deepEqual(asConnectionLink({ kind: 'tab', tab }), { kind: 'tab', tab });
   offerConnectionLink(ssh);
   offerConnectionLink(code);
   offerConnectionLink('junk');

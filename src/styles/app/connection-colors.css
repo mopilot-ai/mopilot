@@ -18,6 +18,21 @@
 .ssh-options { display: flex; flex-direction: column; gap: 8px; }
 .ssh-option { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
 .ssh-options-open { align-self: flex-start; }
-button.conn-color-dot { width: 14px; height: 14px; padding: 0; border: 0; cursor: pointer; }
-button.conn-color-dot.none { border: 1px dashed var(--text-3); }
+/* a chosen colour before a saved SSH host's name */
+.ssh-host-dot { margin-right: 6px; }
 .ssh-options-row { display: flex; flex-direction: column; padding: 8px 16px 12px; }
+
+/* A project's mark (components/sidebar/ProjectMark.tsx): the colour is a tint, so the letter reads in both themes. */
+.project-mark { display: inline-grid; place-items: center; flex: none; min-width: 16px; min-height: 16px; border-radius: 4px; font-size: var(--fs-micro); font-weight: 600; vertical-align: -3px; }
+.project-mark.tinted { background: color-mix(in srgb, var(--conn-color) 30%, transparent); }
+.project-row-name .project-mark { margin-right: 6px; }
+.palette-sub .project-mark { margin-right: 4px; }
+.project-mark-panel { display: flex; flex-direction: column; gap: 10px; width: 226px; padding: 10px; }
+/* an empty note takes no pointer (sidebar.css): this one holds a button */
+.side-row.empty-note.hidden-machines-note { gap: 8px; pointer-events: auto; }
+/* files dragged over a chat's row (sidebar/useRowFileDrop.ts): it takes them, or it does not */
+.thread-row.drag-files { outline: 1.5px solid var(--toggle-on); outline-offset: -1.5px; }
+.thread-row.drag-refused, .machine-chat-row.drag-refused { opacity: 0.45; cursor: not-allowed; }
+/* while machines are hidden their menu's button says so without a hover (sidebar/SidebarSections.tsx) */
+.side-label-row .side-label-actions:has(.icon-btn.on) { opacity: 1; }
+.side-label-actions .icon-btn.on { color: var(--toggle-on); }

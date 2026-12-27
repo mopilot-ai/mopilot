@@ -26,7 +26,10 @@ export function chatPage(result: unknown, receivedAt = Date.now()): ChatPage {
   const rows = (chats as ChatListItem[]).map((chat) => {
     const { changes, parentId, ended, ...rest } = chat;
     const kept = changesOf(changes);
-    const at = typeof rest.at === 'number' ? { at: rest.at + skew } : {};
+    const at = {
+      ...(typeof rest.at === 'number' && { at: rest.at + skew }),
+      ...(typeof rest.since === 'number' && { since: rest.since + skew }),
+    };
     const parent = typeof parentId === 'string' && parentId && parentId !== rest.id ? { parentId } : {};
     const ending = typeof ended === 'string' && ENDINGS.has(ended) ? { ended } : {};
     return { ...rest, ...at, ...(kept ? { changes: kept } : {}), ...parent, ...ending };

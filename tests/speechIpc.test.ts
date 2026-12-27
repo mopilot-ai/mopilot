@@ -90,6 +90,17 @@ test('speech IPC owns captures across windows, validates the original chat, and 
   delete live.chatDeletion;
   assert.deepEqual(invoke('textDrafts'), {}, "the deleted chat's draft went with it");
   assert.ok(fs.existsSync(path.join(dir, 'composer-drafts.json')));
+  // who is writing where, as the windows say: an open window that has not answered counts as writing in every chat
+  const third = makePage(3);
+  assert.equal(live.composerActivity.typing('chat'), true);
+  invoke('composerActive', []);
+  second.invoke('composerActive', []);
+  assert.equal(live.composerActivity.typing('chat'), true, 'the third window has not said');
+  third.invoke('composerActive', ['chat']);
+  assert.equal(live.composerActivity.typing('chat'), true);
+  assert.equal(live.composerActivity.typing('other'), false);
+  third.sender.emit('destroyed');
+  assert.equal(live.composerActivity.typing('chat'), false, 'a window that is gone takes its answer with it');
   const options = await invoke('options', 'chat', {});
   assert.equal(options.engine, 'chatgpt');
   assert.equal(options.choices[0].state, 'ready', 'the Darwin helper boundary is exercised on every CI platform');
@@ -152,8 +163,10 @@ test('speech IPC owns captures across windows, validates the original chat, and 
   Object.assign(sender, { send: (channel: string, msg: any) => streamed.push([channel, msg]), isDestroyed: () => destroyed });
   const pinned = prefs.dictationEngine;
   prefs.dictationEngine = 'local';
-  await invoke('streamStart', id, 'en');
+  await invoke('streamStart', id, 'en', 'local', ['MoPilot', '']);
+  assert.deepEqual(calls.findLast((c) => c[1] === 'speech.stream.start')[2].hints, ['MoPilot']);
   const session = calls.findLast((c) => c[1] === 'speech.stream.start')[2].session;
+  assert.equal(await invoke('cleanup', 'chat', 'words'), null, 'cleanup is off unless switched on');
   invoke('streamAudio', id, new Uint8Array([1, 0]));
   live.computerUse.helper.emit('speech', 'speech.stream.result', { session, text: 'hi' });
   destroyed = true;

@@ -15,6 +15,7 @@ import type { DiffCommentRange } from '../../../shared/diffComments.mjs';
 import { ReviewThreadNote } from './ReviewThreadNote';
 import { openUrl } from '../../session/open';
 import { diffFingerprint } from '../../lib/diffReview';
+import { usePaneClosed } from '../../lib/paneClosed';
 
 /** How often the threads are read again while the pane shows the Branch scope. */
 export const REVIEW_POLL_MS = 120_000;
@@ -81,8 +82,10 @@ export function useReviewThreads({
         }));
     }
   }, [cwd, context]);
-  useEffectOn([active, load], () => {
-    if (!active) return;
+  // what was read stays while the pane is closed; opening it reads again
+  const closed = usePaneClosed();
+  useEffectOn([active, load, closed], () => {
+    if (!active || closed) return;
     void load();
     const stop = visiblePoll('changes-review-threads', REVIEW_POLL_MS, () => void load());
     return () => {

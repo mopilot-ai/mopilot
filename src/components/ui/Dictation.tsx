@@ -1,6 +1,7 @@
 // The composer's dictation button: records the microphone and turns speech into draft text; with this Mac's engine, the
 // first use waits for macOS's Speech Recognition prompt and says so, and a second press gives up waiting (#2286).
 
+import { holdReading } from '../../session/readAloud';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { get as getState, toast } from '../../store/core';
 import { native } from '../../lib/native';
@@ -26,6 +27,7 @@ function dictationToast(text: string) {
 import { engineLabel, sendAlong } from './dictationSend';
 import { DictationMeter, DICTATION_MAX_MS } from './DictationMeter';
 import { startStream, type LocalStream } from './dictationStream';
+import { cleanUp, dictationHints, dictationWords } from './dictationWords';
 import type { CapsHint } from '../../store/session/capsTypes';
 import type { Attachment } from '../../store/types';
 
@@ -54,8 +56,12 @@ export function Dictation({
   hint = {},
   onAudio,
   available = true,
+  shortcut,
+  cleanup = true,
+  projectFolder,
 }: {
-  onText: (t: string) => void;
+  /** takes the words; a surface that can put tidied ones in their place answers how */
+  onText: (t: string) => unknown;
   /** this engine whatever Settings chose (MoMo: this Mac only) */
   engine?: DictationEngine;
   /** false: the recording is not kept in Settings › Voice's recordings */
@@ -66,6 +72,12 @@ export function Dictation({
   onAudio?: (attachment: Attachment) => void;
   /** false: every dictation service is blocked here (useDictationAvailable), so the idle button is hidden */
   available?: boolean;
+  /** the key that starts dictating, as the idle button's tooltip shows it */
+  shortcut?: string;
+  /** false: the words are never tidied by a model (MoMo) */
+  cleanup?: boolean;
+  /** the folder of the project this input writes for, whose own vocabulary then holds too */
+  projectFolder?: () => string | undefined;
 }) {
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
@@ -118,6 +130,9 @@ export function Dictation({
       }
     };
   }, [release, endStream]);
+  // the microphone must not hear a reply being read, from the press until the recording ends
+  const micOn = state === 'preparing' || state === 'recording';
+  useEffect(() => (micOn ? holdReading() : undefined), [micOn]);
   const toggle = async (selected?: DictationEngine, audio = false) => {
     if (state === 'recording') {
       const recorder = rec.current!;
@@ -197,6 +212,8 @@ export function Dictation({
       setState('transcribing');
       const blob = new Blob(chunks, { type: mime });
       const lang = getState().prefs.dictationLanguage;
+      const folder = projectFolder?.();
+      const hints = dictationHints(folder);
       let res: { text?: string; error?: string };
       let retain = false;
       let failure = '';
@@ -227,6 +244,7 @@ export function Dictation({
                 lang,
                 owner,
                 live,
+                hints,
                 progress: {
                   asking: (on) => setState(on ? 'asking' : 'transcribing'),
                   trying: (next) => setTrying(engineLabel(next)),
@@ -281,10 +299,13 @@ export function Dictation({
       if (!live()) return;
       if (res.error) dictationToast(res.error);
       else if (res.text?.trim()) {
-        onTextRef.current(res.text.trim());
+        // one place for every engine's text, streamed or not
+        const words = dictationWords(res.text.trim(), folder);
+        const swap = onTextRef.current(words);
+        if (cleanup) cleanUp(threadId, words, swap);
         if (!keepRecording) return;
         try {
-          await native.recordings.save(new Uint8Array(await blob.arrayBuffer()), res.text.trim());
+          await native.recordings.save(new Uint8Array(await blob.arrayBuffer()), words);
         } catch (error) {
           if (mounted.current) toast(`Could not save recording: ${errorText(error)}`, 'error');
         }
@@ -313,6 +334,7 @@ export function Dictation({
         lang: getState().prefs.dictationLanguage,
         stream,
         onCaption: (text) => current() && setCaption(text),
+        hints: dictationHints(projectFolder?.()),
       }).then((s) => {
         if (current() && rec.current === r && r.state !== 'inactive') streaming.current = s;
         else s?.cancel();
@@ -391,11 +413,12 @@ export function Dictation({
           scope={() => button.current!.closest('.composer, form') ?? button.current!.parentElement}
           onStop={stop}
           onCancel={discard}
+          silenceMs={getState().prefs.dictationSilenceMs}
         />
       )}
       <Tooltip
         label={state === 'recording' ? 'Stop dictation' : busy ? 'Cancel dictation' : 'Dictate'}
-        shortcut={state === 'recording' ? '↵' : undefined}
+        shortcut={state === 'recording' ? '↵' : state === 'idle' ? shortcut : undefined}
       >
         <button
           ref={button}

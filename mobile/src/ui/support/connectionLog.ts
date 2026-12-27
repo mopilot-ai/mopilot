@@ -33,8 +33,8 @@ export function createConnectionLog({ limit = 200, now = Date.now }: { limit?: n
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    /** The text Copy shares: one line each, time then words. */
-    report: () => lines.map((l) => `${new Date(l.at).toISOString().slice(11, 19)} ${l.text}`).join('\n'),
+    /** The text Copy shares: one line each, the moment in UTC (it is read far from this phone, and may be days old), then words. */
+    report: () => lines.map((l) => `${new Date(l.at).toISOString().slice(0, 19)}Z ${l.text}`).join('\n'),
   };
 }
 export type ConnectionLogStore = ReturnType<typeof createConnectionLog>;

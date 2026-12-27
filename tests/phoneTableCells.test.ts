@@ -1,4 +1,4 @@
-// A table cell as a native text view (#5359): its runs are the footnote-size words the React cell draws (semibold in the header, aligned as the column says), and its menu is Ask · Select Cell · Select Table; with the in-place selection off the table is as it was.
+// A table cell as a native text view (#5359): its runs are the words the React cell draws (semibold in the header, aligned as the column says), and its menu is Ask · Select Cell · Select Table; with the in-place selection off the table is as it was.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -27,7 +27,7 @@ const { cellRuns } = await import(runsPath);
 const parse = await import(parsePath);
 
 const TABLE = '| Item | Price |\n|:---:|---:|\n| **Pen** | 3 |\n| [Ink](https://a.io) | `4` |';
-const COLORS = { ink: '#111111', link: '#0a60ff', codeBg: '#eeeeee' };
+const COLORS = { ink: '#111111', link: '#0a60ff' };
 
 async function mount(node: any) {
   document.body.replaceChildren();
@@ -40,23 +40,23 @@ async function mount(node: any) {
 const cells = () => (g.__nativeRuns as any[]).filter((p) => p.menuEntries?.some((e: any) => e.id === 'selectCell'));
 const textOf = (p: any) => p.runs.map((r: any) => r.t).join('');
 
-test('a cell’s runs are footnote-size words: semibold in the header, as marked inside, aligned as its column says, no space after', () => {
+test('a cell’s runs are the words at the table’s size: semibold in the header, as marked inside, aligned as its column says, no space after', () => {
   const table = (parse as any).parseMarkdown(TABLE).children[0];
   const [head, body] = table.children;
   const header = cellRuns(head.children[0], true, 'center', COLORS, 2);
-  assert.deepEqual(header, [{ t: 'Item', fs: '26', lh: '36', col: '#111111', b: '1', ps: '0', al: 'c' }]);
+  assert.deepEqual(header, [{ t: 'Item', fs: '30', lh: '40', col: '#111111', b: '1', ps: '0', al: 'c' }]);
   const price = cellRuns(head.children[1], true, 'right', COLORS);
   assert.equal(price[0].al, 'r');
   const strong = cellRuns(body.children[0], false, 'center', COLORS);
   assert.deepEqual(
     strong.map((r: any) => [r.t, r.b, r.al, r.fs]),
-    [['Pen', '1', 'c', '13']],
+    [['Pen', '1', 'c', '15']],
   );
   const mixed = cellRuns(table.children[2].children[0], false, null, COLORS);
   assert.equal(mixed[0].u, 'https://a.io');
   assert.equal(mixed[0].al, undefined, 'left is the default, and says nothing');
   const code = cellRuns(table.children[2].children[1], false, 'right', COLORS);
-  assert.deepEqual([code[0].c, code[0].cs, code[0].bg], ['1', '13', '#eeeeee']);
+  assert.deepEqual([code[0].c, code[0].cs], ['1', '13']);
 });
 
 test('with the in-place selection on every cell is a native run; its menu is Ask, Select Cell, Select Table, and Ask hands the cell’s words over', async () => {

@@ -38,7 +38,9 @@ async function settleSwitch(c, chatId, item, ps, superseded) {
     r.switchingFrom = from;
     const prep = await c.switcher.perform(chatId, ps, item.origin, inputIsGuarded(item) ? check : undefined);
     ready = !!prep?.ready;
-    if (ready) {
+    // tell Global Auto whether its move happened or was dropped for the chat's access (never lets the message down)
+    if (ready) await (async () => /** @type {any} */ (c).onSwitchSettled?.({ chatId, ps, dropped: !!prep.dropped }))().catch(noteSettled);
+    if (ready && !prep.dropped) {
       // The switch can finish after Stop: its prepared context still belongs to the queued retry.
       c.invalidate();
       const extra = {};
@@ -47,6 +49,9 @@ async function settleSwitch(c, chatId, item, ps, superseded) {
       const own = item.opts?.prefix;
       if (prep.prefix) extra.prefix = !own ? prep.prefix : own.includes(prep.prefix) ? own : `${prep.prefix}\n\n${own}`;
       if (prep.note) extra.note = prep.note;
+      // the earlier pictures the handoff sends again go beside the message for the agent alone (opts.handoffImages): never among the
+      // user's own attachments, which the transcript, a reload and a retry's draft show as theirs. A retry sets the same list again.
+      if (prep.images?.length) extra.handoffImages = prep.images;
       item = carryInputGuard(item, { ...item, opts: { ...item.opts, ...extra } });
     }
     if (superseded()) return { item, res: { started: false, error: 'turn_changed' } };
@@ -70,6 +75,8 @@ async function settleSwitch(c, chatId, item, ps, superseded) {
     c.state.patch(chatId, keep ? { pendingSwitch: ps, switching: null } : { switching: null });
   }
 }
+
+const noteSettled = (/** @type {unknown} */ error) => noteIgnored('tell Global Auto how its move settled', error);
 
 /**
  * Whether a turn's start, end, progress or text (or its harness's exit) from `source` is the chat's: its selected session,

@@ -26,7 +26,8 @@ html.mini-root:not([data-platform="darwin"]) .quick-chat { border: 1px solid var
 .quick-chat-header .model-btn { max-width: 200px; overflow: hidden; }
 .quick-chat-actions { display: flex; gap: 4px; }
 .quick-chat-actions .icon-btn:disabled { opacity: .35; cursor: default; background: none; }
-.quick-chat-empty { flex: 1; display: grid; place-items: center; padding: 24px; color: var(--text-2); font-family: var(--font-serif); font-size: var(--fs-title); }
+.quick-chat-empty { flex: 1; display: grid; place-items: center; align-content: center; gap: 12px; padding: 24px; color: var(--text-2); font-family: var(--font-serif); font-size: var(--fs-title); }
+.quick-chat-empty .btn-pill { font-family: var(--font-sans); font-size: var(--fs-ui); }
 .quick-chat .thread-view { flex: 1; min-height: 0; }
 .quick-chat .thread-column { max-width: 100%; padding: 20px; }
 .quick-chat .thread-composer-area:empty { display: none; }

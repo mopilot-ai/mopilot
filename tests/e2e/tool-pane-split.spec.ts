@@ -51,7 +51,12 @@ for (const family of ['codex', 'claude'] as const)
         // the Files pane editor is CodeMirror: its content is a contenteditable textbox, one element per line (the
         // trailing newline is the empty last one)
         const editor = page.getByRole('textbox', { name: 'Edit note.ts', exact: true });
-        await editor.fill('export const retained = "unsaved draft";\n');
+        // by keys, so the editor itself holds the selection: fill() selects in the page only, and an editor that was just
+        // focused may put its own caret back before the text arrives, which then lands above the old line
+        await editor.click();
+        await page.keyboard.press('ControlOrMeta+A');
+        await page.keyboard.insertText('export const retained = "unsaved draft";\n');
+        await expect(editor.locator('.cm-line')).toHaveText(['export const retained = "unsaved draft";', '']);
         await sendAppCommand(harness, 'open-terminal');
         const terminal = page.locator('.pane-term .xterm-helper-textarea');
         await expect(terminal).toBeVisible();

@@ -5,9 +5,6 @@ import { test, expect } from './fixtures/app';
 import { settingsEntry } from './fixtures/settings';
 import { shoot } from './fixtures/shoot';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const MODELS = {
   id: 'model',
   name: 'Model',

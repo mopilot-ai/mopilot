@@ -5,6 +5,13 @@
 // to carry on; any later browser step or a new turn clears it. "Open tab" shows only while it would bring
 // the tab into view: with the tab already in front of the open pane it would do nothing (CM-K18).
 //
+// A request for a tab (chrome_request_tab) is the same strip: the hold is main's view of it, "Share a tab in Chrome" with Open tab (Chrome brings
+// the page where the user picks forward) and Dismiss. It has no "Done, continue": the answer comes from Chrome, and the call waits for it.
+//
+// A tab held for the user in their Chrome (chrome_request_signin) is the strip's own source: main's hold, read from the chat's tab view, replaces
+// the guess the steps give (ownChromeHandoff), so one sign-in never shows two strips. Its "Open tab" has Chrome bring that tab to the front
+// (never a second copy of the page), and "Done, continue" ends the hold as the in-app browser's does.
+//
 // A hand-off (browser_request_signin, IAB-05) ends the agent's turn with its input to the tab paused. It says "Sign in to
 // <site>" when the page asks for a credential, else what the step is; "Done, continue" has main send "Done on <site>" into the
 // chat, which starts the next turn (#1834). When the tab is no longer held (closed, or the user replied), the button tells the
@@ -15,6 +22,7 @@ import { sendMessage } from '../../store/send';
 import { openAgentBrowserTab, agentBrowserTabOpens } from '../../store/panes';
 import { chatOf } from '../../store/chats';
 import { openLink } from '../../session/open';
+import { CHROME_HOST } from '../../../shared/browser.mjs';
 import { hostOf, latestHandoff, type Handoff, type HandoffReason } from '../../lib/agentNarration';
 import { chatAgentTabs } from '../../lib/agentTabs';
 import { native } from '../../lib/native';
@@ -28,6 +36,9 @@ const REASON: Record<HandoffReason, string> = {
   tookOver: 'You took over',
   continue: 'Finish the step on the page',
 };
+
+/** The strip's title for the agent's request for a tab. */
+const SHARE_TITLE = 'Share a tab in Chrome';
 
 /** Where the user picks up, as the strip says it: the in-app browser (browser_* or the Codex Browser plugin's iab backend) or their Chrome. */
 export const handoffPlace = (h: Handoff) => (h.where === 'chrome' ? 'Chrome' : 'the browser');
@@ -47,7 +58,7 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
   const split = useStore((s) => s.split);
   useStore((s) => s.segments); // chatOf follows switched chats, as the pane does
   // the latest turn's hand-off; earlier turns tell which browser a program's kept tab is in (cua_repl state persists)
-  const found = useMemo(
+  const guessed = useMemo(
     () =>
       latestHandoff(
         turns?.at(-1)?.items ?? [],
@@ -55,6 +66,30 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
       ),
     [turns],
   );
+  // a tab held for the user in their Chrome: the real hold, which the steps' guess gives way to
+  const view = chatAgentTabs(agentTabs, threadId, chatOf);
+  const held = view?.tabs.find((t) => t.hostId === CHROME_HOST && t.signin);
+  const hold = held?.signin;
+  const sharing = !!hold?.share;
+  const found = hold
+    ? {
+        id: `hold:${held.tabKey}:${hold.since}`,
+        handoff: {
+          where: 'chrome' as const,
+          reason: (sharing
+            ? 'continue'
+            : hold.credential
+              ? 'signIn'
+              : /captcha/i.test(hold.reason)
+                ? 'captcha'
+                : 'continue') as HandoffReason,
+          url: null,
+          tabId: held.tabId,
+          signin: true,
+          note: hold.reason,
+        },
+      }
+    : guessed;
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (!found || found.id === dismissed) return null;
   let h = found.handoff;
@@ -73,7 +108,36 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
   let open: (() => void) | null = null;
   let reason = REASON[h.reason];
   let done: (() => void) | null = null;
-  if (h.where === 'app') {
+  const finish = (key: string, tabKey: string | null) => {
+    setDismissed(found.id);
+    // main sends "Done on <site>"; with the tab no longer held, tell the agent instead
+    native.browser.signinDone(key, tabKey).then(
+      (ok) => {
+        if (!ok) void resume();
+      },
+      (e) => {
+        toastFailure("Couldn't tell the agent you're done")(e);
+        back();
+      },
+    );
+  };
+  if (view && held && hold) {
+    const { key } = view;
+    if (held.origin) {
+      const host = hostOf(held.origin);
+      reason = hold.credential ? `Sign in to ${host}` : h.reason === 'captcha' ? REASON.captcha : `Finish the step on ${host}`;
+    }
+    // Chrome brings the held tab to the front; the strip never opens its address again
+    open = () =>
+      void native.browser
+        .signinOpen(key, held.tabKey)
+        .then(
+          (ok) => ok || toastFailure("Couldn't open the tab")(new Error("Chrome did not show it. Find it in the chat's tab group.")),
+          toastFailure("Couldn't open the tab"),
+        );
+    // a request for a tab ends with the user's answer in Chrome, never with this button
+    if (!sharing) done = () => finish(key, held.tabKey);
+  } else if (h.where === 'app') {
     const app = chatAgentTabs(agentTabs, threadId, chatOf);
     const key = app?.key ?? threadId;
     // the tab the step names; else the one the user signs in on, or the one handed over (a plugin program marks it, naming no tab)
@@ -93,19 +157,7 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
         const host = hostOf(tab.origin);
         reason = tab.signin?.credential ? `Sign in to ${host}` : h.reason === 'captcha' ? REASON.captcha : `Finish the step on ${host}`;
       }
-      done = () => {
-        setDismissed(found.id);
-        // main sends "Done on <site>"; with the tab no longer held, tell the agent instead
-        native.browser.signinDone(key, h.tabId ?? tab?.tabId ?? null).then(
-          (ok) => {
-            if (!ok) void resume();
-          },
-          (e) => {
-            toastFailure("Couldn't tell the agent you're done")(e);
-            back();
-          },
-        );
-      };
+      done = () => finish(key, h.tabId ?? tab?.tabId ?? null);
     }
   } else if (h.url) {
     const url = h.url;
@@ -117,9 +169,7 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
         <Hand size={14} />
       </span>
       <div className="elsewhere-text">
-        <div className="elsewhere-title">
-          Your turn in {handoffPlace(h)} · {reason}
-        </div>
+        <div className="elsewhere-title">{sharing ? SHARE_TITLE : `Your turn in ${handoffPlace(h)} · ${reason}`}</div>
         {h.note && <div className="elsewhere-body">{h.note}</div>}
       </div>
       <div className="elsewhere-actions">
@@ -128,19 +178,21 @@ export function HandoffStrip({ threadId }: { threadId: string }) {
             Open tab
           </button>
         )}
-        <button
-          className="btn-pill primary"
-          onClick={
-            done ??
-            (() => {
-              setDismissed(found.id);
-              // cannot reject: resume handles a refusal and a failure itself
-              void resume();
-            })
-          }
-        >
-          {DONE_CONTINUE}
-        </button>
+        {!sharing && (
+          <button
+            className="btn-pill primary"
+            onClick={
+              done ??
+              (() => {
+                setDismissed(found.id);
+                // cannot reject: resume handles a refusal and a failure itself
+                void resume();
+              })
+            }
+          >
+            {DONE_CONTINUE}
+          </button>
+        )}
         <button className="icon-btn xs" aria-label="Dismiss" onClick={() => setDismissed(found.id)}>
           <X size={13} />
         </button>

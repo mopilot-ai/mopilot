@@ -1,7 +1,7 @@
 // PR monitor ownership, durable delivery, failure recovery and scheduling contract tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PrMonitor } from '../electron/session/prMonitor.cjs';
+import { NO_FOLDER, PrMonitor } from '../electron/session/prMonitor.cjs';
 import { deferred } from './support/async-scenarios.ts';
 
 const url = 'https://github.com/o/r/pull/1';
@@ -24,6 +24,8 @@ function fixture(overrides: Record<string, any> = {}) {
       saved = structuredClone(rows);
     },
     exists: () => true,
+    hasFolder: async () => true,
+    session: (id: string) => id,
     scope: () => 'codex/session/account',
     read: async () => pr(),
     blocked: async () => null,
@@ -247,6 +249,8 @@ test('tick serializes across chats and disposal stops a pending sweep', async ()
     },
   });
   const task = f.monitor.tick();
+  // the folders of chats not read yet are looked for first
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(reads, ['a']);
   f.monitor.dispose();
   pending.resolve(pr());
@@ -311,35 +315,35 @@ test("the minute's poll stops reading a PR once it read it merged with nothing o
   state = 'MERGED';
   reads.length = 0;
   await f.monitor.tick();
-  assert.deepEqual(reads, ['done', 'owed', 'closed']);
+  assert.deepEqual(reads, ['done', 'owed'], 'a closed one rests (prMonitorIdle.test.ts)');
   assert.equal(f.monitor.snapshot('done')!.message, 'PR merged');
-  // the owed follow-up started its turn: the row waits on that turn, and a closed PR may be reopened
+  // the owed follow-up started its turn: the row waits on that turn
   assert.equal(f.delivered.length, 1);
   reads.length = 0;
   await f.monitor.tick();
-  assert.deepEqual(reads, ['owed', 'closed'], 'a merged PR with nothing owed is not read again');
+  assert.deepEqual(reads, ['owed'], 'a merged PR with nothing owed is not read again');
   assert.equal(f.monitor.snapshot('done')!.message, 'PR merged', 'it keeps what it showed');
   // the follow-up's turn answered: nothing is owed on that merged PR any more
   f.monitor.afterTurn('owed', true);
   reads.length = 0;
   await f.monitor.tick();
-  assert.deepEqual(reads, ['closed']);
+  assert.equal(reads.length, 0);
   // an explicit Refresh, and a bind that changes the row, read it
   await f.monitor.refresh('done');
-  assert.deepEqual(reads, ['closed', 'done']);
+  assert.deepEqual(reads, ['done']);
   f.monitor.configure('owed', { autoFix: false });
   reads.length = 0;
   await f.monitor.tick();
-  assert.deepEqual(reads, ['owed', 'closed']);
-  // a new process has read nothing yet: its first sweep reads every row once, and then each reads merged
+  assert.deepEqual(reads, ['owed']);
+  // a new process shows the kept answers and reads neither a merged one nor one closed within the hour
   const restarted = fixture({
     load: () => f.saved(),
     read: async (_u: string, _c: boolean, id: string) => (reads.push(id), pr('MERGED', [])),
   });
   reads.length = 0;
   await restarted.monitor.tick();
-  await restarted.monitor.tick();
-  assert.deepEqual(reads, ['done', 'owed', 'closed']);
+  assert.equal(reads.length, 0);
+  assert.equal(restarted.monitor.snapshot('done')!.message, 'PR merged');
 });
 
 test('a merged PR with a delivery in flight or Merge when green set is still read', async () => {
@@ -381,4 +385,59 @@ test('a merged PR whose last read failed is read again by the sweep, so the erro
   assert.equal(f.monitor.snapshot('done')!.error, null);
   await f.monitor.tick();
   assert.deepEqual(reads, ['done', 'done', 'done'], 'settled again once a read succeeded');
+});
+
+test('a missing folder rests a chat; a Refresh that reads it, a failed look-up and a chat gone meanwhile do not', async () => {
+  const reads: string[] = [];
+  const there: Record<string, () => Promise<boolean>> = {
+    refreshed: async () => false,
+    unsure: async () => Promise.reject(new Error('EACCES')),
+    deleted: async () => ((alive = false), false),
+  };
+  let alive = true;
+  const f = fixture({
+    load: () => ['refreshed', 'unsure', 'deleted', 'unknown'].map(row),
+    exists: (id: string) => id !== 'unknown' && (id !== 'deleted' || alive),
+    hasFolder: (id: string) => there[id](),
+    read: async (_url: string, _comments: boolean, id: string) => (reads.push(id), pr('OPEN', [])),
+  });
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['unsure'], 'a look-up that fails leaves it to the read to say what is wrong');
+  assert.equal(f.monitor.snapshot('refreshed')!.error, NO_FOLDER);
+  assert.equal(f.monitor.snapshot('deleted')!.error, undefined);
+  // looked for again in the next sweep, then two later
+  for (let i = 0; i < 2; i++) await f.monitor.tick();
+  assert.equal(f.monitor.resting('refreshed'), true);
+  await f.monitor.refresh('refreshed');
+  assert.equal(f.monitor.snapshot('refreshed')!.error, null);
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['refreshed', 'unsure'], 'an open PR read again is read each minute again');
+});
+
+test('a chat whose agent may only not answer now is looked for again at most four sweeps later', async () => {
+  let answers = false;
+  const asked: number[] = [];
+  const f = fixture({
+    load: () => [row('chat')],
+    hasFolder: async () => (asked.push(f.monitor.sweeps), answers || null),
+    read: async () => pr('OPEN', []),
+  });
+  for (let i = 0; i < 16; i++) await f.monitor.tick();
+  assert.deepEqual(asked, [1, 2, 4, 8, 12, 16]);
+  assert.equal(f.monitor.snapshot('chat')!.error, NO_FOLDER);
+  answers = true;
+  for (let i = 0; i < 4; i++) await f.monitor.tick();
+  assert.equal(f.monitor.snapshot('chat')!.error, null);
+});
+
+test('disposal between two batches of folders ends the sweep', async () => {
+  const asked: string[] = [];
+  const f = fixture({
+    load: () => Array.from({ length: 101 }, (_, i) => row(`chat-${i}`)),
+    hasFolder: async (id: string) => (asked.push(id), f.monitor.dispose(), false),
+    read: async () => assert.fail('a stopped monitor reads nothing'),
+  });
+  await f.monitor.tick();
+  assert.equal(asked.length, 100);
 });

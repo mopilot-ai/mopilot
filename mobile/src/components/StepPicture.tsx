@@ -1,9 +1,9 @@
 // The screenshot a step took, under its row: small while you read on, full width on a tap (the Mac's full capture, when it has one), small again on another.
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Image, View } from 'react-native';
+import { ActivityIndicator, Image, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
-import { Spark } from './Spark';
+import { radii } from '../ui/ds/tokens';
 
 /** How wide the small picture is, in points: a glance, as Claude shows a step's screenshot in its transcript. */
 export const SMALL_WIDTH = 132;
@@ -20,6 +20,11 @@ export function StepPictureProvider({ load, owner, children }: { load?: LoadPict
       <Owner.Provider value={owner}>{children}</Owner.Provider>
     </Loader.Provider>
   );
+}
+
+/** What a sheet drawn over the page hands on, so that its pictures are read as those of the chat are. */
+export function useStepPictures() {
+  return { load: useContext(Loader) ?? undefined, owner: useContext(Owner) };
 }
 
 export function StepPicture(props: { uri: string; callId?: string }) {
@@ -57,7 +62,7 @@ function Capture({ uri, callId }: { uri: string; callId?: string }) {
       accessibilityLabel={big ? 'Show the screenshot smaller' : 'Show the screenshot larger'}
       accessibilityState={{ busy: loading }}
       onPress={() => setBig((was) => !was)}
-      style={{ marginLeft: 22, marginTop: 2, marginBottom: 6, alignSelf: big ? 'stretch' : 'flex-start' }}
+      style={{ marginTop: 2, marginBottom: 6, alignSelf: big ? 'stretch' : 'flex-start' }}
     >
       <Image
         source={{ uri: big && full ? full : uri }}
@@ -66,10 +71,10 @@ function Capture({ uri, callId }: { uri: string; callId?: string }) {
         style={{
           width: big ? '100%' : SMALL_WIDTH,
           aspectRatio: 16 / 10,
-          borderRadius: 10,
+          borderRadius: radii.control,
           borderWidth: 1,
-          borderColor: theme.glassLine,
-          backgroundColor: theme.sunken,
+          borderColor: theme.line,
+          backgroundColor: theme.fill,
         }}
       />
       {loading && (
@@ -77,7 +82,7 @@ function Capture({ uri, callId }: { uri: string; callId?: string }) {
           pointerEvents="none"
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}
         >
-          <Spark size={20} spin />
+          <ActivityIndicator color={theme.ink2} />
         </View>
       )}
     </Tap>

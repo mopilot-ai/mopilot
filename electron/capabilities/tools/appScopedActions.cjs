@@ -1,6 +1,6 @@
 // The background desktop_app_* tools' input actions: targets, confirmation, the checks before an action and the helper request it becomes.
 const { ToolError } = require('../contract/registry.cjs');
-const { irreversible } = require('../contract/policy.cjs');
+const { appConsequence } = require('./taintedAsk.cjs');
 const P = require('../contract/desktopPolicy.cjs');
 const callPhases = require('../contract/callPhases.cjs');
 const { MAX_TEXT } = require('./appScopedSpecs.cjs');
@@ -78,17 +78,7 @@ class AppScopedActions extends AppScopedCapture {
    * @this {AppScopedControl}
    */
   consequence(c, action, args, t, combo) {
-    const app = { bundleId: c.app.bundleId, name: c.app.name };
-    const flag = { irreversible: args.irreversible === true, summary: args.action_summary || action };
-    let irr;
-    if (action === 'click')
-      irr = irreversible('computer_click', flag, { app, element: t.el ? { role: t.el.role, title: t.el.label } : null });
-    else if (action === 'key') irr = irreversible('computer_key', { ...flag, key: combo }, { app });
-    else if (action === 'type') irr = irreversible('computer_type', { ...flag, text: String(args.text ?? '') }, { app });
-    else if (action === 'menu')
-      irr = irreversible('computer_click', flag, { app, element: { role: 'AXMenuItem', title: args.path.slice(-1)[0] } });
-    else irr = irreversible('computer_act', flag, { app });
-    return irr ? { ...irr, key: `${app.bundleId}\u0000${irr.verb}\u0000${irr.summary}` } : null;
+    return appConsequence(this.cu, c, action, args, t, combo);
   }
 
   /**
@@ -123,7 +113,7 @@ class AppScopedActions extends AppScopedCapture {
     if (action === 'ax_find') return this.axFind(c, args);
     const r = this.resolve(c, action, args);
     await this.preflight(c);
-    if (r.irr) await this.confirm(c, action, r.irr);
+    if (r.irr) await this.confirmInTurn(c, action, r.irr, r.id);
     const p = await this.ready(c, action, args, r);
     return withCursor(this, c, action, r, () => this.climb(c, action, args, r, p));
   }
@@ -273,7 +263,7 @@ class AppScopedActions extends AppScopedCapture {
    */
   async ready(c, action, args, r) {
     await this.waitForUser(c);
-    this.lock(c.chatId, c.app, r.id ?? 0);
+    await this.lockInTurn(c.chatId, c.app, r.id ?? 0);
     const p = this.plan(c, action, args, r);
     if (r.w && r.t && !r.t.focused) r.w.last = { el: r.t.el, point: r.t.point, focused: false };
     return p;

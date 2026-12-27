@@ -1,7 +1,8 @@
-// Observe the phone returning to the foreground (and for how long it was away) and its network changing (Wi-Fi to cellular, a lost or regained signal), so a disconnected relay can be retried and a socket the OS left half open is replaced.
-import NetInfo from '@react-native-community/netinfo';
+// Observe the phone leaving and returning to the foreground (and for how long it was away) and the network it is on, so the connection can be tried, checked or let go when the system knows more than the socket does.
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 import { startCatchUp } from '../catchUp';
+import type { NetType } from '../linkTypes';
 
 // only the network's own changes are wanted: without this the library asks a Google server every minute whether the internet is reachable
 NetInfo.configure({ reachabilityShouldRun: () => false });
@@ -9,11 +10,22 @@ NetInfo.configure({ reachabilityShouldRun: () => false });
 /** Whether the app is in front now. */
 export const isActive = () => AppState.currentState === 'active';
 
+/** The network as the system names it now. */
+export function netTypeOf({ type, isConnected }: Pick<NetInfoState, 'type' | 'isConnected'>): NetType {
+  if (type === 'none' || isConnected === false) return 'none';
+  return type === 'wifi' || type === 'cellular' || type === 'unknown' ? type : 'other';
+}
+
 /**
- * `laterMs` holds the listener back that long; leaving again, or unsubscribing, drops it.
- * `onNetwork` is told whenever the kind of network or its reachability changes (not of the state it starts in).
+ * `laterMs` holds the listener back that long; leaving again, or unsubscribing, drops it. `onNetwork` is told the network the phone is on
+ * and again at every change of it; `onBackground` is told when the app is behind (a control centre pulled over it is not that).
  */
-export function onForeground(listener: (awayMs: number) => void, laterMs = 0, onNetwork?: () => void) {
+export function onForeground(
+  listener: (awayMs: number) => void,
+  laterMs = 0,
+  onNetwork?: (net: NetType) => void,
+  onBackground?: () => void,
+) {
   let leftAt: number | null = null;
   let pending: ReturnType<typeof setTimeout> | null = null;
   const drop = () => {
@@ -24,6 +36,7 @@ export function onForeground(listener: (awayMs: number) => void, laterMs = 0, on
     if (state !== 'active') {
       drop();
       leftAt ??= Date.now();
+      if (state === 'background') onBackground?.();
       return;
     }
     const away = leftAt === null ? 0 : Date.now() - leftAt;
@@ -34,14 +47,10 @@ export function onForeground(listener: (awayMs: number) => void, laterMs = 0, on
     drop();
     pending = setTimeout(() => listener(away), laterMs);
   });
-  // NetInfo reports the current state when a listener is added; only a change after that matters
-  let first = true;
-  const unsubscribeNetwork = onNetwork
-    ? NetInfo.addEventListener(() => {
-        if (first) first = false;
-        else onNetwork();
-      })
-    : null;
+  // started behind the lock screen (an answer given from a notification): nothing will say so later
+  if (AppState.currentState === 'background') onBackground?.();
+  // NetInfo reports the current state when a listener is added, and every change after that
+  const unsubscribeNetwork = onNetwork ? NetInfo.addEventListener((state) => onNetwork(netTypeOf(state))) : null;
   return () => {
     drop();
     subscription.remove();
@@ -61,3 +70,13 @@ export function onLeaving(listener: () => void) {
   });
   return () => subscription.remove();
 }
+
+/** Resolves as the app next comes to the front. */
+export const nextActive = () =>
+  new Promise<void>((resolve) => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      subscription.remove();
+      resolve();
+    });
+  });

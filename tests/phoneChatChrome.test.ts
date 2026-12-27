@@ -99,12 +99,11 @@ test('the header names the chat, goes back, shows where it runs, and its ⋯ off
   assert.match(v.host.textContent!, /Fix login/);
   assert.match(v.host.textContent!, /Claude Code · App/);
   await click('Back to chats');
-  await click('Runs on Computer, Connected');
   await click('Chat menu');
-  assert.deepEqual(entries(v.host), ['Changes  +4 −2', 'Terminal', 'Permissions  Manual', 'Pin', 'Rename', 'Archive']);
+  assert.deepEqual(entries(v.host), ['Changes, +4 −2', 'Terminal', 'Permissions, Manual', 'Pin', 'Rename', 'Archive']);
   assert.equal(item(v.host, 'Archive')!.getAttribute('data-role'), 'destructive');
   assert.equal(v.host.querySelectorAll('[data-menu="Chat menu"] [data-section]').length, 3, 'three sections');
-  await click('Changes  +4 −2');
+  await click('Changes, +4 −2');
   await click('Chat menu');
   await click('Terminal');
   await click('Chat menu');
@@ -113,7 +112,7 @@ test('the header names the chat, goes back, shows where it runs, and its ⋯ off
   await click('Chat menu');
   await click('Archive');
   assert.deepEqual(mac.calls.at(-1), ['chats.archive', { chatId: 'c', archived: true }]);
-  assert.deepEqual(calls, ['back', 'where', 'changes', 'terminal', 'changed', 'archived']);
+  assert.deepEqual(calls, ['back', 'changes', 'terminal', 'changed', 'archived']);
   await v.done();
 });
 
@@ -143,15 +142,15 @@ test('Permissions lists the Mac’s own modes with the current one checked, says
   const mac = macOf(ALL);
   const v = await mount(createElement(ChatHeader, { request: mac.request, chatId: 'c', title: 'T', back: () => {} }));
   await click('Chat menu');
-  await click('Permissions  Manual');
-  assert.match(v.host.textContent!, /PermissionsPlanRead and plan onlyManualAsk before edits and commands/);
+  await click('Permissions, Manual');
+  assert.match(v.host.textContent!, /Permissions×PlanRead and plan onlyManualAsk before edits and commands/);
   assert.match(v.host.textContent!, /AutoTurned off on your Mac/, 'a mode the Mac switched off says why');
   assert.match(v.host.textContent!, /Skip all approvals is only available on your Mac\./);
   assert.equal(v.host.querySelector('button[aria-label="Auto"]'), null, 'a mode turned off cannot be picked');
   await click('Manual');
   assert.ok(!mac.calls.some(([m]) => m === 'options.set'), 'the current mode is not set again');
   await click('Chat menu');
-  await click('Permissions  Manual');
+  await click('Permissions, Manual');
   await click('Plan');
   assert.deepEqual(
     mac.calls.find(([m]) => m === 'options.set'),
@@ -166,7 +165,7 @@ test('the current mode only the Mac can set is named', async () => {
   const v = await mount(createElement(ChatHeader, { request: mac.request, chatId: 'c', back: () => {} }));
   assert.match(v.host.textContent!, /^.*Chat/, 'an untitled chat is "Chat"');
   await click('Chat menu');
-  await click('Permissions  Skip all approvals');
+  await click('Permissions, Skip all approvals');
   assert.match(v.host.textContent!, /Now: Skip all approvals, which only your Mac can set\./);
   await click('Dismiss');
   assert.doesNotMatch(v.host.textContent!, /Now: Skip/);
@@ -177,13 +176,13 @@ test('an older Mac greys out what it cannot do and says to update it; a failure 
   const old = macOf({ methods: ['options.get'] });
   const v = await mount(createElement(ChatHeader, { request: old.request, chatId: 'c', title: 'T', back: () => {}, pinned: true }));
   await click('Chat menu');
-  assert.deepEqual(entries(v.host), ['Permissions  Manual', 'Unpin', 'Rename', 'Archive']);
+  assert.deepEqual(entries(v.host), ['Permissions, Manual', 'Unpin', 'Rename', 'Archive']);
   // what the Mac cannot do yet sits under the one line that says how to get it
   assert.match(
     v.host.querySelector('[data-section="Update MoPilot on your Mac"]')!.textContent!,
     /^Update MoPilot on your MacRenameArchive$/,
   );
-  for (const label of ['Permissions  Manual', 'Unpin', 'Rename', 'Archive']) {
+  for (const label of ['Permissions, Manual', 'Unpin', 'Rename', 'Archive']) {
     assert.equal(item(v.host, label)!.getAttribute('aria-disabled'), 'true', label);
     await act(async () => item(v.host, label)!.click());
   }
@@ -209,28 +208,41 @@ test('an older Mac greys out what it cannot do and says to update it; a failure 
   await x.done();
   // a refused action shows the Mac's words as they are
   const refusing = macOf(ALL, { 'chats.archive': Object.assign(new Error('Stop the chat first'), { code: 'failed' }) });
+  const said: (string | null)[] = [];
   const y = await mount(
-    createElement(ChatHeader, { request: refusing.request, chatId: 'c', back: () => {}, archived: () => assert.fail('not archived') }),
+    createElement(ChatHeader, {
+      request: refusing.request,
+      chatId: 'c',
+      back: () => {},
+      archived: () => assert.fail('not archived'),
+      failed: (message: string | null) => said.push(message),
+    }),
   );
   await click('Chat menu');
   await click('Archive');
-  assert.match(y.host.querySelector('[role="alert"]')!.textContent!, /Stop the chat first/);
+  assert.deepEqual(said, [null, 'Stop the chat first'], 'the page says it; it has room for it under the header');
   await y.done();
 });
 
-test('the laptop greys out while the Mac is away', async () => {
-  const state = { phase: 'offline', selectedPair: 'p', pairs: [{ pairId: 'p', name: 'Studio' }], presence: {} };
+test('while the Mac is away the line says so in the place of the agent and the folder', async () => {
+  const state = {
+    phase: 'offline',
+    selectedPair: 'p',
+    pairs: [{ pairId: 'p', name: 'Studio' }],
+    presence: { p: { state: 'gone' } },
+    calm: { line: { kind: 'offline', text: 'Studio · Offline' }, chip: null, announce: null },
+  };
   const mac = macOf(ALL);
   const v = await mount(
     createElement(MacLinkProvider, { state }, createElement(ChatHeader, { request: mac.request, chatId: 'c', back: () => {} })),
   );
-  assert.ok(v.host.querySelector('button[aria-label="Runs on Studio, Offline"]'));
-  assert.ok(v.host.querySelector('[data-symbol="laptopcomputer.slash"]'));
-  await click('Runs on Studio, Offline');
+  const line = v.host.querySelector('button[aria-label$="Runs on Studio, Offline"]') as HTMLElement;
+  assert.equal(line.textContent, 'Studio · Offline');
+  await act(async () => line.click());
   await v.done();
 });
 
-test('off iOS the ⋯ is a small list under the capsule, closed by picking an entry or a second tap', async () => {
+test('off iOS the ⋯ is a small list over the page under the capsule, closed by picking an entry, a second tap, a tap outside or the hardware back', async () => {
   (globalThis as any).__phonePlatform = 'android';
   try {
     const calls: string[] = [];
@@ -241,18 +253,42 @@ test('off iOS the ⋯ is a small list under the capsule, closed by picking an en
     const items = () => [...v.host.querySelectorAll('[role="menuitem"]')].map((n) => n.getAttribute('aria-label'));
     assert.deepEqual(items(), []);
     await click('Chat menu');
-    assert.deepEqual(items(), ['Terminal', 'Permissions  Manual', 'Pin', 'Rename', 'Archive']);
+    assert.deepEqual(items(), ['Terminal', 'Permissions, Manual', 'Pin', 'Rename', 'Archive']);
     await click('Chat menu');
     assert.deepEqual(items(), [], 'a second tap closes it');
     await click('Chat menu');
     await act(async () => item(v.host, 'Terminal')!.click());
     assert.deepEqual(calls, ['terminal']);
     assert.deepEqual(items(), [], 'picking closes it');
+    await click('Chat menu');
+    // the list is drawn over the whole screen, under the capsule, so the transcript below the header cannot cover it
+    const over = v.host.querySelector('[role=dialog]') as any;
+    assert.equal(over.getAttribute('data-animation'), 'none');
+    const list = item(v.host, 'Terminal')!.closest('[data-style*="minWidth"]')!;
+    const placed = JSON.parse(list.getAttribute('data-style')!);
+    assert.deepEqual([placed.position, placed.top, placed.right, placed.minWidth], ['absolute', 46, 90, 240]);
+    assert.equal(placed.maxHeight, 800 - 46 - 8, 'a longer list (large text) scrolls inside the screen');
+    await act(async () => over.__requestClose());
+    assert.deepEqual(items(), [], 'the hardware back closes the list');
+    await click('Chat menu');
+    await click('Close menu');
+    assert.deepEqual(items(), [], 'a tap outside the list closes it');
+    // a control near the bottom edge: the list opens over it, where there is room, instead of running off the screen
+    (globalThis as any).__phoneWindowTop = 700;
+    await click('Chat menu');
+    const up = JSON.parse(item(v.host, 'Archive')!.closest('[data-style*="minWidth"]')!.getAttribute('data-style')!);
+    assert.deepEqual([up.top, up.bottom, up.maxHeight], [undefined, 106, 686]);
+    await click('Close menu');
     await v.done();
     // an entry the Mac cannot do is greyed and does nothing
     const old = macOf({ methods: ['options.get'] });
+    // on a short screen, where neither side has much room, the larger one is taken
+    (globalThis as any).__phoneWindowTop = 60;
+    (globalThis as any).__phoneHeight = 360;
     const w = await mount(createElement(ChatHeader, { request: old.request, chatId: 'c', back: () => {} }));
     await click('Chat menu');
+    const down = JSON.parse(item(w.host, 'Archive')!.closest('[data-style*="minWidth"]')!.getAttribute('data-style')!);
+    assert.deepEqual([down.top, down.bottom, down.maxHeight], [106, undefined, 246]);
     assert.match(w.host.textContent!, /Update MoPilot on your MacRenameArchive/);
     const rename = item(w.host, 'Rename')!;
     assert.equal(JSON.parse(rename.getAttribute('data-style')!).opacity, 0.4);
@@ -260,7 +296,7 @@ test('off iOS the ⋯ is a small list under the capsule, closed by picking an en
     assert.ok(item(w.host, 'Rename'), 'the menu stays open');
     await w.done();
   } finally {
-    (globalThis as any).__phonePlatform = undefined;
+    for (const name of ['__phonePlatform', '__phoneWindowTop', '__phoneHeight']) (globalThis as any)[name] = undefined;
   }
 });
 
@@ -278,7 +314,7 @@ test('a pushed screen’s header names it and the chat under it, and goes back t
   assert.equal(changesValue({ added: 1, removed: 3, files: 2 }), '+1 −3');
 });
 
-test('every row says who it is from to a screen reader, with no visible caption; unknown rows read as activity', async () => {
+test('a message of yours says so to a screen reader, with no visible caption; what is neither yours nor a reply reads as itself', async () => {
   const v = await mount(
     createElement(
       'div',
@@ -289,13 +325,8 @@ test('every row says who it is from to a screen reader, with no visible caption;
     ),
   );
   const labels = [...v.host.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'));
-  assert.deepEqual(labels, [
-    'You: text user',
-    'You, live: text liveUser',
-    'Live activity: text live',
-    'Activity: text activity',
-    'Activity: text tool',
-  ]);
+  assert.deepEqual(labels, ['You: text user', 'You, live: text liveUser']);
+  assert.match(v.host.textContent!, /text activitytext tool$/);
   // as in Claude's transcript, nothing names who a row is from on screen, live or not
   assert.doesNotMatch(v.host.textContent!, /Live reply|You, live|MoPilot|Activity/);
   await v.done();
@@ -327,7 +358,7 @@ test('Rename on an untitled chat starts empty and Dismiss closes it; a mode with
   await click('Dismiss');
   assert.doesNotMatch(v.host.textContent!, /Rename chat/);
   await click('Chat menu');
-  await click('Permissions  Manual');
+  await click('Permissions, Manual');
   assert.match(v.host.textContent!, /PlanManualAsk first/, 'a mode without a description is just its name');
   assert.match(v.host.textContent!, /full-access is only available on your Mac\./, 'a mode without a name is named by its id');
   await v.done();

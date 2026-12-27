@@ -1,27 +1,13 @@
 // Fakes for MoPilot's Chrome extension tests (B2 step 2): a fake chrome.* namespace with scripted tabs, groups and debugger, a WebSocket class that reaches main's channel on loopback with the extension's origin, and an in-memory pairing store.
 import { webcrypto } from 'node:crypto';
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
 import { clientFrame, rawConnect, serverFrames } from './chrome-relay-kit.ts';
 
 const require = createRequire(import.meta.url);
 const { EXTENSION_ORIGIN, EXTENSION_ID } = require('../../electron/capabilities/browser/chromeExtension.cjs');
 
 export { EXTENSION_ORIGIN, EXTENSION_ID };
-
-/** An empty Chrome folder for the rest of test `t`: whether this machine's own profile has the extension decides nothing. */
-export function emptyChromeFolder(t: { after: (f: () => void) => void }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-ext-'));
-  const was = process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR;
-  process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR = dir;
-  t.after(() => {
-    if (was === undefined) delete process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR;
-    else process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR = was;
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-}
+export { emptyChromeFolder } from './empty-chrome-folder.ts';
 
 /** A chrome.* event: listeners and a way to fire it. */
 export function fakeEvent() {
@@ -139,6 +125,15 @@ export function fakeChromeApi({ id = EXTENSION_ID } = {}) {
     },
     windows: {
       getCurrent: async () => ({ id: 1 }),
+      getLastFocused: async () => {
+        call('windows.getLastFocused');
+        const id = [...windows].at(-1);
+        if (id == null) throw new Error('No last focused window');
+        return { id };
+      },
+      async update(id: number, o: any) {
+        call('windows.update', id, o);
+      },
       async create(o: any) {
         call('windows.create', o);
         const id = nextWindow++;
@@ -226,6 +221,9 @@ export function fakeChromeApi({ id = EXTENSION_ID } = {}) {
         return chrome.runtime.updateCheck;
       },
       reload: () => call('runtime.reload'),
+      /** the system Chrome runs on (runtime.PlatformOs): a Mac, where MoPilot installs its native host */
+      os: 'mac' as string,
+      getPlatformInfo: async () => ({ os: chrome.runtime.os }),
       getManifest: () => ({ version: '0.3.0' }),
       openOptionsPage: async () => call('runtime.openOptionsPage'),
       getURL: (p: string) => `chrome-extension://${id}/${p}`,
@@ -263,7 +261,9 @@ export function loopbackWebSocket(origin = EXTENSION_ORIGIN) {
     url: string;
     readyState = 0;
     onmessage: ((e: { data: string }) => void) | null = null;
-    onclose: (() => void) | null = null;
+    onclose: ((e: { code: number }) => void) | null = null;
+    /** the code of the close frame MoPilot sent (a real WebSocket's CloseEvent carries it), else 1006 */
+    closeCode = 1006;
     onerror: (() => void) | null = null;
     sock: import('node:net').Socket | null = null;
     buf: Buffer<ArrayBufferLike> = Buffer.alloc(0);
@@ -286,7 +286,10 @@ export function loopbackWebSocket(origin = EXTENSION_ORIGIN) {
             this.buf = rest;
             for (const f of frames) {
               if (f.opcode === 0x1) this.onmessage?.({ data: f.payload.toString() });
-              if (f.opcode === 0x8) sock.end();
+              if (f.opcode === 0x8) {
+                if (f.payload.length >= 2) this.closeCode = f.payload.readUInt16BE(0);
+                sock.end();
+              }
             }
           });
           sock.on('close', () => this.#gone());
@@ -301,7 +304,7 @@ export function loopbackWebSocket(origin = EXTENSION_ORIGIN) {
     #gone() {
       if (this.readyState === 3) return;
       this.readyState = 3;
-      this.onclose?.();
+      this.onclose?.({ code: this.closeCode });
     }
     send(text: string) {
       this.sent.push(text);
@@ -357,10 +360,13 @@ export async function extensionWorld(
     /** main's side panel requests (chromePanel.cjs) and the extension's end of them (panelLink.mjs) */
     panel?: (m: any, reply: (message: object) => void) => unknown;
     onPanel?: (m: any) => void;
+    /** the extension's retries wait a few ms, and its "replaced by another profile" word is kept here (its storage) */
+    quick?: boolean;
   } = {},
 ): Promise<any> {
   const { ChromeExtensionChannel } = require('../../electron/capabilities/browser/chromeExtension.cjs');
   const { Sessions } = await import('../../electron/chrome-extension/src/sessions.mjs');
+  const { ShareRequests } = await import('../../electron/chrome-extension/src/shareRequests.mjs');
   const { Client, claimPairing } = await import('../../electron/chrome-extension/src/client.mjs');
   const { parsePairingCode, parseClaimCode, pairingCode } = await import('../../electron/chrome-extension/src/protocol.mjs');
   const pairing = memoryPairing();
@@ -389,13 +395,17 @@ export async function extensionWorld(
     storage: chrome.storage.session,
     log: (what: string) => logged.push(what),
   });
+  const kept = { replaced: false };
+  const shares = new ShareRequests({ chrome, sessions, send: (m: any) => client.send(m), log: (what: string) => logged.push(what) });
   client = new Client({
     WebSocket: LoopbackWebSocket,
     crypto: webcrypto,
     pairing: async () => parsePairingCode(code),
     sessions,
+    share: shares,
     version: '0.3.0',
     panel: (m: any) => o.onPanel?.(m),
+    ...(o.quick ? { timers: quickTimers(), replacement: keptIn(kept) } : {}),
   });
   /** the extension connects (as when Chrome is open with it paired) and MoPilot accepts it */
   const connectExtension = async () => {
@@ -408,7 +418,7 @@ export async function extensionWorld(
   };
   /** the user presses Pair on the page MoPilot opened: the extension trades the page's claim code for the pairing */
   const pressPair = async (url = opened.at(-1) as string) => {
-    const claim = parseClaimCode(decodeURIComponent(url.split('#pair=')[1]));
+    const claim = parseClaimCode(new URLSearchParams(url.split('#')[1]).get('pair'));
     const got = claim ? await claimPairing(LoopbackWebSocket, claim) : null;
     if (got) code = got;
     return got;
@@ -426,6 +436,7 @@ export async function extensionWorld(
     opened,
     chrome,
     sessions,
+    shares,
     client,
     sockets,
     connectExtension,
@@ -433,5 +444,56 @@ export async function extensionWorld(
     setCode: (c: string | null) => (code = c),
     stop,
     logged,
+    kept,
+  };
+}
+
+/** Real timers whose delays are a few ms, so a reconnect loop shows within a test; the time a handshake has stays (HANDSHAKE_MS). */
+export function quickTimers(): any {
+  return {
+    setTimeout: (f: () => void, ms: number) => setTimeout(f, ms === 12_000 ? ms : Math.min(ms, 5)),
+    clearTimeout: (t: any) => clearTimeout(t),
+    setInterval: (f: () => void, ms: number) => setInterval(f, ms),
+    clearInterval: (t: any) => clearInterval(t),
+  };
+}
+
+/** Where a client keeps "another profile replaced this connection" (the extension's chrome.storage.session). */
+export const keptIn = (kept: { replaced: boolean }) => ({
+  read: async () => kept.replaced,
+  write: (on: boolean) => {
+    kept.replaced = on;
+  },
+});
+
+/**
+ * Another Chrome profile's extension, paired with the same MoPilot as `world`'s (the secret is shared by every profile
+ * that paired): a real Client and Sessions on a fake Chrome of its own, over a real socket, its retries quick.
+ */
+export async function otherProfile(world: any, { version = '0.3.1', kept = { replaced: false } } = {}) {
+  const { Sessions } = await import('../../electron/chrome-extension/src/sessions.mjs');
+  const { Client } = await import('../../electron/chrome-extension/src/client.mjs');
+  const { parsePairingCode, pairingCode } = await import('../../electron/chrome-extension/src/protocol.mjs');
+  const chrome = fakeChromeApi();
+  const { LoopbackWebSocket, opened } = loopbackWebSocket();
+  const code = pairingCode(world.port, world.pairing.get().secret);
+  let client: any;
+  const sessions = new Sessions({ chrome, send: (m: any) => client.send(m), storage: chrome.storage.session, log: () => undefined });
+  client = new Client({
+    WebSocket: LoopbackWebSocket,
+    crypto: webcrypto,
+    pairing: async () => parsePairingCode(code),
+    sessions,
+    version,
+    timers: quickTimers(),
+    replacement: keptIn(kept),
+  });
+  return {
+    client,
+    sessions,
+    chrome,
+    sockets: opened,
+    kept,
+    stop: () => (client.dispose(), void opened.forEach((s: any) => (s.onclose = null))),
   };
 }

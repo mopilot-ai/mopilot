@@ -1,10 +1,10 @@
-// The transcript's rows as Claude draws them: the reply in serif revealed whole blocks at a time, your grey bubble, and quiet step rows.
+// The transcript's messages as Claude draws them: the reply full width, revealed as it comes, and your bubble.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
 const bubblePath = '../mobile/src/components/MessageBubble';
 const markdownPath = '../mobile/src/components/Markdown';
-const { MessageBubble, StepRow, stepParts } = await import(bubblePath);
+const { MessageBubble } = await import(bubblePath);
 const { Markdown } = await import(markdownPath);
 
 async function mount(node: any) {
@@ -24,26 +24,30 @@ async function mount(node: any) {
 const styleOf = (el: Element | null | undefined) => JSON.parse(el?.getAttribute('data-style') ?? '{}');
 const span = (host: HTMLElement, text: string) => [...host.querySelectorAll('span')].filter((n) => n.textContent === text).at(-1);
 
-test('the reply is New York at 17 pt, full width; your message is a 17 pt grey bubble', async () => {
+test('the reply is the system face at 17 pt, full width; your message is a 17 pt grey bubble', async () => {
   const v = await mount(
     createElement('div', null, [
       createElement(MessageBubble, { key: 'a', role: 'assistant', text: 'A reply.\n\n# Head' }),
       createElement(MessageBubble, { key: 'u', role: 'user', text: 'Mine' }),
     ]),
   );
-  assert.equal(styleOf(span(v.host, 'A reply.')).fontFamily, 'ui-serif');
+  assert.equal(styleOf(span(v.host, 'A reply.')).fontFamily, undefined);
   assert.equal(styleOf(span(v.host, 'A reply.')).fontSize, 17);
-  assert.equal(styleOf(span(v.host, 'Head')).fontFamily, 'ui-serif', 'headings share the prose face');
+  assert.deepEqual(
+    [styleOf(span(v.host, 'Head')).fontFamily, styleOf(span(v.host, 'Head')).fontWeight],
+    [undefined, '600'],
+    'a heading is the same face, semibold',
+  );
   const reply = span(v.host, 'A reply.')!.closest('[data-style*="alignSelf"]')!;
   assert.equal(styleOf(reply).alignSelf, 'stretch');
   const mine = span(v.host, 'Mine')!;
   assert.equal(styleOf(mine).fontSize, 17);
   const bubble = mine.closest('[data-style*="borderRadius"]');
-  assert.equal(styleOf(bubble).borderRadius, 22);
-  assert.equal(styleOf(bubble).maxWidth, '82%');
-  // a card's Markdown keeps the sans body, and no fade
+  assert.equal(styleOf(bubble).borderRadius, 24);
+  assert.equal(styleOf(bubble).maxWidth, '84%');
+  // a card's Markdown is a smaller body, and no fade
   const card = await mount(createElement(Markdown, { text: 'Plain.' }));
-  assert.equal(styleOf(span(card.host, 'Plain.')).fontFamily, undefined);
+  assert.equal(styleOf(span(card.host, 'Plain.')).fontSize, 15);
   assert.equal(card.host.querySelector('[data-entering]'), null);
   await card.done();
   await v.done();
@@ -92,7 +96,7 @@ test('Reduce Motion disables word and nested-code fades without losing the reply
     const v = await mount(createElement(Markdown, { text, fade: true, steps: [{ at: 0, time: Date.now() }] }));
     assert.match(v.host.textContent!, /const x = 1;/);
     assert.equal(v.host.querySelector('[data-entering]'), null);
-    assert.equal(v.host.querySelector('[data-style*="rgba("]'), null);
+    assert.equal(v.host.querySelector('[data-style*=\'"color":"rgba(\']'), null);
     await v.done();
   } finally {
     (globalThis as any).__phoneReduceMotion = false;
@@ -127,25 +131,6 @@ test('a new keyed reply starts independently after the previous turn finishes', 
   } finally {
     mock.timers.reset();
   }
-});
-
-test('a step is one quiet line, its subject in mono, and a tap shows all of it', async () => {
-  assert.deepEqual(stepParts('Edited auth/callback.ts'), { verb: 'Edited', subject: 'auth/callback.ts' });
-  assert.deepEqual(stepParts('Searched for x y'), { verb: 'Searched for', subject: 'x y' });
-  assert.deepEqual(stepParts('Thought for 3s'), { verb: 'Thought for 3s', subject: '' });
-  const v = await mount(createElement(StepRow, { text: 'Ran npm test -- auth' }));
-  const row = v.host.querySelector('button')!;
-  assert.equal(row.getAttribute('aria-label'), 'Activity: Ran npm test -- auth');
-  assert.equal(styleOf(span(v.host, ' npm test -- auth')).fontFamily, 'Menlo');
-  assert.equal(row.getAttribute('aria-expanded'), 'false');
-  await act(async () => row.click());
-  assert.equal(row.getAttribute('aria-expanded'), 'true');
-  assert.equal(span(v.host, 'Ran npm test -- auth')!.getAttribute('data-selectable'), 'true', 'an open step can be selected');
-  const plain = await mount(createElement(StepRow, { text: 'Thought for 3s', label: 'Live activity: Thought for 3s' }));
-  assert.equal(plain.host.querySelector('button')!.getAttribute('aria-label'), 'Live activity: Thought for 3s');
-  assert.equal(plain.host.querySelectorAll('span[data-style*="Menlo"]').length, 0);
-  await plain.done();
-  await v.done();
 });
 
 test('a code block that arrives while the reply streams fades in whole, and one there at mount does not', async () => {

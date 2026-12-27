@@ -44,7 +44,7 @@ export function FileDocumentPreview({ path, onRetry, onReady, onFailure }: { pat
         <pre>{result.text}</pre>
       </div>
     );
-  return (
+  const frame = (
     <iframe
       className="file-document-frame"
       title="Document preview"
@@ -54,5 +54,12 @@ export function FileDocumentPreview({ path, onRetry, onReady, onFailure }: { pat
       onLoad={onReady}
       onError={onFailure}
     />
+  );
+  if (result.kind === 'html') return frame;
+  return (
+    <section className="file-rich-preview" aria-label="Text preview">
+      <p className="preview-notice">Text preview. Pictures and page layout may differ.</p>
+      {frame}
+    </section>
   );
 }

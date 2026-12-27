@@ -178,3 +178,70 @@ test('wired in main: registering IPC names the peer runtime’s chats, so list_c
     [['A', 'MoMo开发']],
   );
 });
+
+test('a chat started in a terminal and never opened here is read, written to and referenced by the id the lists give it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-listed-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const recs = records();
+  const chats = {
+    records: recs,
+    ensure: (id: string) => !!recs.set(id, { segments: [{ kind: 'claude', nativeId: id.slice(7) }], meta: {}, updatedAt: 4 }),
+    patchMeta: (id: string, meta: object) => !!Object.assign(recs.get(id).meta, meta),
+  };
+  const registry = new Registry();
+  const peerRuntime = new PeerRuntime({
+    file: path.join(dir, 'journal.json'),
+    controller: {
+      rt: () => ({ token: null }),
+      state: { get: () => ({ turn: 'idle' }) },
+      send: () => ({ action: 'queued' }),
+      peerCapabilities: () => ({ messaging: true, read: true, steer: false }),
+    },
+    chats,
+    registry,
+    sourceWindow: (_e: any, id: string) => id,
+    referenceWindow: () => true,
+    gate: () => null,
+    read: (id: string) => ({ read: id }),
+    readReference: async (id: string) => ({ turns: [], id }),
+  });
+  const handlers = new Map<string, any>();
+  peerRuntime.registerIpc({ handle: (name: string, run: any) => handlers.set(name, run) });
+  const call = (tool: string, args: object) => registry.invoke('C', 'thread-C', tool, args);
+  // before the lists are wired, only a chat with a record can be named
+  assert.equal((await call('read_chat', { targetChatId: 'claude:one' })).error.code, 'chat_unavailable');
+
+  const live = {
+    peerRuntime,
+    capabilities: new Registry(),
+    chats,
+    // archived in the Codex app
+    codex: { threadList: async (o: any) => ({ data: o.archived ? [{ id: 'old', name: 'Old', updatedAt: 2 }] : [], nextCursor: null }) },
+    acpHost: { list: async () => [] },
+  };
+  const session = (sessionId: string, customTitle?: string) => ({ sessionId, customTitle, lastModified: 1 });
+  const sessions = [session('one', 'From a terminal'), session('two'), session('three'), session('four')];
+  const claude = { listSessions: async () => [...sessions] };
+  register(null, { live, app: { getPath: () => dir }, readState: () => ({ prefs: {} }), claude });
+
+  const read = await call('read_chat', { targetChatId: 'claude:one' });
+  assert.deepEqual(JSON.parse(read.content[0].text), { read: 'claude:one' });
+  const sent = await call('send_message_to_chat', { targetChatId: 'claude:two', requestId: 'r', body: 'hello' });
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  const event = { sender: {} };
+  assert.deepEqual(Object.keys(await handlers.get('peer:referenceHistory')(event, ['claude:three'])), ['claude:three']);
+  await handlers.get('peer:send')(event, 'C', { targetChatId: 'claude:four', requestId: 'w', body: 'hello', requestReply: false });
+  assert.deepEqual([...recs.keys()].slice(3), ['claude:one', 'claude:two', 'claude:three', 'claude:four']);
+  // one started since the lists were last read is found, too
+  sessions.push(session('late'));
+  assert.equal((await call('read_chat', { targetChatId: 'claude:late' })).ok, true);
+  // one archived in its own app is archived here: read, and sent nothing by the gate (peerGate.cjs)
+  assert.equal((await call('read_chat', { targetChatId: 'old' })).ok, true);
+  assert.equal(typeof recs.get('old').meta.archived, 'number');
+  assert.equal(recs.get('claude:late').meta.archived, undefined);
+  // an id no harness lists gets no record
+  for (const targetChatId of ['claude:made-up', 'x'])
+    assert.equal((await call('read_chat', { targetChatId })).error.code, 'chat_unavailable');
+  await assert.rejects(handlers.get('peer:referenceHistory')(event, ['claude:made-up']), /chat_unavailable/);
+  assert.equal(recs.size, 9);
+});

@@ -123,7 +123,6 @@ export function reduceHome(v: MomoView, a: MomoHomeAction, now: number): MomoVie
         move: h.move ? { ...h.move, step: MOMO_MOVE_STEPS[0], outcome: 'running', finishedAt: null, failure: null } : null,
       }));
     case 'home.wake':
-    case 'home.useOtherAgent':
       return withHome(v, () => ({ state: 'running', stateSince: now, agentProblem: null }));
     case 'machine.setUp':
     case 'machine.update':

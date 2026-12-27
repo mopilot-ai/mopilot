@@ -165,7 +165,15 @@ export function rig(o: { saved?: any[]; apps?: any } = {}) {
     { bundleId: SAFARI.bundleId, name: 'Safari', level: 'full' },
   ];
   const grants = { forChat: () => saved, deny: () => [] };
-  const desktop = new DesktopControl({ helper, cu, grants, broker, hostPids: async () => new Set() });
+  // full-screen input refuses an app another chat works in in the background, as in computerUse.cjs
+  const desktop = new DesktopControl({
+    helper,
+    cu,
+    grants,
+    broker,
+    hostPids: async () => new Set(),
+    appLocked: (bundleId: string | undefined, chatId: string) => apps.lockedBy(bundleId, chatId),
+  });
   const apps = new AppScopedControl({ desktop, helper, cu, broker, ...o.apps });
   const { call, text, callsOf } = toolCalls((tool, args, ctx) => apps.run(tool, args, ctx), helper);
   const record = async (tool: string, args: any = {}, ctx?: any) => JSON.parse(await text(tool, args, ctx));

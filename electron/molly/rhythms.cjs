@@ -3,11 +3,13 @@
 const path = require('node:path');
 const { prBaseline, prChange, prName, PR_WAIT_DEFAULT_MS, PR_WAIT_MAX_MS, PR_FIX_ATTEMPTS } = require('../../shared/molly/prWait.mjs');
 const { parseSchedule, scheduleText, nextAt } = require('../../shared/molly/schedule.mjs');
-const { botSettings, lookDue, tidyDue, LOOK_SUGGESTIONS_MAX } = require('../../shared/molly/settings.mjs');
+const { botSettings, lookDue, tidyDue, memoryWorthTidy, LOOK_SUGGESTIONS_MAX } = require('../../shared/molly/settings.mjs');
 const { numberedText, applyTidy, TIDY_MAX_LOSS } = require('../../shared/molly/tidy.mjs');
 const { prWaitPrompt, lookAroundPrompt, tidyUpPrompt } = require('../../shared/molly/vendor/orca/rhythms.mjs');
 const { BOT_RUN_ROLES } = require('../../shared/molly/chat.mjs');
 const { readMemory, writeMemory } = require('./home.cjs');
+const { markUndelivered, undeliveredOf, plainCause, SEND_TRIES, noteAgentProblem, clearAgentProblem } = require('./undelivered.cjs');
+const { chatForWait } = require('./waitChat.cjs');
 
 /** How often open pull-request waits are read. */
 const PR_TICK_MS = 60_000;
@@ -24,7 +26,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 const GITHUB_PR = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
 
 /**
- * @param {{ need: () => any, sync: () => any, enabled: () => boolean, requireBot: (id: string) => any, botChats: any,
+ * @param {{ need: () => any, sync: () => any, hold: (work: () => Promise<any>) => Promise<any>, enabled: () => boolean, requireBot: (id: string) => any, botChats: any,
  *           memory: () => any, folderOf: (bot: any) => string, readPr: (url: string, cwd: string) => Promise<any>,
  *           markUnattended: (chatId: string, scheduled: object) => void, broadcast: (channel: string) => void,
  *           now: () => number, newId: () => string, fsOps: any, onError: (e: Error) => void }} o
@@ -32,6 +34,7 @@ const GITHUB_PR = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
 function createRhythms({
   need,
   sync,
+  hold,
   enabled,
   requireBot,
   botChats,
@@ -114,7 +117,21 @@ function createRhythms({
       change,
       itemNumber: wait.itemNumber,
     });
-    await botChats.tell(wait.chatId, prompt, `${prName(wait.ref)} changed`);
+    try {
+      const chatId = await chatForWait(s, botChats, s.bots.get(wait.botId), wait);
+      await botChats.tell(chatId, prompt, `${prName(wait.ref)} changed`);
+    } catch (error) {
+      // a wake that could not be sent is tried again at the next look, as a reminder is; after its tries it waits under
+      // Needs you for the owner's Try again
+      noteAgentProblem(s, wait.botId, error);
+      const after = s.waits.attempted(wait.id);
+      if (after?.status === 'open' && after.attempts >= SEND_TRIES) {
+        markUndelivered(s, after, error, now());
+        broadcast('molly:changed');
+      }
+      throw error;
+    }
+    clearAgentProblem(s, wait.botId);
     s.waits.settle(wait.id, 'fired', change);
     broadcast('molly:changed');
   }
@@ -127,12 +144,14 @@ function createRhythms({
     checking = true;
     try {
       for (const wait of s.waits.open('pr')) {
+        // Bots turned off during the pass: nothing more is read or sent
+        if (!enabled()) break;
         const bot = s.bots.get(wait.botId);
-        if (!bot || !botChats.isUsable(wait.chatId)) {
-          s.waits.settle(wait.id, 'canceled', 'chat gone');
+        if (!bot) {
+          s.waits.settle(wait.id, 'canceled', 'bot deleted');
           continue;
         }
-        if (bot.paused) continue;
+        if (bot.paused || undeliveredOf(wait)) continue;
         let read;
         try {
           read = await readPr(wait.ref, folderOf(bot));
@@ -164,8 +183,10 @@ function createRhythms({
       markUnattended(chatId, UNATTENDED);
       s.runs.setChat(run.id, chatId);
       await botChats.tell(chatId, prompt, kind === 'look' ? 'Look around' : 'Memory tidy-up');
+      clearAgentProblem(s, bot.id);
     } catch (error) {
-      s.runs.end(run.id, 'failed', error.message);
+      noteAgentProblem(s, bot.id, error);
+      s.runs.end(run.id, 'failed', plainCause(error));
     }
     broadcast('molly:changed');
     return s.runs.get(run.id);
@@ -210,6 +231,9 @@ function createRhythms({
       .filter((c) => !BOT_RUN_ROLES.includes(c.role))
       .reduce((at, c) => Math.max(at, c.at), Number.NEGATIVE_INFINITY);
 
+  /** Notes the MEMORY.md a tidy-up left, so the next night waits for it to change. */
+  const rememberTidy = (s, bot) => s.setting.set(`tidy:left:${bot.id}`, memory().read(bot));
+
   /** Ends runs whose chat went quiet or ran too long; then starts the runs that are due. */
   async function tickRuns() {
     if (running || !enabled()) return;
@@ -218,19 +242,31 @@ function createRhythms({
     running = true;
     try {
       for (const bot of s.bots.list()) {
+        // Bots turned off during the pass: no more runs start
+        if (!enabled()) break;
         for (const kind of BOT_RUN_ROLES) {
           const last = s.runs.last(bot.id, kind);
           if (last?.status === 'running') {
             const age = now() - last.startedAt;
             if (age > RUN_TIMEOUT_MS) s.runs.end(last.id, 'failed', 'It ran past 30 minutes.');
-            else if (age > RUN_GRACE_MS && last.chatId && !botChats.working(last.chatId)) s.runs.end(last.id, 'done');
+            else if (age > RUN_GRACE_MS && last.chatId && !botChats.working(last.chatId)) {
+              s.runs.end(last.id, 'done');
+              if (kind === 'tidy') rememberTidy(s, bot);
+            }
           }
         }
         if (bot.paused) continue;
         const look = s.runs.last(bot.id, 'look');
-        if (look?.status !== 'running' && lookDue(bot.settings, look?.startedAt, now())) await startRun(s, bot, 'look', lookPrompt(s, bot));
+        if (enabled() && look?.status !== 'running' && lookDue(bot.settings, look?.startedAt, now()))
+          await startRun(s, bot, 'look', lookPrompt(s, bot));
         const tidy = s.runs.last(bot.id, 'tidy');
-        if (tidy?.status !== 'running' && tidyDue(bot.settings, tidy?.startedAt, lastChatAt(bot.id), now()))
+        // only when memory is worth it: 60 lines or more, changed since the last tidy-up (a quiet or small bot costs nothing)
+        if (
+          enabled() &&
+          tidy?.status !== 'running' &&
+          tidyDue(bot.settings, tidy?.startedAt, lastChatAt(bot.id), now()) &&
+          memoryWorthTidy(memory().read(bot), s.setting.get(`tidy:left:${bot.id}`))
+        )
           await startRun(s, bot, 'tidy', tidyPrompt(bot));
       }
     } finally {
@@ -264,6 +300,7 @@ function createRhythms({
         data: JSON.stringify({ before, after: out.text }),
       });
     }
+    rememberTidy(s, bot);
     s.runs.end(run.id, 'done', `${out.moved} moved, ${out.skipped.length} skipped`);
     broadcast('molly:changed');
     return { moved: out.moved, applied: out.applied.length, skipped: out.skipped.map((x) => x.why) };
@@ -282,8 +319,8 @@ function createRhythms({
   }
 
   function start() {
-    const prTimer = setInterval(() => void checkPrs().catch(onError), PR_TICK_MS);
-    const runTimer = setInterval(() => void tickRuns().catch(onError), PR_TICK_MS);
+    const prTimer = setInterval(() => void hold(checkPrs).catch(onError), PR_TICK_MS);
+    const runTimer = setInterval(() => void hold(tickRuns).catch(onError), PR_TICK_MS);
     prTimer.unref?.();
     runTimer.unref?.();
     return () => {

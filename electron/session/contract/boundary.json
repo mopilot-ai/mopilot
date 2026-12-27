@@ -1,6 +1,7 @@
 {
   "layer": "L2",
   "public": [
+    "cutOff.cjs",
     "inputGuard.cjs",
     "prewarm.cjs",
     "reconcile.cjs",

@@ -26,7 +26,10 @@
  *   cost: { amount: number, currency: string } | null,
  *   baseline: number | null,
  *   stale: null | 'compacted' | 'refresh-failed',
+ *   cache?: { at: number, ttlMs: number } | null,
+ *   compactions?: CompactionFact[],
  * }} ContextSnapshot
+ * @typedef {{ id: string, saved?: string, before: number | null, after: number | null, auto?: true }} CompactionFact
  */
 
 export const TOKEN_FIELDS = /** @type {const} */ ([
@@ -154,6 +157,38 @@ export function withTokens(prev, { used, window, lastRequest, session, model, at
     if (used !== undefined) next.stale = null;
   }
   return next;
+}
+
+/** How many compactions a snapshot remembers the sizes of: the newest ones, which are the ones a chat still shows. */
+const COMPACTIONS_KEPT = 20;
+
+/** A stamp this close after the last is the same request (one reply's blocks each repeat its usage): it is not published again. */
+const SAME_REQUEST_MS = 2000;
+
+/** The snapshot with the prompt cache's last use (when a request last read or wrote it, and how long it lasts). */
+export function withCache(prev, at, ttlMs) {
+  const c = prev.cache;
+  return c && c.ttlMs === ttlMs && at - c.at < SAME_REQUEST_MS ? prev : { ...prev, cache: { at, ttlMs } };
+}
+
+/**
+ * The snapshot with a compaction's sizes (tokens before and after, whether main started it on its own), by the id of the
+ * compaction row they belong to. A later report for the same id fills what it left out.
+ * @param {ContextSnapshot} prev
+ * @param {{ id: string, saved?: string, before?: unknown, after?: unknown, auto?: boolean }} f
+ * @returns {ContextSnapshot}
+ */
+export function withCompaction(prev, f) {
+  const old = prev.compactions ?? [];
+  const was = old.find((c) => c.id === f.id);
+  const fact = /** @type {CompactionFact} */ ({
+    id: f.id,
+    ...(f.saved || was?.saved ? { saved: f.saved ?? was?.saved } : {}),
+    before: count(f.before) ?? was?.before ?? null,
+    after: count(f.after) ?? was?.after ?? null,
+    ...(f.auto || was?.auto ? { auto: /** @type {true} */ (true) } : {}),
+  });
+  return { ...prev, compactions: [...old.filter((c) => c.id !== f.id), fact].slice(-COMPACTIONS_KEPT) };
 }
 
 /** A Codex-shaped ThreadTokenUsage ({ total, last, modelContextWindow }) as a token report. */

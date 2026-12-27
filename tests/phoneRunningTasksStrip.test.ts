@@ -1,4 +1,4 @@
-// The phone's running-tasks strip (#6151 G6): only for a computer that says it lists them; "2 running · Review · 1:12" above the composer, the tasks, a task's page with its time, steps and output, and Stop; nothing shown that was not just read.
+// The phone's line above the composer for what still runs (#6151 G6): only for a computer that says it lists the tasks; "2 running", the sheet with each task, its time and its stop, a task's page with its steps and output.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
@@ -67,7 +67,7 @@ async function strip(request: any, on = true, chatId = 'c') {
     },
   };
 }
-const stripButton = () => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith('Running tasks:'));
+const stripButton = () => [...document.querySelectorAll('button')].find((b) => /^\d+ running$/.test(b.getAttribute('aria-label') ?? ''));
 const openStrip = async () => {
   await act(async () => stripButton()!.click());
   await wait();
@@ -102,27 +102,30 @@ test('nothing is asked of a computer that does not list tasks, or while the chat
   assert.equal(unreachable.text(), '');
 });
 
-test('the strip counts and times, opens the list, a task’s page with steps and Stop, and goes back', async () => {
+test('the line counts, its sheet lists each task with its time and its stop, and a task has a page', async () => {
   const mac = computer();
   const v = await strip(mac.request);
-  assert.match(v.text(), /2 running · Review · 1:1[123]/);
+  assert.match(v.text(), /^2 running›?$/);
   await openStrip();
-  assert.match(v.text(), /Running tasks/);
-  assert.match(v.text(), /Sub-agent · 1:1/);
+  assert.match(v.text(), /Sub-agent · 1:1[123] · 4 steps/);
+  assert.match(v.text(), /Stop ends only that task\. The chat keeps going\./);
+  assert.equal(
+    [...document.querySelectorAll('button')].filter((b) => /^Stop /.test(b.getAttribute('aria-label') ?? '')).length,
+    1,
+    'only what can be stopped',
+  );
   await click('Review');
-  assert.match(v.text(), /Sub-agent · Running · 1:1/);
-  assert.match(v.text(), /4 steps/);
   assert.match(v.text(), /Latest: Read/);
-  await click('Stop');
+  await click('Stop Review');
   await wait();
   assert.deepEqual(mac.calls.find(([m]) => m === 'chat.taskStop')?.[1], { chatId: 'c', taskId: 'claude:a' });
   // the task ends: its page says so and keeps its name, with no Stop
   mac.state.tasks = [command];
-  await click('Stop');
+  await click('Stop Review');
   await wait();
   assert.match(v.text(), /Sub-agent · Ended/);
   assert.equal(
-    [...document.querySelectorAll('button')].some((b) => b.textContent === 'Stop'),
+    [...document.querySelectorAll('button')].some((b) => /^Stop /.test(b.getAttribute('aria-label') ?? '')),
     false,
   );
 });
@@ -142,15 +145,15 @@ test('a command’s page asks for its output, and one that cannot be stopped say
   assert.match(v.text(), /Stop it on your computer\./);
   await click('Back');
   await click('Review');
-  assert.match(v.text(), /1 stepLatest/);
+  assert.match(v.text(), /1 stepLatest: Read/);
 });
 
-test('one task opens straight to its page; closing it, with nothing left, takes the strip away', async () => {
+test('a task that ends while its page is open says so there; closed, with nothing left, the line goes', async () => {
   tasksPoll.busy = 5;
   const mac = computer({ tasks: [agent] });
   const v = await strip(mac.request);
   await openStrip();
-  assert.match(v.text(), /Sub-agent · Running/);
+  await click('Review');
   mac.state.tasks = [];
   await until(() => /Sub-agent · Ended/.test(v.text()), 'the page says the task ended');
   await click('Close');
@@ -175,7 +178,7 @@ test('a refused or failed Stop says why', async () => {
     const mac = computer({ tasks: [agent], stopped: stopped as any });
     const v = await strip(mac.request);
     await openStrip();
-    await click('Stop');
+    await click('Stop Review');
     await wait();
     assert.match(v.text(), words);
   }
@@ -241,7 +244,7 @@ test('the chat screen shows the strip above its composer', async () => {
   mounted.push(root);
   await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') })));
   await wait(30);
-  assert.match(host.textContent!, /1 running · Review/);
+  assert.match(host.textContent!, /1 running/);
 });
 
 test('a read that was out when the chat was left changes nothing and asks for no more', async () => {

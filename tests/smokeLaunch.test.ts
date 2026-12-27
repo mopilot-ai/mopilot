@@ -14,7 +14,11 @@ const require = createRequire(import.meta.url);
 const SMOKE = require.resolve('../electron/app/smokeLaunch.cjs');
 const { installSmokeLaunch, currentSmokeLaunch } = require(SMOKE);
 /** What electron/boot.cjs does before main: the reporter, in the module copy main's startup will load. */
-const installForMain = (h: any, file: string) => require(SMOKE).installSmokeLaunch({ app: h.app, env: { MOPILOT_SMOKE_RESULT: file } });
+/** The MCP connection's check, answering that it worked (electron/app/smokeMcp.cjs has its own test). */
+const connected = async () => null;
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+const installForMain = (h: any, file: string) =>
+  require(SMOKE).installSmokeLaunch({ app: h.app, env: { MOPILOT_SMOKE_RESULT: file }, mcp: connected });
 const script = await import('../scripts/smoke-launch.mjs');
 
 mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -30,7 +34,7 @@ function fakeApp() {
   return { app, proc, io, writes, exits: () => app.exit.mock.calls.map((c: any) => c.arguments[0]) };
 }
 const install = (f: ReturnType<typeof fakeApp>, env: Record<string, string> = { MOPILOT_SMOKE_RESULT: '/r.json' }) =>
-  installSmokeLaunch({ app: f.app, env, write: f.io.write, proc: f.proc });
+  installSmokeLaunch({ app: f.app, env, write: f.io.write, proc: f.proc, mcp: connected });
 const written = (f: ReturnType<typeof fakeApp>) => f.writes.map(([file, text]) => [file, JSON.parse(text)]);
 
 test('without MOPILOT_SMOKE_RESULT nothing is installed, replacing an earlier reporter', () => {
@@ -55,7 +59,7 @@ test('a memory guard that cannot stop pages fails the launch: it has no fallback
   assert.deepEqual(f.exits(), [1]);
 });
 
-test('the launch passes only once startup finished, the renderer asked for app:ready and the memory guard reported, in any order', () => {
+test('the launch passes only once startup finished, the renderer asked for app:ready and the memory guard reported, in any order', async () => {
   for (const order of [
     ['started', 'rendererReady', 'memoryGuard'],
     ['memoryGuard', 'started', 'rendererReady'],
@@ -68,8 +72,27 @@ test('the launch passes only once startup finished, the renderer asked for app:r
     assert.deepEqual(f.writes, [], `${order[0]} and ${order[1]} are not a start`);
     smoke[order[2]](null);
     smoke[order[2]](null);
+    await settled();
     assert.deepEqual(written(f), [['/r.json', { ok: true, version: '0.4.5-dogfood.2' }]], 'with the version the app reports');
     assert.deepEqual(f.exits(), [0]);
+  }
+});
+
+test('the launch waits for its MCP connection, and fails when that does not work', async () => {
+  for (const problem of [null, 'Cannot find module']) {
+    const f = fakeApp();
+    let answer = (_: string | null) => {};
+    const mcp = () => new Promise<string | null>((resolve) => (answer = resolve));
+    const smoke = installSmokeLaunch({ app: f.app, env: { MOPILOT_SMOKE_RESULT: '/r.json' }, write: f.io.write, proc: f.proc, mcp });
+    smoke.rendererReady();
+    smoke.memoryGuard(null);
+    smoke.started();
+    await settled();
+    assert.deepEqual(f.writes, []);
+    answer(problem);
+    await settled();
+    const result = problem ? { ok: false, error: `MCP connection: ${problem}` } : { ok: true, version: '0.4.5-dogfood.2' };
+    assert.deepEqual(written(f), [['/r.json', result]]);
   }
 });
 
@@ -172,6 +195,7 @@ test('main: a smoke launch reports a finished startup once the window asks for a
     await h.ready();
     assert.equal(fs.existsSync(file), false, 'the renderer has not run yet');
     await h.invoke('app:ready');
+    await settled();
     assert.equal(fs.existsSync(file), false, 'the memory guard has not reported yet');
     h.one('MemoryGuard').opts.onReady(null);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ok: true, version: '1.2.3' });

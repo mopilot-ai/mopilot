@@ -2,8 +2,10 @@
 const { searchCaller } = require('../../platform/searchScans.cjs');
 const { answerAcpCard, acpCardRoutes } = require('./cardAnswer.cjs');
 const { historySource } = require('./audio.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { userError } = require('../../../shared/userError.mjs');
 const { setAutomatic } = require('./settings.cjs');
+const { pickSetting } = require('./planMode.cjs');
 
 /**
  * acp:* IPC for the windows; events go out on acp:event. Sends and Stop go through the ChatController.
@@ -36,14 +38,16 @@ function register(
     const read = () => historySource(host, String(key));
     const { page, ids, activeTurnId } = await items.history(String(key), String(chatId), String(cwd ?? ''), read, opts);
     // of this page only, as of the step that settled it; the window lays them on the turns it parses
-    return { page, activeTurnId, diffs: diffs(String(key), ids) };
+    return { page: redactor.json(page), activeTurnId, diffs: diffs(String(key), ids) };
   });
   ipcMain.handle('acp:list', () => host.list());
   ipcMain.handle('acp:search', (e, term, limit, scope) => host.search(term, limit, searchCaller(e, scope)));
-  ipcMain.handle('acp:setMode', (_e, key, modeId) => host.setMode(String(key), String(modeId)));
+  ipcMain.handle('acp:setMode', (_e, key, modeId) => pickSetting(host, String(key), { modeId: String(modeId) }));
   // a null value is Automatic: recorded for the chat, nothing set on its session (acp/settings.cjs setAutomatic)
   ipcMain.handle('acp:setConfigOption', (_e, key, configId, value) =>
-    value === null ? setAutomatic(host, String(key), String(configId)) : host.setConfigOption(String(key), String(configId), value),
+    value === null
+      ? setAutomatic(host, String(key), String(configId))
+      : pickSetting(host, String(key), { configId: String(configId), value }),
   );
   // the name is kept here first; a chat on a machine answers whether the machine took it: null, or why not (`{ error }`)
   ipcMain.handle('acp:rename', (_e, key, name) => {

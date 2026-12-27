@@ -6,6 +6,7 @@ const pty = require('../../platform/pty.cjs');
 const { TerminalStore } = require('../../harness/terminal/store.cjs');
 const { TerminalChats } = require('../../harness/terminal/chats.cjs');
 const { claudeSessionExists, codexSessionExists } = require('../../harness/terminal/sessions.cjs');
+const { oldAccount, restartOnAccount } = require('../../harness/terminal/accountRestart.cjs');
 const { writeHookScripts } = require('../../harness/terminal/hooks.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { userError } = require('../../../shared/userError.mjs');
@@ -111,6 +112,8 @@ function register(ipcMain, deps, o = {}) {
       broadcastAll(channel, data);
     },
     notify: (kind, chatId, opts) => live.notifier?.notify(kind, chatId, opts),
+    // "Prevent sleep: While agents work" counts a terminal's turns too
+    onWork: (died) => live.alwaysOn?.turnsChanged(died),
     viewing: (chatId) => !!live.controller?.viewing?.(chatId),
     // patchMeta-changes: unread is set only for a chat no focused window shows
     markUnread: (chatId) => {
@@ -155,6 +158,8 @@ function register(ipcMain, deps, o = {}) {
   ipcMain.on('terminalChats:resize', (_e, key, cols, rows) => chats.resize(String(key), cols, rows));
   ipcMain.handle('terminalChats:stop', (_e, key) => chats.stop(String(key)));
   ipcMain.handle('terminalChats:rename', (_e, key, title) => chats.rename(String(key), String(title ?? '')));
+  ipcMain.handle('terminalChats:oldAccount', (_e, agent) => oldAccount(chats, String(agent)));
+  ipcMain.handle('terminalChats:restartOnAccount', (_e, agent) => restartOnAccount(chats, String(agent)));
   return chats;
 }
 

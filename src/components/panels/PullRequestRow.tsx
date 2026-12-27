@@ -20,6 +20,8 @@ type PullRequestRowProps = {
   checkoutVersion: number | null;
   hasRemote: boolean;
   branchPr: BranchPrLookup;
+  /** why the lookup is unavailable */
+  problem?: string;
   entering: boolean;
   setEntering: (on: boolean) => void;
   retryLookup: () => void;
@@ -35,6 +37,7 @@ export function PullRequestRowFor({
   checkoutVersion,
   hasRemote,
   branchPr,
+  problem,
   entering,
   setEntering,
   retryLookup,
@@ -65,11 +68,14 @@ export function PullRequestRowFor({
   else if (!hasRemote) row = null;
   else if (branchPr === 'unavailable')
     row = (
-      <button type="button" className="summary-row" onClick={retryLookup}>
-        <GithubMark size={16} />
-        <span className="summary-label">Pull request unavailable</span>
-        <span className="summary-hint summary-action">Retry</span>
-      </button>
+      <>
+        <button type="button" className="summary-row" onClick={retryLookup}>
+          <GithubMark size={16} />
+          <span className="summary-label">Pull request unavailable</span>
+          <span className="summary-hint summary-action">Retry</span>
+        </button>
+        {problem && <p className="summary-hint">{problem}</p>}
+      </>
     );
   else if (branchPr?.state === 'OPEN')
     row = (

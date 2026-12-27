@@ -6,12 +6,12 @@ import { deferred } from './support/async-scenarios.ts';
 import { readAppCssPart } from './support/app-css.ts';
 
 const { MessageActions } = await import('../src/components/thread/view/MessageActions.tsx');
-const actions = (threadId = 'chat', turnId = 'turn') => h(MessageActions, { text: 'Answer', threadId, turnId });
+const actions = (threadId = 'chat', turnId = 'turn') => h(MessageActions, { text: 'Answer', threadId, turnId, itemId: 'item' });
 
 test('copying a heartbeat answer keeps the report Markdown and omits its delivery envelope', async () => {
   const report = 'Finished **two** changes.\n\n[Report](/tmp/report.json)';
   const raw = `<heartbeat><automation_id>daily</automation_id><decision>NOTIFY</decision><message>${report}</message></heartbeat>`;
-  const v = await render(h(MessageActions, { text: raw, threadId: 'chat', turnId: 'turn' }));
+  const v = await render(h(MessageActions, { text: raw, threadId: 'chat', turnId: 'turn', itemId: 'item' }));
   await settle(() => v.$('[aria-label="Copy"]')!.click());
   assert.equal(clipboard.at(-1), report);
   await v.unmount();
@@ -134,7 +134,7 @@ test('with Reply on, a reply of MoPilot’s own offers Reply, which quotes it; a
     await settle(() => v.$('[aria-label="Reply"]')!.click());
     assert.deepEqual([inserted[0].threadId, inserted[0].text], ['chat', 'Codex:\nAnswer']);
     await v.unmount();
-    const outside = await render(h(MessageActions, { text: 'Answer', threadId: 'chat', turnId: 'turn', copyOnly: true }));
+    const outside = await render(h(MessageActions, { text: 'Answer', threadId: 'chat', turnId: 'turn', itemId: 'item', copyOnly: true }));
     assert.equal(outside.$('[aria-label="Reply"]'), null);
     await outside.unmount();
   } finally {

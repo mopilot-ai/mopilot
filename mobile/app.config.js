@@ -5,6 +5,7 @@ const { resolveProfile } = require('./config/profile');
 const { privacyManifests } = require('./config/privacy');
 const { readVersion } = require('./config/version');
 const { buildCommit } = require('./config/commit');
+const { nativeFingerprint } = require('./config/devBundleFingerprint');
 const { phoneTargets } = require('./config/phoneTargets');
 const edition = require('./config/edition.json');
 
@@ -14,7 +15,7 @@ const edition = require('./config/edition.json');
  */
 const BLOCKED_PERMISSIONS = [
   'android.permission.READ_EXTERNAL_STORAGE',
-  // the Add to session strip reads the photo library on iOS only; Android keeps its permission-free system picker
+  // photos and videos come from the system picker, which needs no permission
   'android.permission.READ_MEDIA_IMAGES',
   'android.permission.READ_MEDIA_VIDEO',
   'android.permission.READ_MEDIA_AUDIO',
@@ -113,6 +114,8 @@ module.exports = ({ config }) => {
             ['./plugins/withNotificationServiceExtension', ids],
             ['./plugins/withLiveActivity', ids],
           ]),
+      // only a development device build may load a pushed JavaScript bundle (mobile/README.md#pushing-a-javascript-bundle); a store or other development build has no trace of it
+      ...(profile.development && ids.deviceBuild ? [['./plugins/withDevBundle', { fingerprint: nativeFingerprint(__dirname) }]] : []),
       // the optional targets (config/targets/), each off unless asked for
       ...targets.plugins,
     ],

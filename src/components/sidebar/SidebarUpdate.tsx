@@ -5,7 +5,7 @@ import { native, type UpdateState } from '../../lib/native';
 import { useUpdateState } from '../../session/updates';
 import { downloadProgress } from '../../lib/updateProgress';
 import { Spinner } from '../ui/icons';
-import { rollbackAction } from '../../lib/updatePresentation';
+import { rollbackAction, waitingFor } from '../../lib/updatePresentation';
 
 /**
  * What the sidebar shows for an update state: nothing while idle, checking or failed (Settings → About says why). A
@@ -22,6 +22,8 @@ export function updateLabel(st: UpdateState): string | null {
           ? 'Retry rollback'
           : 'Restart to retry update'
         : (rollbackAction(st) ?? 'Restart to update');
+    case 'waiting':
+      return waitingFor(st);
     case 'downloading': {
       if (st.preparing) return 'Preparing update';
       const percent = downloadProgress(st)?.percent;
@@ -39,6 +41,19 @@ export function SidebarUpdate() {
   const st = useUpdateState();
   const label = updateLabel(st);
   if (!label) return null;
+  if (st.status === 'waiting')
+    return (
+      <button
+        type="button"
+        className="sidebar-update"
+        aria-label={`${label}. Download now`}
+        title={`${label} · v${st.available?.version}`}
+        onClick={() => native.updates.download()}
+      >
+        <span className="sidebar-update-label">{label}</span>
+        <span className="sidebar-update-act">Download now</span>
+      </button>
+    );
   const ready = st.status === 'ready';
   const version = st.status === 'downloading' ? st.progress?.version : st.available?.version;
   const title = [label, version && `v${version}`, st.error].filter(Boolean).join(' · ');

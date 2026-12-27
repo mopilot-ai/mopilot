@@ -59,6 +59,11 @@ function missedDue(s, at) {
   return true;
 }
 
+/** Tells a phone that it missed live events: it reads again what it shows. @param {number} now the wall clock @param {(notice: object) => Promise<void>} send seals a notice for the phone */
+function tellMissed(now, send) {
+  send(missedNotice(now)).catch((error) => noteIgnored('tell a phone it missed live events', error));
+}
+
 /**
  * A frame opened and its message was decoded, so the phone is there. If the Mac had it as away, the live events skipped for it are told with
  * one marker (the phone reads again); the relay's own `peer online` is the normal return and needs none. It runs after the frame is saved and
@@ -73,8 +78,7 @@ function phoneHeard(o, s, at, msg, now, send) {
     const id = s.device.pairId;
     const wasAbsent = o.phoneAbsent?.(id) === true;
     o.onPhoneFrame?.(id, at, msg.t);
-    if (!wasAbsent || o.phoneAbsent?.(id) === true || !missedDue(s, now)) return;
-    send(missedNotice(now)).catch((error) => noteIgnored('tell a phone it missed live events', error));
+    if (wasAbsent && o.phoneAbsent?.(id) !== true && missedDue(s, now)) tellMissed(now, send);
   } catch (error) {
     noteIgnored('note that a phone is present', error);
   }
@@ -89,5 +93,6 @@ module.exports = {
   skippableWhileAway,
   missedNotice,
   missedDue,
+  tellMissed,
   phoneHeard,
 };

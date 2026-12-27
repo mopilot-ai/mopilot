@@ -1,0 +1,92 @@
+/* The recent-chats switcher and the turn rail's search. */
+.recent-switcher {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1000;
+  width: min(440px, calc(100vw - 32px));
+  padding: 6px;
+  border: 0.5px solid var(--card-border);
+  border-radius: var(--card-radius-lg);
+  background: var(--menu-bg);
+  box-shadow: var(--palette-shadow);
+}
+.recent-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text);
+  cursor: default;
+}
+.recent-switcher-row[aria-selected="true"] {
+  background: var(--row-active);
+}
+.recent-switcher-title,
+.recent-switcher-project,
+.turn-search-row {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recent-switcher-title {
+  flex: 1;
+}
+.recent-switcher-project {
+  max-width: 40%;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.recent-switcher-state {
+  width: 16px;
+  display: grid;
+  place-items: center;
+}
+.turn-search {
+  width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  box-shadow: var(--menu-shadow);
+}
+.turn-search-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.turn-search-list {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+.turn-search-row {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.turn-search-row:hover,
+.turn-search-row:focus-visible {
+  background: var(--menu-hover);
+}
+.turn-search-row mark {
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.turn-search-none {
+  padding: 6px 8px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}

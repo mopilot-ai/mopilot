@@ -47,6 +47,10 @@ test('editing the last message on opencode restarts from the turns before it', a
   await expect(page.locator('.switch-chip')).toContainText('Restarts from here');
   await expect(composer(page)).toContainText('third turn');
   await page.screenshot({ path: testInfo.outputPath('restart-chip.png') });
+  // the chip's Undo cancels the restart; Edit message stages it again
+  await page.locator('.switch-chip').getByRole('button', { name: 'Cancel restart', exact: true }).click();
+  await expect(page.locator('.switch-chip')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit message', exact: true }).click();
   await composer(page).fill('third turn, edited');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => prompts(harness, 'opencode').length).toBe(3);
@@ -97,4 +101,15 @@ test('branching from a message on opencode opens a new chat with the turns throu
   expect(sent).not.toContain('third turn');
   expect(await selected(page).getAttribute('data-sidebar-chat')).not.toBe(chat);
   await page.screenshot({ path: testInfo.outputPath('branch-after.png') });
+
+  // forked again, the chip's × drops the summary the first message would carry
+  await page.locator(`[data-sidebar-chat="${chat}"]`).click();
+  await page
+    .locator('[data-turn-id]')
+    .filter({ hasText: 'second turn' })
+    .getByRole('button', { name: 'Fork chat from here' })
+    .click({ force: true });
+  const drop = page.locator('.switch-chip').getByRole('button', { name: "Don't carry the summary", exact: true });
+  await drop.click();
+  await expect(drop).toHaveCount(0);
 });

@@ -6,6 +6,8 @@ import { fakeDraft } from './drafts';
 const threadPath = '../../../mobile/src/screens/Thread';
 const cachePath = '../../../mobile/src/remote/pageCache';
 export const { Thread } = await import(threadPath);
+// a phone tall enough to mount every row these tests read (the tail is a screen and a half of estimated height): what they check is which rows the screen holds, not how many are mounted
+(globalThis as any).__phoneHeight = 20000;
 const { createPageCache, withPages } = await import(cachePath);
 
 export const id = (n: number) => `r${String(n).padStart(5, '0')}`;

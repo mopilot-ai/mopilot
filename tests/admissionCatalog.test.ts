@@ -155,13 +155,20 @@ test('Admission.noteCatalog: the plan a chat session names is kept; none named l
 test('Admission: an admission cached before catalogs were kept is checked once more; a missing binary lists none', async () => {
   const file = path.join(dir, 'legacy.json');
   fs.writeFileSync(file, JSON.stringify({ x: { state: 'admitted', reason: null, version: '1', stamp: binStamp(BIN) } }));
-  const { a, s } = admission({ 'session/new': () => ({ sessionId: 's' }) }, Q(), file);
+  const { a, s } = admission(
+    { 'session/new': () => ({ sessionId: 's' }) },
+    Q({ plan: { mode: 'x#plan' }, anchors: { 'x#plan': 'readOnly' } }),
+    file,
+  );
   assert.equal(a.list()[0].state, 'checking');
   assert.equal(a.list()[0].catalog, null);
+  // the name of its plan mode, for what a switch in Plan lands on there, is known before any check
+  assert.equal(a.list()[0].planMode, 'x#plan');
   await a.refresh();
   assert.equal(s.calls.length, 1);
   // checked: its catalog (none) is known now, so no further check
   assert.equal(a.list()[0].state, 'admitted');
+  assert.equal(a.list()[0].planMode, 'x#plan');
   await a.refresh();
   assert.equal(s.calls.length, 1);
   const gone = new Admission({ ids: ['x'], file, quirks: () => null, resolveBin: () => null, env: () => ({}), tools, dataDir: dir });

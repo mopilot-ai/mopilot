@@ -18,22 +18,18 @@ export function reconnectingQuietly(message: string, tries: number) {
  */
 export function useReconnecting() {
   const [lost, setLost] = useState<string | null>(null);
-  const [reconnecting, setReconnecting] = useState(false);
   const tries = useRef(0);
   const connected = useCallback(() => {
     tries.current = 0;
-    setReconnecting(false);
     setLost(null);
   }, []);
   const failed = useCallback((message: string, quiet: boolean, forget: () => void) => {
     // a lost connection is no failure yet: the feed reads again by itself, and a reconnect reads from the start
-    const still = !quiet && reconnectingQuietly(message, ++tries.current);
-    setReconnecting(still);
-    if (still) return;
+    if (!quiet && reconnectingQuietly(message, ++tries.current)) return;
     if (!quiet) forget();
     const said = explain(message);
     // a read the connection lost says nothing of the chat: a page that said it is gone keeps saying so
     setLost((was) => (isGone(was) && (said === UNREACHED || said === OFFLINE) ? was : said));
   }, []);
-  return { lost, reconnecting, connected, failed };
+  return { lost, connected, failed };
 }

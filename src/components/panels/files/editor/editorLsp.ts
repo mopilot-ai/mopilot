@@ -1,10 +1,9 @@
-// The Files pane editor's language-server client (loaded only for a language that has a server): one connection per folder and server for the window, shared by its editors, with diagnostics, hover, completion and go to definition, and what each editor says about it.
+// The Files pane editor's language-server client (loaded only for a language that has a server): one connection per folder and server for the window, shared by its editors, with diagnostics, hover, completion and the places of a definition or references, and what each editor says about it.
 import {
   LSPClient,
   LSPPlugin,
   Workspace,
   hoverTooltips,
-  jumpToDefinitionKeymap,
   serverCompletion,
   serverDiagnostics,
   signatureHelp,
@@ -12,9 +11,11 @@ import {
   type WorkspaceFile,
 } from '@codemirror/lsp-client';
 import type { ChangeSet, Text } from '@codemirror/state';
-import { keymap, type EditorView } from '@codemirror/view';
+import type { EditorView } from '@codemirror/view';
 import { native } from '../../../../lib/native';
 import type { LspServerInfo } from '../../../../lib/native/lsp';
+import type { Location, LookupKind } from '../../../../lib/codeNav';
+import { noteIgnored } from '../../../../lib/ignored';
 import { serverForLanguage } from '../../../../../shared/languageServers.mjs';
 import { sanitizeDocHtml } from './editorHtml';
 import { isServerTrusted } from '../serverTrust';
@@ -33,17 +34,17 @@ export type LspStatus =
 
 /** How long a connection no editor uses stays, so switching tabs does not start the server again. */
 export const LSP_IDLE_MS = 30_000;
-/** How long go to definition waits for another file it opened to show its editor. */
-export const DISPLAY_WAIT_MS = 5_000;
+/** How long go to definition or find references waits for the server before the search takes over. */
+export const LSP_ASK_MS = 3_000;
 /** How long a request to the server may take. */
 export const LSP_TIMEOUT_MS = 10_000;
 
 /**
- * What the editor takes from the server: diagnostics, hover, completion, signature help and go to definition. Rename,
- * format and find references are left out: the client's rename edits only the files that are open, leaving the rest
- * of a project broken with no word said.
+ * What the editor takes from the server: diagnostics, hover, completion and signature help; definitions and references
+ * are asked for below (askServer) and opened by the pane. Rename and format are left out: the client's rename edits only
+ * the files that are open, leaving the rest of a project broken with no word said.
  */
-const FEATURES = [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics(), keymap.of(jumpToDefinitionKeymap)];
+const FEATURES = [serverCompletion(), hoverTooltips(), signatureHelp(), serverDiagnostics()];
 
 /** This page load's id: main stops the servers a page that reloaded had started. */
 const LOAD = globalThis.crypto.randomUUID();
@@ -88,12 +89,9 @@ type FileView = { uri: string; languageId: string; version: number; doc: Text; v
 class PaneWorkspace extends Workspace {
   files: FileView[] = [];
   private versions = new Map<string, number>();
-  private waiting = new Map<string, ((view: EditorView) => void)[]>();
-  private readonly open: (path: string) => void;
   private readonly closed: (key: string) => void;
-  constructor(client: LSPClient, open: (path: string) => void, closed: (key: string) => void) {
+  constructor(client: LSPClient, closed: (key: string) => void) {
     super(client);
-    this.open = open;
     this.closed = closed;
   }
   override getFile(uri: string): FileView | null {
@@ -121,38 +119,12 @@ class PaneWorkspace extends Workspace {
     const file: FileView = { uri, languageId, version: this.nextVersion(uri), doc: view.state.doc, view, getView: () => view };
     this.files.push(file);
     this.client.didOpen(file);
-    const key = uriKey(uri);
-    for (const resolve of this.waiting.get(key) ?? []) resolve(view);
-    this.waiting.delete(key);
   }
   // only the editor that opened the file carries the plugin that closes it; another view of it may take over
   closeFile(uri: string, view: EditorView) {
     this.files = this.files.filter((f) => f.view !== view);
     this.client.didClose(uri);
     this.closed(uriKey(uri));
-  }
-  /** Go to definition in another file: open it in the pane and wait for its editor. */
-  displayFile(uri: string): Promise<EditorView | null> {
-    const shown = this.getFile(uri);
-    if (shown) return Promise.resolve(shown.view);
-    const path = pathOfUri(uri);
-    if (!path) return Promise.resolve(null);
-    const key = uriKey(uri);
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiting.set(
-          key,
-          this.waiting.get(key)!.filter((r) => r !== done),
-        );
-        resolve(null);
-      }, DISPLAY_WAIT_MS);
-      const done = (view: EditorView) => {
-        clearTimeout(timer);
-        resolve(view);
-      };
-      this.waiting.set(key, [...(this.waiting.get(key) ?? []), done]);
-      this.open(path);
-    });
   }
 }
 
@@ -211,7 +183,7 @@ function forget(conn: Connection) {
   if (connections.get(conn.key) === conn) connections.delete(conn.key);
 }
 
-function connect(root: string, lang: string, server: string, open: (path: string) => void): Connection {
+function connect(root: string, lang: string, server: string): Connection {
   const key = JSON.stringify([root, server]);
   const existing = connections.get(key);
   if (existing) return existing;
@@ -256,7 +228,7 @@ function connect(root: string, lang: string, server: string, open: (path: string
         sanitizeHTML: sanitizeDocHtml,
         extensions: FEATURES,
         workspace: (c) =>
-          (workspace = new PaneWorkspace(c, open, (key) => {
+          (workspace = new PaneWorkspace(c, (key) => {
             for (const user of [...conn.users]) if (user.key === key) user.takeOver();
           })),
       }).connect(transport);
@@ -291,8 +263,6 @@ export type LspTarget = {
   lang: string;
   /** puts the protocol's extensions in the editor (or takes them out with []) */
   install: (extension: unknown) => void;
-  /** shows another file of the folder (go to definition) */
-  open: (path: string) => void;
 };
 
 /**
@@ -309,7 +279,7 @@ export function attachLanguageServer(target: LspTarget, onStatus: (status: LspSt
     onStatus({ kind: 'ask', server: server.name, serverId: server.id, root: target.root });
     return () => undefined;
   }
-  const conn = connect(target.root, target.lang, server.name, target.open);
+  const conn = connect(target.root, target.lang, server.name);
   if (conn.idle) clearTimeout(conn.idle);
   conn.idle = null;
   let attached = true;
@@ -348,6 +318,48 @@ export function attachLanguageServer(target: LspTarget, onStatus: (status: LspSt
       if (conn.id) void native.lsp.close(conn.id);
     }, LSP_IDLE_MS);
   };
+}
+
+type Range = { start: { line: number; character: number } };
+type Answer = { uri?: string; range?: Range; targetUri?: string; targetSelectionRange?: Range };
+
+/** The places a `Location` or `LocationLink` answer names, those in files only. */
+function placesOf(answer: Answer | Answer[] | null): Location[] {
+  return [answer ?? []].flat().flatMap((a) => {
+    const path = pathOfUri(a.targetUri ?? a.uri ?? '');
+    const start = (a.targetSelectionRange ?? a.range)?.start;
+    return path && start ? [{ path, line: start.line + 1, column: start.character }] : [];
+  });
+}
+
+/**
+ * The server's definition of, or references to, what is at `offset`. Null when the editor has no server that can say,
+ * it answers with nothing or an error, or takes longer than LSP_ASK_MS: the search then takes over.
+ */
+export async function askServer(view: EditorView, kind: LookupKind, offset: number): Promise<Location[] | null> {
+  const plugin = LSPPlugin.get(view);
+  const capabilities = plugin?.client.serverCapabilities;
+  if (!plugin || !(kind === 'definition' ? capabilities?.definitionProvider : capabilities?.referencesProvider)) return null;
+  const at = { textDocument: { uri: plugin.uri }, position: plugin.toPosition(offset) };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let places: Location[] = [];
+  try {
+    plugin.client.sync();
+    const answer = await Promise.race([
+      plugin.client.request<object, Answer | Answer[] | null>(
+        `textDocument/${kind}`,
+        kind === 'definition' ? at : { ...at, context: { includeDeclaration: true } },
+      ),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(resolve, LSP_ASK_MS, null);
+      }),
+    ]);
+    places = placesOf(answer);
+  } catch (error) {
+    noteIgnored('ask the language server for a place', error);
+  }
+  clearTimeout(timer);
+  return places.length ? places : null;
 }
 
 /** Forgets every connection (tests). */

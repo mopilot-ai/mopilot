@@ -16,8 +16,9 @@ export const theme = { dark: false };
 export const calls: unknown[][] = [];
 export const tree: Record<string, { fileName: string; isDirectory: boolean }[]> = {};
 export const disk: Record<string, string> = {};
-/** What the next content search answers, whether writes succeed, the confirm's answer and the pane's width. */
+/** What the next name or content search answers, whether writes succeed, the confirm's answer and the pane's width. */
 export const fx = {
+  nameSearch: [] as string[],
   textSearch: (async () => ({ matches: [], truncated: false })) as (cwd: string, q: string) => Promise<any>,
   writeResult: { ok: true } as { ok: boolean; error?: string },
   confirmAnswer: true,
@@ -71,7 +72,7 @@ const native = {
     onEnded: (cb: (id: string, message: string) => void) => lspServer.native.lsp.onEnded(cb),
   },
   search: {
-    files: async () => ({ files: [] }),
+    files: async () => ({ files: fx.nameSearch.map((path) => ({ path })) }),
     text: (cwd: string, q: string, opts: unknown) => {
       calls.push(['text', cwd, q, opts]);
       return fx.textSearch(cwd, q);

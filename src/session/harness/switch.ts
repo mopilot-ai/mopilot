@@ -5,7 +5,7 @@
 // (`pendingSwitch`) and shows the result. The record's wording is in shared/handoff.mjs.
 import { codexApi } from '../../harness/adapters/codexApi';
 import { chatProxy } from '../../harness/adapters/proxy';
-import type { StatusNoteItem, ThreadItem, TurnState } from '../../store/types';
+import type { ThreadItem, TurnState } from '../../store/types';
 import { chatHarnessLabel } from '../../store/chats';
 import { ensureResumed } from '../../store/threads';
 import { get as getState, patchRuntime, set as setState, toast } from '../../store/core';
@@ -22,6 +22,7 @@ import { harnessInfo } from '../../harness/registry';
 import { HARNESS_LABEL, type HarnessId } from '../../harness/types';
 import { modelName } from './select';
 import { backDivider } from '../../harness/switchPlan';
+import { handoverTexts, switchDividerNote } from './switchDivider';
 import { noteIgnored } from '../../lib/ignored';
 import { dividerText, sliceSegments } from '../../../shared/handoff.mjs';
 import { liveTurnId } from '../../lib/liveTurn';
@@ -115,6 +116,9 @@ export async function openCompositeThread(chatId: string): Promise<void> {
         let running = false;
         let acpActiveTurn: string | null = null;
         const disk = { used: false };
+        // asked beside the transcripts: the dividers below show each hand-over's text
+        const textsRead = handoverTexts(segs);
+        void Promise.allSettled([textsRead]);
         // Read the active source last: its stream cannot advance during an await for another source after its snapshot.
         const ids = [...new Set(segs.map((x) => x.nativeId))].filter((id) => id !== last?.nativeId);
         if (last) ids.push(last.nativeId);
@@ -136,33 +140,31 @@ export async function openCompositeThread(chatId: string): Promise<void> {
                 : await loadCodexTurns(nid, disk),
             );
         }
+        const texts = await textsRead;
         if (!current()) return false;
         if (getState().segments[chatId] !== segs) return false;
         const slices = sliceSegments(segs, history);
         const turns: TurnState[] = [];
         segs.forEach((seg, i) => {
+          // a part whose turns another session holds now (a move, a rewind) is not the harness the chat came from
+          const came = segs.slice(0, i).findLast((x) => x.count !== 0) ?? segs[i - 1];
           const slice = slices[i].map((t) => ({ ...t, items: [...t.items] }));
-          if (i > 0 && slice[0] && seg.handoff) {
+          if (came && slice[0] && seg.handoff) {
             const text =
               seg.handoff.mode === 'delta'
                 ? backDivider(harnessInfo(seg.harness)?.label ?? seg.harness, seg.handoff.caught ?? 0, '')
                 : // the segment keeps the model's id; the divider names it as the picker does
                   dividerText(
-                    segs[i - 1].harness,
+                    came.harness,
                     seg.harness,
                     seg.model ? (isFirstTier(seg.harness) ? modelName(seg.harness, seg.model, s) : seg.model) : '',
                     seg.handoff.mode,
                     seg.handoff.tokens,
-                    harnessInfo(segs[i - 1].harness)?.label ?? segs[i - 1].harness,
+                    harnessInfo(came.harness)?.label ?? came.harness,
                     harnessInfo(seg.harness)?.label ?? seg.harness,
                   );
-            const note = {
-              type: 'statusNote',
-              id: `switch-${i}`,
-              kind: 'switch',
-              text,
-              handoff: seg.handoff.text,
-            } satisfies StatusNoteItem;
+            const handoff = { ...seg.handoff, text: seg.handoff.text ?? texts[seg.handoff.held!] ?? '' };
+            const note = switchDividerNote(i, text, handoff);
             slice[0].items.unshift(note as unknown as ThreadItem);
           }
           turns.push(...slice);

@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flush } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
-import { mount, has, button, chip, tap, typeIn, row } from './support/phone/newchat-kit';
+import { mount, has, button, chip, offers, tap, typeIn, row } from './support/phone/newchat-kit';
 
 const foldersMemory = '../mobile/src/remote/lastFolders';
 const { forgetFolders } = await import(foldersMemory);
@@ -15,7 +15,7 @@ const BOTH = { using: 'key', sources: { own: true, key: true, org: false } };
 const FOLDERS = (p: any) =>
   p.path
     ? { path: p.path, roots: [], entries: [], more: false }
-    : { path: null, roots: ['/home/du/code'], entries: [{ name: 'code', path: '/home/du/code', git: true }], more: false };
+    : { path: null, roots: ['/home/jo/code'], entries: [{ name: 'code', path: '/home/jo/code', git: true }], more: false };
 
 async function onMachine(agents: any[], start?: (p: any) => unknown) {
   const { runtime, calls } = scripted((m, p) => {
@@ -78,7 +78,7 @@ test('Automatic sends no choice, and a pick belongs to one agent: another agent 
 test('one source is no choice: the line names it, there is no chip; an agent with one sign-in (ACP) says what it uses and offers nothing', async () => {
   const one = await onMachine([claude({ using: 'own', sources: { own: true, key: false, org: false } })]);
   has(one.host, /Signed in on Box/);
-  assert.equal(chip(one.host, 'Sign-in'), undefined);
+  assert.equal(await offers('Sign-in'), false);
   const acp = await onMachine([
     {
       id: 'gemini',
@@ -91,7 +91,7 @@ test('one source is no choice: the line names it, there is no chip; an agent wit
     },
   ]);
   has(acp.host, /Signed in on Box/);
-  assert.equal(chip(acp.host, 'Sign-in'), undefined);
+  assert.equal(await offers('Sign-in'), false);
 });
 
 test('the Host’s refusal of a choice reaches the person in its own words, and nothing else is claimed', async () => {
@@ -111,7 +111,7 @@ test('the Host’s refusal of a choice reaches the person in its own words, and 
 test('an older Host that does not say what a chat uses: the line is hidden, the screen says to update it, and no choice is sent', async () => {
   const s = await onMachine([claude()]);
   has(s.host, /Update MoPilot on Box to see what this chat uses/);
-  assert.equal(chip(s.host, 'Sign-in'), undefined);
+  assert.equal(await offers('Sign-in'), false);
   await startIt(s);
   assert.equal('credential' in starts(s.calls)[0], false);
   // an agent that is not ready on the machine says nothing of it
@@ -128,7 +128,7 @@ test('a pick is dropped when another agent is chosen', async () => {
   await row('Signed in on Box');
   await tap(chip(s.host, 'Agent'));
   await row('Codex');
-  assert.equal(chip(s.host, 'Sign-in'), undefined, 'Codex here has one source');
+  assert.equal(await offers('Sign-in'), false, 'Codex here has one source');
   await startIt(s);
   assert.equal('credential' in starts(s.calls)[0], false, 'the pick belonged to Claude Code');
 });

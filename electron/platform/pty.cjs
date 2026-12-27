@@ -137,8 +137,15 @@ const DEVICE_ATTRIBUTES_REPLY = '\x1b[?1;2c';
 // eslint-disable-next-line no-control-regex
 const QUERY_REPLY = /^\x1b(?:\[[0-9;?>]*[Rc]|\[[IO]|[\]P][^]*)$/;
 
-/** @type {Map<string, {proc: any, shell: string, tail: string, outputAt: number, typed: boolean, onData?: (d: string) => void, onExit?: (e: {exitCode: number, signal: number | null, killed: boolean}) => void}>} */
+/** @type {Map<string, {proc: any, shell: string, tail: string, outputAt: number, typed: boolean, cwd: string, command: boolean, enters: { at: number, chatId: string }[], onData?: (d: string) => void, onExit?: (e: {exitCode: number, signal: number | null, killed: boolean}) => void}>} */
 const ptys = new Map();
+
+/** Who listens to the windows' terminals (app/chatServersWiring.cjs): which chat a window shows, and what they print.
+ * @type {{ shownChat?: (windowId: number) => string | null, output?: (data: string) => void }} */
+let observers = {};
+const observe = (o) => (observers = o);
+/** How many typed commands a terminal remembers the chat of. */
+const ENTERS_KEPT = 50;
 
 /**
  * Start a pty under `id`, replacing any pty already there. Returns its pid and the program it runs.
@@ -163,7 +170,17 @@ function spawn(id, opts = {}, handlers = {}) {
     rows: spec.rows,
     ...winOpts,
   });
-  const entry = { proc, shell: path.basename(spec.file), tail: '', outputAt: Date.now(), typed: false, ...handlers };
+  const entry = {
+    proc,
+    shell: path.basename(spec.file),
+    tail: '',
+    outputAt: Date.now(),
+    typed: false,
+    enters: [],
+    cwd: spec.cwd,
+    command: !!opts.command?.length && !opts.interactive,
+    ...handlers,
+  };
   ptys.set(id, entry);
   // Output stops once a pty is killed or replaced; its exit is still reported, marked `killed`.
   // the first question only: ConPTY's start-up one (DEVICE_ATTRIBUTES)
@@ -177,6 +194,7 @@ function spawn(id, opts = {}, handlers = {}) {
     entry.tail = (entry.tail + d).slice(-TAIL_MAX);
     entry.outputAt = Date.now();
     entry.onData?.(d);
+    observers.output?.(d);
   });
   proc.onExit(({ exitCode, signal }) => {
     const killed = ptys.get(id) !== entry;
@@ -202,12 +220,33 @@ function kill(id) {
   const p = ptys.get(id);
   if (!p) return false;
   ptys.delete(id);
+  stop(p);
+  return true;
+}
+function stop(p) {
   try {
     p.proc.kill();
   } catch (error) {
     // the pty already exited
     noteIgnored('stop a terminal', error, ['ESRCH']);
   }
+}
+/**
+ * Every running terminal: its key, its shell's pid, its folder, the command running in it ('' while the shell waits)
+ * and the chats its commands were typed from. A pty started on a program of its own (a terminal chat's agent, a setup
+ * script, an agent's terminal command) is that program running for as long as it lives.
+ */
+const list = () =>
+  [...ptys].map(([key, p]) => {
+    const running = p.command || isRunning(p);
+    const command = !running ? '' : p.command ? p.shell : path.basename(p.proc.process);
+    return { key, pid: p.proc.pid, running, cwd: p.cwd, command, enters: p.enters };
+  });
+/** End a pty from outside its view: the view hears the exit as the shell's own, unlike `kill`. */
+function terminate(id) {
+  const p = ptys.get(id);
+  if (!p) return false;
+  stop(p);
   return true;
 }
 /** Stop reading a pty's output (the shell blocks once the OS buffer fills) and start again. */
@@ -228,8 +267,28 @@ function info(id) {
   const p = ptys.get(id);
   return p ? { tail: p.tail, outputAt: p.outputAt, typed: p.typed, running: isRunning(p) } : null;
 }
+/**
+ * Whether closing pty `id`'s terminal would end a command. A pty started for a command is one while it lives: its own
+ * process is the command, and a `-c` shell without job control keeps the foreground while its script runs. Windows:
+ * node-pty's `process` is the terminal's name there, so nothing can be told and nothing is asked.
+ */
+const running = (id, platform = process.platform) => {
+  const p = ptys.get(id);
+  return !!p && platform !== 'win32' && (p.command || isRunning(p));
+};
+/** Whether a terminal of window `windowId` (any window's, without one) is running a command. */
+const runningIn = (windowId) => {
+  const prefix = windowId === undefined ? 'wc' : `wc${windowId}:`;
+  return [...ptys.keys()].some((id) => id.startsWith(prefix) && running(id));
+};
 /** Some terminal is running a command: its foreground process is not the shell it started (node-pty's `process`). */
 const busy = () => [...ptys.values()].some(isRunning);
+/** The programs still running in terminals whose last typed command came from this chat. */
+const runningFor = (chatId) => [
+  ...new Set(
+    [...ptys.values()].filter((p) => p.enters.at(-1)?.chatId === chatId && isRunning(p)).map((p) => path.basename(p.proc.process)),
+  ),
+];
 function killAll() {
   for (const id of [...ptys.keys()]) kill(id);
 }
@@ -288,13 +347,18 @@ function register(ipcMain) {
     // not typing; keys, arrows and pastes are
     const entry = ptys.get(key);
     if (entry && !QUERY_REPLY.test(String(data))) entry.typed = true;
+    const chatId = entry && String(data).includes('\r') ? observers.shownChat?.(e.sender.id) : null;
+    if (entry && chatId) entry.enters = [...entry.enters, { at: Date.now(), chatId }].slice(-ENTERS_KEPT);
     write(key, data);
   });
   ipcMain.on('platform:pty:resize', (e, id, cols, rows) => resize(keyOf(e.sender, id), cols, rows));
   ipcMain.handle('platform:pty:kill', (e, id) => kill(keyOf(e.sender, id)));
+  ipcMain.handle('platform:pty:running', (e, id) => running(keyOf(e.sender, id)));
 }
 
 module.exports = {
+  observe,
+  list,
   DEVICE_ATTRIBUTES_REPLY,
   register,
   spawn,
@@ -305,7 +369,11 @@ module.exports = {
   resume,
   has,
   info,
+  terminate,
+  running,
+  runningIn,
   busy,
+  runningFor,
   killAll,
   spawnSpec,
   loginShell,

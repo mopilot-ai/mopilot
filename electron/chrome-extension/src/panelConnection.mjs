@@ -15,6 +15,8 @@ export const STATES = Object.assign(Object.create(null), {
     act: 'Connect',
     send: 'connect',
   },
+  // another profile's extension took the connection: this panel waits until the user picks this profile
+  replaced: { title: 'MoPilot is using another Chrome profile', text: '', act: 'Use this one', send: 'useThis' },
   // the two speak different protocol versions: the older side updates (Claude's "Extension Update Required")
   updateExtension: {
     title: 'Extension Update Required',
@@ -29,6 +31,14 @@ export const STATES = Object.assign(Object.create(null), {
     send: 'download',
   },
   updating: { spin: true, title: 'Updating…', text: 'Chrome is installing the new version.' },
+  // where there is no native host (Linux, an older MoPilot on Windows), Connect is in MoPilot, and nothing here can open it
+  byHand: {
+    title: 'Connect to MoPilot',
+    text: "Press Connect in MoPilot's Settings → Browser.",
+    act: 'Download MoPilot',
+    send: 'download',
+  },
+  closed: { title: "MoPilot isn't running", text: 'Open it to chat from Chrome.' },
   // Chrome found no native host: MoPilot isn't installed, or was never opened (its first start sets the host up)
   missing: {
     title: 'Get MoPilot',
@@ -36,11 +46,13 @@ export const STATES = Object.assign(Object.create(null), {
     act: 'Download MoPilot',
     send: 'download',
   },
+  // the extension's background never came up: this page starts the extension again itself (statusFollow.mjs)
+  stopped: { title: "The extension didn't start", text: 'Restart it to chat from Chrome.', act: 'Restart extension', send: 'restart' },
 });
 
 /**
  * The state the background's answer shows; null once connected (the chat shows).
- * @param {{ status?: string, asking?: boolean, starting?: boolean, update?: string, updating?: boolean, missing?: boolean } | undefined} r
+ * @param {{ status?: string, asking?: boolean, starting?: boolean, update?: string, updating?: boolean, missing?: boolean, byHand?: boolean, refused?: boolean } | undefined} r
  */
 export function stateOf(r) {
   if (r?.status === 'connected') return null;
@@ -51,5 +63,6 @@ export function stateOf(r) {
   if (r?.asking) return STATES.asking;
   if (r?.starting) return STATES.starting;
   if (r?.missing) return STATES.missing;
+  if (r?.byHand) return r.status === 'offline' && !r.refused ? STATES.closed : STATES.byHand;
   return STATES[String(r?.status)] ?? STATES.connecting;
 }

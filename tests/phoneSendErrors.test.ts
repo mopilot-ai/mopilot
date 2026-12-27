@@ -6,9 +6,11 @@ import { requestError } from '../mobile/src/remote/requestError';
 
 function rig(failures: unknown[], idempotent = false) {
   let items: QueuedSend[] = [];
+  let up = true;
+  let drop = false;
   const sent: QueuedSend[] = [];
   const box = createOutbox({
-    online: () => true,
+    online: () => up,
     ready: async () => true,
     idempotent: () => idempotent,
     lost: (e) => e instanceof Error && e.message === 'Connection closed',
@@ -19,14 +21,22 @@ function rig(failures: unknown[], idempotent = false) {
     },
     send: async (item) => {
       sent.push(item);
-      throw failures.shift();
+      if (drop) up = false;
+      const failure = failures.shift();
+      if (failure !== undefined) throw failure;
     },
   });
   const tick = async () => {
     for (let n = 0; n < 20; n++) await Promise.resolve();
   };
   const start = () => box.add({ pairId: 'p', chatId: 'c', text: 'my words', attachments: [] });
-  return { box, start, tick, sent, items: () => items };
+  const setOnline = (value: boolean) => {
+    up = value;
+  };
+  const dropOnSend = () => {
+    drop = true;
+  };
+  return { box, start, tick, sent, setOnline, dropOnSend, items: () => items };
 }
 
 test('an explicit usage limit in a 400 explains recovery without discarding the draft or retry identity', async () => {
@@ -130,15 +140,29 @@ test('a repeated transport loss cannot clear an earlier uncertainty or change it
   assert.equal(r.sent.length, 2, 'no automatic replay without idempotency support');
 });
 
-test('an ordinary idempotent receipt replay retains uncertainty when storage later refuses it', async () => {
+test('an ordinary idempotent receipt replay retains uncertainty when storage later refuses it, without waiting for a flush', async () => {
   const r = rig([new Error('Connection closed'), requestError({ code: 'send_unavailable', message: 'Storage unavailable now' })], true);
   r.start();
   await r.tick();
-  assert.equal(r.items()[0].status, 'queued');
-  assert.equal(r.items()[0].uncertain, true);
-  await r.box.flush('p');
+  assert.equal(r.sent.length, 2, 'the lost answer was asked again by itself');
+  assert.equal(r.sent[0].id, r.sent[1].id);
+  assert.equal(r.items()[0].status, 'failed');
   assert.equal(isUnconfirmed(r.items()[0]), true);
   assert.equal(r.items()[0].errorCode, 'send_unavailable');
   assert.equal(r.items()[0].final, true);
+});
+
+test('a lost answer with the computer gone stays uncertain and goes again under the same id when it is back', async () => {
+  const r = rig([new Error('Connection closed'), undefined], true);
+  r.dropOnSend();
+  r.start();
+  await r.tick();
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.items()[0].status, 'queued');
+  assert.equal(r.items()[0].uncertain, true);
+  r.setOnline(true);
+  await r.box.flush('p');
+  assert.equal(r.sent.length, 2);
   assert.equal(r.sent[0].id, r.sent[1].id);
+  assert.deepEqual(r.items(), []);
 });

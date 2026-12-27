@@ -140,6 +140,10 @@
     border-left: 0;
     border-bottom: 0.5px solid var(--hairline-strong);
   }
+  /* an open pull request form keeps its buttons in view */
+  .cp-review-layout .cp-files:has(form) {
+    max-height: 70%;
+  }
   .cp-review-layout .cp-diffs {
     min-height: 0;
   }

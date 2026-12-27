@@ -157,7 +157,7 @@ test('the first of multiple quote-only buttons hosts the message actions without
 test('the usage-limit notice never becomes the original of a quote', async (t) => {
   flag(t, true);
   const target = row('quota', 'assistant', 'the build failed');
-  const limit = { ...target, row: { ...target.row, usageLimit: true } };
+  const limit = { ...target, row: { ...target.row, role: 'limit' } };
   const scroller = { current: { getInnerViewRef: () => ({}), scrollTo: () => assert.fail('the notice is not a message') } };
   const v = await chat(scroller, [limit, row('mine', 'user', '> the build failed\n\nwhy?')]);
   for (const el of v.host.querySelectorAll('div'))

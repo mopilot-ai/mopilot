@@ -1,0 +1,46 @@
+/* Settings › Connectors › MCP servers: the add and import panels, the review line, a server's row and its opened detail */
+.mcp-head-actions { display: flex; gap: 8px; }
+.mcp-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 0.5px solid var(--hairline-strong); }
+.mcp-panel-title, .mcp-review-name, .mcp-import-name { font-weight: 500; font-size: var(--fs-ui); color: var(--text); }
+.mcp-modes { align-self: flex-start; }
+.mcp-text { min-height: 56px; resize: vertical; font-family: var(--font-mono); font-size: var(--fs-small); }
+.mcp-text.tall { min-height: 120px; }
+.mcp-hint { color: var(--text-2); font-size: var(--fs-small); }
+.mcp-hint.warn { color: var(--red-text); }
+.mcp-check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--text-2); }
+.mcp-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mcp-review { display: flex; flex-direction: column; gap: 4px; }
+.mcp-review-line, .mcp-import-text > code.mcp-review-line {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--kbd-bg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.mcp-import-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+.mcp-import-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mcp-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.mcp-server { border-bottom: 0.5px solid var(--hairline-strong); }
+.mcp-server:last-child { border-bottom: 0; }
+.mcp-server .settings-row { border-bottom: 0; }
+.mcp-server-line { display: flex; align-items: center; gap: 10px; }
+.mcp-target { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.mcp-state { font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; }
+.mcp-state.on { color: var(--green-text); }
+.mcp-state.error { color: var(--red-text); }
+.mcp-state.sign-in { color: var(--orange); }
+.mcp-chevron { color: var(--text-3); transition: transform 0.12s ease; flex: none; }
+.mcp-chevron.open { transform: rotate(180deg); }
+.mcp-detail { padding: 0 0 4px 16px; border-left: 2px solid var(--hairline-strong); margin-left: 2px; }
+.mcp-detail .settings-row { min-height: 52px; padding: 8px 0; }

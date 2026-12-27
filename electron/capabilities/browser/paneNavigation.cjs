@@ -1,4 +1,5 @@
 // Sender/chat/page-scoped history copies and legacy guest navigation that retires older browser load waits.
+const { becameDownload } = require('./downloadNavigations.cjs');
 const { randomUUID } = require('node:crypto');
 const { noteIgnored } = require('../../ignored.cjs');
 const { stopLoading, STOP_LOADING } = require('./loadInterruption.cjs');
@@ -162,7 +163,11 @@ function registerPaneNavigation(ipcMain, deps) {
       throw new Error('This browser supports http and https pages.');
     wc.emit(STOP_LOADING);
     if (action === 'goBack' || action === 'goForward') return wc.navigationHistory[action]();
-    return action === 'loadURL' ? wc.loadURL(url) : wc[action]();
+    if (action !== 'loadURL') return wc[action]();
+    // an address that downloads ends its load with an error: the download is the answer (#1484)
+    return Promise.resolve(wc.loadURL(url)).catch(async (error) => {
+      if (!(await becameDownload(wc, url, error.message))) throw error;
+    });
   });
   return navigation;
 }

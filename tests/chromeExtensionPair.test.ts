@@ -1,6 +1,9 @@
 // Settings → Browser's MoPilot extension row (#1632): Pair opening the pairing page from main, the health record's install and turned-off states, and the row each state shows.
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { until } from './support/chrome-relay-kit.ts';
 import { memoryPairing, extensionWorld } from './support/chrome-extension-kit.ts';
@@ -34,8 +37,8 @@ function channel(o: any = {}) {
 
 test('Pair opens the pairing page now, with a new claim code each time, never the secret', async () => {
   const { ch, opened } = channel({ pageId: () => STORE });
-  assert.equal(await ch.pair(), 'opened');
-  assert.equal(await ch.pair(), 'opened');
+  assert.equal(await ch.pair(), 'offered');
+  assert.equal(await ch.pair(), 'offered');
   assert.equal(opened.length, 2);
   assert.ok(opened[0].startsWith(`chrome-extension://${STORE}/options.html#pair=mopilot-claim`));
   assert.notEqual(opened[0], opened[1]);
@@ -71,7 +74,7 @@ test('Pair while connected opens nothing; the page Pair opened pairs a chat that
   assert.deepEqual(connected.opened, []);
   const w = await extensionWorld({ paired: false, connectMs: 3000 });
   stops.push(w.stop);
-  assert.equal(await w.channel.pair(), 'opened');
+  assert.equal(await w.channel.pair(), 'offered');
   const linking = w.channel.connect('c');
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(w.opened.length, 1, 'the wait uses the page the user opened');
@@ -83,7 +86,7 @@ test('Pair while connected opens nothing; the page Pair opened pairs a chat that
 
 test('a chat’s wait opens its own page once the claim from Pair has expired, and Pair replaces a wait’s claim', async (t) => {
   const { ch, opened } = channel({ connectMs: 50 });
-  assert.equal(await ch.pair(), 'opened');
+  assert.equal(await ch.pair(), 'offered');
   const now = Date.now();
   t.mock.method(Date, 'now', () => now + 121_000);
   await assert.rejects(ch.connect('c'), (e: any) => e?.code === 'not_connected');
@@ -94,11 +97,41 @@ test('a chat’s wait opens its own page once the claim from Pair has expired, a
   stops.push(w.stop);
   const linking = w.channel.connect('c');
   await until(() => w.opened.length === 1);
-  assert.equal(await w.channel.pair(), 'opened');
+  assert.equal(await w.channel.pair(), 'offered');
   assert.equal(await w.pressPair(w.opened[0]), null, 'the wait’s older code no longer pairs');
   assert.ok(await w.pressPair(w.opened[1]));
   await w.connectExtension();
   assert.equal((await linking).open, true);
+});
+
+test('an unpaired extension: the agent hears where the user goes on, MoPilot’s question on a Mac, the page in Chrome elsewhere (#6654)', async () => {
+  for (const [host, says, never] of [
+    [true, /click Allow in MoPilot's "Allow Chrome to connect\?" dialog/, /press Connect there/],
+    [
+      false,
+      /only have to press Connect there, in Chrome \(in an older version of the extension it is Pair, under Advanced\)/,
+      /click Allow/,
+    ],
+  ] as const) {
+    const ch = new ChromeExtensionChannel({
+      pairing: memoryPairing(),
+      openPage: async () => undefined,
+      connectMs: 5,
+      hostRoute: () => host,
+    });
+    stops.push(() => ch.stop());
+    const error = await ch.connect('c').then(
+      () => null,
+      (e: any) => e,
+    );
+    assert.equal(error?.code, 'not_connected');
+    assert.match(error.message, says);
+    assert.doesNotMatch(error.message, never);
+    // the Settings row says the same
+    const setup = { kind: 'extension' as const, relay: ch, inProfile: () => ({ state: 'on' }) };
+    const facts = appRelay.chromeRelayFacts({ isFlagEnabled: () => true, setup, installedVersion: () => null, extensionUrl: '' });
+    assert.equal(chromeRelayHealth(facts).reasonCode, host ? 'chrome.pair' : 'chrome.pairInChrome');
+  }
 });
 
 test('the app’s Pair reaches the extension channel, and answers unavailable where main serves the relay or nothing', async () => {
@@ -147,10 +180,17 @@ test('health: connected wins; then the profile’s missing or turned-off extensi
     fix: { kind: 'chromeInstall', label: 'Add to Chrome' },
   });
   assert.equal(chromeRelayHealth({ ...base, installed: 'missing' }).fix, null);
+  // Enhanced protection: the same step, and the store warns first (#6560); with no store page nothing warns
+  const warned = { ...base, installed: 'missing' as const, enhanced: true };
+  assert.deepEqual(chromeRelayHealth({ ...warned, installUrl: url }), {
+    ...chromeRelayHealth({ ...warned, enhanced: false, installUrl: url }),
+    reasonCode: 'chrome.installEnhanced',
+  });
+  assert.equal(chromeRelayHealth(warned).reasonCode, 'chrome.install');
   assert.equal(chromeRelayHealth({ ...base, installed: 'off', installUrl: url }).reasonCode, 'chrome.extensionOff');
   assert.equal(chromeRelayHealth({ ...base, installed: 'on' }).reasonCode, 'chrome.pair');
   assert.equal(chromeRelayHealth({ ...base, installed: null, paired: true }).reasonCode, 'chrome.connect');
-  for (const code of ['chrome.install', 'chrome.extensionOff']) assert.ok(CAPABILITY_REASONS[code], code);
+  for (const code of ['chrome.install', 'chrome.installEnhanced', 'chrome.extensionOff']) assert.ok(CAPABILITY_REASONS[code], code);
 });
 
 test('the record names the channel; the extension row shows only for MoPilot’s own extension', () => {
@@ -189,6 +229,7 @@ test('the extension row by state: Add to Chrome, turn it on, Connect while not p
     [install.state, install.label, install.actions],
     ['permissions', 'Not installed', [{ kind: 'chromeInstall', label: 'Add to Chrome' }]],
   );
+  assert.deepEqual(row({ installed: 'missing', installUrl: url, enhanced: true }), { ...install, reasonCode: 'chrome.installEnhanced' });
   assert.deepEqual([row({ installed: 'off' }).label, row({ installed: 'off' }).actions], ['Off in Chrome', []]);
   const pair = { kind: 'chromePair', label: 'Connect' };
   assert.deepEqual([row({}).state, row({}).label, row({}).actions], ['permissions', 'Not connected', [pair]]);
@@ -212,6 +253,10 @@ test('the facts read the profile only while the extension isn’t connected, and
   assert.equal(a.installed, 'missing');
   assert.equal(a.installUrl, `https://chromewebstore.google.com/detail/${STORE}`);
   assert.equal(facts(away, null).installUrl, null);
+  // whether the store warns before it adds the extension (Enhanced protection, #6560)
+  assert.equal(Object.hasOwn(a, 'enhanced'), false);
+  assert.equal(facts({ ...away, inProfile: () => ({ id: STORE, state: 'missing', enhanced: false }) }).enhanced, undefined);
+  assert.equal(facts({ ...away, inProfile: () => ({ id: STORE, state: 'missing', enhanced: true }) }).enhanced, true);
   inProfile.mock.resetCalls();
   const on = facts({ ...away, relay: { status: () => ({ paired: true, connected: true }) } });
   assert.equal(on.installed, null);
@@ -219,6 +264,49 @@ test('the facts read the profile only while the extension isn’t connected, and
   // a setup without the probe, or none at all
   assert.equal(facts({ ...away, inProfile: null }).installed, null);
   assert.equal(facts(null).installed, null);
+});
+
+test('what main sets up reads the Chrome profile it is given: no extension there, and Enhanced protection on (#6560)', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-chrome-profile-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [profile, enhanced] of [
+    ['Default', false],
+    ['Profile 2', true],
+  ] as const) {
+    fs.mkdirSync(path.join(root, profile));
+    fs.writeFileSync(path.join(root, profile, 'Preferences'), JSON.stringify({ account_values: { safebrowsing: { enhanced } } }));
+  }
+  const before = process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR;
+  process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR = root;
+  t.after(() => {
+    if (before === undefined) delete process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR;
+    else process.env.MOPILOT_CHROME_RELAY_USER_DATA_DIR = before;
+  });
+  let profileDir = 'Profile 2';
+  const setup = appRelay.setupChromeRelay({
+    registry: { register: () => () => undefined },
+    grants: {},
+    token: () => null,
+    profileDir: () => profileDir,
+    images: { fromBuffer: (b: Buffer) => b },
+    isFlagEnabled: () => false,
+    kind: 'extension',
+    pairing: memoryPairing(),
+  });
+  stops.push(() => setup.stop());
+  const code = () => {
+    const facts = appRelay.chromeRelayFacts({
+      isFlagEnabled: (k: string) => k === 'shared.browser.chromeExtension',
+      setup,
+      installedVersion: () => null,
+      extensionUrl: 'u',
+      storeId: STORE,
+    });
+    return chromeRelayHealth(facts).reasonCode;
+  };
+  assert.equal(code(), 'chrome.installEnhanced');
+  profileDir = '';
+  assert.equal(code(), 'chrome.install');
 });
 
 test('the facts health reads: the relay’s Playwright Extension, or the extension’s pairing and connection', () => {

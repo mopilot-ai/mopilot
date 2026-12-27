@@ -48,9 +48,10 @@ installNativeStub({
     },
   },
 });
-for (const [file, names] of importsToStub(
-  [card, owner],
-  (m) => m.href === at('src/lib/native.ts') || m.href === at('src/lib/latestLoader.ts') || m.href === at('shared/scheduleTask.mjs'),
+for (const [file, names] of importsToStub([card, owner], (m) =>
+  ['src/lib/native.ts', 'src/lib/latestLoader.ts', 'src/components/pages/scheduled/runTask.ts', 'shared/scheduleTask.mjs'].some(
+    (kept) => m.href === at(kept),
+  ),
 ))
   mock.module(file, { namedExports: Object.fromEntries([...names].map((n) => [n, overrides[file]?.[n] ?? (() => null)])) });
 const { ScheduledTaskCard } = await import(card.href);

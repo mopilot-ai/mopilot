@@ -26,6 +26,7 @@ export function momoRuntime(handlers: Record<string, Handler>, first: Record<str
     snapshot: () => snap,
     subscribe: (f: () => void) => (listeners.add(f), () => listeners.delete(f)),
     start: async () => {},
+    connect: async () => {},
     signIn: async () => {},
     signOut: async () => {},
     onEvent: (f: any) => (events.add(f), () => events.delete(f)),
@@ -74,6 +75,7 @@ export function momoRuntime(handlers: Record<string, Handler>, first: Record<str
     void go(id, item.text);
     return true;
   };
+  runtime.holdSend = () => true;
   runtime.editSend = () => true;
   return {
     runtime,

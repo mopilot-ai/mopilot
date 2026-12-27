@@ -1,9 +1,18 @@
 // The turn list with a harness's pending turn (`pending-<clientId>`) added: the one rule every harness's turnStarting shares,
 // the one-running-turn rule every turn start keeps (#2332), and the turn list after a rewind.
-import type { TurnState } from './types';
+import type { ThreadItem, TurnState } from './types';
 
 /** The early turn's id for a send: `itemId` is the request id the window sent, which main keeps as the queue item's id. */
 export const earlyTurnId = (itemId: string) => `pending-${itemId}`;
+
+/**
+ * Whether `shown` is this window's own copy of `said`, a user message the harness reports in turn `turnId`: the same send, or
+ * a message the harness names no key for, which carries no id or the turn's (a Host running Codex, an older Host).
+ */
+export const isLocalCopy = (shown: ThreadItem, said: { clientId?: string | null }, turnId: string) =>
+  shown.type === 'userMessage' &&
+  shown.id.startsWith('local-') &&
+  (!said.clientId || said.clientId === turnId || shown.clientId === said.clientId);
 
 /**
  * `turns` with every turn but `startedId` that is still `inProgress` settled now: a chat runs one turn at a time, so a

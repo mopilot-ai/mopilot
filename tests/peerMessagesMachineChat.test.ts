@@ -44,6 +44,7 @@ test('a message to a chat that runs on another machine is blocked as running els
       record: (id: string) => records.get(id),
       state: (id: string) => state.get(id),
       ref: () => ({ kind: 'acp:host-claude' }),
+      elsewhere: async () => false,
       availability: () => null,
       goalStatus: () => null,
       remote: controller.remote,

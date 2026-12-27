@@ -1,24 +1,27 @@
 // Scope account-wide relay events and receive failures to the exact selected or joining phone pair.
 import { decodeFrame, EnvelopeError } from '../../shared/remote/envelope.mjs';
 import { failureOutcome } from './pairingLog';
-import { isTransient } from './reconnect';
+import { isTransient } from './linkErrors';
 
 type Channel = { receive(frame: { pair: string }): Promise<void>; flush?(): Promise<void>; close(): void };
 /** What a request says when the link, not the computer, failed. */
 const LOST = /^(Connection closed|Connect to a computer first|relay )/i;
 
-const settled = (error: unknown) => failureOutcome(error) === 'badCode' || failureOutcome(error) === 'otherAccount' || isTransient(error);
+const settled = (error: unknown) =>
+  failureOutcome(error) === 'badCode' ||
+  failureOutcome(error) === 'otherAccount' ||
+  isTransient(error) ||
+  (error instanceof Error && error.message.startsWith('relay: '));
 
 export function createRelayRouting(o: {
   channels: Map<string, Channel>;
   selectedPair(): string | null;
-  /** The pair being connected, whose unreadable frame must end the connection visibly (it is not yet selected, so presence events do not concern it). */
-  connecting?(): string | null;
-  interrupt(error: string, phase: 'error' | 'offline'): void;
+  /** The chosen computer cannot be used any more until a person does something about it. */
+  broken(error: string): void;
   generation(): number;
   refreshPairs(owner: number): Promise<void>;
   reconciliationError(error: unknown): void;
-  /** A pairing failed in a way that says nothing about the account (a bad code, another account, no network): the form says why, and the app carries on. */
+  /** A pairing failed in a way that says nothing about the sign-in (a bad code, another account, no network, any refusal of the relay): the form says why, and the app carries on. */
   pairingSettled(owner: number): void;
   /** The relay says this committed pair is gone (the computer removed this phone, or its device was revoked): forget it here too. */
   removed?(pair: string): void;
@@ -26,6 +29,8 @@ export function createRelayRouting(o: {
   presence?(pair: string, state: unknown, at: unknown): void;
   /** One cheap request to the selected computer, to learn whether it still answers (a `pair.resync` notice can be stale). */
   probe?(): Promise<unknown>;
+  /** Whether the relay reaches that computer now: silence from one it does not reach says nothing of its keys. */
+  there?(pair: string): boolean;
   /** How long the probe may take before the computer is taken to be not answering. */
   probeMs?: number;
 }) {
@@ -41,8 +46,9 @@ export function createRelayRouting(o: {
       await o.refreshPairs(current);
     } catch (error) {
       if (owner === o.generation()) throw error;
-      if (retiredCommit?.owner === owner && retiredCommit.generation === current && current === o.generation())
-        o.reconciliationError(error);
+      // once a computer is chosen since, a pairing that is over has no say about what is on screen
+      const waiting = current === o.generation() && o.selectedPair() === null;
+      if (retiredCommit?.owner === owner && retiredCommit.generation === current && waiting) o.reconciliationError(error);
       return false;
     }
     return owner === o.generation();
@@ -76,19 +82,17 @@ export function createRelayRouting(o: {
         o.channels.delete(pair);
         // read before interrupting, which retires the joining pair
         const making = pair === joiningPair;
-        if (pair === o.selectedPair() || making) o.interrupt('Connection interrupted; pair again if necessary', 'error');
+        // the computer taking away a pair still being made is its refusal, not a dropped connection
+        const why = making && event.ev === 'pair.removed' ? 'pairing rejected' : 'Connection interrupted; pair again if necessary';
+        if (pair === o.selectedPair() || making) o.broken(why);
         // a pair still being made is cleaned up by the pairing flow, not forgotten here
         if (event.ev === 'pair.removed' && !making) o.removed?.(pair);
-      } else if (event.ev === 'machine.presence') {
-        o.presence?.(pair, event.state, (event as { at?: unknown }).at);
-        if (pair === o.selectedPair() && (event.state === 'gone' || event.state === 'sleeping'))
-          o.interrupt('Computer is offline', 'offline');
-      }
+      } else if (event.ev === 'machine.presence') o.presence?.(pair, event.state, (event as { at?: unknown }).at);
     },
     /**
      * The computer's sealed `pair.resync` notice: it closed its session with this phone. A notice can be old (the computer restarted since),
-     * so a request decides. An answer, even an error, means nothing is wrong; a link that fails is just a lost connection, which reconnects by
-     * itself; two requests left without any answer mean the computer is not accepting this phone's messages.
+     * so a request decides. An answer, even an error, means nothing is wrong; a link or a computer that went away meanwhile comes back by
+     * itself; two requests left without any answer by a computer that is there mean it is not accepting this phone's messages.
      */
     async resync(pair: string) {
       if (pair !== o.selectedPair() || !o.probe) return;
@@ -108,11 +112,9 @@ export function createRelayRouting(o: {
         ]);
         clearTimeout(timer);
       }
-      if (outcome === 'answered' || !current()) return;
-      if (outcome === 'lost') return o.interrupt('Connection lost. Reconnecting…', 'offline');
-      o.interrupt(
+      if (outcome !== 'silent' || !current() || o.there?.(pair) === false) return;
+      o.broken(
         'Your computer stopped accepting messages from this phone. Restart MoPilot on the computer. If that does not help, remove the computer here and pair it again.',
-        'error',
       );
     },
     /** Saves the counters of the frames received so far and acknowledges them, on every channel; a failure ends the selected pair's connection and drops any other channel. */
@@ -122,7 +124,7 @@ export function createRelayRouting(o: {
           await channel.flush?.();
         } catch (error) {
           if (o.channels.get(pair) !== channel) continue;
-          if (pair === o.selectedPair() || (o.connecting && pair === o.connecting())) throw error;
+          if (pair === o.selectedPair()) throw error;
           channel.close();
           o.channels.delete(pair);
         }
@@ -135,7 +137,7 @@ export function createRelayRouting(o: {
         await channel.receive(frame);
       } catch (error) {
         if (o.channels.get(frame.pair) !== channel) return;
-        if (frame.pair === o.selectedPair() || (o.connecting && frame.pair === o.connecting())) throw error;
+        if (frame.pair === o.selectedPair()) throw error;
         channel.close();
         o.channels.delete(frame.pair);
       }

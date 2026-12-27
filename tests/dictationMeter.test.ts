@@ -86,40 +86,45 @@ test('Enter stops and Esc discards only in its own input, before the input sees 
   await gone.unmount();
 });
 
-test('the bars follow the microphone’s level, and the meter lets go of its audio when it ends', async () => {
-  const frames: ((t: number) => void)[] = [];
-  let closed = 0;
-  let level = 0;
-  const raf = (cb: any) => (frames.push(cb), frames.length);
-  for (const g of [window, globalThis] as any[]) Object.assign(g, { requestAnimationFrame: raf, cancelAnimationFrame: () => {} });
+/** A microphone whose samples are fed by hand, as the audio thread does whether or not the window draws frames. */
+function fakeAudio() {
+  const audio = { level: 0, closed: 0, taps: [] as any[] };
+  const node = () => ({ connect() {}, disconnect() {} });
   (window as any).AudioContext = class {
-    createAnalyser() {
-      return { fftSize: 0, getFloatTimeDomainData: (d: Float32Array) => d.fill(level) };
-    }
-    createMediaStreamSource() {
-      return { connect() {} };
+    createMediaStreamSource = node;
+    createScriptProcessor() {
+      const tap = { ...node(), onaudioprocess: null as null | ((e: any) => void) };
+      audio.taps.push(tap);
+      return tap;
     }
     close() {
-      closed++;
-      return closed > 1 ? Promise.reject(new Error('closed')) : Promise.resolve();
+      audio.closed++;
+      return audio.closed > 1 ? Promise.reject(new Error('closed')) : Promise.resolve();
     }
   };
+  const feed = () =>
+    act(async () => audio.taps.at(-1).onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(16).fill(audio.level) } }));
+  return Object.assign(audio, { feed });
+}
+
+test('the bars follow the microphone’s level, and the meter lets go of its audio when it ends', async () => {
+  const audio = fakeAudio();
   try {
     for (let round = 0; round < 2; round++) {
       const m = await mount(
         createElement(DictationMeter, { stream: {} as MediaStream, startedAt: Date.now(), scope: () => null, onStop() {}, onCancel() {} }),
       );
-      level = 0.04;
-      await act(async () => frames.at(-1)!(100));
-      await act(async () => frames.at(-1)!(120)); // too soon for another bar
+      audio.level = 0.04;
+      await audio.feed();
       const bars = [...m.host.querySelectorAll('.dictation-wave i')] as HTMLElement[];
       assert.equal(bars.length, 12);
       assert.equal(bars[0].style.transform, 'scaleY(0.12)');
       assert.match(bars[11].style.transform, /scaleY\(0\.(?!12)/, 'the newest bar shows the level');
       await m.unmount();
       await flush();
+      assert.equal(audio.taps.at(-1).onaudioprocess, null);
     }
-    assert.equal(closed, 2);
+    assert.equal(audio.closed, 2);
   } finally {
     delete (window as any).AudioContext;
   }
@@ -156,4 +161,43 @@ test('a held shortcut stops dictating when it comes up; a tap keeps it going; le
   disarm();
   up();
   assert.equal(stops, 1);
+});
+
+test('“Stop after silence” stops the recording with no frame drawn, as in a minimized or covered window', async (t) => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const audio = fakeAudio();
+  const raf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  const stops: number[] = [];
+  const m = await mount(
+    createElement(DictationMeter, {
+      stream: {} as MediaStream,
+      startedAt: Date.now(),
+      scope: () => null,
+      onStop: () => stops.push(1),
+      onCancel: () => {},
+      silenceMs: 2000,
+    }),
+  );
+  const at = async (time: number) => {
+    now = time;
+    await audio.feed();
+  };
+  try {
+    audio.level = 0.3;
+    await at(100);
+    audio.level = 0;
+    const release = holdToTalk(() => {});
+    for (let time = 200; time <= 3000; time += 200) await at(time);
+    assert.equal(stops.length, 0, 'a held key is never cut off');
+    release();
+    release();
+    for (let time = 3200; time <= 5600; time += 200) await at(time);
+    assert.equal(stops.length, 1);
+  } finally {
+    await m.unmount();
+    globalThis.requestAnimationFrame = raf;
+    delete (window as any).AudioContext;
+  }
 });

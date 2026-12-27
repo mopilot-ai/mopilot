@@ -15,11 +15,13 @@ import { showFromDisk } from './codexDisk';
 import { flushStreamNotifications } from './notifications';
 import { liveTurnId } from '../lib/liveTurn';
 import { beginHistoryOpen, readStableTranscript } from './transcriptRead';
+import { turnKey } from '../../shared/turnKey.mjs';
 
 type CodexOpenOwner = {
   held: Set<string>;
   diskReads: TranscriptReads;
-  followOnDisk: (id: string) => void;
+  /** `writtenAt`: when its rollout was last written (ms), as far as the read says */
+  followOnDisk: (id: string, writtenAt?: number) => void;
   setElsewhere: (id: string, value: Elsewhere | null) => void;
   reopen: (id: string) => void;
 };
@@ -62,7 +64,9 @@ export function createCodexOpener({ held, diskReads, followOnDisk, setElsewhere,
           // a retired read began before this app took the chat: what it saw running is no other app's, and no turn of ours
           const mine = !owned || held.has(id) || turnBusy(ss) || crashed;
           // a turn another client is running isn't ours to stop or steer, so it is never the active turn here
-          if (!mine) markRunningElsewhere(turns);
+          const writtenAt = thread?.updatedAt ? thread.updatedAt * 1000 : undefined;
+          const theirs = mine ? null : otherClientsTurn(id, turns, writtenAt);
+          if (theirs) theirs.status = 'inProgress';
           // the latest running turn: an older one read back unfinished is not the one running (#2332)
           const activeId = owned && mine && !crashed ? liveTurnId(turns, null) : null;
           patchRuntime(id, (r) => {
@@ -90,9 +94,8 @@ export function createCodexOpener({ held, diskReads, followOnDisk, setElsewhere,
           });
           noteTurnsRead(id, thread?.updatedAt);
           if (!mine && !get().threads[id]?.ephemeral) {
-            followOnDisk(id);
-            // an unfinished turn on disk that Sage isn't running is another client's
-            if (turns.some(unfinished)) setElsewhere(id, { app: 'codex', running: true, hard: true });
+            followOnDisk(id, writtenAt);
+            if (theirs) setElsewhere(id, { app: 'codex', running: true, hard: true });
           }
           return true;
         } catch (e) {
@@ -121,9 +124,18 @@ export function createCodexOpener({ held, diskReads, followOnDisk, setElsewhere,
 }
 
 /** The app-server reads a turn another client is still running back as `interrupted` with no end time. */
-export const unfinished = (t: TurnState) =>
+const unfinished = (t: TurnState) =>
   t.status === 'inProgress' || (t.status === 'interrupted' && t.completedAt == null && t.durationMs == null);
-/** While another client holds the thread, show its open turn running (a really stopped turn has an end time). */
-export function markRunningElsewhere(turns: TurnState[]) {
-  for (const t of turns) if (unfinished(t)) t.status = 'inProgress';
+/** A writer that has been silent this long has probably exited without finishing its turn. */
+const SILENT_WRITER_MS = 60_000;
+
+/**
+ * The turn another client is running on the thread, of its turns on disk (oldest first): the newest one, when it has no end and
+ * the rollout was written lately (at `writtenAt`; unknown: it may have been). One with a turn after it was cut off, and so was
+ * the one this app was running when it last quit or crashed.
+ */
+export function otherClientsTurn(chatId: string, turns: TurnState[], writtenAt?: number): TurnState | null {
+  const newest = turns.at(-1);
+  if (!newest || !unfinished(newest) || sessionOf(chatId).cutOffTurn === turnKey(newest.id)) return null;
+  return writtenAt !== undefined && Date.now() - writtenAt >= SILENT_WRITER_MS ? null : newest;
 }

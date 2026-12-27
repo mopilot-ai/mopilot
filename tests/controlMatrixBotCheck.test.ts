@@ -192,7 +192,12 @@ test("CM-J29b: browser_* driving the user's Chrome (the Your Chrome channel) ref
     () => null,
     (err: any) => err,
   );
-  assert.match(viaChrome?.message, /complete the check themselves in their Chrome/);
+  // MoPilot's own chrome_* tools hand the tab over where it is: the hand-off tool is the way on, not a question in chat (CM-Z43)
+  assert.match(
+    viaChrome?.message,
+    /Call browser_request_signin with the reason "Complete the CAPTCHA" so the user completes it themselves on this Chrome tab\./,
+  );
+  assert.doesNotMatch(viaChrome?.message, /complete the check themselves in their Chrome/);
   // and it names the user's Chrome, so the chat's strips act there and show the Chrome hand-off (#1639)
   assert.match(viaChrome?.message, /<refusal reason="bot_check" retryable="false" browser="chrome">/);
   assert.doesNotMatch(e.message, /browser="chrome"/, 'the Your Chrome channel keeps its own refusal shape');
@@ -211,11 +216,20 @@ test("CM-J29b: browser_* driving the user's Chrome (the Your Chrome channel) ref
       (err: any) => err,
     );
     assert.equal(typed?.code, 'password_field');
-    assert.match(
-      typed.message,
-      /agents never type passwords\. Ask the user in chat to sign in themselves in their Chrome, then continue\./,
-    );
-    assert.doesNotMatch(typed.message, /browser_request_signin|browser_request_credentials/);
+    if (via === chromeTools) {
+      assert.match(
+        typed.message,
+        /agents never type passwords\. Call browser_request_signin so the user signs in themselves on this Chrome tab\./,
+      );
+      assert.match(typed.message, /next: Call browser_request_signin so the user signs in themselves\./);
+      assert.doesNotMatch(typed.message, /browser_request_credentials|Ask the user in chat/);
+    } else {
+      assert.match(
+        typed.message,
+        /agents never type passwords\. Ask the user in chat to sign in themselves in their Chrome, then continue\./,
+      );
+      assert.doesNotMatch(typed.message, /browser_request_signin|browser_request_credentials/);
+    }
     assert.match(typed.message, new RegExp(`<refusal reason="password_field" retryable="false"${browser}>`));
   }
 });

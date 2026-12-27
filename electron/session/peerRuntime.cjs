@@ -58,6 +58,8 @@ class PeerRuntime {
     this.gate = gate;
     /** every chat's title on every harness (app/ipc/chatList.cjs chatTitleReader): list_chats searches it */
     this.titles = titles;
+    /** What the harnesses list for a chat, opened in MoPilot or not (app/ipc/chatList.cjs sets it). */
+    this.listed = async (/** @type {string} */ _id) => /** @type {{ at: number, archived: boolean } | null} */ (null);
     this.read = read;
     this.readReceipt = readReceipt;
     this.channelAvailability = channelAvailability;
@@ -110,11 +112,25 @@ class PeerRuntime {
       toolAccess: async (id) => (await this.capabilities(id)).peerTools.reason,
       owner: (ctx) => ownerOf(chats.records, ctx),
       directory: (id, args) => this.directory(id, args),
+      takeIn: (target) => this.takeIn(target),
       read: (id, target, args) => {
         if (!readable(chats, target)) fail('chat_unavailable');
         return read(target, args);
       },
     });
+  }
+
+  /**
+   * A chat MoPilot never opened (started in a terminal, say) is in the sidebar, the @ menu and list_sidebar, but only a
+   * chat with a record can be read or written to. It gets its record once a request names it, as it does when a window
+   * opens it (app/ipc/sessions.cjs session:snapshot). An id no harness lists gets none.
+   * @param {unknown} id
+   */
+  async takeIn(id) {
+    if (typeof id !== 'string' || !id || this.chats.records.has(id)) return;
+    const chat = await this.listed(id);
+    // one archived in its own app is archived here, too: it can be read, and takes no message
+    if (chat && this.chats.ensure(id) && chat.archived) this.chats.patchMeta(id, { archived: chat.at });
   }
 
   sweepHeld() {
@@ -241,6 +257,7 @@ class PeerRuntime {
       if (!Array.isArray(ids) || ids.length > 20 || ids.some((id) => typeof id !== 'string' || !id || id.length > 256))
         fail('invalid_references');
       if (!this.readReference) fail('reference_reader_unavailable');
+      for (const id of ids) await this.takeIn(id);
       // a typed or pasted mention of a MoMo chat reads nothing (electron/momo/contract/toolIsolation.cjs)
       for (const id of ids) if (!readable(this.chats, id)) fail('chat_unavailable');
       return Object.fromEntries(await Promise.all([...new Set(ids)].map(async (id) => [id, await this.readReference(id, assistantOnly)])));
@@ -249,7 +266,7 @@ class PeerRuntime {
       own(e, source);
       if (!request || typeof request !== 'object') fail('invalid_request');
       const { targetChatId, requestId, body, requestReply } = request;
-      return this.service.send(source, { targetChatId, requestId, body, requestReply });
+      return this.takeIn(targetChatId).then(() => this.service.send(source, { targetChatId, requestId, body, requestReply }));
     });
     ipc.handle('peer:reply', (e, source, request) => this.service.reply(own(e, source), request));
     ipc.handle('peer:cancel', (e, source, id) => this.service.cancel(own(e, source), id));

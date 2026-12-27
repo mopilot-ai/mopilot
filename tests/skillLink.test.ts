@@ -32,6 +32,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { SkillLink, openSkill } = await import('../src/components/markdown/SkillLink.tsx');
 const { SkillGlyph } = await import('../src/components/markdown/SkillGlyph.tsx');
+const { RemoteFolderContext } = await import('../src/lib/remoteFolder.ts');
 
 const yaml = (dir: string) => `${dir}/agents/openai.yaml`;
 async function label(path: string, children?: string) {
@@ -142,4 +143,22 @@ test('an inline skill link reveals its file from the keyboard without losing its
   } finally {
     await act(() => m.root.unmount());
   }
+});
+
+test('a skill of a chat on a machine is named only: nothing of this Mac is read or opened in its place', async () => {
+  files[yaml('/s/there')] = '  display_name: This Mac’s own';
+  calls.length = 0;
+  for (const children of ['there', undefined]) {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const value = { machineId: 'm1', folder: '/repo' };
+    const link = createElement(SkillLink, { path: '/s/there/SKILL.md' }, children);
+    await act(async () => root.render(createElement(RemoteFolderContext.Provider, { value }, link)));
+    const a = host.querySelector('a')!;
+    assert.deepEqual([a.querySelector('span')!.textContent, a.getAttribute('aria-disabled')], ['there', 'true']);
+    for (const metaKey of [false, true])
+      await act(() => a.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey }) as any));
+    await act(() => root.unmount());
+  }
+  assert.deepEqual(calls, []);
 });

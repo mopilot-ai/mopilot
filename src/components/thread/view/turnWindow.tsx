@@ -238,6 +238,10 @@ interface Anchor {
  * shift it by the difference between their real and placeholder heights, so the transcript scrolls by that much. The
  * position is read just before React changes the DOM (getSnapshotBeforeUpdate) and again just after, before paint.
  * Skipped while `hold` says so: when the view follows its bottom, or a smooth jump is on its way.
+ *
+ * A turn just drawn may change its height at once (a long prompt is measured and folds, ui/FoldedText.tsx), which React
+ * draws right after this. The browser's own anchoring misses that when this has just written the scroll position, so the
+ * place is kept once more when all of it is drawn, still before paint, unless a jump or another scroll came meanwhile.
  */
 export class KeepAnchor extends Component<{
   scrollRef: RefObject<HTMLElement | null>;
@@ -254,7 +258,18 @@ export class KeepAnchor extends Component<{
   componentDidUpdate(_previous: unknown, _state: unknown, anchor: Anchor | null) {
     const scroll = this.props.scrollRef.current;
     if (!anchor || !scroll || !anchor.slot.isConnected) return;
-    scroll.scrollTop += anchorCorrection(anchor.top, offsetIn(scroll, anchor.slot));
+    const keep = () => {
+      const by = anchorCorrection(anchor.top, offsetIn(scroll, anchor.slot));
+      // no write that moves nothing: it would stop a smooth scroll
+      if (by) scroll.scrollTop += by;
+    };
+    keep();
+    const kept = scroll.scrollTop;
+    queueMicrotask(() => {
+      // where a transcript that got shorter holds the view back is nobody's scroll
+      const still = Math.min(kept, scroll.scrollHeight - scroll.clientHeight);
+      if (Math.abs(scroll.scrollTop - still) < 1 && anchor.slot.isConnected && !this.props.hold()) keep();
+    });
   }
 
   render() {

@@ -42,10 +42,13 @@ function menus() {
   const document = { getElementById: (id: string) => (els[id] ??= el()), createElement: (tag: string) => el(tag) };
   const asks: { method: string; params: any; answer: (r: any) => void; fail: (e: Error) => void }[] = [];
   const errors: string[] = [];
+  const retries: ((() => unknown) | undefined)[] = [];
+  const over: string[] = [];
   const m = new PanelMenus({
     document,
     request: (method: string, params: any) => new Promise((answer, fail) => asks.push({ method, params, answer, fail })),
-    onError: (text: string) => errors.push(text),
+    onError: (text: string, retry?: () => unknown) => (errors.push(text), retries.push(retry)),
+    onOver: (text: string) => text && over.push(text),
     onHarness: () => assert.fail('no harness row is picked here'),
   });
   /** A menu's rows as text: a heading as "# …", a row's name with ✓ when it is the pick, and its second line. */
@@ -55,7 +58,7 @@ function menus() {
         ? `# ${c.textContent}`
         : `${c.children[0]?.textContent ?? c.textContent}${c.attrs['aria-checked'] === 'true' ? ' ✓' : ''}${c.children[1] ? ` (${c.children[1].textContent})` : ''}${c.disabled ? ' [off]' : ''}`,
     );
-  return { m, els, asks, errors, rows };
+  return { m, els, asks, errors, retries, over, rows };
 }
 
 test('Full access needs a deliberate second choice, and closing or changing the target retires it', async () => {
@@ -75,6 +78,9 @@ test('Full access needs a deliberate second choice, and closing or changing the 
   await m.permit('full-access');
   assert.equal(asks.length, 1);
   assert.match(els['perm-menu'].textContent, /Enable Full access/);
+  // the question stands below the modes: in a short panel it would open out of sight
+  assert.match(els['perm-menu'].lastChild.textContent, /Enable Full access/);
+  assert.deepEqual(els['perm-menu'].lastChild.scrolls, [{ block: 'nearest' }]);
   m.close();
   await m.permit('full-access', true);
   assert.equal(asks.length, 1);
@@ -236,10 +242,10 @@ test('the model menu before its options load: the title row names no model and l
   m.setHarnesses([{ id: 'claude', label: 'Claude Code' }]);
   void m.load({ harness: 'claude' });
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Claude Code']);
+  assert.deepEqual(rows('model-menu'), ['Claude Code', 'Loading…']);
   els['model-rows'].children[0].listeners.click();
   // one harness is no choice: no harness rows
-  assert.deepEqual(rows('model-menu'), ['‹ Harness', '# Models']);
+  assert.deepEqual(rows('model-menu'), ['‹ Harness', '# Models', 'Loading…']);
   asks[0].answer({ ...OPTIONS, harness: null, models: [], model: null });
   await tick();
   m.setHarnesses([]);
@@ -310,6 +316,41 @@ test('the permission menu: the rows with their difference, one the model can’t
   assert.equal(els.perm.textContent, 'What Claude Code can do');
 });
 
+test('menus that could not be read: Retry and the model button ask again, and the reason goes with that', async () => {
+  const { m, els, asks, errors, retries, over, rows } = menus();
+  const reason = 'Codex took too long to answer.';
+  const press = () => els.model.listeners.click();
+  void m.load({ chatId: 'a' });
+  press();
+  assert.deepEqual([rows('model-menu'), asks.length], [['Choose model', 'Loading…'], 1], 'the question is out: not asked twice');
+  asks[0].fail(new Error(reason));
+  await tick();
+  assert.deepEqual([errors, rows('model-menu'), over], [[reason], ['Choose model', reason], []]);
+  press();
+  assert.equal(asks.length, 1, 'closing the menu asks nothing');
+  press();
+  assert.deepEqual([asks.length, asks[1].params, over, rows('model-menu')], [2, { chatId: 'a' }, [reason], ['Choose model', 'Loading…']]);
+  asks[1].answer(OPTIONS);
+  await tick();
+  assert.deepEqual([els['model-menu'].hidden, els.perm.hidden, els.model.textContent], [false, false, 'Opus 5.5 High'], 'in the open menu');
+  press();
+  press();
+  assert.equal(asks.length, 2, 'read: opening the menu asks nothing');
+  // Retry, for a new chat's as well
+  void m.load({ harness: 'codex' });
+  asks[2].fail(new Error(reason));
+  await tick();
+  void retries[1]?.();
+  assert.deepEqual([asks[3].params, over], [{ harness: 'codex' }, [reason, reason]]);
+  asks[3].fail(new Error(reason));
+  await tick();
+  // no harness for a new chat: neither its buttons nor its reason stay
+  m.clear();
+  assert.deepEqual([els.model.hidden, els.perm.hidden, over.length], [true, true, 3]);
+  press();
+  assert.equal(asks.length, 4, 'no chat and no harness: nothing to ask for');
+});
+
 test('an older answer never shows over the latest; a pick made for another chat stays out of this one', async () => {
   const { m, els, asks, errors } = menus();
   const first = m.load({ chatId: 'a' });
@@ -343,6 +384,7 @@ test('an older answer never shows over the latest; a pick made for another chat 
 });
 
 test('the page: a new chat’s menus follow the harness; the pick goes with the first message and a follow-up; the box’s line', async () => {
+  let chatAsks = 0;
   const p = panelPage({
     reply: (m: any) => {
       if (m.type !== 'panel') return { status: 'connected' };
@@ -356,7 +398,11 @@ test('the page: a new chat’s menus follow the harness; the pick goes with the 
             ],
           },
         };
-      if (m.method === 'options') return { status: 'connected', result: OPTIONS };
+      if (m.method === 'options') {
+        // a harness that is slow at first: the chat's menus fail as it opens, and again after its first read
+        if (m.params.chatId && ++chatAsks <= 2) return { status: 'connected', error: 'Codex took too long to answer.' };
+        return { status: 'connected', result: OPTIONS };
+      }
       if (m.method === 'start') return { status: 'connected', result: { chatId: 'claude:9' } };
       if (m.method === 'read') return { status: 'connected', result: { rows: [], harness: 'Claude Code', state: 'idle' } };
       return { status: 'connected', result: {} };
@@ -387,6 +433,12 @@ test('the page: a new chat’s menus follow the harness; the pick goes with the 
   // the chat open: its own menus, a follow-up's line, and the pick with the follow-up
   assert.deepEqual(options().at(-1), { chatId: 'claude:9' });
   assert.equal(p.els.text.placeholder, PLACEHOLDER.reply);
+  // they couldn't be read: the model button asks again, and the reason goes from the panel's error line
+  assert.deepEqual([p.els.error.textContent, p.els.perm.hidden, chatAsks], ['Codex took too long to answer.Retry', true, 2]);
+  p.els.model.listeners.click();
+  await tick();
+  await tick();
+  assert.deepEqual([p.els.error.textContent, p.els.perm.hidden, chatAsks], ['', false, 3]);
   p.els.text.value = 'more';
   p.els.text.listeners.input();
   p.els.composer.listeners.submit({ preventDefault() {} });

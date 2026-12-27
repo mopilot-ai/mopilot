@@ -183,3 +183,16 @@ test('the machine part of the monitor: owned chats, the GitHub-only folder, why 
   assert.deepEqual(await m.deliver('here', { text: 'go' }), { started: false, error: 'The chat no longer runs on another machine' });
   assert.equal(sends.length, 3);
 });
+
+test('the minute’s sweep reads a machine chat without looking for its folder on this Mac', async () => {
+  const { f, folders } = onMachine();
+  try {
+    f.live.peerRuntime.projectOf = async () => assert.fail('its folder is on the machine');
+    f.monitor.configure(CHAT, { url });
+    await f.monitor.tick();
+    assert.equal(f.monitor.snapshot(CHAT).error, null);
+    assert.ok(folders.length > 0 && folders.every((cwd) => cwd === f.dir));
+  } finally {
+    f.cleanup();
+  }
+});

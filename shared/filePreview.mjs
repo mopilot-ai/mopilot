@@ -35,24 +35,39 @@ export function previewMediaType(path) {
   return MEDIA[previewExtension(path)] ?? null;
 }
 
-/** @returns {'image'|'audio'|'video'|'pdf'|'html'|'canvas'|'table'|'workbook'|'word'|'slides'|'legacy'|'source'} */
+const KINDS = ownTable({
+  pdf: 'pdf',
+  html: 'html',
+  htm: 'html',
+  csv: 'table',
+  tsv: 'table',
+  xlsx: 'workbook',
+  xls: 'workbook',
+  ods: 'workbook',
+  docx: 'word',
+  pptx: 'slides',
+  doc: 'legacy',
+  ppt: 'legacy',
+  ipynb: 'notebook',
+  sqlite: 'database',
+  sqlite3: 'database',
+  db: 'database',
+  db3: 'database',
+  epub: 'book',
+  rtf: 'rich',
+  odt: 'rich',
+});
+
+/** @returns {'image'|'audio'|'video'|'pdf'|'html'|'canvas'|'table'|'workbook'|'word'|'slides'|'legacy'|'notebook'|'database'|'book'|'rich'|'source'} */
 export function filePreviewKind(path) {
   if (/\.canvas\.tsx$/i.test(path)) return 'canvas';
   const mime = previewMediaType(path);
-  if (mime?.startsWith('image/')) return 'image';
-  if (mime?.startsWith('audio/')) return 'audio';
-  if (mime?.startsWith('video/')) return 'video';
-  const ext = previewExtension(path);
-  if (ext === 'pdf') return 'pdf';
-  if (ext === 'html' || ext === 'htm') return 'html';
-  if (ext === 'csv' || ext === 'tsv') return 'table';
-  if (ext === 'xlsx' || ext === 'xls') return 'workbook';
-  if (ext === 'docx') return 'word';
-  if (ext === 'pptx') return 'slides';
-  if (ext === 'doc' || ext === 'ppt') return 'legacy';
-  return 'source';
+  if (mime) return mime.split('/')[0];
+  return KINDS[previewExtension(path)] ?? 'source';
 }
 
+const BINARY = ['pdf', 'workbook', 'word', 'slides', 'legacy', 'database', 'book', 'rich'];
+
 export function isBinaryPreviewPath(path) {
-  return ['pdf', 'workbook', 'word', 'slides', 'legacy'].includes(filePreviewKind(path));
+  return BINARY.includes(filePreviewKind(path));
 }

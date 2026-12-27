@@ -1,0 +1,79 @@
+/* the hover card on a GitHub pull request or issue link, on the menu surface like the sidebar's pull request card */
+.peek-anchor {
+  display: inline;
+}
+.peek-card {
+  width: max-content;
+  min-width: 240px;
+  max-width: 380px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--menu-bg);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--menu-shadow);
+  color: var(--text);
+  font-size: var(--fs-small);
+}
+.peek-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.peek-card-head,
+.peek-card-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-3);
+}
+.peek-card-state {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-weight: 500;
+}
+.peek-card-state.open { color: var(--green-text); }
+.peek-card-state.merged { color: var(--purple); }
+.peek-card-state.closed { color: var(--red); }
+.peek-card-title {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.peek-card-meta [data-checks="failed"] { color: var(--red); }
+.peek-card-meta [data-checks="running"] { color: var(--yellow); }
+.peek-card-meta [data-checks="passed"] { color: var(--green-text); }
+.peek-card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.peek-card-label {
+  padding: 0 7px;
+  border: 0.5px solid rgba(var(--ink), 0.2);
+  border-radius: 999px;
+  line-height: 1.6;
+}
+
+.image-peek {
+  padding: 6px;
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  box-shadow: var(--menu-shadow);
+  pointer-events: none;
+}
+
+.image-peek img {
+  display: block;
+  max-width: 260px;
+  max-height: 180px;
+  border-radius: 6px;
+}
+
+.image-peek-size {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-align: center;
+}

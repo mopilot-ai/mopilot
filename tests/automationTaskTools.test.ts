@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import edition from '../shared/edition.json' with { type: 'json' };
 const require = createRequire(import.meta.url);
 
-function entrypoint(t: any, store: any, o: { decision?: string | null; broker?: boolean } = {}) {
+function entrypoint(t: any, store: any, o: { decision?: string | null; broker?: boolean; cu?: any; meta?: any } = {}) {
   const file = fileURLToPath(new URL('../electron/app/automations.cjs', import.meta.url));
   const { Registry } = require('../electron/capabilities/contract/registry.cjs');
   const registry = new Registry();
@@ -27,12 +27,10 @@ function entrypoint(t: any, store: any, o: { decision?: string | null; broker?: 
     },
     '../platform/runLedger.cjs': {
       RunLedger: class {
-        async list(id: string, limit: number) {
-          ledgerAsked.push([id, limit]);
-          return [
-            { taskId: id, scheduledFor: 3000, status: 'started', chatId: 'run-a' },
-            { taskId: id, scheduledFor: 1000, status: 'skipped', reason: 'missed' },
-          ];
+        async *each(id: string) {
+          ledgerAsked.push([id]);
+          yield { taskId: id, scheduledFor: 3000, status: 'started', chatId: 'run-a' };
+          yield { taskId: id, scheduledFor: 1000, status: 'skipped', reason: 'missed' };
         }
         async forget(id: string) {
           forgotten.push(id);
@@ -82,9 +80,10 @@ function entrypoint(t: any, store: any, o: { decision?: string | null; broker?: 
           : {
               computerUse: {
                 broker: { ask: async (...a: any[]) => (asked.push(a), o.decision === null ? null : { decision: o.decision ?? 'allow' }) },
+                ...(o.cu ? { cu: o.cu } : {}),
               },
             }),
-        chats: { records: new Map([['caller', { segments: [{ kind: 'codex', nativeId: 'seg' }] }]]) },
+        chats: { records: new Map([['caller', { segments: [{ kind: 'codex', nativeId: 'seg' }], ...(o.meta ? { meta: o.meta } : {}) }]]) },
       },
     })
     .registerScheduler();
@@ -105,7 +104,7 @@ test('list_task_runs merges the ledger and the Codex app’s runs, newest first,
   await writeTask(s.store.o.mopilotDir(), { ...base, id: 'daily', harness: 'claude' });
   const h = entrypoint(t, s.store);
   const out = await h.tool('list_task_runs', { id: 'daily', limit: 2 });
-  assert.deepEqual(h.ledgerAsked, [['daily', 2]]);
+  assert.deepEqual(h.ledgerAsked, [['daily']]);
   assert.deepEqual(
     out.runs.map((r: any) => [r.startedAt, r.status, r.chatId ?? r.reason]),
     [
@@ -157,4 +156,55 @@ test('delete_scheduled_task deletes nothing when the card is declined, goes away
     (await s.store.list()).tasks.some((a: any) => a.id === 'keep'),
     true,
   );
+});
+
+const cuOf = (anchor: string, unattended: string | null = null) => ({ anchor: () => anchor, unattended: () => unattended });
+const setGate = (h: any, only_run_if = 'make test') => h.tool('update_scheduled_task', { id: 'job', only_run_if });
+const taskOf = async (s: any) => (await s.store.list()).tasks.find((a: any) => a.id === 'job');
+
+test('only_run_if as the app wires it: Ask asks a scheduleGate card with the whole command; Full access does not; read-only and plan refuse; the card says which harness asks', async (t) => {
+  const s = setup(t, fakeDesktop({ installed: false }));
+  await writeTask(s.store.o.mopilotDir(), { ...base, id: 'job', name: 'Nightly', harness: 'claude' });
+  const ask = entrypoint(t, s.store, { cu: cuOf('ask') });
+  const made = await setGate(ask);
+  assert.equal(made.onlyRunIf, 'make test', JSON.stringify(made));
+  const [chatId, kind, card, opts] = ask.asked[0];
+  assert.deepEqual([chatId, kind], ['caller', 'scheduleGate']);
+  assert.equal(card.harness, 'claude');
+  assert.equal(card.tool, 'only_run_if');
+  assert.equal(card.command, 'make test');
+  assert.equal(card.change, 'set');
+  assert.equal(card.taskName, 'Nightly');
+  assert.ok(opts.signal instanceof AbortSignal);
+  const saved = await taskOf(s);
+  assert.equal(saved.precheck, 'make test');
+  assert.equal(saved.precheck_trusted, true, 'a command the person allowed is signed');
+  const full = entrypoint(t, s.store, { cu: cuOf('full') });
+  assert.equal((await setGate(full, 'make lint')).onlyRunIf, 'make lint');
+  assert.deepEqual(full.asked, []);
+  const ro = entrypoint(t, s.store, { cu: cuOf('readOnly') });
+  assert.equal((await setGate(ro, 'rm -rf x')).error.code, 'read_only');
+  assert.deepEqual(ro.asked, []);
+  assert.equal((await taskOf(s)).precheck, 'make lint', 'a refused call changes nothing');
+  // computer use not wired at all: nothing can be told, so nothing is set
+  const none = entrypoint(t, s.store, { broker: false });
+  assert.equal((await setGate(none, 'rm -rf x')).error.code, 'unattended');
+});
+
+test('only_run_if as the app wires it: a run nobody watches (MoMo’s chat, a bot’s, a scheduled run, no computer use) never sets it', async (t) => {
+  const s = setup(t, fakeDesktop({ installed: false }));
+  await writeTask(s.store.o.mopilotDir(), { ...base, id: 'job', harness: 'claude' });
+  const cases: [any, string][] = [
+    [{ cu: cuOf('ask'), meta: { momo: 'chat' } }, 'MoMo'],
+    [{ cu: cuOf('ask'), meta: { bot: 'b1' } }, 'bot'],
+    [{ cu: cuOf('ask', 'a scheduled task') }, 'scheduled'],
+    [{ broker: true }, 'could not tell'],
+  ];
+  for (const [o, what] of cases) {
+    const h = entrypoint(t, s.store, o);
+    const r = await setGate(h);
+    assert.equal(r.error?.code, 'unattended', what + JSON.stringify(r));
+    assert.deepEqual(h.asked, [], what);
+  }
+  assert.equal((await taskOf(s)).precheck, undefined);
 });

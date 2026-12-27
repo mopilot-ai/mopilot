@@ -21,6 +21,7 @@ const node =
     accessibilityHint,
     accessibilityState,
     accessibilityLiveRegion,
+    removeClippedSubviews,
     onLongPress,
     onPress,
     selectable,
@@ -48,6 +49,8 @@ const node =
         'aria-disabled': accessibilityState?.disabled,
         'aria-selected': accessibilityState?.selected,
         'aria-live': accessibilityLiveRegion,
+        // whether the native view detaches its off-screen children, kept as data
+        'data-clip': removeClippedSubviews === undefined ? undefined : String(removeClippedSubviews),
         // a long press is kept on the element for a test to trigger
         // (a block body: React treats a function a ref callback returns as its clean-up and would call it)
         ref: (el: any) => {
@@ -141,6 +144,14 @@ export const ScrollView = React.forwardRef(
 export const RefreshControl = () => null;
 /** A test raises a keyboard event by name; removing a listener is recorded. */
 export const Keyboard = {
+  /** Up while a test sets a keyboard height. */
+  isVisible: () => ((globalThis as any).__phoneKeyboardHeight ?? 0) > 0,
+  /** Where it stands while it is up. */
+  metrics: () => {
+    const height = (globalThis as any).__phoneKeyboardHeight ?? 0;
+    const screen = Dimensions.get();
+    return height > 0 ? { screenX: 0, screenY: screen.height - height, width: screen.width, height } : undefined;
+  },
   /** Counted, so a test reads that the keyboard was put away. */
   dismiss: () => {
     const g = globalThis as any;
@@ -181,10 +192,12 @@ export const Pressable = ({
   style,
   // what the native button shows while held (the Tap primitive passes these)
   activeOpacity,
+  hitSlop,
   underlayColor,
   activeUnderlayOpacity,
   defaultOpacity,
   animationDuration,
+  ref: own,
 }: any) => {
   assertNoRawText(children, 'Pressable');
   if (accessibilityLabel === 'Send message') (globalThis as any).__queuedPhoneSend = onPress;
@@ -193,6 +206,9 @@ export const Pressable = ({
       // the press handlers a touch would call, for a test to trigger
       ref={(el: any) => {
         if (el) el.__press = { onLongPress, onPressIn, onPressOut, delayLongPress, accessibilityActions, onAccessibilityAction };
+        // the node a caller asked for (a popover row is the one VoiceOver is sent to)
+        if (typeof own === 'function') own(el);
+        else if (own) own.current = el;
       }}
       disabled={disabled}
       onClick={onPress}
@@ -202,6 +218,7 @@ export const Pressable = ({
       // and as it is held down, for a test to read the press feedback
       data-pressed-style={typeof style === 'function' ? styleAt(style, true) : undefined}
       data-active-opacity={activeOpacity}
+      data-hit-slop={hitSlop === undefined ? undefined : JSON.stringify(hitSlop)}
       data-press-ms={animationDuration ? `${animationDuration.in}/${animationDuration.out}` : undefined}
       data-active-underlay={activeUnderlayOpacity ? underlayColor : undefined}
       role={accessibilityRole}
@@ -218,15 +235,32 @@ export const Pressable = ({
     </button>
   );
 };
-export const TextInput = ({ onChangeText, onSelectionChange, selection, ...p }: any) => (
+const assertCommand = (name: string) => {
+  if (name !== 'setTextAndSelection') throw new Error(`Unknown field command ${name}`);
+};
+export const codegenNativeCommands = ({ supportedCommands }: { supportedCommands: string[] }) =>
+  Object.fromEntries(supportedCommands.map((name) => [name, (el: any, ...args: any[]) => el.__command(name, args)]));
+/**
+ * The name a field has on iOS: an empty one of several lines adds its placeholder to the name it was given. So with no name it is called by
+ * its placeholder, and with the placeholder's own words for a name it is called twice.
+ */
+const fieldName = ({ accessibilityLabel, placeholder, multiline, value, defaultValue }: any) => {
+  if (!multiline) return accessibilityLabel;
+  const twice = accessibilityLabel === placeholder && !(value ?? defaultValue);
+  return twice && placeholder ? `${placeholder} ${placeholder}` : (accessibilityLabel ?? placeholder);
+};
+export const TextInput = ({ onChangeText, onSelectionChange, selection, ref, ...p }: any) => (
   <input
     placeholder={p.placeholder}
-    aria-label={p.accessibilityLabel}
+    aria-label={fieldName(p)}
     value={p.value}
+    defaultValue={p.value === undefined ? p.defaultValue : undefined}
     // a read-only text view (editable false) is how iOS gets selectable text
     readOnly={p.editable === false}
     // the whole text, for a test: a one-line input cannot hold the line breaks of a multiline field
-    data-text={p.value}
+    data-text={p.value ?? p.defaultValue}
+    // the text React Native was given to draw, which is what it measures the field by at first
+    data-drawn={p.defaultValue}
     // the field's style, kept as data like a View's, for a test to read
     data-style={styleAt(p.style, false)}
     // what a keyboard is told about the field, for a test to read
@@ -236,6 +270,8 @@ export const TextInput = ({ onChangeText, onSelectionChange, selection, ...p }: 
     data-auto-focus={String(p.autoFocus ?? false)}
     // a test moves the caret the way the native field reports it: through this handler, and reads the position the screen asked for
     ref={(el: any) => {
+      if (typeof ref === 'function') ref(el);
+      else if (ref) ref.current = el;
       if (!el) return;
       el.__selectionChange = onSelectionChange;
       // a test reports the height the native field laid out at
@@ -243,22 +279,60 @@ export const TextInput = ({ onChangeText, onSelectionChange, selection, ...p }: 
       el.__focus = p.onFocus;
       el.__blur = p.onBlur;
       (el.__selections ??= []).push(selection);
+      // what the app tells the native field to hold: dropped, as the field does, when it has changed since the event the app knew
+      el.__command = (name: string, [event, text, start, end]: [number, string | null, number, number]) => {
+        assertCommand(name);
+        (el.__told ??= []).push([event, text, start, end]);
+        if (event !== (el.__events ?? 0)) return;
+        if (text !== null) {
+          // through React's own property, so the same words typed again after this are a change
+          el.value = text;
+          el.dataset.text = text;
+        }
+        if (start >= 0) el.__selections.push({ start, end });
+      };
     }}
-    onChange={(e) => onChangeText?.(e.target.value)}
+    onChange={(e) => {
+      const el = e.target as any;
+      el.dataset.text = el.value;
+      el.__events = (el.__events ?? 0) + 1;
+      p.onChange?.({ nativeEvent: { text: el.value, eventCount: el.__events } });
+      onChangeText?.(el.value);
+    }}
     // a test focuses the field the way a person does (`el.focus()`), and the screen's handlers hear it
     onFocus={p.onFocus}
     onBlur={p.onBlur}
     onKeyDown={(e) => e.key === 'Enter' && p.onSubmitEditing?.()}
   />
 );
-export const StyleSheet = { create: (value: any) => value, flatten };
+/** The field that has the keyboard: the one with the page's own focus. */
+TextInput.State = {
+  currentlyFocusedInput: () => (document.activeElement instanceof HTMLInputElement ? document.activeElement : null),
+};
+// as React Native's: no style is no object
+export const StyleSheet = {
+  create: (value: any) => value,
+  flatten: (style: any) => (style ? flatten(style) : undefined),
+  hairlineWidth: 0.5,
+};
 /** A switch is a button that says whether it is on; a tap flips it the way a person's would. */
-export const Switch = ({ accessibilityLabel, accessibilityRole, accessibilityState, value, disabled, onValueChange }: any) => (
+export const Switch = ({
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityState,
+  value,
+  disabled,
+  onValueChange,
+  trackColor,
+  thumbColor,
+  style,
+}: any) => (
   <button
     role="switch"
     aria-label={accessibilityLabel}
     aria-checked={(accessibilityState?.checked ?? value) ? 'true' : 'false'}
-    data-accessibility-role={accessibilityRole}
+    data-accessibility-role={accessibilityRole ?? 'switch'}
+    data-style={JSON.stringify({ track: trackColor?.[value ? 'true' : 'false'], thumb: thumbColor, place: flatten(style)?.alignSelf })}
     disabled={disabled}
     // a native switch takes the touch itself: the row it sits in is not pressed
     onClick={(e) => (e.stopPropagation(), onValueChange?.(!value))}
@@ -341,7 +415,12 @@ export const Platform = {
   get OS() {
     return (globalThis as any).__phonePlatform ?? 'ios';
   },
+  get Version() {
+    return (globalThis as any).__phoneOsVersion ?? 26;
+  },
 };
+/** The native tag a test gave a view (`__tag`), as React Native's findNodeHandle reports it. */
+export const findNodeHandle = (node: any): number | null => node?.__tag ?? null;
 /** The hardware back listeners the mounted screens registered, newest last: a test presses back with `pressHardwareBack`. */
 export const BackHandler = {
   addEventListener: (_event: string, handler: () => boolean) => {
@@ -358,16 +437,17 @@ export const BackHandler = {
 };
 export const useWindowDimensions = () => ({
   width: (globalThis as any).__phoneWidth ?? 390,
-  height: 800,
+  height: (globalThis as any).__phoneHeight ?? 800,
   fontScale: (globalThis as any).__phoneFontScale ?? 1,
 });
 
 /** The responder a screen asks for: the last one created is kept for a test to feed touches to. */
-/** A modal draws its children while visible, as a dialog. */
-export const Modal = ({ visible, children, onRequestClose }: any) =>
+/** A modal draws its children while visible, as a dialog that keeps how it was asked to appear (`data-animation`). */
+export const Modal = ({ visible, children, onRequestClose, animationType }: any) =>
   visible ? (
     <div
       role="dialog"
+      data-animation={animationType}
       ref={(el: any) => {
         if (el) el.__requestClose = onRequestClose;
       }}
@@ -391,15 +471,28 @@ export const FlatList = ({ data, renderItem, keyExtractor, keyboardShouldPersist
   </View>
 );
 
-/** The system's Reduce Motion: read once, then changes arrive through the listener a test fires with `__phoneReduceMotionChange(value)`. */
+/** The system's accessibility settings: read once, then changes arrive through the listener a test fires with `__phoneReduceMotionChange(value)` (Reduce Motion), `__phoneReduceTransparencyChange` or `__phoneDarkerColorsChange` (Increase Contrast). */
+const accessibilityHooks: Record<string, string> = {
+  reduceMotionChanged: '__phoneReduceMotionChange',
+  reduceTransparencyChanged: '__phoneReduceTransparencyChange',
+  darkerSystemColorsChanged: '__phoneDarkerColorsChange',
+};
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async () => !!(globalThis as any).__phoneReduceMotion,
+  isReduceTransparencyEnabled: async () => !!(globalThis as any).__phoneReduceTransparency,
+  isDarkerSystemColorsEnabled: async () => !!(globalThis as any).__phoneIncreaseContrast,
   // VoiceOver on or off, as a test says it (`__phoneScreenReader`)
   isScreenReaderEnabled: async () => !!(globalThis as any).__phoneScreenReader,
   // what a screen said aloud to VoiceOver, for a test to read
   announceForAccessibility: (text: string) => void ((globalThis as any).__announced ??= []).push(text),
-  addEventListener: (_event: string, listener: (value: boolean) => void) => {
-    (globalThis as any).__phoneReduceMotionChange = listener;
-    return { remove: () => void ((globalThis as any).__phoneReduceMotionChange = undefined) };
+  // a move of VoiceOver's focus to a node (a popover starts on its first row), for a test to read
+  sendAccessibilityEvent: (node: unknown, event: string) => void ((globalThis as any).__a11yEvents ??= []).push({ node, event }),
+  // an accessibility setting changed while a screen is open: a test calls the setting's own hook, or `__phoneA11yChange[event](value)`
+  addEventListener: (event: string, listener: (value: boolean) => void) => {
+    const g = globalThis as any;
+    const hook = accessibilityHooks[event];
+    if (hook) g[hook] = listener;
+    else (g.__phoneA11yChange ??= {})[event] = listener;
+    return { remove: () => void (hook ? (g[hook] = undefined) : delete g.__phoneA11yChange[event]) };
   },
 };

@@ -52,6 +52,8 @@ class AppServer {
     this.status = 'stopped';
     /** @type {string | null} the binary the last start ran (whether it is still running or not) */
     this.bin = null;
+    /** @type {string | null} why the last start gave no process: its binary could not be found or run; null once one did */
+    this.startError = null;
     this.startedAt = 0;
     /**
      * Config every thread starts, resumes or forks with (the account relay's addresses, electron/identity/accounts/relay.cjs). It goes to
@@ -123,11 +125,13 @@ class AppServer {
     if (proc) killTree(proc);
     this.pending = null;
     this.status = 'exited';
-    this.emit({ kind: 'error', error: String(error?.message ?? error) });
+    this.startError = String(error?.message ?? error);
+    this.emit({ kind: 'error', error: this.startError });
   }
   /** @param {string} bin */
   launch(bin) {
     this.bin = bin;
+    this.startError = null;
     // on Windows an npm .cmd shim is launched through its real program (electron/platform/winbin.cjs)
     // all three stdio streams are pipes; in a process group of its own, so a stop or a crash also ends its commands
     const proc =
@@ -195,6 +199,7 @@ class AppServer {
         reader.close();
         this.proc = null;
         this.status = 'exited';
+        this.startError = String(err && err.message);
       }
       this.emit({ kind: 'error', error: String(err && err.message) });
     });

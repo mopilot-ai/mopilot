@@ -326,7 +326,7 @@ test('TitleBar: tabs an agent opened, kept or is driving carry a badge and the a
   assert.equal(fixture.state.paneActive, 'p2');
   assert.match(tabEl(el, 'Opened').className, /\bactive\b/);
   await act(async () => tabEl(el, 'Mine').querySelector<HTMLElement>('.tb-tab-close')!.click());
-  assert.deepEqual(fixture.calls.at(-1), ['closePaneTab', 'p6']);
+  assert.deepEqual(fixture.calls.at(-1), ['askClosePaneTab', 'p6']);
   assert.equal(fixture.state.paneActive, 'p2');
   // main pushes a new snapshot: the strip follows
   await act(async () => fixture.update({ agentTabs: {} }));

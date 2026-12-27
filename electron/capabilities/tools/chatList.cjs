@@ -127,6 +127,7 @@ function foldSessions(natives, sessions) {
  * @param {Iterable<[string, Iterable<string>]>} o.natives each chat's segment keys in order (platform/chats.cjs nativeIdsOf)
  * @param {Record<string, Session[] | Error>} o.sessions each harness's sessions, or why they couldn't be read
  * @param {number} [o.maxLimit] the most chats one call returns (default 200, the bound the model-facing tool keeps)
+ * @param {string} [o.query] only the chats whose title or project name holds these words, whatever their case (a phone's search)
  * @param {{ project?: string, include_archived?: boolean, only_archived?: boolean, limit?: number, offset?: number }} args `offset`: chats to skip (a page start); `only_archived`: the archive alone
  */
 function listChats(o, args) {
@@ -142,6 +143,7 @@ function listChats(o, args) {
     hidden: (prefs.hiddenFolders ?? []).map(folderKey),
   };
   const names = new Map(Object.entries(prefs.folderNames ?? {}).map(([k, v]) => [folderKey(k), v]));
+  const sought = (o.query ?? '').trim().toLowerCase();
   const want = args.project ? String(args.project).trim().toLowerCase() : null;
   /** the folders chats ran in that the sidebar shows as unsaved projects: folder key -> { name, folder } */
   const folders = new Map();
@@ -168,9 +170,11 @@ function listChats(o, args) {
       !(project?.name.toLowerCase() === want || folderKey(project?.path) === folderKey(want) || under(folderKey(c.cwd), folderKey(want)))
     )
       continue;
+    const title = c.title ?? 'New chat';
+    if (sought && !`${title}\n${project?.name ?? ''}`.toLowerCase().includes(sought)) continue;
     rows.push({
       id,
-      title: c.title ?? 'New chat',
+      title,
       harness: rec?.segments.at(-1)?.kind ?? c.harness,
       project: project?.name ?? null,
       // two projects can share a name, so a client groups by this: a saved project's id, or a hash of the folder's key (never the path)

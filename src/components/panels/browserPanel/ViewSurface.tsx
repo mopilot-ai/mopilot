@@ -1,9 +1,10 @@
 // Main-owned browser view binding, event subscription and bounds reporting.
+import { useStore } from '../../../store/core';
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useEffectOn } from '../../../lib/effects';
 import { native } from '../../../lib/native';
 import { noteIgnored } from '../../../lib/ignored';
-import { ViewHandle, measure, sameRect, OVERLAY_SELECTOR, BAND_SELECTOR, type Rect } from '../../../lib/browserView';
+import { ViewHandle, measure, sameRect, OVERLAY_SELECTOR, BAND_SELECTOR, LOGINS_CHANGED, type Rect } from '../../../lib/browserView';
 import { visiblePoll } from '../../../lib/visiblePoll';
 import type { WebviewElement } from '../../../session/useBrowserShortcuts';
 
@@ -17,11 +18,18 @@ export interface DidFailLoadEvent extends Event {
   isMainFrame: boolean;
 }
 
+/** A page's profile is fixed when it is made: the tab keeps it, so a reload or restart opens it there again. */
+function keepPartition(paneId: string, partition: string | undefined) {
+  if (!partition || useStore.getState().paneTabs.find((t) => t.id === paneId)?.browserPartition === partition) return;
+  useStore.setState((s) => ({ paneTabs: s.paneTabs.map((t) => (t.id === paneId ? { ...t, browserPartition: partition } : t)) }));
+}
+
 export function ViewSurface({
   handleRef,
   paneId,
   url,
   partition,
+  storageChat,
   chatId,
   chat,
   tabKey,
@@ -31,7 +39,10 @@ export function ViewSurface({
   handleRef: MutableRefObject<WebviewElement | null>;
   paneId: string;
   url: string;
-  partition: string;
+  /** the profile or storage the tab was opened in; undefined: main decides from `storageChat` */
+  partition: string | undefined;
+  /** the chat whose storage choice a new page takes */
+  storageChat?: string | null;
   chatId: string | null;
   /** the chat whose pane this is: a user's page asks for permissions on its card */
   chat: string | null;
@@ -64,15 +75,19 @@ export function ViewSurface({
       else {
         // A native child view's focus cannot bubble through the renderer DOM on its own.
         if (e.type === 'focus') stage.current?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        keepPartition(paneId, e.state?.partition);
         handle.receive(e);
       }
     });
-    native.browser.view.bind(paneId, { chatId, chat: chatNow.current, tabKey, url, partition }).then(
+    native.browser.view.bind(paneId, { chatId, chat: chatNow.current, storageChat, tabKey, url, partition }).then(
       (r) => {
         if (!live || !r) return;
         if ('closed' in r) return closed.current();
+        keepPartition(paneId, r.state.partition);
         handle.bound(r.id, r.state);
         setId(r.id);
+        // the key button read its logins before the page had an id: read them again, for this page's profile
+        window.dispatchEvent(new Event(LOGINS_CHANGED));
       },
       () => {
         /* main refused the page: the stage stays empty */

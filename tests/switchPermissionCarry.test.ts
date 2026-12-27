@@ -106,3 +106,35 @@ test('a lowered row is said with the harness id when the target has no display n
   await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto' });
   assert.deepEqual(toasts(s), ["Full access isn't on opencode; using Ask"]);
 });
+
+test('an agent in its plan mode because of the Plan switch carries the access Plan goes back to, not Read-only', async (t) => {
+  const s = setup(t, { modes: OPENCODE_MODES });
+  await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto' });
+  const key = s.controller.ref('chat').key;
+  // as opencode declares it: a `mode` config option, left in `plan` by the Plan switch, which remembers what to go back to
+  const chat = s.host.chats.get(key);
+  const options = ['plan', 'build', 'mopilot-ask', 'mopilot-full'].map((value) => ({ value, name: value }));
+  chat.state = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'plan', options }] };
+  chat.planBefore = { via: 'config', configId: 'mode', value: 'mopilot-ask' };
+  await s.runner.perform('chat', { harness: 'claude', model: '', mode: 'auto' });
+  assert.equal(s.chats.record('chat').meta.config.permission, 'default');
+});
+
+test("codex-acp's separate plan option never stands for its access: a Read-only chat in Plan stays Read-only", async (t) => {
+  const modes = {
+    currentModeId: 'read-only',
+    availableModes: ['read-only', 'agent', 'agent-full-access'].map((id) => ({ id, name: id })),
+  };
+  const s = setup(t, {
+    modes: OPENCODE_MODES,
+    anchors: { 'read-only': 'readOnly', agent: 'ask', 'agent-full-access': 'full' },
+    plan: { configOption: 'collaboration_mode', value: 'plan' },
+  });
+  await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto' });
+  const chat = s.host.chats.get(s.controller.ref('chat').key);
+  const plan = { id: 'collaboration_mode', type: 'select', currentValue: 'plan', options: [{ value: 'default' }, { value: 'plan' }] };
+  chat.state = { modes, configOptions: [plan] };
+  chat.planBefore = { via: 'config', configId: 'collaboration_mode', value: 'default' };
+  await s.runner.perform('chat', { harness: 'claude', model: '', mode: 'auto' });
+  assert.equal(s.chats.record('chat').meta.config?.permission, 'read-only');
+});

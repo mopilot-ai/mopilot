@@ -1,4 +1,4 @@
-// The Files pane editor's language-server client (src/components/panels/files/editor/editorLsp.ts) against a fake server speaking the protocol: what each editor says, diagnostics, safe hover docs, go to definition into another file, one view per file, a server that stops, won't start or isn't installed, and the idle stop.
+// The Files pane editor's language-server client (src/components/panels/files/editor/editorLsp.ts) against a fake server speaking the protocol: what each editor says, diagnostics, safe hover docs, the places it gives for a definition or references, one view per file, a server that stops, won't start or isn't installed, and the idle stop.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { waitFor } from './support/waitFor.ts';
@@ -6,14 +6,14 @@ import './support/dom.ts';
 import { Compartment, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { forEachDiagnostic } from '@codemirror/lint';
-import { LSPPlugin, jumpToDefinition } from '@codemirror/lsp-client';
+import { LSPPlugin } from '@codemirror/lsp-client';
 import { fakeLanguageServer } from './support/fake-language-server.ts';
 import { installNativeStub } from './support/ports/native.ts';
 
 const server = fakeLanguageServer();
 installNativeStub(server.native);
 const lsp = await import('../src/components/panels/files/editor/editorLsp.ts');
-const { attachLanguageServer, fileUri, pathOfUri, uriKey, resetLanguageServers, LSP_IDLE_MS, DISPLAY_WAIT_MS, LSP_TIMEOUT_MS } = lsp;
+const { attachLanguageServer, fileUri, pathOfUri, uriKey, resetLanguageServers, askServer, LSP_IDLE_MS, LSP_ASK_MS, LSP_TIMEOUT_MS } = lsp;
 const { trustServer, resetServerTrust } = await import('../src/components/panels/files/serverTrust.ts');
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -24,7 +24,6 @@ function editor(path: string, doc = 'const a = 1;\nconst b = a;\n', lang = 'type
   const slot = new Compartment();
   const view = new EditorView({ parent: document.body.appendChild(document.createElement('div')), doc, extensions: slot.of([]) });
   const statuses: any[] = [];
-  const opened: string[] = [];
   const detach = attachLanguageServer(
     {
       view,
@@ -32,12 +31,11 @@ function editor(path: string, doc = 'const a = 1;\nconst b = a;\n', lang = 'type
       path,
       lang,
       install: (ext) => view.dispatch({ effects: slot.reconfigure(ext as Extension) }),
-      open: (p) => opened.push(p),
     },
     (s) => statuses.push(s),
   );
   const last = () => statuses.at(-1);
-  return { view, statuses, opened, detach: detach!, last, close: () => (detach?.(), view.destroy()) };
+  return { view, statuses, detach: detach!, last, close: () => (detach?.(), view.destroy()) };
 }
 
 // the idle stop a closed editor scheduled is not left behind
@@ -52,6 +50,8 @@ beforeEach(() => {
   server.closes.length = 0;
   server.answer = { ok: true, id: 'srv-1', server: 'typescript', languageId: 'typescript' };
   server.initError = null;
+  server.references = undefined;
+  server.definition = { uri: 'file:///r/b.ts', range: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } } };
 });
 
 test('file URIs: spaces and other characters encoded, a Windows drive kept, another scheme no path', () => {
@@ -107,56 +107,51 @@ test('an editor connects: the server starts in its folder, the file opens there,
   a.close();
 });
 
-test('go to definition in another file opens it and puts the caret there once its editor shows; one that never shows gives up', async (t) => {
+test('the server’s definition and references: a location or a link, in files only, over the text as it now is', async () => {
+  server.references = [
+    { uri: 'file:///r/b.ts', range: { start: { line: 0, character: 2 }, end: { line: 0, character: 3 } } },
+    { uri: 'untitled:1', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } },
+  ];
+  const a = editor('/r/a.ts');
+  // no server yet: no answer
+  assert.equal(await askServer(a.view, 'definition', 0), null);
+  await until(() => a.last()?.kind === 'ready', 'ready');
+  a.view.dispatch({ changes: { from: 0, insert: '\n' } });
+  assert.deepEqual(await askServer(a.view, 'definition', 7), [{ path: '/r/b.ts', line: 2, column: 6 }]);
+  // the edit reached the server before the question did
+  const methods = server.methods();
+  assert.ok(methods.indexOf('textDocument/didChange') < methods.indexOf('textDocument/definition'));
+  assert.deepEqual(await askServer(a.view, 'references', 7), [{ path: '/r/b.ts', line: 1, column: 2 }]);
+  assert.deepEqual(server.received.find((m) => m.method === 'textDocument/references')!.params.context, { includeDeclaration: true });
+  server.definition = {
+    targetUri: 'file:///r/app/%28auth%29/p.ts',
+    targetSelectionRange: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } },
+  } as any;
+  assert.deepEqual(await askServer(a.view, 'definition', 7), [{ path: '/r/app/(auth)/p.ts', line: 2, column: 6 }]);
+  // nothing, no file and a location with no range each leave it to the search
+  for (const nothing of [null, [], {}, { uri: 'untitled:1' }, { uri: 'file:///r/b.ts' }]) {
+    server.definition = nothing as any;
+    assert.equal(await askServer(a.view, 'definition', 7), null);
+  }
+  a.close();
+});
+
+test('a server that answers late, fails or cannot say leaves the lookup to the search', async (t) => {
   const a = editor('/r/a.ts');
   await until(() => a.last()?.kind === 'ready', 'ready');
-  assert.equal(jumpToDefinition(a.view), true);
-  await until(() => a.opened.length > 0, 'opened');
-  assert.deepEqual(a.opened, ['/r/b.ts']);
-  const b = editor('/r/b.ts', 'one\nconst x = 1;\n');
-  await until(() => b.view.state.selection.main.head === 10, 'caret at the definition');
-  // a second view of a file the server has: no second document
-  const again = editor('/r/a.ts');
-  await until(() => again.last()?.kind === 'shared', 'shared');
-  again.close();
-  // the definition in the same file needs no opening
-  server.definition = { uri: 'file:///r/a.ts', range: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } } };
-  jumpToDefinition(a.view);
-  await until(() => a.view.state.selection.main.head === 19, 'same-file definition');
-  // a file already shown is reached without opening it again
-  server.definition = { uri: 'file:///r/b.ts', range: { start: { line: 0, character: 1 }, end: { line: 0, character: 2 } } };
-  jumpToDefinition(a.view);
-  await until(() => b.view.state.selection.main.head === 1, 'shown file');
-  assert.equal(a.opened.length, 1);
-  // a server that writes the URI its own way (vscode-uri encodes parentheses and a drive's colon) still lands
-  const paren = editor('/r/app/(auth)/p.ts', 'x\nconst p = 1;\n');
-  await until(() => paren.last()?.kind === 'ready', 'paren ready');
-  server.definition = { uri: 'file:///r/app/%28auth%29/p.ts', range: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } } };
-  jumpToDefinition(a.view);
-  await until(() => paren.view.state.selection.main.head === 8, 'encoded URI lands');
-  assert.equal(a.opened.length, 1, 'shown already: not opened again');
-  paren.close();
-  // a URI that is no file moves nothing and opens nothing
-  const before = a.view.state.selection.main.head;
-  server.definition = { uri: 'untitled:1', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } };
-  jumpToDefinition(a.view);
-  await tick(20);
-  assert.deepEqual([a.opened.length, a.view.state.selection.main.head], [1, before]);
+  // no references capability
+  assert.equal(await askServer(a.view, 'references', 0), null);
+  const plugin = LSPPlugin.get(a.view)!;
+  t.mock.method(plugin.client, 'request', async () => {
+    throw new Error('boom');
+  });
+  assert.equal(await askServer(a.view, 'definition', 0), null);
+  t.mock.method(plugin.client, 'request', () => new Promise(() => {}));
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  server.definition = { uri: 'file:///r/never.ts', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } };
-  jumpToDefinition(a.view);
-  await waitFor(() => a.opened.includes('/r/never.ts'), 'the never-shown file opened');
-  assert.ok(a.opened.includes('/r/never.ts'));
-  t.mock.timers.tick(DISPLAY_WAIT_MS);
+  const answer = askServer(a.view, 'definition', 0);
+  t.mock.timers.tick(LSP_ASK_MS);
+  assert.equal(await answer, null);
   t.mock.timers.reset();
-  await tick(5);
-  assert.equal(a.view.state.selection.main.head, before, 'gave up: the caret stays');
-  // the file showing after the wait gave up opens normally, with nothing waiting on it
-  const late = editor('/r/never.ts');
-  await until(() => late.last()?.kind === 'ready', 'late ready');
-  late.close();
-  server.definition = { uri: 'file:///r/b.ts', range: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } } };
-  b.close();
   a.close();
 });
 
@@ -227,7 +222,7 @@ test('not installed, refused, failing to initialize, an answer of another shape,
   init.close();
   // a language with no server attaches nothing
   assert.equal(
-    attachLanguageServer({ view: init.view, root: '/r', path: '/r/a.md', lang: 'markdown', install: () => {}, open: () => {} }, () => {}),
+    attachLanguageServer({ view: init.view, root: '/r', path: '/r/a.md', lang: 'markdown', install: () => {} }, () => {}),
     null,
   );
 });

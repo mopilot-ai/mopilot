@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
-import { mount, has, button, chip, tap, typeIn, row } from './support/phone/newchat-kit';
+import { mount, has, button, chip, offers, tap, typeIn, row } from './support/phone/newchat-kit';
 
 const macPath = '../mobile/src/macLink';
 const pickPath = '../mobile/src/remote/useMachinePick';
@@ -90,7 +90,7 @@ test('the wait for the machines is capped: after it the page is as before, and a
   assert.doesNotMatch(document.body.textContent!, /Lone box[^]*offline/i, 'with no offline claim');
   const lone = [...document.querySelectorAll('button')].filter((b) => /Lone box/.test(b.getAttribute('aria-label') ?? ''));
   assert.equal(lone.length, 0, 'a row that cannot be picked yet is not a button');
-  assert.equal(chip(host, 'Folder'), undefined, 'no machine is picked');
+  assert.equal(await offers('Folder'), false, 'no machine is picked');
   await release();
   await flush();
   await tap(chip(host, 'Computer'));
@@ -131,32 +131,35 @@ async function pickRig(mac: ReturnType<typeof slowMac>) {
   };
 }
 
-test('a machine picked stays picked while a new connection waits for the list, which then ends it (reconnect, then a late machines.changed)', async () => {
+test('a machine picked stays picked, with its agents and folder, while a new connection waits for the list (reconnect, then a late machines.changed)', async () => {
   const mac = slowMac({
     machines: [LOCAL, { ...OFF_HOST, status: 'online', agents: [{ id: 'codex', label: 'Codex', state: 'ready', via: 'own' }] }],
   });
   const rig = await pickRig(mac);
-  assert.equal(rig.last().loading, false, 'local never waits');
   await mac.release();
   await flush();
   await act(async () => rig.last().pick('h2'));
   assert.equal(rig.last().host, 'h2');
-  assert.equal(rig.last().loading, false);
   mac.hold();
-  // another connection: the answer is forgotten, the pick is kept and says it waits
-  await rig.render({ ...SNAP, generation: 2 });
-  await flush();
-  assert.equal(rig.last().host, 'h2', 'the pick is not put back on this Mac while the list is on its way');
-  assert.equal(rig.last().loading, true);
+  // the computer goes, and comes back without its list yet: the machine last seen is still the one picked
+  for (const state of [
+    { ...SNAP, phase: 'offline' },
+    { ...SNAP, generation: 2 },
+  ]) {
+    await rig.render(state);
+    await flush();
+    const { host, remote, machine, harnesses } = rig.last();
+    assert.deepEqual([host, remote, machine.name, harnesses.map((h: any) => h.id)], ['h2', true, 'Old box', ['codex']]);
+  }
   // the Mac's machines.changed is an answer too
   await mac.emit({ ev: 'machines.changed', machines: [LOCAL, { ...OFF_HOST, status: 'online', agents: [] }] });
   await flush();
-  assert.equal(rig.last().loading, false);
   assert.equal(rig.last().remote, true);
+  assert.deepEqual(rig.last().harnesses, [], 'what the Mac says now counts');
   await rig.done();
 });
 
-test('a machine picked whose wait runs out goes back to this Mac', async () => {
+test('a machine picked whose wait runs out is still the one picked; the Mac naming none puts the pick back on this Mac', async () => {
   const known = { ...lonely, phones: { ...lonely.phones, records: () => [{ machineId: 'h2', name: 'Old box' }] } };
   const mac = slowMac({ machines: [LOCAL, OFF_HOST] }, { direct: known });
   const rig = await pickRig(mac);
@@ -166,9 +169,21 @@ test('a machine picked whose wait runs out goes back to this Mac', async () => {
   mac.hold();
   await rig.render({ ...SNAP, generation: 2 });
   await wait(MACHINES_WAIT_MS + 200);
-  assert.equal(rig.last().host, 'local');
-  assert.equal(rig.last().loading, false);
+  assert.equal(rig.last().host, 'h2', 'a chat never starts on another machine than the one picked');
   await rig.done();
+  // no path of the phone's own: the Mac alone knows the machine, and says it is gone
+  const alone = slowMac({ machines: [LOCAL, OFF_HOST] });
+  const other = await pickRig(alone);
+  await alone.release();
+  await flush();
+  await act(async () => other.last().pick('h2'));
+  alone.hold();
+  await other.render({ ...SNAP, generation: 2 });
+  assert.equal(other.last().host, 'h2');
+  await alone.emit({ ev: 'machines.changed', machines: [LOCAL] });
+  await flush();
+  assert.equal(other.last().host, 'local');
+  await other.done();
 });
 
 test('a new connection starts the wait again: the cap of the old one does not carry over', async () => {

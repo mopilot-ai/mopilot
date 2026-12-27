@@ -20,7 +20,11 @@ declare module '../native' {
   interface NativeApi {
     linear: {
       /** Whether a key is saved, and its last four characters. */
-      status(): Promise<{ connected: boolean; last4: string | null }>;
+      status(): Promise<{
+        connected: boolean;
+        last4: string | null;
+        name?: string | null;
+      }>;
       /** Check the user's personal API key with Linear, then keep it encrypted. */
       connect(apiKey: string): Promise<{ ok: true; name: string } | { ok: false; error: string }>;
       disconnect(): Promise<{ ok: true }>;

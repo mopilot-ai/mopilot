@@ -4,6 +4,8 @@ import { currentFamily, type HarnessFamily } from '../../harness/family';
 import { mcpConnectionStatus, type ClaudeMcpServer as LiveClaudeMcpServer } from '../../harness/mcpConnection';
 import { useLocalFolder } from '../../lib/chatMachine';
 import { native } from '../../lib/native';
+import { noteIgnored } from '../../lib/ignored';
+import type { GatewayAgent, GatewayServer } from '../../lib/native/gateway';
 import { nativeOf } from '../../store/chats';
 import { useStore } from '../../store/core';
 import type { Route } from '../../store/types';
@@ -30,7 +32,8 @@ export async function loadMcpRows(harness: HarnessId, chatId: string | null): Pr
  * is a harness that reports settings, not live connections.
  */
 export type ConnectorState = 'connected' | 'attention' | 'pending' | 'off' | 'unavailable' | 'configured';
-export type Connector = { name: string; status: string; state: ConnectorState; action?: ConnectorAction };
+/** `gateway`: the key of a server from Settings › Connectors › MCP servers, whose sign-in and Turn off go through the gateway, not the harness */
+export type Connector = { name: string; status: string; state: ConnectorState; action?: ConnectorAction; gateway?: string };
 export type ConnectorInventory = { scope: 'session' | 'configuration'; rows: Connector[] } | { scope: 'unavailable' };
 
 /** Read identity and management destination from the chat's current harness rather than the new-chat default. */
@@ -64,6 +67,18 @@ export function useClaudeConnectorTarget(chatId: string) {
 
 /** Invalidate a live inventory when the adapter reports that the owning process or thread changed. */
 export function watchSessionConnectors(family: HarnessFamily, nativeId: string, change: (closed: boolean) => void) {
+  const own = watchHarnessConnectors(family, nativeId, change);
+  // claude and codex watch their own process; every other family already falls through to the gateway's own watch
+  // below, so a second subscription here would double-fire. A gateway server that signed in, failed or was switched
+  // off changes the rows of every harness (a window without the gateway's bridge has nothing to hear).
+  const shared = family === 'claude' || family === 'codex' ? (native.gateway?.onChanged(() => change(false)) ?? null) : null;
+  return () => {
+    own?.();
+    shared?.();
+  };
+}
+
+function watchHarnessConnectors(family: HarnessFamily, nativeId: string, change: (closed: boolean) => void) {
   if (family === 'claude') {
     return native.claude.onEvent((event) => {
       if (!('key' in event) || event.key !== nativeId) return;
@@ -134,8 +149,47 @@ const CLAUDE_STATE: Record<string, Pick<Connector, 'state' | 'action'>> = {
   disabled: { state: 'off' },
 };
 
-/** A cancelled read may finish its current IPC request, but cannot fetch another page. */
+/** One gateway server as a rail row, or null when the chat's agent is not offered it. */
+export function gatewayConnector(s: GatewayServer, family: HarnessFamily): Connector | null {
+  if (!s.enabled || s.off.includes(family as GatewayAgent)) return null;
+  const row = { name: s.name, gateway: s.key };
+  if (s.status === 'ready') return { ...row, status: 'Connected', state: 'connected' };
+  if (s.status === 'starting' || s.signingIn) return { ...row, status: 'Connecting…', state: 'pending' };
+  if (s.status === 'needs_credentials')
+    return { ...row, status: 'Sign-in required', state: 'attention', ...(s.auth === 'oauth' ? { action: 'connect' as const } : {}) };
+  if (s.status === 'failed') return { ...row, status: 'Connection failed', state: 'attention', action: 'reconnect' };
+  return { ...row, status: 'Status unavailable', state: 'unavailable' };
+}
+
+/**
+ * The chat's connectors: its harness's own, then the servers this Mac runs for every agent (a row of the same name is
+ * theirs). Read even when the harness's own inventory is `unavailable` (an ACP agent that can't list its own MCP
+ * servers still gets the gateway's rows, with their sign-in notice and Turn off this server).
+ */
 export async function loadSessionConnectors(
+  family: HarnessFamily,
+  chatId: string,
+  nativeId: string,
+  signal: AbortSignal,
+): Promise<ConnectorInventory> {
+  const own = await loadHarnessConnectors(family, chatId, nativeId, signal);
+  let shared: Connector[] = [];
+  try {
+    const view = await native.gateway.list();
+    if (view.ok && view.state === 'ok') shared = view.servers.flatMap((s) => gatewayConnector(s, family) ?? []);
+  } catch (error) {
+    noteIgnored("read the gateway's servers for a chat's connectors", error);
+  }
+  if (own.scope === 'unavailable') return shared.length ? { scope: 'session', rows: shared } : own;
+  const names = new Set(shared.map((r) => r.name));
+  // a harness's own server keeps its own row even when a gateway server shares its name (the two are not the same
+  // connection): the only row this drops in favour of the shared one is the ACP "Managed by gateway" placeholder,
+  // which names that exact gateway server, not a harness server of its own
+  return { ...own, rows: [...own.rows.filter((r) => !(names.has(r.name) && r.status === 'Managed by gateway')), ...shared] };
+}
+
+/** A cancelled read may finish its current IPC request, but cannot fetch another page. */
+async function loadHarnessConnectors(
   family: HarnessFamily,
   chatId: string,
   nativeId: string,

@@ -1,101 +1,15 @@
-// Claude for iOS's floating controls: 48 pt glass circles and capsules in the header and footer, the New chat capsule, and outlined chips.
+// Claude for iOS's floating controls: 44 pt glass capsules in the header and footer, the New chat capsule, and outlined chips; all drawn with the design system's glass.
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
+import { Glass, useNativePress } from '../ui/ds/Glass';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
 
-/** The soft lift every floating control has, as in the baseline (0 2 10 at 5 %). */
-const lift = { boxShadow: '0px 2px 10px rgba(0, 0, 0, 0.05)' } as const;
+/** The height of the New chat capsule, the same as the composer's capsule. */
+export const CAPSULE_HEIGHT = 56;
 
-/** A 48 pt round button with one glyph: Back, the drawer, search, the laptop. `badge` adds the green (or grey) state dot at its lower right. */
-export function GlassCircle({
-  label,
-  onPress,
-  children,
-  badge,
-}: {
-  label: string;
-  onPress: () => void;
-  children: ReactNode;
-  /** 'on' draws a green dot, 'off' a grey one; absent draws none */
-  badge?: 'on' | 'off';
-}) {
-  const theme = useTheme();
-  return (
-    <Tap
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={[
-        {
-          width: 48,
-          aspectRatio: 1,
-          borderRadius: 24,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: theme.surface,
-          borderWidth: 1,
-          borderColor: theme.glassLine,
-          ...lift,
-        },
-      ]}
-    >
-      {children}
-      {badge && (
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          style={{
-            position: 'absolute',
-            right: 9,
-            bottom: 10,
-            width: 9,
-            aspectRatio: 1,
-            borderRadius: 5,
-            borderWidth: 2,
-            borderColor: theme.surface,
-            backgroundColor: badge === 'on' ? theme.ok : theme.ink3,
-          }}
-        />
-      )}
-    </Tap>
-  );
-}
-
-/** A 48 pt capsule holding several glyph buttons side by side (Claude's ⋯ and history pair). */
-export function GlassCapsule({ items }: { items: Array<{ label: string; onPress: () => void; icon: ReactNode }> }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        minHeight: 48,
-        borderRadius: 24,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 4,
-        backgroundColor: theme.surface,
-        borderWidth: 1,
-        borderColor: theme.glassLine,
-        ...lift,
-      }}
-    >
-      {items.map((item) => (
-        <Tap
-          key={item.label}
-          accessibilityRole="button"
-          accessibilityLabel={item.label}
-          onPress={item.onPress}
-          style={[{ width: 40, aspectRatio: 1, alignItems: 'center', justifyContent: 'center' }]}
-        >
-          {item.icon}
-        </Tap>
-      ))}
-    </View>
-  );
-}
-
-/** The raised capsule at the bottom of a list ("New chat", "New task"): a glyph and a title on the surface colour. */
+/** The capsule at the bottom of a list ("New chat", "New task"): a glyph and a title on the glass that carries text. */
 export function Capsule({
   title,
   icon,
@@ -109,31 +23,21 @@ export function Capsule({
   disabled?: boolean;
 }) {
   const theme = useTheme();
+  const native = useNativePress();
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled }}
       disabled={disabled}
+      feel={native ? 'none' : 'dim'}
       onPress={onPress}
-      style={[
-        {
-          minHeight: 48,
-          borderRadius: 24,
-          paddingHorizontal: 20,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 8,
-          backgroundColor: theme.surface,
-          borderWidth: 1,
-          borderColor: theme.glassLine,
-          boxShadow: '0px 2px 14px rgba(0, 0, 0, 0.08)',
-        },
-        disabled && { opacity: 0.45 },
-      ]}
+      style={[{ opacity: disabled ? 0.45 : 1 }]}
     >
-      {icon}
-      <Text style={{ ...typo.callout, color: theme.ink }}>{title}</Text>
+      <Glass shape="capsule" size={CAPSULE_HEIGHT} text interactive style={{ paddingHorizontal: 20, gap: 8 }}>
+        {icon}
+        <Text style={{ ...typo.callout, color: theme.ink }}>{title}</Text>
+      </Glass>
     </Tap>
   );
 }
@@ -158,6 +62,7 @@ export function Chip({
     <Tap
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${value}`}
+      hitSlop={2}
       onPress={onPress}
       style={[
         {

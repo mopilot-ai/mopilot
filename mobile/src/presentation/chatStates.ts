@@ -11,10 +11,11 @@ type StateChat = Parameters<typeof chatChips>[0] & {
 };
 
 export type StateSections<T extends StateChat> = {
-  /** Waiting for the person, or a linked session that failed: what Claude calls Needs input. */
+  /** Waiting for the person, itself or through a sub-chat. */
   needs: T[];
-  /** Every other chat (running, idle, finished): one list under no header, in the order the computer listed them. */
-  rest: T[];
+  /** Every other chat, in the order the computer listed them: running (and quiet) ones, then the others. */
+  working: T[];
+  done: T[];
   /** The last list read while the computer is away: no state is claimed, so the chats are one list. */
   all: T[] | null;
   /** The sub-sessions shown under each listed chat (chatGroups). */
@@ -23,7 +24,8 @@ export type StateSections<T extends StateChat> = {
   labelOf: (chat: T) => string;
 };
 
-const NEEDS: ChatStateChip[] = ['needsYou', 'failed'];
+// only a chat that waits for the person is Needs input (design-v2 6.1: a stopped chat stays in its project or in Done, its fact in `bad`)
+const NEEDS: ChatStateChip[] = ['needsYou'];
 
 /** Most urgent first: a family raises its chat to the most urgent state any member has (offline never reaches here). */
 const RANK: ChatStateChip[] = ['needsYou', 'failed', 'running', 'quiet', 'done', 'idle'];
@@ -39,12 +41,13 @@ export function sectionByState<T extends StateChat>(chats: T[], search: string, 
   // the computer's own order (by recency), not grouped by project as the old sections were
   const listed = new Set(projects.flatMap((p) => p.chats));
   const roots = chats.filter((chat) => listed.has(chat));
-  if (offline) return { needs: [], rest: [], all: roots, nested, labelOf };
-  const out: StateSections<T> = { needs: [], rest: [], all: null, nested, labelOf };
+  if (offline) return { needs: [], working: [], done: [], all: roots, nested, labelOf };
+  const out: StateSections<T> = { needs: [], working: [], done: [], all: null, nested, labelOf };
   for (const chat of roots) {
     const family = nested.get(chat.id);
     const state = placedState(chatChips(chat, now).state, family ? nestedState(family, now) : null);
-    (NEEDS.includes(state) ? out.needs : out.rest).push(chat);
+    if (NEEDS.includes(state)) out.needs.push(chat);
+    else (state === 'running' || state === 'quiet' ? out.working : out.done).push(chat);
   }
   return out;
 }

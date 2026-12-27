@@ -5,8 +5,8 @@ import { failedTurnForRetry, retrySessionReady, messageOf, retryFailedTurn } fro
 import { useSession } from '../../store/session/useSession';
 
 export function FailedTurnRetry({ chatId, turnId }: { chatId: string; turnId: string }) {
-  const turn = useStore((s) => failedTurnForRetry(s.runtime[chatId], turnId));
   const session = useSession(chatId);
+  const turn = useStore((s) => failedTurnForRetry(s.runtime[chatId], turnId, session.cutOffTurn));
   const [busy, setBusy] = useState(false);
   if (!turn || !retrySessionReady(session) || !messageOf(turn.items)) return null;
   return (

@@ -58,6 +58,9 @@ function dock(electron, w, chatId) {
     /** @type {{ x: number, y: number, width: number, height: number } | undefined} the work area it docked in */
     area: undefined,
   };
+  // the page shows the chat alone while docked (src/lib/docked.ts), on the chat in control. Told first: the panes beside the chat
+  // are hidden before the window is too narrow for them, so nothing that runs in their terminals is resized
+  w.webContents?.send?.('app:command', 'docked', true);
   if (saved.min) w.setMinimumSize(PANEL.width - 2 * PANEL.margin, 320);
   const area = electron.screen?.getDisplayMatching?.(saved.bounds)?.workArea;
   if (area) w.setBounds(panelBounds(area));
@@ -65,8 +68,6 @@ function dock(electron, w, chatId) {
   w.setAlwaysOnTop(true, 'floating');
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   w.setContentProtection(true);
-  // the page shows the chat alone while docked (src/lib/docked.ts), on the chat in control
-  w.webContents?.send?.('app:command', 'docked', true);
   if (chatId) w.webContents?.send?.('app:command', 'open-chat', chatId);
   w.showInactive();
   return saved;
@@ -81,8 +82,9 @@ function undock(saved) {
     w.setAlwaysOnTop(saved.onTop);
     w.setContentProtection(saved.protected);
     if (saved.min) w.setMinimumSize(saved.min[0], saved.min[1]);
-    w.webContents?.send?.('app:command', 'docked', false);
     w.setBounds(saved.bounds);
+    // told once it has its room back: the panes beside the chat measure themselves as they show again
+    w.webContents?.send?.('app:command', 'docked', false);
   } catch (error) {
     // the window may be closing; it opens at its own place next time
     noteIgnored('put the docked MoPilot window back', error);

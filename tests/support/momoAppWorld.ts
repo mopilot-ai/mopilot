@@ -81,7 +81,7 @@ export function world(
       instances: (h: string) =>
         h === 'claude'
           ? [
-              { account: 'du@work', kind: 'harnessAuth', billing: 'subscription' },
+              { account: 'jo@work', kind: 'harnessAuth', billing: 'subscription' },
               { account: 'apiKey', kind: 'sageKey', billing: 'apiKey' },
             ]
           : [],

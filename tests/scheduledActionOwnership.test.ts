@@ -49,6 +49,7 @@ const overrides: Record<string, any> = {
       return remove();
     },
   },
+  [at('src/lib/botChatRoute.ts')]: { chatRoute: (id: string) => ({ name: 'thread', id }) },
   [at('src/lib/hostMachines.ts')]: { useHostMachines: () => ({ machines: [], resolved: true }) },
   [at('src/lib/ignored.ts')]: { errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)) },
   [at('src/lib/scheduleTask.ts')]: { whereItRuns: () => [], runWithLabel: () => 'Codex', runsInLabel: () => 'MoPilot' },
@@ -79,6 +80,7 @@ for (const [file, names] of importsToStub(
   (m) =>
     m.href === at('src/lib/native.ts') ||
     m.href === at('src/lib/latestLoader.ts') ||
+    m.href === at('src/components/pages/scheduled/runTask.ts') ||
     m.href === at('shared/scheduleTask.mjs') ||
     m.href === at('shared/trigger.mjs'),
 ))
@@ -185,60 +187,23 @@ for (const surface of ['detail', 'card']) {
       }
     });
   }
-  for (const order of ['older-first', 'newer-first']) {
-    test(`${surface}: two accepted runs finish ${order}; only latest action navigates`, async () => {
-      reset();
-      const older = deferred<string>();
-      const newer = deferred<string>();
-      let count = 0;
-      run = () => (++count === 1 ? older.promise : newer.promise);
-      const v = await render(view(surface));
-      try {
-        await click(byText(v.host, 'Run now'));
-        await click(byText(v.host, 'Run now'));
-        if (order === 'older-first') {
-          older.resolve('old');
-          await flush();
-          assert.equal(
-            calls.some((c) => c[0] === 'navigate'),
-            false,
-          );
-          newer.resolve('new');
-        } else {
-          newer.resolve('new');
-          await flush();
-          older.resolve('old');
-        }
-        await flush();
-        assert.equal(count, 2);
-        assert.deepEqual(
-          calls.filter((c) => c[0] === 'navigate'),
-          [['navigate', { name: 'thread', id: 'new' }]],
-        );
-      } finally {
-        await v.unmount();
-      }
-    });
-  }
-  test(`${surface}: obsolete rejection remains visible without blocking replacement run`, async () => {
+  test(`${surface}: a press while the run is starting is refused, and the first still navigates`, async () => {
     reset();
-    const older = deferred<string>();
-    const newer = deferred<string>();
-    let count = 0;
-    run = () => (++count === 1 ? older.promise : newer.promise);
-    const v = await render(h(StrictMode, null, view(surface)));
+    const gate = deferred<string>();
+    run = () => gate.promise;
+    const v = await render(view(surface));
     try {
-      await click(byText(v.host, 'Run now'));
-      await click(byText(v.host, 'Run now'));
-      older.reject(new Error('run failed'));
+      const button = byText(v.host, 'Run now').closest('button') as HTMLButtonElement;
+      // two events before the button redraws as busy
+      await act(async () => {
+        button.click();
+        button.click();
+      });
+      assert.equal(button.disabled, true);
+      gate.resolve('only');
       await flush();
-      assert.deepEqual(
-        calls.filter((c) => c[0] === 'toast'),
-        [['toast', 'run failed', 'error']],
-      );
-      newer.resolve('retry-run');
-      await flush();
-      assert.deepEqual(store.get().route, { name: 'thread', id: 'retry-run' });
+      assert.equal(calls.filter((c) => c[0] === 'run').length, 1);
+      assert.deepEqual(store.get().route, { name: 'thread', id: 'only' });
     } finally {
       await v.unmount();
     }
@@ -449,5 +414,18 @@ test('a status-only edit does not retire an already accepted Run now navigation'
     assert.deepEqual(store.get().route, { name: 'thread', id: 'accepted-run' });
   } finally {
     await v.unmount();
+  }
+});
+
+test('the chat a task was set up in opens from its row', async () => {
+  reset();
+  store.set({ threads: { 'maker-chat': { id: 'maker-chat', preview: 'Plan the digest' } } });
+  const v = await render(h(TaskDetail, { a: { ...a, created_by_chat: 'maker-chat' } }));
+  try {
+    await click(v.host.querySelector('.sched-made-in') as HTMLElement);
+    assert.deepEqual(calls.filter((c) => c[0] === 'navigate').at(-1), ['navigate', { name: 'thread', id: 'maker-chat' }]);
+  } finally {
+    await v.unmount();
+    store.set({ threads: {} });
   }
 });

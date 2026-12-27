@@ -92,6 +92,7 @@ export type SageAccessLevel = ComputerLevel | 'read' | 'write';
 
 export interface SageApprovalParams {
   kind:
+    | 'secretRequest'
     | 'computerAccess'
     | 'computerConfirm'
     | 'browserOrigin'
@@ -101,6 +102,7 @@ export interface SageApprovalParams {
     | 'computerTakeover'
     | 'devServer'
     | 'terminalTab'
+    | 'scheduleGate'
     | 'momoAction'
     | 'momoConnect'
     | 'sessionStart'
@@ -162,9 +164,16 @@ export interface SageApprovalParams {
   teach?: boolean;
   /** browserPermission: what a page the user drives in the built-in browser asks to use (its site is `origin`) */
   permissions?: ('camera' | 'microphone' | 'geolocation' | 'notifications')[];
+  /** terminalTab: set to 'command line' when a `mopilot` command asked (electron/cli/origin.cjs) */
+  asked?: string;
   /** devServer: the command browser_preview_start would run, and the folder it runs in */
   command?: string;
   cwd?: string;
+  /** scheduleGate: what the call does to the task's "Only run if" command (`command` is the new one, `previous` the one it replaces or removes; 'folder': the command stays and the task moves to `cwd`, from `previousCwd`), and the task's name */
+  change?: 'set' | 'change' | 'remove' | 'folder';
+  previous?: string;
+  previousCwd?: string;
+  taskName?: string;
   /** momoAction: what MoMo's trust layer asks about (electron/momo/actionAsk.cjs) */
   momo?: MomoActionParams;
   /** momoConnect: the source a MoMo tool needs connected (electron/momo/sources/connectAsk.cjs) */
@@ -179,6 +188,9 @@ export interface SageApprovalParams {
   details?: string[];
   choices?: { id: string; label: string }[];
   destructive?: boolean;
+  /** secretRequest: what is asked for and whether this chat has it saved */
+  name?: string;
+  saved?: boolean;
 }
 
 /** A remembered approval's scope on a MoMo card (electron/momo/sentinelRules.cjs SCOPES). */

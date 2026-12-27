@@ -4,6 +4,8 @@ import type { TurnState } from '../../shared/model/store';
 import { fileChangeToDiff, parseUnifiedDiff, reuseDiffFiles, type DiffFile } from './diff';
 import { mergeDiffFile } from './diffMerge';
 import { isAbsolutePath, isUnder } from './paths';
+import type { MovedChat } from './chatMeta';
+import { turnFolder } from './turnFolder';
 
 /**
  * The aggregate diff is authoritative; item patches are a fallback for older turns and folders without one. Only applied
@@ -39,13 +41,24 @@ export function changedFiles(turn: Pick<TurnState, 'diff' | 'items' | 'undone'>,
 type TurnFilesEntry = {
   diff?: string;
   undone: boolean;
+  /** the folder it was read in */
+  folder: string | null;
   /** The completed fileChange items an item-only turn reads (their own array, compared by item). */
   items: readonly TurnState['items'][number][];
   files: DiffFile[];
 };
 
-/** A reader of a chat's turn files that keeps every turn's files across renders until its source changes. */
-export type TurnDiffReader = (turns: TurnState[], turnId?: string, cwd?: string | null) => DiffFile[];
+/**
+ * A reader of a chat's turn files that keeps every turn's files across renders until its source changes. A turn from
+ * before a move (`moved`) is read in the folder it ran in, and `from` hears the folder of the turn whose files are answered.
+ */
+export type TurnDiffReader = (
+  turns: TurnState[],
+  turnId?: string,
+  cwd?: string | null,
+  moved?: MovedChat,
+  from?: (folder: string) => void,
+) => DiffFile[];
 
 const NO_FILES: DiffFile[] = [];
 
@@ -64,36 +77,37 @@ const sameItems = (a: readonly TurnState['items'][number][], b: readonly TurnSta
  */
 export function turnDiffReader(): TurnDiffReader {
   const entries = new Map<string, TurnFilesEntry>();
-  let cachedCwd: string | null = null;
-  const read = (turn: TurnState, cwd: string | null): DiffFile[] => {
+  const read = (turn: TurnState, folder: string | null): DiffFile[] => {
     const items = turn.diff === undefined ? turn.items.filter((item) => item.type === 'fileChange' && item.status === 'completed') : [];
     const previous = entries.get(turn.id);
     if (
       previous &&
       previous.diff === turn.diff &&
       previous.undone === !!turn.undone &&
+      previous.folder === folder &&
       (turn.diff !== undefined || sameItems(previous.items, items))
     )
       return previous.files;
-    const next = changedFiles(turn, cwd);
+    const next = changedFiles(turn, folder);
     const files = previous ? reuseDiffFiles(previous.files, next) : next;
-    entries.set(turn.id, { diff: turn.diff, undone: !!turn.undone, items, files });
+    entries.set(turn.id, { diff: turn.diff, undone: !!turn.undone, folder, items, files });
     return files;
   };
-  return (turns, turnId, cwd) => {
-    const folder = cwd ?? null;
-    if (folder !== cachedCwd) {
-      cachedCwd = folder;
-      entries.clear();
-    }
+  return (turns, turnId, cwd, moved, from) => {
+    const readIn = (turn: TurnState): DiffFile[] => {
+      const folder = turnFolder(moved, turn, cwd ?? null);
+      const files = read(turn, folder);
+      if (files.length) from?.(folder!);
+      return files;
+    };
     const live = new Set(turns.map((turn) => turn.id));
     for (const id of entries.keys()) if (!live.has(id)) entries.delete(id);
     if (turnId) {
       const turn = turns.find((t) => t.id === turnId);
-      return turn ? read(turn, folder) : NO_FILES;
+      return turn ? readIn(turn) : NO_FILES;
     }
     for (let i = turns.length - 1; i >= 0; i--) {
-      const files = read(turns[i], folder);
+      const files = readIn(turns[i]);
       if (files.length) return files;
     }
     return NO_FILES;

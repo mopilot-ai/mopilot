@@ -28,6 +28,8 @@ export function registerConcurrency() {
       await m.desktopReady(codex);
       ok(await claude('desktop_left_click', { coordinate: [10, 10] }));
       assert.equal(m.cu.controlling, a);
+      // the second chat waits its turn; the limit (short here) ends as it did when it was refused at once
+      m.cu.queue.ms = 30;
       refused(await codex('desktop_left_click', { coordinate: [10, 10] }), /Another chat is controlling this Mac/);
       assert.equal(m.helper.calls.filter((c: any) => c.method === 'click').length, 1);
       await m.turnEnded(a);

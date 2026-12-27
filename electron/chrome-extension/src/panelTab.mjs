@@ -217,3 +217,18 @@ export function tabOf(/** @type {any} */ tab) {
   if (!/^https?:\/\//.test(url)) return null;
   return { id: tab.id, url, title: String(tab.title || url), icon: /^https?:\/\//.test(String(tab.favIconUrl)) ? tab.favIconUrl : '' };
 }
+
+/**
+ * The chip above the message box for the tab in front: its title and icon, and the toggle that leaves it out of the message.
+ * @param {(id: string) => any} $ the page's elements @param {{ title?: string, icon?: string } | null} tab @param {boolean} off
+ */
+export function showTabChip($, tab, off) {
+  const t = off ? null : tab;
+  $('tab').hidden = !tab;
+  $('tab-title').textContent = tab?.title ?? '';
+  $('tab-off').textContent = t ? "Don't include this tab" : 'Include this tab';
+  $('tab-off').setAttribute('aria-label', $('tab-off').textContent);
+  $('tab-off').setAttribute('aria-pressed', String(!!t));
+  $('tab-icon').hidden = !t?.icon;
+  if (t?.icon) $('tab-icon').src = t.icon;
+}

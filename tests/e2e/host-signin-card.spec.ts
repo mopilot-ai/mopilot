@@ -11,6 +11,7 @@ import { openHarnessList } from './fixtures/harnessPicker';
 import { SYSTEM_THEME, shoot } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
 import { FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
+import { captureExternal } from './fixtures/externalUrls';
 
 // its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
 test.skip(process.platform === 'win32', NO_HOST_HERE);
@@ -47,6 +48,7 @@ test.use({
     FAKE_HOST_LOG: LOG,
     FAKE_HOST_HARNESSES: JSON.stringify(HARNESSES),
     FAKE_HOST_LOGIN_CODE: 'WXYZ-1234',
+    FAKE_HOST_LOGIN_LINK: 'https://login.example.test/device',
     FAKE_HOST_LOGIN_FAIL: FAIL,
     FAKE_HOST_LOGIN_ERROR: VENDOR_ERROR,
     PATH: withPath([FAKE_SSH_BIN]),
@@ -67,6 +69,7 @@ const logins = () => (readJsonLineLog(LOG) as { method: string; params: Record<s
 
 test('the menu only picks; the Kimi Code chat on a machine where it is signed out signs in from the card, shows the code, and words a failure plainly', async ({
   page,
+  harness,
 }) => {
   // the chat's agent is Kimi Code
   await openHarnessList(page);
@@ -127,4 +130,11 @@ test('the menu only picks; the Kimi Code chat on a machine where it is signed ou
   await card(page).getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(card(page).locator('.host-signin-code')).toHaveText('WXYZ-1234', { timeout: 30_000 });
   expect(logins().length).toBe(2);
+  await card(page).locator('.host-signin-code + button.host-signin-link').click();
+  await expect.poll(() => harness.app.evaluate(({ clipboard }) => clipboard.readText())).toBe('WXYZ-1234');
+  const opened = await captureExternal(harness);
+  await card(page).getByRole('button', { name: 'Open page', exact: true }).click();
+  await expect.poll(async () => (await opened()).length).toBe(1);
+  await card(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(card(page).getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({ timeout: 30_000 });
 });

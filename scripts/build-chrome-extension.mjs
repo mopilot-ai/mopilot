@@ -53,7 +53,7 @@ export function extensionIdOf(key) {
 }
 
 /** The store build's version: bump it once per Web Store upload (0.3.0 was the first, submitted 2026-10-19). */
-export const STORE_VERSION = '0.3.6';
+export const STORE_VERSION = '0.3.11';
 
 /** Chrome's version for an app version: its leading numbers ("0.4.0-dogfood.2" -> "0.4.0"). */
 export function chromeVersion(version) {

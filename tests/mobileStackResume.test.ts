@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startRelay, startMac, startPhone, until, type Relay } from './support/mobileStack.ts';
+import { listenForGaps } from './support/phoneGap.ts';
 import { fakeSafe } from './support/remoteKit.ts';
 
 async function connected(relay: Relay, macOpts: Parameters<typeof startMac>[1] = {}) {
@@ -68,20 +69,22 @@ test('a restarted Mac resumes the pair from its saved ratchets and the phone rec
   await until(() => turns(phone).length === 1, 'an event from the restarted Mac');
 });
 
-test('a relay restart drops every socket and both sides come back; what was sent meanwhile is delivered', async () => {
+test('a relay restart drops every socket and both sides come back without a word; what was sent meanwhile is delivered', async () => {
   const relay = await startRelay();
   const { mac, phone, pairId } = await connected(relay);
   await phone.ask('chat.follow', { chatId: 'c1' });
   turn(mac, 1);
   await until(() => turns(phone).length === 1, 'the first event');
 
+  const gap = listenForGaps(phone);
+  const sockets = phone.opened();
   await relay.restart(200);
-  await until(() => phone.snap().phase === 'offline', 'the phone to notice');
   await until(() => mac.relayState() === 'open', 'the Mac to reconnect', 15000);
   kept(mac, pairId, 2);
-  phone.foreground();
-  await until(() => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId, 'the phone to reconnect');
   await until(() => areas(phone).includes('a2'), 'the event sent after the restart');
+  assert.ok(phone.opened() > sockets, 'on a new socket');
+  gap.stop();
+  assert.deepEqual(gap.early(), [], 'and nobody was told of a short gap');
   turn(mac, 3);
   await until(() => turns(phone).includes('t3'), 'a live event after the restart');
   assert.equal((await phone.ask('machine.hello')).v, 1);

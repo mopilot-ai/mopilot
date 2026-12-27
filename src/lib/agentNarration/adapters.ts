@@ -83,10 +83,14 @@ export const cuaAdapter: ControlAdapter = {
  * session's own server (sage_<nonce> for Codex, mopilot_browser for Claude Code, an ACP session server),
  * so controlStep and controlSource find this adapter by the tool's name.
  */
-export const browserScriptAdapter: ControlAdapter = {
-  narrate: (c, ctx) => narrateScript(typeof c.args.code === 'string' ? c.args.code : '', null, ctx, 'browser'),
+const scriptAdapter = (browserName?: string): ControlAdapter => ({
+  narrate: (c, ctx) => narrateScript(typeof c.args.code === 'string' ? c.args.code : '', null, ctx, 'browser', browserName),
   source: (c) => (typeof c.args.code === 'string' ? { code: c.args.code, lang: 'javascript' } : null),
-};
+});
+export const browserScriptAdapter = scriptAdapter();
+
+/** The same program on the user's Chrome (chrome_browser_script): read as the in-app one, with a fallback line that names Chrome. */
+export const chromeScriptAdapter = scriptAdapter('a Chrome');
 
 // MoPilot's in-app browser tools as Claude Code sees them (mopilot_browser, prefix stripped): the shared
 // browser vocabulary under their short names (browser_batch and browser_script keep theirs and are read by name).

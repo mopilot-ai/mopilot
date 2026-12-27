@@ -82,7 +82,7 @@ test('the machine’s own word: its Host’s app version and floors, under the n
     prim: createNodePrimitives(),
     vault: { getHosts: async () => ({}) },
     relayUrl: 'wss://r/v1/ws',
-    auth: { relayToken: async () => 'tok' },
+    auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
     open: () => ({}),
     request: async () => ({}),
     deviceName: () => 'Phone',

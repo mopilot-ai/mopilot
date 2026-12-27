@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { setup } from './support/controller-coverage/setup.ts';
 
 const require = createRequire(import.meta.url);
 const { scopeOf, allowed, offered, NEVER } = require('../electron/computerAccess/allowlist.cjs');
@@ -21,6 +22,9 @@ const {
 const { RemoteOwners } = require('../electron/computerAccess/owners.cjs');
 const { ledgerLine } = require('../electron/ledger/line.cjs');
 const { createRequestLedger } = require('../electron/ledger/index.cjs');
+const { Registry } = require('../electron/capabilities/contract/registry.cjs');
+const { turnLedger } = require('../electron/capabilities/turnEnd.cjs');
+const { remoteRoutes } = require('../electron/host/wiring.cjs');
 
 test('allowlist: exact families by scope, never the tools that reach this Mac beyond the browser and apps', () => {
   assert.equal(scopeOf('browser_navigate'), 'browser');
@@ -280,4 +284,36 @@ test('this Mac says when a paired device starts using it, names it in card notif
   openNotified(ca.owners, async (...a: any[]) => sent.push(a), owner.id);
   openNotified(ca.owners, () => Promise.reject(new Error('no window')), 'local');
   assert.deepEqual(sent, [['settings', 'computer-access']]);
+});
+
+test('Codex quitting on this Mac ends its own chats’ calls, never a paired device’s: that chat’s harness runs on the device', async () => {
+  const owners = new RemoteOwners();
+  const device = owners.enter({ deviceId: 'd1', deviceName: 'Laptop', clientChat: 'c1', harness: 'claude', hostAnchor: 'ask' });
+  const registry = new Registry();
+  /** chat id -> ends its running call */
+  const finish = new Map<string, () => void>();
+  registry.register({
+    name: 'browser_navigate',
+    policy: 'observe',
+    handler: (_args: any, ctx: any) => new Promise((done) => finish.set(ctx.chatId, () => done('went there'))),
+  });
+  const { hooks } = turnLedger({
+    steps: [],
+    abortChat: (id: string, why: string) => registry.abortChat(id, why),
+    chatOf: (id: string) => id,
+    running: () => true,
+    tracked: () => true,
+  });
+  const { c, state, s } = setup({ ctl: { ...hooks, remote: remoteRoutes({ remoteOwners: owners }) } });
+  const [theirs, ours] = [device.id, 'cx1'].map((id) => {
+    state.patch(id, { turn: 'running', activeTurn: { id: 't', human: true } });
+    return registry.invoke(id, id, 'browser_navigate', {});
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(finish.size, 2);
+  c.onCodexExit();
+  finish.get(device.id)!();
+  assert.equal((await ours).error.message, 'The harness quit before this finished');
+  assert.equal(s('cx1').turn, 'crashed');
+  assert.deepEqual([(await theirs).ok, s(device.id).turn], [true, 'running']);
 });

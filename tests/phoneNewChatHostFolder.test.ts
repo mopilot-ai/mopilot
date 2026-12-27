@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { click, flush } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
-import { mount, has, button, chip, tap, typeIn, row, PROMPT } from './support/phone/newchat-kit';
+import { mount, has, button, chip, offers, tap, typeIn, row, PROMPT } from './support/phone/newchat-kit';
 
 const foldersMemory = '../mobile/src/remote/lastFolders';
 const { forgetFolders, lastFolder, rememberFolder } = await import(foldersMemory);
@@ -26,7 +26,7 @@ const MACHINES = {
 const FOLDERS = (p: any) =>
   p.path
     ? { path: p.path, roots: [], entries: [{ name: 'app', path: `${p.path}/app`, git: true }], more: false }
-    : { path: null, roots: ['/home/du/code'], entries: [], more: false };
+    : { path: null, roots: ['/home/jo/code'], entries: [], more: false };
 function host(extra: (m: string, p: any) => unknown = () => undefined) {
   const made = scripted((m, p) => {
     const given = extra(m, p);
@@ -65,7 +65,7 @@ test('Start on a Host with no folder is not dead: it opens the Folder sheet, kee
   await tap(button(document.body, 'Use this folder')!);
   await flush();
   assert.equal(starts(calls).length, 1, 'the folder picked sends it');
-  assert.equal(starts(calls)[0].folder, '/home/du/code');
+  assert.equal(starts(calls)[0].folder, '/home/jo/code');
   assert.equal(starts(calls)[0].hostId, 'h1');
   assert.deepEqual(opened, ['codex:new']);
 });
@@ -104,7 +104,7 @@ test('the folder a chat last used on a machine is offered again, and the missing
   // another machine's folder is not carried over
   await tap(chip(again.host, 'Computer'));
   await row('Studio Mac');
-  assert.equal(chip(again.host, 'Folder'), undefined);
+  assert.equal(await offers('Folder'), false);
 });
 
 test('every reason Start is grey is said: no folder, no permission the phone may use', async () => {
@@ -143,5 +143,5 @@ test('a folder picked after Start does not send a message that was emptied meanw
   await tap(button(document.body, 'Use this folder')!);
   await flush();
   assert.deepEqual(starts(calls), [], 'there is nothing to send any more');
-  assert.equal(button(page, 'Start chat')!.disabled, true);
+  assert.equal(button(page, 'Start chat'), undefined);
 });

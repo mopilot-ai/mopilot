@@ -2,8 +2,11 @@
 import type { Attachment } from '../../shared/model/store';
 import type { QueuedMessage } from '../../shared/model/session';
 import type { SideSessionDelivery } from '../../shared/orchestration';
+import { withoutCliMark } from '../../shared/cliMark.mjs';
 import { basename } from '../../shared/paths.mjs';
+import { pastedTextLabel } from '../../shared/pastedText.mjs';
 import { withoutHiddenBlocks } from '../../shared/userText.mjs';
+import { givenSecrets } from '../../shared/secretShape.mjs';
 import { DELIVERY_BODY_CHARS } from '../../shared/deliveryBody.mjs';
 import { AUTHOR_LABEL, type AuthoredInput } from './authoredInput';
 
@@ -35,15 +38,23 @@ export function peerQueued(peer: NonNullable<QueuedMessage['peer']>, name: strin
   return { label: `Received message from ${name ?? peer.sourceTitle ?? 'another session'}`, body: peer.body ?? '' };
 }
 
+/** What the person wrote of a queued message, and the secrets it gives by name: the lines for the agent alone are neither. */
+const words = (text: string) => {
+  const own = withoutCliMark(withoutHiddenBlocks(text));
+  return givenSecrets(own)?.text ?? own;
+};
+const names = (text: string) => givenSecrets(text)?.names ?? [];
+
 /**
- * What a row shows: the message as its bubble will (no hidden blocks), else the names of what it attaches; one no human
+ * What a row shows: the message as its bubble will (no hidden blocks, no command-line mark), else the names of what it attaches; one no human
  * wrote (`shown`, its chat's record of it) by its author and title, never its text; one another session sent (`side`) by
  * who sent it.
  */
 export const queuedLabel = (q: QueuedMessage, shown: AuthoredInput | null = null, side: QueuedSide | null = null) =>
   shown
     ? `${AUTHOR_LABEL[shown.by]}: ${shown.title}`
-    : (side?.label ?? (withoutHiddenBlocks(q.text) || q.attachments.map((a) => a.name || basename(a.path)).join(', ')));
+    : (side?.label ??
+      (words(q.text) || [...names(q.text), ...q.attachments.map((a) => pastedTextLabel(a) ?? (a.name || basename(a.path)))].join(', ')));
 
 /**
  * Whether the user wrote this queued item: not one another session or chat sent (`sideSession`, `peer`) nor an input no

@@ -10,6 +10,7 @@ const { whenBlocked } = require('./hostInput.cjs');
 const { span } = require('../contract/callPhases.cjs');
 const { becameDownload, DOWNLOAD_NOTE } = require('./downloadNavigations.cjs');
 const { documentStatus, blockNote, SitePacing } = require('./siteBlock.cjs');
+const { acted } = require('./pageProblems.cjs');
 
 /** @typedef {InstanceType<typeof import('./host.cjs').BrowserTabs>} BrowserTabs */
 /** The pace per site of each BrowserTabs (one per app): the site sees one browser, whichever chat asks. */
@@ -114,6 +115,7 @@ class HostNavigation extends HostInput {
     if (dir === 'reload') await pacingOf(this).before(tab.url);
     return withLoadInterruption(tab.backend, async (wait) => {
       assertActionLive();
+      acted(tab); // the page's own Back or reload, not a command (browserDispatch.cjs)
       tab.failure = null;
       const h = tab.backend.navigationHistory;
       const loaded = waitEvent(tab.backend, ['did-stop-loading', 'did-navigate-in-page', 'destroyed'], LOAD_MS);

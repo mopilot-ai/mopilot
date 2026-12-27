@@ -14,6 +14,7 @@ const { tellSessionPatch } = require('../electron/app/harnessTaps.cjs');
 const { Notifier } = require('../electron/platform/notify.cjs');
 const { chatIndexHooks } = require('../electron/app/hostChatHooks.cjs');
 const { ControllerNames } = require('../electron/session/controllerNames.cjs');
+const { raiseNeed, settleNeed } = require('../electron/session/needsYou.cjs');
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -85,6 +86,7 @@ test('main wires the feed to the live sessions, the Dock icon’s count and the 
       state: { has: (id: string) => id === 'a', get: () => session },
       chatTitle: () => 'Alpha',
       viewing: () => watched,
+      rts: new Map<string, any>(),
     },
     notifier: { away: () => away },
   };
@@ -120,6 +122,39 @@ test('main wires the feed to the live sessions, the Dock icon’s count and the 
   assert.equal(handlers.get('attention:list')({}).length, 0);
   live.attention.heard('turn', 'a', {});
   handlers.get('attention:dismiss')({}, 42);
+  assert.equal(handlers.get('attention:list')({}).length, 0);
+  // a sign-in handed to the person outlives its turn: the Dock counts the chat as waiting until it is done
+  raiseNeed(live, 'a', 'mac-signin:t1', { site: 'github.com', credential: true });
+  live.attention.heard('turn', 'a', {});
+  assert.deepEqual(
+    handlers
+      .get('attention:list')({})
+      .map((i: any) => [i.kind, i.detail]),
+    [['handoff', 'Sign in to github.com']],
+  );
+  assert.equal(badges.at(-1), 1);
+  settleNeed(live, 'a', 'mac-signin:t1');
+  handlers.get('attention:dismiss')({}, 'a');
+  assert.equal(badges.at(-1), 0);
+  // a compaction main started on its own is no new work to the person: it leaves the outcome listed; theirs clears it
+  live.attention.heard('turn', 'a', {});
+  live.controller.rts.set('a', { silent: true });
+  session.turn = 'running';
+  live.attention.onSessionPatch({ chatId: 'a', patch: { turn: 'running' } });
+  assert.equal(handlers.get('attention:list')({}).length, 1);
+  live.controller.rts.set('a', { silent: false });
+  session.turn = 'idle';
+  live.attention.onSessionPatch({ chatId: 'a', patch: { turn: 'idle' } });
+  session.turn = 'running';
+  live.attention.onSessionPatch({ chatId: 'a', patch: { turn: 'running' } });
+  assert.equal(handlers.get('attention:list')({}).length, 0);
+  session.turn = 'idle';
+  live.attention.onSessionPatch({ chatId: 'a', patch: { turn: 'idle' } });
+  // a controller with no runtime for the chat, or none at all, counts as not quiet
+  delete live.controller.rts;
+  live.attention.heard('turn', 'a', {});
+  session.turn = 'running';
+  live.attention.onSessionPatch({ chatId: 'a', patch: { turn: 'running' } });
   assert.equal(handlers.get('attention:list')({}).length, 0);
   // a linked-session lookup that fails counts as not linked
   live.orchestration = { service: { journal: null } };

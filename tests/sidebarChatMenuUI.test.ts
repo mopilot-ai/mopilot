@@ -53,6 +53,7 @@ mock.module('../src/session/pullRequestReader.ts', {
     ),
   },
 });
+const { useMoveChat } = await import('../src/store/moveChat.ts');
 const { ThreadMenu } = await import('../src/components/sidebar/ThreadMenu.tsx');
 const chat = (id = 'codex/chat', extra: Partial<Thread> = {}) => ({ id, cwd: '/work', updatedAt: 1, ...extra }) as Thread;
 const menu = (thread = chat(), open = true, pinned = false) =>
@@ -90,7 +91,7 @@ test('all harnesses have the same concise actions and right-aligned menu-local l
     calls.length = 0;
     read = async () => pr(1);
     const view = await mount(menu(chat(id)));
-    assert.deepEqual(labels(), ['Open PR', 'Open in', 'Pin', 'Mark as unread', 'Rename', 'Fork', 'Archive', 'Delete']);
+    assert.deepEqual(labels(), ['Open PR', 'Open in', 'Pin', 'Mark as unread', 'Snooze', 'Rename', 'Fork', 'Archive', 'Delete']);
     assert.deepEqual(
       $$('.menu-shortcut', list()).map((hint) => hint.textContent),
       ['G', 'P', 'U', 'R', 'F', 'A', 'D'],
@@ -150,6 +151,9 @@ test('Open in groups split, window, Finder and installed editors in one submenu'
   assert.ok(calls.some(([name, hash]) => name === 'window' && hash.includes('codex')));
   assert.ok(calls.some(([name, path]) => name === 'finder' && path === '/work'));
   assert.ok(calls.some(([name, app, path]) => name === 'editor' && app === 'cursor' && path === '/work'));
+  await click(item('Open in'));
+  await click(item('Move to project…'));
+  assert.equal(useMoveChat.getState().chatId, 'codex/chat');
   await view.unmount();
 });
 

@@ -21,6 +21,19 @@ function fullAccessAllow(s, toolName, input, options) {
 }
 
 /**
+ * Judges an ask on the mode its CLI reported before it. The SDK hands an ask over as it reads it, while an `init` or `status` from the
+ * same read still waits for the session's loop: on a busy Mac, Full access then showed a card it answers itself. One turn of the event
+ * loop lets that loop take in what was read first; only an ask Full access may answer waits, while its CLI has not confirmed it.
+ * @template T
+ * @param {{ nativeMode?: string, permission?: string }} s @param {string} toolName @param {() => T | Promise<T>} ask
+ * @returns {T | Promise<T>}
+ */
+function afterReports(s, toolName, ask) {
+  if (s.permission !== 'full-access' || s.nativeMode === 'bypassPermissions' || NEEDS_USER.has(toolName)) return ask();
+  return new Promise((resolve) => setImmediate(resolve)).then(ask);
+}
+
+/**
  * The chat's permission choice now, which its CLI may take only later (a move into or out of read-only, or out of plan). Sent with
  * each turn and by every permission change (permissions.cjs noteDesiredPermission); anything but a choice is ignored.
  * @param {{ permission?: string, nativeMode?: string, restoreMode?: string }} s @param {unknown} permission @returns {true}
@@ -36,4 +49,4 @@ function notePermission(s, permission) {
   return true;
 }
 
-module.exports = { fullAccessAllow, notePermission };
+module.exports = { fullAccessAllow, afterReports, notePermission };

@@ -111,13 +111,18 @@ test('a message the computer takes after saying the chat is gone reads the chat 
   await act(async () => void s.runtime.send('c', 'hello'));
   await s.settle();
   assert.match(s.text(), /That chat isn't in MoPilot\./);
+  const said = [...s.host.querySelectorAll<HTMLElement>('[role="alert"]')].find((el) => /isn't in MoPilot/.test(el.textContent!));
+  assert.equal(JSON.parse(said!.dataset.style!).textAlign, 'center', 'a quiet sentence in the page, not a line of what failed');
   assert.equal(s.follows(), 1, 'a refused message is no sign that the chat exists');
+  const menu = () => s.host.querySelector('[aria-label="Chat menu"]');
+  assert.equal(menu(), null, 'nothing in the menu could be done to a chat that is not there');
   s.mac.has = true;
-  await click('Retry sending');
+  await click('Send this message again');
   await s.settle();
   assert.equal(s.follows(), 2);
   assert.doesNotMatch(s.text(), /isn't in MoPilot/);
   assert.match(s.text(), /Back again/);
+  assert.ok(menu(), 'the menu is back with the chat');
   await s.close();
 });
 
@@ -125,7 +130,7 @@ test('cancelling the refused message is no sign: the chat is not read again', as
   const s = await mount();
   await act(async () => void s.runtime.send('c', 'hello'));
   await s.settle();
-  await click('Cancel');
+  await click('Delete');
   await s.settle();
   assert.equal(s.follows(), 1);
   assert.match(s.text(), /That chat isn't in MoPilot\./);
@@ -267,4 +272,19 @@ test('a sign takes back only a line that says the chat does not exist', async ()
     [unlessGone(NOTE), unlessGone('Your computer is offline.'), unlessGone(null)],
     [null, 'Your computer is offline.', null],
   );
+});
+
+test('a page with no rows says the chat is not there in the words of whichever request heard it', async () => {
+  const statusPath = '../mobile/src/components/ChatTopStatus';
+  const { ChatTopStatus } = await import(statusPath);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const page = { error: null, lost: null, unconfirmed: null, loaded: false, displayed: false, saved: false, offline: false, gone: true };
+  const says = async (words: object) => {
+    await act(async () => root.render(createElement(ChatTopStatus, { ...page, retry: () => {}, ...words })));
+    return host.textContent;
+  };
+  assert.equal(await says({ lost: NOTE, error: 'Models could not be read.' }), NOTE, 'the read of the chat');
+  assert.equal(await says({ error: NOTE }), NOTE, 'a message sent before it was read');
+  await act(async () => root.unmount());
 });

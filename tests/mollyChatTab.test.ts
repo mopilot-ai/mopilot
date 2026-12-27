@@ -6,14 +6,18 @@ import { createElement as h, act } from 'react';
 import { render, click, byText, press, flush } from './support/shell-chrome-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 import type { MollyBot, MollyState } from '../shared/model/molly';
+import { stubBotLeaves } from './support/botLeaves.ts';
 
 const navigations: any[] = [];
 const toasts: any[] = [];
 const sent: unknown[][] = [];
+stubBotLeaves(mock);
 mock.module('../src/lib/flags.ts', {
   namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex', 'claude'] },
 });
-mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined, openPath: () => {}, openMessageLink: () => {} },
+});
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
 const givenBack: unknown[][] = [];
 mock.module('../src/store/send.ts', {
@@ -131,7 +135,7 @@ test('a bot opens on its Chat tab: a greeting, a composer and starters, and the 
   await press(box, 'Enter');
   assert.deepEqual((native.callsTo('molly.openChat')[0] as any).slice(0, 2), ['b1', 'home']);
   // it waits behind the first-run turn, whatever the person's follow-up setting
-  assert.deepEqual(sent, [['c1', 'Fix the flaky login test', { steer: false }]]);
+  assert.deepEqual(sent, [['c1', 'Fix the flaky login test', { steer: false, human: true, typed: true }]]);
   // sent, so not also put back in the chat's composer
   assert.deepEqual(givenBack, []);
   // the chat it opened fills the page before main's next view lists it
@@ -148,7 +152,8 @@ test('a starter sends itself, the form sends on submit, and a Home Chat that can
   reset();
   const first = await page(t, { ok: true, dir: '/tmp', bots: [bot()] }, { openChat: async () => ({ chatId: 'c1', created: true }) });
   await click(byText(first.view.host, 'What needs my attention today?'));
-  assert.deepEqual(sent, [['c1', 'What needs my attention today?', { steer: false }]]);
+  // a starter is the app's words: the person's turn, but nothing they typed
+  assert.deepEqual(sent, [['c1', 'What needs my attention today?', { steer: false, human: true, typed: false }]]);
   await first.view.unmount();
 
   reset();
@@ -269,7 +274,7 @@ test('a starter keeps what was typed: it moves to the Home Chat composer, and th
   assert.equal(native.callsTo('molly.openChat').length, 1);
   await act(async () => open.resolve({ chatId: 'c1', created: true }));
   await flush();
-  assert.deepEqual(sent, [['c1', 'What can you help me with?', { steer: false }]]);
+  assert.deepEqual(sent, [['c1', 'What can you help me with?', { steer: false, human: true, typed: false }]]);
   assert.deepEqual(givenBack, [['c1', 'Draft words']]);
   assert.match(view.host.textContent ?? '', /chat c1/);
   await view.unmount();
@@ -319,7 +324,7 @@ test('a view that lists the Home Chat while it is still opening neither puts the
   await act(async () => open.resolve({ chatId: 'c1', created: true }));
   await flush();
   assert.deepEqual(givenBack, []);
-  assert.deepEqual(sent, [['c1', 'Fix the test', { steer: false }]]);
+  assert.deepEqual(sent, [['c1', 'Fix the test', { steer: false, human: true, typed: true }]]);
   await view.unmount();
 });
 

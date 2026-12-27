@@ -140,5 +140,7 @@ const AnimatedView = ({ entering, exiting, layout, onLayout, ...props }: any) =>
   );
 };
 const AnimatedText = (props: any) => <Text {...props} />;
-const Animated = { View: AnimatedView, Text: AnimatedText };
+// an animated component draws as the component itself: its animated style is already a plain object here
+const createAnimatedComponent = (component: any) => component;
+const Animated = { View: AnimatedView, Text: AnimatedText, createAnimatedComponent };
 export default Animated;

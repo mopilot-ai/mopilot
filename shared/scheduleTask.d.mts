@@ -10,6 +10,8 @@ export interface TaskFields {
   target_thread_id?: string;
   /** the remote machine it runs on; none for this Mac */
   host_id?: unknown;
+  /** a command run before each scheduled run (shared/scheduleGate.mjs): such a task is MoPilot's only */
+  precheck?: unknown;
   /** the event that starts it (shared/trigger.mjs): such a task is MoPilot's only */
   trigger?: unknown;
 }

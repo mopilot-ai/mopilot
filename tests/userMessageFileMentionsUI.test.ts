@@ -2,7 +2,7 @@
 // the chat's folder on a click (Cmd-click: the file's app), with the path menu; plain text while nothing is there.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement as h } from 'react';
+import { createElement as h, act } from 'react';
 import {
   mockStore,
   autoMock,
@@ -137,6 +137,10 @@ test('files, web links and chat tokens in one bubble each keep their own link', 
   );
   assert.equal(v.$('a.bubble-link[href="https://x.test/a"]')!.textContent, 'https://x.test/a');
   assert.equal(v.$('a.composer-session-token')!.textContent, 'Chat');
+  // the chat chip opens its chat in the app, not as a web address
+  const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+  await act(async () => void v.$('a.composer-session-token')!.dispatchEvent(click));
+  assert.equal(click.defaultPrevented, true);
   assert.ok(v.$('p')!.textContent!.endsWith('about a.ts.'), 'the full stop stays text after the link');
   await v.unmount();
 });

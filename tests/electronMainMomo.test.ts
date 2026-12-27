@@ -163,3 +163,24 @@ test('Mobile Remote’s gate opens beside Host’s, follows the account and the 
   listener(false);
   listener(true);
 });
+
+test('the Labs choices open beside the switches, Labs answers in the app, and a changed switch makes Bots follow at once', async () => {
+  let live: any = null;
+  const gateIpc = { register: (_ipc: any, deps: any) => void (live = deps.live) };
+  const h = await loadMain({
+    packaged: true,
+    before: (x: any) => {
+      x.mods['electron/remote/phoneAccess.cjs'] = phoneStub;
+      x.mods['electron/app/ipc/momo.cjs'] = gateIpc;
+    },
+  });
+  await h.ready();
+  const init = calls(h.mod('platform/flags.cjs').initFlags)[0][0];
+  assert.ok(init.choices, 'the person’s choices are read with the switches');
+  assert.ok(h.handlers.has('labs:list') && h.handlers.has('labs:set'), 'Settings > Labs is answered');
+  init.onChange({ molly: true });
+  const follow = mock.fn();
+  live.mollyFollow = follow;
+  init.onChange({ molly: false });
+  assert.equal(follow.mock.callCount(), 1, 'Bots follow the changed switch');
+});

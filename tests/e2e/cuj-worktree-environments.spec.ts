@@ -22,6 +22,10 @@ script = "${writeTo('git rev-parse --abbrev-ref HEAD', 'setup-ran.txt')}"
 
 [cleanup]
 script = "${writeTo('echo cleaned', '../cleanup-ran.txt')}"
+
+[[actions]]
+name = "Greet"
+command = "echo greeted-by-action"
 `;
 
 async function pickRepo(h: Harness) {
@@ -65,6 +69,28 @@ async function journey(page: Page, harness: Harness, fake: string, cwdOf: () => 
   expect(branch).toMatch(/^mopilot\/[0-9a-f]{4}$/);
   expect(fs.readFileSync(path.join(worktree, 'setup-ran.txt'), 'utf8').trim()).toBe(branch);
   expect(fs.existsSync(path.join(repo, 'setup-ran.txt'))).toBe(false);
+
+  // the project's action: from the chat's menu, and by its chord (the menu row that registers it); each runs it in a terminal
+  // the tab stays after the command ends, with what it printed
+  const greet = page.locator('[data-term-tab]');
+  const printed = page.locator('.xterm-rows').filter({ visible: true });
+  await page.getByRole('button', { name: 'Chat actions' }).click();
+  await page.getByRole('menuitem', { name: 'Actions', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Greet', exact: true }).click();
+  await expect(greet).toHaveCount(1);
+  await expect(printed).toContainText('greeted-by-action', { timeout: 30_000 });
+  await harness.app.evaluate(({ Menu }) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+      for (const i of items) {
+        if (i.label === 'Run environment action 1') return i;
+        const inner = i.submenu && find(i.submenu.items);
+        if (inner) return inner;
+      }
+    };
+    find(Menu.getApplicationMenu()!.items)?.click();
+  });
+  await expect(greet).toHaveCount(2);
+  await expect(printed).toContainText('greeted-by-action', { timeout: 30_000 });
 
   // Settings → Git lists it
   await page.locator('.sidebar-title').first().click();

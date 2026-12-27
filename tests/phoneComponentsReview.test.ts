@@ -71,7 +71,7 @@ test('the review follows the chat, lists changes by scope, pages a word-marked d
     calls.filter((c) => c[0] === 'diff.list').map((c) => c[1].scope),
     ['uncommitted', 'branch'],
   );
-  await click('Uncommitted');
+  await click('All changes');
   await act(async () => buttons(host, 'View diff')[0].click());
   await flush();
   has(host, /−const a = 1;/);
@@ -91,13 +91,26 @@ test('the review follows the chat, lists changes by scope, pages a word-marked d
       ['src/a.ts', 5, 'uncommitted'],
     ],
   );
+  // the diff's header is the page header every other page has: the back disc, the file's name, and Open at the right
+  assert.ok(buttons(host, 'Back to changes')[0].querySelector('[data-symbol="chevron.left"]'));
+  assert.equal(buttons(host, 'Open file')[0].textContent, 'Open');
+  assert.equal(host.querySelector('[role="header"]')!.textContent, 'a.ts');
   await click('Back to changes');
   await click('View diff');
   await click('Open file');
   await flush();
+  assert.equal(buttons(host, 'Open file').length, 0, 'the file itself has nothing more to open');
+  assert.ok(buttons(host, 'Back to changes')[0]);
   has(host, /file /);
   await click('Load more (1 of 1 KB)');
   has(host, /file body/);
+  await click('Back to changes');
+  // a deleted file has no file to open, and one at the folder's top has no line under its name
+  await act(async () => buttons(host, 'View diff')[2].click());
+  await flush();
+  assert.equal(host.querySelector('[role="header"]')!.textContent, 'gone.ts');
+  assert.equal(host.querySelector('[role="header"]')!.parentElement!.textContent, 'gone.ts', 'no folder line');
+  assert.equal(buttons(host, 'Open file').length, 0);
   await click('Back to changes');
   await click('Back to chat');
   assert.equal(backs(), 1);
@@ -374,7 +387,7 @@ test('a last turn that changed nothing says so, as the computer does, with no Re
   const { runtime } = scripted((m) => (m === 'diff.list' ? { files: [], total: 0 } : undefined));
   const { host } = await mount(runtime);
   has(host, /No changes here yet/);
-  await click('Last turn');
+  await click('This turn');
   has(host, /No changes in this turn/);
   assert.doesNotMatch(host.textContent!, /No changes here yet/);
   assert.equal(buttons(host, 'Retry').length, 0);
@@ -383,7 +396,7 @@ test('a last turn that changed nothing says so, as the computer does, with no Re
 test('a last turn whose changed files are all hidden says how many, not that nothing changed', async () => {
   const { runtime } = scripted((m) => (m === 'diff.list' ? { files: [], total: 0, omitted: 2 } : undefined));
   const { host } = await mount(runtime);
-  await click('Last turn');
+  await click('This turn');
   has(host, /Showing 0 of 2 changed files/);
   assert.doesNotMatch(host.textContent!, /No changes/);
 });

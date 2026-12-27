@@ -6,6 +6,8 @@ import { act, createElement, Profiler } from 'react';
 import { click, type, press, flush, render } from './support/shell-chrome-kit.ts';
 import { searchPaletteKit, thread, THREADS } from './support/search-palette-kit.ts';
 import { shortcutLabel } from '../src/lib/platform.ts';
+import { installedNative } from '../src/lib/native.ts';
+import { useIssues } from '../src/components/pages/issues/state.ts';
 
 const kit = await searchPaletteKit({ dynamicCwd: false, captureFileHits: false });
 const { store, calls, reset, open, debounce, input, items, item, alert, mount, sections, selected, SearchPalette } = kit;
@@ -26,7 +28,7 @@ test('closed renders nothing; opened lists recent chats with catalog shortcuts, 
   assert.equal(footer.getAttribute('aria-hidden'), 'true', 'key hints repeat the listbox semantics, so assistive tech skips them');
   assert.deepEqual(
     [...footer.querySelectorAll('kbd')].map((k) => k.textContent),
-    ['↑', '↓', '↵', 'esc'],
+    ['↑', '↓', '↵', 'esc', '>'],
   );
   assert.deepEqual(sections(host), ['Chats', 'Quick actions', 'Settings']);
   assert.deepEqual(items(host), [
@@ -151,40 +153,23 @@ test('a click on the backdrop closes the palette, a click inside it does not', a
   await unmount();
 });
 
-test('quick actions: new chat, open folder (cancelled, uncreated, created), search files, and the plugins page', async () => {
+test('quick actions run the window shortcut dispatcher, as the keys do, and the plugins page opens', async () => {
   reset();
   const { host, unmount } = await mount();
-  await open();
-  await click(item(host, 'New chat'));
-  assert.deepEqual(calls, [['clearProject', true]]);
-  assert.deepEqual(store.getState().route, { name: 'home' });
-
-  await act(async () => store.setState({ newChatProjectId: 'p0', route: null }));
-  for (const [f, id] of [
-    [null, null],
-    ['/work/x', null],
-    ['/work/y', 'p7'],
-  ] as const) {
-    kit.folder = f;
-    kit.created = id;
+  for (const [title, id] of [
+    ['New chat', 'new-chat'],
+    ['Open folder', 'open-folder'],
+    ['Search files', 'search-files'],
+  ]) {
     await open();
-    await click(item(host, 'Open folder'));
+    await click(item(host, title));
+    assert.deepEqual(calls.at(-1), ['shortcut', id], `${title} is the shortcut's own action`);
+    assert.equal(store.getState().searchOpen, false);
   }
-  assert.deepEqual(calls.slice(1), [['openFolder'], ['openFolder'], ['create', '/work/x'], ['openFolder'], ['create', '/work/y']]);
-  assert.deepEqual(store.getState().route, { name: 'home', cwd: '/work/y' });
-  assert.equal(store.getState().newChatProjectId, 'p7');
-  assert.equal(store.getState().newChatCwd, null);
 
   await open();
   await click(item(host, 'Plugins'));
   assert.deepEqual(store.getState().route, { name: 'plugins' });
-
-  await open();
-  await click(item(host, 'Search files'));
-  assert.equal(store.getState().searchOpen, true);
-  assert.equal(store.getState().searchMode, 'files');
-  assert.equal(input(host).placeholder, 'Search files');
-  assert.equal(host.querySelector('.palette-empty')!.textContent, 'Type to search files');
   await unmount();
 });
 
@@ -321,4 +306,193 @@ test('closed, the palette renders nothing for chat-list writes (before: it merge
   await flush();
   assert.deepEqual(items(r.host).slice(0, 2), ['Alpha fix', 'Chat 19']);
   await r.unmount();
+});
+
+test('with the pages on, Issues is a quick action and a pasted issue link opens that issue first', async () => {
+  const api = installedNative() as any;
+  const was = api.flags;
+  api.flags = { isEnabled: (key: string) => key === 'shared.codeHost.pages', onChanged: () => () => undefined };
+  try {
+    reset();
+    const { host, unmount } = await mount();
+    await open();
+    assert.ok(items(host).includes('Issues'));
+    await click(item(host, 'Issues'));
+    assert.deepEqual(store.getState().route, { name: 'issues' });
+    await open();
+    await type(input(host), 'https://github.com/Acme/Demo/issues/31');
+    await debounce();
+    assert.equal(items(host).includes('Issues'), false, 'the page entry follows the filter');
+    assert.equal(sections(host).includes('Quick actions'), true);
+    assert.deepEqual(
+      items(host).filter((t) => t?.startsWith('Open acme')),
+      ['Open acme/demo #31'],
+    );
+    await click(item(host, 'Open acme/demo #31'));
+    assert.deepEqual(store.getState().route, { name: 'issues' });
+    assert.equal(useIssues.getState().selected?.row.url, 'https://github.com/acme/demo/issues/31');
+    await unmount();
+  } finally {
+    api.flags = was;
+  }
+});
+
+test("'>' lists only actions: no chats, the chat's rows dimmed with why without a chat open, and a dimmed row does nothing", async () => {
+  reset();
+  const { host, unmount } = await mount();
+  await open();
+  await type(input(host), '>');
+  const titles = items(host);
+  assert.ok(!titles.includes('Alpha fix') && !titles.includes('Beta work'), 'no chats after >');
+  assert.ok(
+    titles.includes('Pin chat') && titles.includes('Toggle sidebar') && titles.includes('Theme: Dark') && titles.includes('General'),
+  );
+  const pin = item(host, 'Pin chat');
+  assert.equal(pin.getAttribute('aria-disabled'), 'true');
+  assert.ok(pin.classList.contains('off'));
+  assert.equal(pin.querySelector('.palette-sub')!.textContent, 'Open a chat first');
+  assert.equal(item(host, 'Toggle sidebar').getAttribute('aria-disabled'), null);
+  assert.equal(item(host, 'Toggle sidebar').querySelector('.palette-right')!.textContent, shortcutLabel('⌘B'));
+  assert.equal(host.querySelector('.palette-section')!.textContent, 'Chat actions');
+  // a dimmed row neither runs nor closes the palette
+  await click(pin);
+  assert.equal(store.getState().searchOpen, true);
+  assert.deepEqual(
+    calls.filter(([k]) => k === 'shortcut'),
+    [],
+  );
+  // words narrow the list; no remote chat search runs for an action query
+  await type(input(host), '> side');
+  await debounce();
+  assert.deepEqual(
+    items(host).filter((t) => /sidebar/i.test(t)),
+    ['Toggle sidebar'],
+  );
+  assert.equal(calls.filter(([k]) => k === 'searchThreads').length, 0);
+  await click(item(host, 'Toggle sidebar'));
+  assert.deepEqual(calls.at(-1), ['shortcut', 'toggle-sidebar']);
+  assert.equal(store.getState().searchOpen, false);
+  await unmount();
+});
+
+test("with a chat open its actions run through the shared handlers; typing a word finds them, and without a chat they don't clutter the results", async () => {
+  reset();
+  const { host, unmount } = await mount();
+  await act(async () => store.setState({ route: { name: 'thread', id: 'a' }, pinned: { a: true } }));
+  await open();
+  await type(input(host), 'pin');
+  assert.ok(items(host).includes('Unpin chat'), 'a pinned chat offers Unpin');
+  assert.equal(item(host, 'Unpin chat').getAttribute('aria-disabled'), null);
+  assert.equal(item(host, 'Unpin chat').querySelector('.palette-right')!.textContent, shortcutLabel('⌥⌘P'));
+  await click(item(host, 'Unpin chat'));
+  assert.deepEqual(calls.at(-1), ['shortcut', 'pin']);
+  await act(async () => store.setState({ route: { name: 'home' }, pinned: {} }));
+  await open();
+  await type(input(host), 'pin');
+  assert.ok(!items(host).includes('Pin chat'), 'no chat open: its rows show only after >');
+  await unmount();
+});
+
+test('with nothing typed the last searches show, each removable by button or Delete; one fills the field; a chosen result remembers its search', async () => {
+  reset();
+  const { host, unmount } = await mount();
+  await open();
+  assert.ok(!sections(host).includes('Recent searches'));
+  await type(input(host), 'alpha');
+  await click(item(host, 'Alpha fix'));
+  await open();
+  await type(input(host), 'beta');
+  await click(item(host, 'Beta work'));
+  // an action search and a typed-over query are not remembered
+  await open();
+  await type(input(host), '> pin');
+  await press(input(host), 'Escape');
+  await open();
+  assert.deepEqual(sections(host).slice(0, 2), ['Recent searches', 'Chats']);
+  assert.deepEqual(items(host).slice(0, 2), ['beta', 'alpha'], 'newest first');
+  assert.equal(item(host, 'beta').querySelector('svg') !== null, true, 'a clock glyph leads the row');
+  // a recent search fills the field and keeps the palette open
+  await click(item(host, 'alpha'));
+  assert.equal(input(host).value, 'alpha');
+  assert.equal(store.getState().searchOpen, true);
+  assert.deepEqual(items(host), ['Alpha fix']);
+  // Delete forgets the selected one; the button forgets another
+  await type(input(host), '');
+  assert.deepEqual(items(host).slice(0, 2), ['beta', 'alpha']);
+  await press(input(host), 'Delete');
+  assert.deepEqual(items(host).slice(0, 1), ['alpha']);
+  const remove = host.querySelector('.palette-remove')!;
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  remove.dispatchEvent(down);
+  assert.equal(down.defaultPrevented, true, 'the field keeps the focus, so Escape still closes the palette');
+  assert.equal(remove.parentElement?.querySelector('.palette-section'), null, 'it is centred on its row, not on the row and its heading');
+  await click(remove);
+  assert.ok(!sections(host).includes('Recent searches'));
+  // a failed read of an older chat's search or a file search never records one
+  await unmount();
+});
+
+test('a repeated search is kept once, and files mode keeps no searches', async () => {
+  reset();
+  const { host, unmount } = await mount();
+  for (let i = 0; i < 2; i++) {
+    await open();
+    await type(input(host), 'alpha');
+    await click(item(host, 'Alpha fix'));
+  }
+  await open('files');
+  assert.ok(!sections(host).includes('Recent searches'));
+  await type(input(host), 'x');
+  await unmount();
+  const { recentSearches } = await import('../src/lib/recentSearches.ts');
+  assert.deepEqual([...recentSearches()], ['alpha']);
+});
+
+test("the chat's Compact row says why it can't compact, from one read per chat; a failed read leaves it available", async () => {
+  reset();
+  const { host, unmount } = await mount();
+  await act(async () => store.setState({ route: { name: 'thread', id: 'a' } }));
+  kit.compactWhy = "This agent can't compact chats.";
+  await open();
+  await type(input(host), '>compact');
+  await flush();
+  assert.equal(item(host, 'Compact chat').getAttribute('aria-disabled'), 'true');
+  assert.equal(item(host, 'Compact chat').querySelector('.palette-sub')!.textContent, "This agent can't compact chats.");
+  // the palette's chat changes: the old chat's reason is not shown for the new one until its own read answers
+  kit.compactWhy = null;
+  await act(async () => store.setState({ route: { name: 'thread', id: 'b' } }));
+  await flush();
+  assert.equal(item(host, 'Compact chat').getAttribute('aria-disabled'), null);
+  kit.compactFails = true;
+  await act(async () => store.setState({ route: { name: 'thread', id: 'a' } }));
+  await flush();
+  assert.equal(item(host, 'Compact chat').getAttribute('aria-disabled'), null);
+  await unmount();
+});
+
+test('a filed chat names its section, and the section’s name finds its chats once, never archived ones', async () => {
+  reset();
+  const { host, unmount } = await mount();
+  const prefs = store.getState().prefs;
+  act(() =>
+    store.setState({
+      prefs: { ...prefs, sidebarSections: [{ id: 's', name: 'Release' }] },
+      chatSection: { a: 's', b: 's' },
+    }),
+  );
+  await open();
+  await flush();
+  assert.equal(item(host, 'Alpha fix').querySelector('.palette-sub')!.textContent, 'Proj One · Release');
+  assert.equal(item(host, 'Beta work').querySelector('.palette-sub')!.textContent, 'Release');
+  await type(input(host), 'releas');
+  await debounce();
+  assert.deepEqual(items(host), ['Alpha fix', 'Beta work']);
+  // a hit by title and by section is one row
+  await act(async () => store.setState({ prefs: { ...prefs, sidebarSections: [{ id: 's', name: 'Alpha' }] } }));
+  await type(input(host), 'alpha');
+  await debounce();
+  assert.deepEqual(items(host), ['Alpha fix', 'Beta work']);
+  await act(async () => store.setState({ claudeArchived: { b: 1 } }));
+  assert.deepEqual(items(host), ['Alpha fix']);
+  await unmount();
 });

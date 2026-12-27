@@ -11,6 +11,8 @@ export function fakeLanguageServer() {
     answer: { ok: true, id: 'srv-1', server: 'typescript', languageId: 'typescript' } as unknown,
     /** fails `initialize` with this message, when set */
     initError: null as string | null,
+    /** what find references answers; unset: the server has no such capability */
+    references: undefined as unknown,
     /** where go to definition leads */
     definition: { uri: 'file:///r/b.ts', range: { start: { line: 1, character: 6 }, end: { line: 1, character: 7 } } },
     opens: [] as unknown[][],
@@ -40,9 +42,18 @@ export function fakeLanguageServer() {
           if (m.method === 'initialize') {
             if (server.initError) return reply({ error: { code: -32603, message: server.initError } });
             return reply({
-              result: { capabilities: { textDocumentSync: 2, hoverProvider: true, definitionProvider: true, completionProvider: {} } },
+              result: {
+                capabilities: {
+                  textDocumentSync: 2,
+                  hoverProvider: true,
+                  definitionProvider: true,
+                  referencesProvider: server.references !== undefined,
+                  completionProvider: {},
+                },
+              },
             });
           }
+          if (m.method === 'textDocument/references') return reply({ result: server.references });
           if (m.method === 'textDocument/didOpen')
             queueMicrotask(() =>
               server.send(id, {

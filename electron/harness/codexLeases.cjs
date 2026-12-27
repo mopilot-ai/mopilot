@@ -2,6 +2,7 @@
 const { clock } = require('../platform/ports/clock.cjs');
 const { needsFolderFor } = require('../platform/worktreeAgentEnv.cjs');
 const { codexUnfinished, localTurnRunning } = require('../session/contract/reconcile.cjs');
+const { cutOffHere } = require('../session/contract/cutOff.cjs');
 const { assertCodexRef } = require('./codexRef.cjs');
 const { CodexRunPermission } = require('./codexRunPermission.cjs');
 const { noteIgnored, ignoring, messageOf } = require('../ignored.cjs');
@@ -169,8 +170,9 @@ class CodexLeases extends CodexRunPermission {
   }
 
   /**
-   * Whether another client is running a turn on this thread (reconcile, WP5-19): not one Sage holds
-   * or runs, and its last turns on disk include one still going.
+   * Whether another client is running a turn on this thread (reconcile, WP5-19): not one Sage holds or runs, and its
+   * newest turn on disk (the list's first) is still going. An older one with no end was cut off, as is the one this
+   * app was running when it last ended.
    * @this {CodexAdapter}
    */
   ownsThreadWork(threadId) {
@@ -183,8 +185,10 @@ class CodexLeases extends CodexRunPermission {
     if (this.ownsThreadWork(threadId)) return false;
     const chat = this.chatOf(threadId);
     const writer = this.state?.localWriterToken(chat);
-    const r = await this.request('thread/turns/list', { threadId, limit: 3, itemsView: 'full' });
-    return writer === this.state?.localWriterToken(chat) && !this.ownsThreadWork(threadId) && (r?.data ?? []).some(codexUnfinished);
+    const r = await this.request('thread/turns/list', { threadId, limit: 1, itemsView: 'full' });
+    const newest = r?.data?.[0];
+    if (writer !== this.state?.localWriterToken(chat) || this.ownsThreadWork(threadId)) return false;
+    return codexUnfinished(newest) && !cutOffHere(this.state, chat, newest.id);
   }
 
   /**

@@ -42,6 +42,7 @@ button { font: inherit; border-radius: 6px; padding: 5px 12px; border: 1px solid
 button.primary { background: var(--btn); color: var(--btn-fg); border-color: var(--btn); }
 [hidden] { display: none !important; }
 .tip, .hint, #port { color: var(--muted); }
+.hint, #line { overflow-wrap: anywhere; }
 .tip { margin-top: 14px; }
 .steps { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .steps li { display: flex; align-items: center; gap: 8px; }
@@ -59,6 +60,7 @@ input { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace;
 .name { margin-top: 20px; }
 .name .row { display: flex; gap: 8px; }
 .name input { font: inherit; }
+#save-name { min-width: 5.2em; }
 .sites { list-style: none; padding: 0; margin: 12px 0 0; }
 .sites li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .shortcut-row { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }

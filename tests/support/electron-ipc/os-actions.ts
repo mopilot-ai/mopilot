@@ -67,6 +67,26 @@ export function registerOsActionsCases() {
     assert.equal(fs.readFileSync(f, 'utf8'), 'hello');
   });
 
+  test("the clipboard's text is read for the composer's plain paste, and a match-style paste goes to the asking window", async () => {
+    const h = await ready({ platform: 'darwin' });
+    h.electron.clipboard.readText.mock.mockImplementation(() => 'copied text');
+    assert.equal(await h.invoke('clipboard:readText'), 'copied text');
+    const pasted: string[] = [];
+    await h.invokeFrom({ pasteAndMatchStyle: () => pasted.push('match') }, 'clipboard:pasteMatchStyle');
+    assert.deepEqual(pasted, ['match']);
+  });
+
+  test('a file itself goes on the clipboard as this system writes one', async () => {
+    const h = await ready({ platform: 'darwin' });
+    const file = path.join(h.tmp, 'a.txt');
+    fs.writeFileSync(file, 'x');
+    assert.equal(await h.invoke('clipboard:writeFile', file), true);
+    const put = () => calls(h.electron.clipboard.write).map(([items]: any) => items[0].types['text/plain']);
+    assert.deepEqual(put(), ['a.txt']);
+    assert.equal(await h.invoke('clipboard:writeFile', path.join(h.tmp, 'gone.txt')), false);
+    assert.deepEqual(put(), ['a.txt']);
+  });
+
   test('shell, clipboard and "open in" on macOS', async () => {
     const h = await ready({ platform: 'darwin' });
     const sh = h.electron.shell;

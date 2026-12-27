@@ -10,9 +10,14 @@ const POLL_MS = 10_000;
 const FILE = 'always-on.json';
 /** The user's three switches; every one is off until they turn it on. `offered`: the first pairing has put them on once, so a later one leaves what the person chose. */
 const DEFAULTS = Object.freeze({ keepRunning: false, loginItem: false, preventSleep: false, offered: false });
+/** "Prevent sleep": as the sleep switch above says (the default), while agents work, or always. The last two hold on battery too. */
+const AWAKE = /** @type {const} */ (['phone', 'working', 'always']);
+const AWAKE_LABEL = Object.freeze({ phone: 'With a paired phone', working: 'While agents work', always: 'Always' });
+/** How long after the last running turn ended the Mac is still held, so a queue's next turn finds it awake. */
+const LINGER_MS = 30_000;
 
 /**
- * @typedef {{ [K in keyof typeof DEFAULTS]: boolean }} AlwaysOnPrefs
+ * @typedef {{ [K in keyof typeof DEFAULTS]: boolean } & { awake: 'phone' | 'working' | 'always' }} AlwaysOnPrefs
  * @typedef {{ prefs: AlwaysOnPrefs, remoteOn: boolean, active: boolean, paired: number, connected: boolean, loginItemSupported: boolean }} AlwaysOnState
  */
 
@@ -28,6 +33,7 @@ const DEFAULTS = Object.freeze({ keepRunning: false, loginItem: false, preventSl
  * @param {() => void} o.refreshTray redraws the menu-bar item (electron/app/menu.cjs), which asks back for `active` and `trayItems`
  * @param {() => boolean} o.flagOn remote.enabled
  * @param {(state: AlwaysOnState) => void} o.onChange every window reads the state from here
+ * @param {() => boolean} [o.working] whether a chat on this Mac runs a turn now (one that waits for an answer does not)
  * @param {string} [o.platform]
  */
 function createAlwaysOn({
@@ -41,6 +47,7 @@ function createAlwaysOn({
   refreshTray,
   flagOn,
   onChange,
+  working = () => false,
   platform = process.platform,
 }) {
   const file = path.join(userData, FILE);
@@ -49,6 +56,10 @@ function createAlwaysOn({
   let prefs = readPrefs();
   /** @type {number | null} */
   let blockerId = null;
+  /** a turn ran, and the Mac is still held for it */
+  let held = false;
+  /** @type {NodeJS.Timeout | null} runs while the last turn's end is still recent */
+  let linger = null;
   let dockHidden = false;
   /** @type {NodeJS.Timeout | null} */
   let timer = null;
@@ -59,7 +70,11 @@ function createAlwaysOn({
 
   function readPrefs() {
     const saved = readJson(file, {});
-    const read = { ...DEFAULTS, ...Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, saved?.[k] === true])) };
+    const read = {
+      ...DEFAULTS,
+      ...Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, saved?.[k] === true])),
+      awake: /** @type {AlwaysOnPrefs['awake']} */ (AWAKE.find((mode) => mode === saved?.awake) ?? 'phone'),
+    };
     // a file from before `offered`: the person has already made these choices
     return Object.keys(Object(saved)).length ? { ...read, offered: true } : read;
   }
@@ -91,9 +106,38 @@ function createAlwaysOn({
     if (app.getLoginItemSettings().openAtLogin !== want) app.setLoginItemSettings({ openAtLogin: want });
   }
 
-  function applyBlocker() {
+  function dropLinger() {
+    if (linger) clearTimeout(linger);
+    linger = null;
+  }
+
+  /** Whether a turn holds the Mac: one runs, or the last ended less than LINGER_MS ago. */
+  function heldForWork() {
+    if (working()) {
+      held = true;
+      dropLinger();
+    } else if (held && !linger) {
+      linger = setTimeout(() => {
+        linger = null;
+        held = false;
+        tick();
+      }, LINGER_MS);
+      linger.unref?.();
+    }
+    return held;
+  }
+
+  function wantsAwake() {
+    if (prefs.awake === 'working') return heldForWork();
+    dropLinger();
+    held = false;
+    if (prefs.awake === 'always') return true;
     // reachable means a phone can come back to it, so this does not wait for one to be connected; on battery the Mac sleeps as usual
-    const want = active() && prefs.preventSleep && pairs().length > 0 && !powerMonitor?.isOnBatteryPower();
+    return active() && prefs.preventSleep && pairs().length > 0 && !powerMonitor?.isOnBatteryPower();
+  }
+
+  function applyBlocker() {
+    const want = wantsAwake();
     if (want && blockerId === null) blockerId = powerSaveBlocker?.start('prevent-app-suspension') ?? null;
     else if (!want && blockerId !== null) {
       if (powerSaveBlocker?.isStarted(blockerId)) powerSaveBlocker.stop(blockerId);
@@ -168,6 +212,35 @@ function createAlwaysOn({
     get active() {
       return active();
     },
+    /**
+     * A chat's turn started, ended or began to wait.
+     * @param {boolean} [died] the agent's process went in the middle of it: nothing is left to hold for
+     */
+    turnsChanged(died = false) {
+      if (died && !working()) {
+        dropLinger();
+        held = false;
+      }
+      tick();
+    },
+    /** The menu-bar item's "Prevent sleep" choices. */
+    awakeMenu(/** @type {(text: string) => string} */ t = (text) => text) {
+      return {
+        label: t('Prevent sleep'),
+        submenu: AWAKE.map((awake) => ({
+          label: t(AWAKE_LABEL[awake]),
+          type: /** @type {const} */ ('radio'),
+          checked: prefs.awake === awake,
+          click: () => {
+            try {
+              this.set({ awake });
+            } catch (error) {
+              ignored('keep the Mac awake as chosen in the menu bar', error);
+            }
+          },
+        })),
+      };
+    },
     /** Re-reads everything it follows (the remote switch, the pairs); startup and the Settings switch call it. */
     sync: tick,
     /**
@@ -177,6 +250,7 @@ function createAlwaysOn({
     set(patch) {
       const next = { ...prefs };
       for (const k of Object.keys(DEFAULTS)) if (typeof patch?.[k] === 'boolean') next[k] = patch[k];
+      next.awake = AWAKE.find((mode) => mode === patch?.awake) ?? next.awake;
       // a switch the person moved is a choice the first pairing must not override
       if (['keepRunning', 'loginItem', 'preventSleep'].some((k) => typeof patch?.[k] === 'boolean')) next.offered = true;
       const before = prefs;
@@ -213,6 +287,7 @@ function createAlwaysOn({
       powerMonitor?.removeListener('on-battery', tick);
       if (timer) clearInterval(timer);
       timer = null;
+      dropLinger();
       unsubscribe?.();
       unsubscribe = null;
       if (blockerId !== null && powerSaveBlocker?.isStarted(blockerId)) powerSaveBlocker.stop(blockerId);
@@ -221,4 +296,4 @@ function createAlwaysOn({
   };
 }
 
-module.exports = { createAlwaysOn, DEFAULTS, POLL_MS, FILE };
+module.exports = { createAlwaysOn, DEFAULTS, AWAKE, LINGER_MS, POLL_MS, FILE };

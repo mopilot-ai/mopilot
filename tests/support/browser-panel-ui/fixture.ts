@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { continueMessage } from '../../../shared/chromeHandoff.mjs';
 import { window } from '../dom.ts';
 import { installNativeStub } from '../ports/native.ts';
-import { stubStore } from '../stubs.ts';
+import { stubSlice, stubStore } from '../stubs.ts';
 
 (globalThis as any).requestAnimationFrame = (fn: Function) => {
   fn();
@@ -51,7 +51,9 @@ const record =
     fixture.calls.push([name, ...a]);
   };
 stubStore({
-  useStore: (s: (st: any) => any) => s(useSyncExternalStore(fixture.subscribe, () => fixture.state)),
+  useStore: Object.assign((s: (st: any) => any) => s(useSyncExternalStore(fixture.subscribe, () => fixture.state)), {
+    getState: () => fixture.state,
+  }),
   setState: (fn: (s: any) => any) => fixture.update(fn(fixture.state)),
   getState: () => fixture.state,
   setPrefs: (p: any) => fixture.update({ prefs: { ...fixture.state.prefs, ...p } }),
@@ -68,6 +70,7 @@ stubStore({
   sendMessage: (...a: unknown[]) => fixture.nativeCall('sendMessage', ...a),
   chatOf: (id: string) => (fixture.chatOf ? fixture.chatOf(id) : id),
 });
+stubSlice('src/store/paneTabPins.ts', { closeByHand: record('closeByHand') });
 const sub = (name: string) => (cb: Function) => {
   fixture.callbacks.set(name, cb);
   return () => fixture.callbacks.delete(name);
@@ -103,6 +106,7 @@ installNativeStub({
   session: { removeQueued: (...args: unknown[]) => fixture.nativeCall('removeQueued', ...args) },
   availability: {
     onChanged: sub('availability'),
+    status: (...a: unknown[]) => fixture.nativeCall('availabilityStatus', ...a),
     chromeInstall: (...a: unknown[]) => fixture.nativeCall('chromeInstall', ...a),
   },
   browser: {
@@ -303,6 +307,7 @@ export async function setup(options: any = {}) {
     'remote.input': async () => true,
     'host.forwardPort': async () => ({ localPort: 41000 }),
     chromeInstall: async () => 'chrome',
+    availabilityStatus: async () => ({ extension: { reasonCode: 'chrome.install' } }),
     ...options.handlers,
   };
   if (options.guestError) fixture.guestError = true;

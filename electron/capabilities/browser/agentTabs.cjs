@@ -8,10 +8,11 @@
 // IPC: browser:agentTabs (a snapshot of every chat), browser:takeOver (Take over / Hand back),
 // browser:stopAgent (Stop: ends the chat's hand-offs and stops its turn as Stop does), browser:paneHidden (the user hid the
 // pane while an agent used it: no more automatic reveals this turn), browser:signinDone ("Done, continue" on a
-// browser_request_signin hand-off, which sends "Done on <site>" into the chat: userTurn.cjs). Push: browser:agentTabsChanged with { chatId, tabs }.
+// browser_request_signin hand-off, which sends "Done on <site>" into the chat: userTurn.cjs), browser:signinOpen ("Open tab" on a tab held in the user's Chrome). Push: browser:agentTabsChanged with { chatId, tabs }.
 const { originOf } = require('./origins.cjs');
 const { deviceView } = require('./devices.cjs');
 const { LOCAL_HOST, encodeTabKey, decodeTabKey } = require('./hostTabKey.cjs');
+const { browserHostEntries } = require('./browserHostList.cjs');
 const { registerRemoteView } = require('./remoteView.cjs');
 const { DESKTOP_TAB } = require('../hostDesktopTabs.cjs');
 
@@ -58,7 +59,7 @@ function tabView(tab, grants, hostId = LOCAL_HOST) {
     origin: originOf(url),
     access: siteAccess(grants, url, tab.chatId),
     // the user's turn (browser_request_signin): why, and whether the page asks for a credential ("Sign in to" rather than "Your turn on")
-    signin: tab.signin ? { reason: tab.signin.reason, credential: !!tab.signin.credential } : null,
+    signin: tab.signin ? { reason: tab.signin.reason, credential: !!tab.signin.credential, since: tab.signin.since } : null,
     // the user took that hand-off to their Chrome (browser/handoff.cjs): their turn is there now
     moved: !tab.signin && !!tab.signinMoved,
     // the device the agent emulates in it (browser_resize_window), shown in the pane's toolbar
@@ -66,19 +67,30 @@ function tabView(tab, grants, hostId = LOCAL_HOST) {
   };
 }
 
-/** The pane's view of a chat's tabs on one Host (popups are their own windows: the pane shows only its tabs). */
+/** The chats with an open request for a tab on a host (the user's Chrome only: chromeTabRequest.cjs). */
+const requestChats = (/** @type {any} */ tabs) => tabs.shares?.chats?.() ?? [];
+/** The strip's entries for a chat's open request for a tab: it has no tab yet, so it shows as the user's turn. */
+const requestViews = (/** @type {any} */ tabs, /** @type {string} */ chatId, /** @type {string} */ hostId) =>
+  tabs.shares?.views(chatId, hostId) ?? [];
+
+/**
+ * The pane's view of a chat's tabs on one Host (popups are their own windows: the pane shows only its tabs). A host whose tabs live
+ * outside the pane (the user's Chrome, `inPane` false) lists only the tabs held for the user: that is all the chat's strip needs of them.
+ */
 function chatView(tabs, grants, chatId, hostId = LOCAL_HOST) {
   return tabs
     .list(chatId)
-    .filter((t) => t.kind === 'tab')
-    .map((t) => tabView(t, grants, hostId));
+    .filter((t) => t.kind === 'tab' && (tabs.inPane !== false || t.signin))
+    .map((t) => tabView(t, grants, hostId))
+    .concat(requestViews(tabs, chatId, hostId));
 }
 
 /**
  * @param {object} o
  * @param {Electron.IpcMain} o.ipcMain
- * @param {() => InstanceType<typeof import('./host.cjs').BrowserTabs> | null | undefined} o.tabs this Mac's tabs
+ * @param {() => InstanceType<typeof import('./host.cjs').BrowserTabs> | null | undefined} [o.tabs] this Mac's tabs (what `entries` lists, when it is absent)
  * @param {() => InstanceType<typeof import('./tabsByHost.cjs').TabsByHost> | null | undefined} [o.hosts] every Host's tabs (tabsByHost.cjs); this Mac's alone when absent
+ * @param {() => [string, InstanceType<typeof import('./host.cjs').BrowserTabs>][] | null | undefined} [o.entries] every browser host main has as [hostId, tabs] (this Mac's, the Hosts', the user's Chrome); `tabs` and `hosts` alone when absent
  * @param {() => any} o.grants OriginGrants
  * @param {(channel: string, payload: any) => void} o.broadcast to every window
  * @param {(chatId: string) => Promise<any> | any} o.stop stops the chat's turn (and pauses its goal), as Stop does
@@ -92,13 +104,17 @@ function registerAgentTabs(o) {
   const pending = new Set();
   /** Every Host's tabs as [hostId, tabs]: this Mac's, and the Hosts a chat's agent worked on. */
   const sources = () => {
-    const tabs = o.tabs();
+    const listed = o.entries?.();
+    if (listed) return listed;
+    const tabs = o.tabs?.();
     return o.hosts?.()?.entries() ?? (tabs ? [[LOCAL_HOST, tabs]] : []);
   };
   /** The tabs a pane key names, on the Host it names (never made here: a key for a Host with no tabs names nothing). */
   const tabsOf = (/** @type {string} */ hostId) => {
+    const listed = o.entries?.();
+    if (listed) return listed.find(([id]) => id === hostId)?.[1] ?? null;
     const router = o.hosts?.();
-    return router ? router.existing(hostId) : hostId === LOCAL_HOST ? o.tabs() : null;
+    return router ? router.existing(hostId) : hostId === LOCAL_HOST ? (o.tabs?.() ?? null) : null;
   };
   const viewOf = (/** @type {string} */ chatId) => [
     ...sources().flatMap(([hostId, tabs]) => chatView(tabs, o.grants(), chatId, hostId)),
@@ -118,7 +134,10 @@ function registerAgentTabs(o) {
   };
   const snapshot = () => {
     const out = {};
-    for (const chatId of new Set([...sources().flatMap(([, tabs]) => [...tabs.chats.keys()]), ...(o.desktops?.()?.chats() ?? [])])) {
+    for (const chatId of new Set([
+      ...sources().flatMap(([, tabs]) => [...tabs.chats.keys(), ...requestChats(tabs)]),
+      ...(o.desktops?.()?.chats() ?? []),
+    ])) {
       const list = viewOf(chatId);
       if (list.length) out[chatId] = list;
     }
@@ -146,6 +165,12 @@ function registerAgentTabs(o) {
     const key = decodeTabKey(tabId);
     return !!id && !!(await tabsOf(key.hostId)?.signinDone(id, key.tabKey, done !== false));
   });
+  // "Open tab" on a tab held in the user's Chrome: Chrome brings it to the front (false: the host has none to show, or it could not)
+  o.ipcMain.handle('browser:signinOpen', async (_e, chatId, tabId) => {
+    const id = chatArg(chatId);
+    const key = decodeTabKey(tabId);
+    return !!id && !!(await /** @type {any} */ (tabsOf(key.hostId))?.showHeld?.(id, key.tabKey));
+  });
   o.ipcMain.handle('browser:paneHidden', (_e, chatIds) => {
     if (!Array.isArray(chatIds) || !sources().length) return false;
     for (const [, tabs] of sources()) for (const id of chatIds) if (chatArg(id)) tabs.paneHidden(id);
@@ -156,4 +181,4 @@ function registerAgentTabs(o) {
   return { changed, snapshot };
 }
 
-module.exports = { registerAgentTabs, siteAccess, tabView, chatView };
+module.exports = { registerAgentTabs, siteAccess, tabView, chatView, browserHostEntries };

@@ -34,7 +34,7 @@ for (const family of ['codex', 'claude']) {
     const now = () => menus.options({ chatId: 'chat' });
     assert.equal((await now()).permission.value, 'plan');
     assert.equal((await now()).permission.rows[0].label, 'Plan mode');
-    assert.match((await now()).permission.rows[0].detail, /after Plan mode ends/);
+    assert.match((await now()).permission.rows[0].detail, /Pick another to leave it/);
     state.permission = 'dontAsk';
     state.acp = { modes: { currentModeId: 'own' }, anchors: { own: 'full' } };
     assert.equal((await now()).permission.value, 'read-only');
@@ -57,6 +57,35 @@ for (const family of ['codex', 'claude']) {
     assert.equal(record.meta.config.permission, 'read-only');
   });
 }
+
+test('a permission picked in Plan leaves it: the side panel and the phone have no other way out', async () => {
+  const record: any = { meta: { config: { permission: 'default' } } };
+  // switched on and not sent yet: the agent still reports its last turn's mode
+  let state: any = { permission: 'default', plan: true };
+  let save = false;
+  const menus = createPanelOptions({
+    live: {
+      chats: { records: new Map([['chat', record]]), patchMeta: (_id: string, patch: any) => save && !!Object.assign(record.meta, patch) },
+      controller: { state: { get: () => state, patch: (_id: string, patch: any) => (state = { ...state, ...patch }) } },
+      codex: { modelList: async () => ({ data: [] }) },
+      patchPrefs: () => undefined,
+    },
+    claude: { probeInfo: () => ({ models: [] }) },
+    prefs: () => ({ permission: 'default' }),
+    kindOf: () => 'codex',
+    labelOf: (k: string) => k,
+  });
+  const shown = async () => (await menus.options({ chatId: 'chat' })).permission.value;
+  assert.equal(await shown(), 'plan');
+  await assert.rejects(menus.permit({ chatId: 'chat', value: 'auto-review' }), /could not be saved/);
+  assert.equal(await shown(), 'plan', 'a pick that was not saved changes nothing');
+  save = true;
+  // after a plan turn the agent goes on reporting Plan until the next message
+  state.permission = 'plan';
+  await menus.permit({ chatId: 'chat', value: 'auto-review' });
+  assert.equal(state.plan, false);
+  assert.equal(await shown(), 'auto-review');
+});
 
 test('picking the permission the chat already has is saved, not reported as a failed save', async () => {
   const record: any = { meta: { config: { permission: 'read-only' } } };

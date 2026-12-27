@@ -10,6 +10,7 @@ const { noteIgnored } = require('../ignored.cjs');
 
 const { requestPermission } = require('./acp/permission.cjs');
 const { sendPrompt } = require('./acp/prompt.cjs');
+const { leaveDuePlan } = require('./acp/planMode.cjs');
 const { AcpQuestions } = require('./acp/questions.cjs');
 const { RpcError, RpcPeer } = require('./acp/rpc.cjs');
 const { AcpAgent, negotiate, spawn, PROTOCOL_VERSION, CLIENT_CAPABILITIES } = require('./acp/agent.cjs');
@@ -22,7 +23,7 @@ const { listChats, searchChats, lastSession } = require('./acp/history.cjs');
 const { searchScans } = require('../platform/searchScans.cjs');
 const { register } = require('./acp/ipc.cjs');
 const { applySettings, catalogOf, announceSession } = require('./acp/settings.cjs');
-const { recordSessionUpdate } = require('./acp/sessionUpdates.cjs');
+const { recordSessionUpdate, flushHeldText, endLate } = require('./acp/sessionUpdates.cjs');
 const { AcpTitleSessions } = require('./acp/titleSessions.cjs');
 const { renameTitle } = require('./acp/rename.cjs');
 const { parseKey, keyOf } = require('./acp/keys.cjs');
@@ -43,7 +44,6 @@ const { prepareSessionTools, releasePlugins } = require('./acpSessionTools.cjs')
 const { audioEnd, audioHistory } = require('./acp/audio.cjs');
 const hooks = require('./acp/quirkHooks.cjs');
 const { unattended } = require('./acp/unattended.cjs');
-const { endLate } = require('./acp/lateWork.cjs');
 const { escalate } = require('./acp/escalation.cjs');
 const { runEnd, clearRunTimers, stopRun } = require('./acp/providerErrors.cjs');
 const { nativeOptions, withDegraded } = require('./acp/native.cjs');
@@ -347,14 +347,13 @@ class AcpHost extends EventEmitter {
 
   finish(chat, stopReason, error, run = chat.prompting, { forced = false, usage = undefined } = {}) {
     if (!run || chat.prompting !== run) return;
-    chat.prompting = null;
+    flushHeldText(this, chat), (chat.prompting = null);
     clearRunTimers(run);
     // a cancelled prompt may answer with an error; it was still a cancel (unless the agent never stopped or its limit stopped it)
     const { reason, error: said, cancel } = runEnd(run, stopReason, error, forced);
     const why = audioEnd(this, chat, run, reason, said);
     this.items.append(chat.key, { t: 'end', turnId: run.turnId, stopReason: reason, ...why, at: this.now() });
-    // a finished turn is on disk now, not at the next batch
-    void this.items.flush?.(chat.key);
+    void this.items.flush?.(chat.key); // a finished turn is on disk now, not at the next batch
     const end = {
       key: chat.key,
       kind: 'turnEnd',
@@ -363,8 +362,8 @@ class AcpHost extends EventEmitter {
       ...why,
       ...hooks.endFields(this, chat, run, cancel, why.error),
     };
-    // usage: what the agent's prompt response counted, for the request ledger (electron/ledger/acpTap.cjs)
-    this.emitEvent(usage ? { ...end, usage } : end);
+    leaveDuePlan(this, chat); // before turnEnd: a queued message waits for it
+    this.emitEvent(usage ? { ...end, usage } : end); // usage: the agent's own count, for the request ledger (ledger/acpTap.cjs)
     // the turn may have left work running (a background shell, a sub-agent): say so for chats no window is polling yet
     this.refreshWork(chat);
     if (chat.retireAfterTurn && this.chats.get(chat.key) === chat) this.close(chat.key);
@@ -629,6 +628,7 @@ class AcpHost extends EventEmitter {
     const run = chat.prompting;
     if (run) {
       // its turn ends with the chat: a late answer to the prompt writes nothing (a deleted transcript stays deleted)
+      flushHeldText(this, chat);
       chat.prompting = null;
       clearRunTimers(run);
       // the agent stops working for a chat that is gone (session/close alone is optional for an agent)

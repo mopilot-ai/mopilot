@@ -41,6 +41,12 @@ test('accounts: two ChatGPT accounts are listed, and switching points Codex at t
   await expect(codexFold.getByText('Pay with', { exact: true })).toBeVisible();
   // two ChatGPT accounts: one switch for moving on when one runs out
   await expect(page.getByText('Switch automatically when one runs out', { exact: true })).toBeVisible();
+  const auto = page.locator('.settings-row', { hasText: 'Switch automatically when one runs out' }).getByRole('switch');
+  const was = await auto.getAttribute('aria-checked');
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-checked', was === 'true' ? 'false' : 'true');
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-checked', String(was));
 
   // each row is its own Codex login, keyed by its account
   await expect(page.locator('.acct-row[data-account="codex:default"]')).toContainText('first@example.test');

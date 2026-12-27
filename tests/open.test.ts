@@ -22,7 +22,7 @@ registerHooks({
         );
       if (specifier === '../store/core')
         return stub(
-          'export const useStore = { getState: () => ({ prefs: { openDestination: globalThis.__openDest ?? "finder", localUrlDestination: "default" } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
+          'export const useStore = { getState: () => ({ prefs: { openDestination: globalThis.__openDest ?? "finder", localUrlDestination: globalThis.__local ?? "in-app", webLinkDestination: globalThis.__web } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
         );
       if (specifier === '../store/panes')
         return stub('export const openPaneTab = (kind, tab) => globalThis.__openCalls.push([kind, tab]);');
@@ -55,6 +55,26 @@ test('an explicit external click bypasses the in-app tab for remote and local li
     openUrl(url, true);
     assert.deepEqual(calls, [['external', url]]);
   }
+});
+
+test('local sites follow “Open local sites in”, other links “Open web links in”, and the modified click the other one', () => {
+  const g = globalThis as any;
+  const local = ['http://localhost:3000/a', 'http://127.0.0.1:8080', 'http://[::1]:8000', 'https://app.localhost/x'];
+  const web = ['https://example.com', 'https://localhost.example.com', 'http://127.0.0.2', 'http://'];
+  const went = (url: string, modified?: boolean) => {
+    calls.length = 0;
+    openUrl(url, modified);
+    return calls[0][0];
+  };
+  g.__local = 'default';
+  for (const url of local) assert.deepEqual([went(url), went(url, true)], ['external', 'browser'], url);
+  for (const url of web) assert.deepEqual([went(url), went(url, true)], ['browser', 'external'], url);
+  g.__local = 'in-app';
+  g.__web = 'default';
+  for (const url of local) assert.deepEqual([went(url), went(url, true)], ['browser', 'external'], url);
+  for (const url of web) assert.deepEqual([went(url), went(url, true)], ['external', 'browser'], url);
+  delete g.__local;
+  delete g.__web;
 });
 
 test('mail links retain their system handler', () => {

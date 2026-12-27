@@ -85,6 +85,7 @@ test('without the service the account is the inert one: never signed in, it call
       shareUsageData: null,
       modelCaps: null,
       checkedAt: null,
+      signedOut: null,
       unavailable: true,
     };
     assert.deepEqual(a.status(), signedOut);

@@ -237,6 +237,7 @@ test('Commit takes every change, or only the ticked files, through the machine, 
   await settle(act);
   assert.deepEqual(host.commits, [{ id: BOX.id, q: { path: '/srv/app', message: 'all of it', files: null } }]);
   assert.deepEqual(toasts().at(-1), ['Committed changes', 'success']);
+  assert.equal(one(r.host, '.cp-commit .btn').title, 'Push and pull requests on box are not built yet; Commit works');
   assert.equal(host.reads.length, reads + 1, 'read again');
   assert.equal((one(r.host, '.cp-commit input') as HTMLInputElement).value, '');
   await press(one(r.host, '[aria-label="Include top.md in the commit"]'));
@@ -410,7 +411,10 @@ test('the scope picked in a machine pane is remembered as in this Mac’s: one p
   await press(one(r.host, '.cp-scope'));
   await press(menuItem(r.host, 'Uncommitted changes'));
   await settle(act);
-  assert.deepEqual(store.calls.filter((c) => c[0] === 'setPrefs').at(-1)?.[1], { changesScope: 'uncommitted' });
+  assert.deepEqual(store.calls.filter((c) => c[0] === 'setPrefs').at(-1)?.[1], {
+    changesScope: 'uncommitted',
+    changesScopeByProject: { 'ssh:me@box\u0000/srv/app': 'uncommitted' },
+  });
   await r.unmount();
   // the next pane opens on the pick
   r = await opened({ changesScope: 'uncommitted' });

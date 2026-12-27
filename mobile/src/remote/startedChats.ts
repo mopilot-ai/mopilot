@@ -97,6 +97,12 @@ export function createStartedChats(o: { store?: StartedStore }) {
         for (const c of on(machineId)) if (!listed.has(c.chatId) && c.at < since && !starting.has(c.chatId)) chats.delete(c.chatId);
       keep(machineId);
     },
+    /** The account signed out: nothing is known of any machine's chats until they are read again. */
+    clear() {
+      chats.clear();
+      early.clear();
+      restored = false;
+    },
     /** Direct access to a machine was given up: its chats are not this phone's any more (the vault dropped them with the machine). */
     forget(machineId: string) {
       for (const c of on(machineId)) chats.delete(c.chatId);

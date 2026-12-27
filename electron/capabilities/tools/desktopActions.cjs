@@ -2,6 +2,7 @@
 const { noteIgnored } = require('../../ignored.cjs');
 const { ToolError } = require('../contract/registry.cjs');
 const { irreversible } = require('../contract/policy.cjs');
+const { deskTainted } = require('./taintedAsk.cjs');
 const { helperError } = require('./computer.cjs');
 const P = require('../contract/desktopPolicy.cjs');
 const { MAX_WAIT_S, MAX_REPEAT, MAX_HOLD_S, VERIFY_TRIES } = require('./desktopSpecs.cjs');
@@ -96,31 +97,46 @@ class DesktopActions extends DesktopGate {
   async input(chatId, s, action, args, ctx) {
     /** @type {{ key: string } | null} */
     let confirmed = null;
-    // the desktop as this call found it: one taken for an action that is then refused (the gate, or the user
-    // declining the card) is let go again, instead of being held until the turn ends
+    // the desktop as this call found it: one taken for an action that is then refused (the gate, or the user declining the card)
+    // is let go again, instead of being held until the turn ends, unless another call of the chat acted there meanwhile
     // (a lock the chat's ended or stopped turn kept is not held: liveHolder lets go of it)
-    const held = this.cu.liveHolder() === chatId;
+    const [held, acts] = [this.cu.liveHolder() === chatId, s.acts];
     const letGo = async (e) => {
-      if (!held && this.cu.controlling === chatId) await this.cu.release(chatId);
+      if (!held && s.acts === acts && this.cu.controlling === chatId) await this.cu.release(chatId);
       throw e;
     };
     for (let confirms = 0; confirms < 2; ) {
+      /** @type {{ irr?: any, prep?: any, wait?: boolean, out?: any, waits?: { line: any, what: string } }} */
       const r = await this.serial(async () => {
         const prep = await this.prepare(chatId, s, action, args).catch(letGo);
-        const irr = this.consequence(s, action, args, prep);
+        // the app is the chat's before the user is asked: a call that has to wait does nothing after, and would waste the answer
+        await this.acquire(chatId, prep.g.front?.name || null, prep.g.front?.bundleId).catch(letGo);
+        const irr = this.consequence(s, action, args, prep) ?? (await deskTainted(this, chatId, s, action, args, prep));
         if (irr && irr.key !== confirmed?.key) return { irr, prep };
         // the user took over: the action waits for "Done, continue" outside the queue, then is checked again (#1905)
         if (this.cu.takeover.is(chatId)) return { wait: true };
         return { out: await this.perform(chatId, s, action, args, prep) };
-      }).catch((e) => this.cu.cutShort(chatId, e, ctx?.signal));
+      }).catch((e) => (e?.waits ? { waits: e.waits } : this.cu.cutShort(chatId, e, ctx?.signal)));
       if (r.out) return r.out;
+      if (r.waits) {
+        // another chat has the screen or the app: this call waits its turn out here, so that chat's calls go on. One that waited
+        // ends there; the loop goes on only when the way was already clear again
+        const { line, what } = r.waits;
+        await this.cu.queue.run(
+          line,
+          what,
+          () => undefined,
+          () => this.giveScreenBack(chatId),
+        );
+        continue;
+      }
       const { irr, prep } = r;
       if (!irr || !prep) {
         await this.cu.takeover.wait(chatId, ctx?.signal);
         continue;
       }
-      // the card's Allow also hands the desktop back, should the user have taken it over (#1902)
-      await this.confirm(chatId, action, irr, prep.g.front, ctx).catch(letGo);
+      // the card's Allow also hands the desktop back, should the user have taken it over (#1902); a no lets go in the queue
+      await this.confirm(chatId, action, irr, prep.g.front, ctx).catch((e) => this.serial(() => letGo(e)));
       confirmed = irr;
       confirms++;
     }
@@ -247,15 +263,14 @@ class DesktopActions extends DesktopGate {
   }
 
   /**
-   * Runs a checked action (inside the serial queue, right after prepare).
+   * Runs a checked action (inside the serial queue, right after prepare and with the desktop taken).
    * @this {DesktopControl}
    */
   async perform(chatId, s, action, args, prep) {
     const helper = this.helper;
-    const { g, end, combos } = prep;
+    s.acts++;
+    const { g, end, combos, el } = prep;
     let { point } = prep;
-    const { el } = prep;
-    await this.acquire(chatId, g.front?.name || null, g.front?.bundleId);
     if (g.front) s.lastApp = g.front.bundleId;
     const only = { bundleIds: g.allowed };
     const app = g.front?.name;

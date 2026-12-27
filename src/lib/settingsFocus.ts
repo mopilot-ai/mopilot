@@ -66,15 +66,29 @@ function focusRow(find: () => FocusRoot | null, env: FocusEnv): () => void {
   };
 }
 
-/** The row titled `target` under `scope` (a Settings search hit). */
-export function focusSettingRow(scope: RowScope, target: string, env: FocusEnv): () => void {
-  return focusRow(() => {
-    const titles = Array.from(scope.querySelectorAll('.settings-row-title'));
+/** The row, else the group, titled `target` under `scope`; `group:` asks for the group alone. */
+function titled(scope: RowScope, target: string): FocusRoot | null {
+  const group = target.startsWith('group:');
+  const find = (selector: string, root: string) => {
+    const titles = Array.from(scope.querySelectorAll(selector));
     const at = matchRow(
       titles.map((t) => t.textContent ?? ''),
-      target,
+      group ? target.slice('group:'.length) : target,
     );
-    return at < 0 ? null : titles[at].closest('.settings-row');
+    return at < 0 ? null : titles[at].closest(root);
+  };
+  return (group ? null : find('.settings-row-title', '.settings-row')) ?? find('.settings-group-title', '.settings-group');
+}
+
+/** The first of `targets` drawn under `scope` (a Settings search hit): a row's title, or a group's. */
+export function focusSettingRow(scope: RowScope, targets: string | readonly string[], env: FocusEnv): () => void {
+  const wanted = typeof targets === 'string' ? [targets] : targets;
+  return focusRow(() => {
+    for (const target of wanted) {
+      const found = titled(scope, target);
+      if (found) return found;
+    }
+    return null;
   }, env);
 }
 

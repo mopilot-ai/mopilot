@@ -77,6 +77,8 @@ export function answerPane(raw: unknown): PaneReply {
   const chats = viewChats(focusedChat(s), s.paneTabs);
   if (!chats.has(req.caller) && !chats.has(chatOf(req.caller))) return { outcome: 'not_focused' };
   const mine = (t: PaneTab) => KINDS[req.pane].includes(t.kind) && inView(t, chats, chatOf);
+  // a chat's tools name a terminal by its first pane, which the person may have moved to another tab
+  const holds = (t: PaneTab) => panesOf(t.termLayout ?? leaf(t.id)).includes(req.tabId as string);
   const open = (id: string) => setState({ paneActive: id, diffPanel: { ...getState().diffPanel, open: true } });
   if (req.op === 'close_pane') {
     const front = s.paneTabs.find((t) => t.id === frontTab(s.paneTabs, s.paneActive, chats, chatOf));
@@ -87,13 +89,13 @@ export function answerPane(raw: unknown): PaneReply {
   if (req.op === 'close_terminal') {
     // only a terminal tab of this chat's own view, by its first pane (the one the chat's tools address); closing it ends
     // that shell, and the tab goes with it unless the user split it: their own panes stay
-    const tab = s.paneTabs.find((t) => t.id === req.tabId && mine(t));
-    const layout = tab && (tab.termLayout ?? leaf(tab.id));
-    if (!tab || !layout || !panesOf(layout).includes(tab.id)) return { outcome: 'no_tab' };
-    const rest = closePane(layout, tab.id);
+    const pane = req.tabId as string;
+    const tab = s.paneTabs.find((t) => mine(t) && holds(t));
+    if (!tab) return { outcome: 'no_tab' };
+    const rest = closePane(tab.termLayout ?? leaf(tab.id), pane);
     if (rest) setTerminalLayout(tab.id, rest, panesOf(rest).includes(tab.termFocus ?? '') ? (tab.termFocus as string) : panesOf(rest)[0]);
     else closePaneTab(tab.id);
-    return { outcome: 'closed', tab_id: tab.id };
+    return { outcome: 'closed', tab_id: pane };
   }
   if (req.op === 'open_terminal') {
     const cwd = req.cwd as string;
@@ -118,7 +120,7 @@ export function answerPane(raw: unknown): PaneReply {
       return { outcome: 'shown' };
     case 'terminal': {
       const tabs = s.paneTabs.filter(mine);
-      const tab = req.tabId ? tabs.find((t) => t.id === req.tabId) : (tabs.find((t) => t.id === s.paneActive) ?? tabs.at(-1));
+      const tab = req.tabId ? tabs.find(holds) : (tabs.find((t) => t.id === s.paneActive) ?? tabs.at(-1));
       if (!tab) return { outcome: req.tabId && tabs.length ? 'no_tab' : 'no_terminal' };
       open(tab.id);
       return { outcome: 'shown' };

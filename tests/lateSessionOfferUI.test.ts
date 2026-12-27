@@ -1,4 +1,5 @@
-// Title-only offers remain visible through briefing; a late acceptance creates human intent and preserves refused input for retry.
+// Title-only offers remain visible through briefing; a late acceptance creates human intent and preserves refused input for retry;
+// an agent's own suggestion comes once the reply above it is written out.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -23,7 +24,7 @@ let notify: (view: any) => void = () => {};
 stubStore(
   {
     useStore: store.useStore,
-    // a chat link's ⌥-click (session/openChat.ts)
+    getState: store.get,
     openInSplit: () => {},
     chatKind: () => 'codex',
     navigate: (route: any) => calls.push(['navigate', route]),
@@ -74,6 +75,7 @@ mock.module('../src/components/ui/Popover.tsx', {
   },
 });
 const { TurnSuggestions, briefPrompt } = await import('../src/components/thread/SuggestionCard.tsx');
+const { PACE } = await import('../src/lib/textPacer.ts');
 const { markWindowReady } = await import('../src/lib/windowReady.ts');
 markWindowReady();
 const proposal = (over: any = {}) => ({
@@ -91,6 +93,40 @@ const proposal = (over: any = {}) => ({
 const show = (proposals: any) => act(async () => notify({ children: {}, deliveries: {}, proposals, queue: [], plans: {}, wrapUps: {} }));
 const call = (taskId: string | null, title: string, offer = false) => ({ kind: 'proposed' as const, taskId, title, offer });
 const text = (element: Element | null) => element?.textContent ?? '';
+test("an agent's own suggestion waits until the reply is written out; an offer and a task under way show at once", async () => {
+  const both = [call('own', 'Own idea'), call('asked', 'Asked for', true)];
+  const card = (writing: boolean, calls = both) => h(TurnSuggestions, { calls, threadId: 'top', writing });
+  const own = (over = {}) => proposal({ kind: 'own_initiative', title: 'Own idea', ...over });
+  const asked = proposal({ title: 'Asked for', waiting: true });
+  const v = await render(card(true));
+  const titles = () => [...v.host.querySelectorAll('.suggest-row-title')].map(text);
+  await flush();
+  assert.deepEqual(titles(), ['Asked for'], 'what main has not told yet is not under way');
+  await show({ own: own(), asked });
+  assert.deepEqual(titles(), ['Asked for']);
+  // the agent takes its idea back in the same turn: nobody saw it, so nothing comes to say so
+  await show({ own: own({ status: 'dismissed' }), asked });
+  assert.deepEqual(titles(), ['Asked for']);
+  // started from another window meanwhile
+  await show({ own: own({ status: 'starting' }), asked });
+  assert.deepEqual(titles(), ['Own idea', 'Asked for']);
+  await show({ own: own(), asked });
+  // the turn is over, and its last lines are still being typed
+  await v.rerender(card(false));
+  assert.deepEqual(titles(), ['Asked for']);
+  const typed = () => act(async () => void (await new Promise((r) => setTimeout(r, PACE.finishMs + 50))));
+  await typed();
+  assert.deepEqual(titles(), ['Own idea', 'Asked for']);
+  // nothing but suggestions: no empty card while the turn runs, and a turn that was over before shows them at once
+  await v.rerender(card(true, [both[0]]));
+  assert.equal(v.host.querySelector('.session-suggestions'), null);
+  await v.unmount();
+  const old = await render(card(false, [both[0]]));
+  await show({ own: own() });
+  assert.equal(old.host.querySelectorAll('.suggest-row-title').length, 1);
+  await old.unmount();
+});
+
 test('a title-only offer keeps its card while briefing and after the final proposal fill', async () => {
   const { turnProposals } = await import('../src/lib/sessionToolCall.ts');
   const offered = {

@@ -19,7 +19,7 @@ function Window({ w }: { w: SheetWindow }) {
     >
       <Text style={{ ...typo.body, color: theme.ink }}>{w.label}</Text>
       {w.used !== null && (
-        <View style={{ minHeight: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: theme.line }}>
+        <View style={{ minHeight: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: theme.fill2 }}>
           <View style={{ minHeight: 6, width: `${w.used}%`, borderRadius: 3, backgroundColor: color }} />
         </View>
       )}

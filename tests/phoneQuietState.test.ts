@@ -19,8 +19,8 @@ const { Thread } = await import(threadPath);
 const { MomoTranscript } = await import(momoPath);
 const quietPath = '../mobile/src/remote/useQuiet';
 const { useProgressLine } = await import(quietPath);
-const turnLinePath = '../mobile/src/components/TurnLine';
-const { TurnLine } = await import(turnLinePath);
+const turnEndPath = '../mobile/src/components/TurnEnd';
+const { TurnEnd } = await import(turnEndPath);
 
 const NOW = 1_800_000_000_000;
 
@@ -53,35 +53,31 @@ async function mount(node: any) {
   return { host, root };
 }
 
-test('a row says "No recent update" with a ring and a chip, and a row redraws when the clock moves', async () => {
+test('a row says when a silent chat was last heard, and "No recent update" to a screen reader; it redraws when the clock moves', async () => {
   const chat = { id: 'a', title: 'Write docs', state: 'running', harness: 'codex', at: NOW - 6 * 60_000 };
   const { host, root } = await mount(createElement(ChatRow, { chat, now: NOW, open: () => {} }));
-  assert.match(host.textContent!, /No recent update/);
+  assert.match(host.textContent!, /Working · updated 6 min ago/);
   assert.equal(host.querySelector('button')!.getAttribute('aria-valuetext'), 'No recent update, Codex');
   // a fresh one is Working; the same chat later in time is quiet, though the chat itself did not change
   const fresh = { ...chat, at: NOW - 60_000 };
   await act(async () => root.render(createElement(ChatRow, { chat: fresh, now: NOW, open: () => {} })));
-  assert.match(host.textContent!, /Working/);
+  assert.match(host.textContent!, /Working$/);
   await act(async () => root.render(createElement(ChatRow, { chat: fresh, now: NOW + 5 * 60_000, open: () => {} })));
-  assert.match(host.textContent!, /No recent update/);
-  assert.doesNotMatch(host.textContent!, /Working/);
+  assert.match(host.textContent!, /Working · updated 6 min ago/);
 });
 
-test('the list moves a running chat to "No recent update" as the minutes pass, still among the active chats', async () => {
+test('a running chat in the list says when it was last heard as the minutes pass, still under Working', async () => {
   mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
   try {
     const chats = [{ id: 'a', title: 'Write docs', state: 'running', at: NOW - 4 * 60_000 }];
     const { host } = await mount(
       createElement(StateList, { chats, failed: false, busy: false, scheduled: () => {}, refresh: () => {}, open: () => {} }),
     );
-    assert.match(host.textContent!, /Working/);
-    assert.doesNotMatch(host.textContent!, /Running/, 'no Running header');
+    assert.equal(host.textContent, 'WorkingWrite docs4mWorking');
     await act(async () => mock.timers.tick(60_000));
-    assert.match(host.textContent!, /Working/, 'four minutes and a minute is exactly five');
+    assert.equal(host.textContent, 'WorkingWrite docs5mWorking', 'four minutes and a minute is exactly five');
     await act(async () => mock.timers.tick(60_000));
-    // it stays in the list: "No recent update" is a word on its row (the home has no fold of idle chats)
-    assert.match(host.textContent!, /No recent update/);
-    assert.doesNotMatch(host.textContent!, /Working/);
+    assert.equal(host.textContent, 'WorkingWrite docs6mWorking · updated 6 min ago');
     assert.equal(host.querySelector('button[aria-label^="Quiet,"]'), null);
     assert.ok(host.querySelector('button[aria-label="Open chat Write docs"]'));
   } finally {
@@ -102,7 +98,7 @@ async function followed(turn: string) {
   return { host, event: (e: any) => act(async () => listener({ kind: 'event', chatId: 'c', ...e })) };
 }
 
-test('in a chat "Thinking…" turns to "No recent update" after five silent minutes, and any event brings it back', async () => {
+test('in a chat "Thinking" turns to "No recent update" after five silent minutes, and any event brings it back', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const t = await followed('running');
@@ -169,15 +165,22 @@ test("MoMo's chat says it the same way", async () => {
   }
 });
 
-test('the turn line stops its spark and says "No recent update" when quiet, and only while the turn works', async () => {
-  const clock = { active: true, start: Date.now() - 400_000, took: null };
-  const line = (props: object) => createElement(TurnLine, { clock, state: 'working', folded: false, ...props });
+test('the line under a turn says "No recent update" with no time when quiet, and only while the turn works', async () => {
+  const line = (props: object) =>
+    createElement(TurnEnd, {
+      state: 'working',
+      tail: { type: 'you' },
+      grown: 'k:1',
+      words: 'Thinking',
+      since: Date.now() - 400_000,
+      ...props,
+    });
   const live = await mount(line({}));
-  assert.equal(live.host.textContent, 'Thinking…', 'a line drawn now starts at the first thinking words');
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
+  assert.match(live.host.textContent!, /^Thinking · 6m 4\ds$/);
   const quiet = await mount(line({ quiet: true }));
   assert.equal(quiet.host.textContent, 'No recent update');
-  assert.equal(quiet.host.querySelector('div')!.getAttribute('aria-label'), 'No recent update');
+  assert.ok(quiet.host.querySelector('[aria-label="No recent update"]'));
   const waiting = await mount(line({ quiet: true, state: 'waiting' }));
-  assert.match(waiting.host.textContent!, /Waiting for you$/);
-  assert.equal(waiting.host.querySelector('div')!.getAttribute('aria-label'), 'Waiting for you');
+  assert.equal(waiting.host.textContent, 'Waiting for you');
 });

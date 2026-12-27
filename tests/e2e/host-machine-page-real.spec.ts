@@ -64,7 +64,7 @@ async function openPage(page: Page) {
   const name = await machineName(page);
   const row = mine.locator('.machine-item', { has: page.locator('.machine-name', { hasText: name }) });
   // the rig's Host is built from this checkout, so the app may call it out of date (the page then offers Update)
-  await expect(row.locator('.machine-status')).toContainText(UP, { timeout: 45_000 });
+  await expect(row.locator('.machine-status').first()).toContainText(UP, { timeout: 45_000 });
   await row.getByRole('button', { name: `${name}, open its page` }).click();
   const dialog = page.locator('.dialog');
   await expect(dialog.locator('.dialog-head')).toContainText(name);

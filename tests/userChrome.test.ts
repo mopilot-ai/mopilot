@@ -52,6 +52,11 @@ test('openInChrome: Chrome is started with the URL in the profile Your Chrome us
     'D:\\Apps\\Google\\Chrome\\Application\\chrome.exe',
   );
   assert.equal(chromeExecutable({ platform: 'win32', env: {} }), 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+  // where Chrome's installer puts it: for everyone, 32-bit for everyone, or for this user alone
+  const env = { ProgramFiles: 'P', 'ProgramFiles(x86)': 'P86', LOCALAPPDATA: 'L' };
+  const only = (root: string) => chromeExecutable({ platform: 'win32', env, exists: (file: string) => file.startsWith(`${root}\\`) });
+  for (const root of ['P', 'P86', 'L', 'P']) assert.equal(only(root), `${root}\\Google\\Chrome\\Application\\chrome.exe`);
+  assert.equal(only('nowhere'), 'P\\Google\\Chrome\\Application\\chrome.exe');
   assert.equal(chromeExecutable({ platform: 'linux', env: {} }), 'google-chrome');
   assert.equal(chromeExecutable({ env: { MOPILOT_CHROME_RELAY_EXECUTABLE: '/x/chrome' } }), '/x/chrome');
   assert.equal(typeof chromeExecutable(), 'string');

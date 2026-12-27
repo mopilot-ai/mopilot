@@ -90,7 +90,7 @@ test('About keeps the request log folded until opened, and opens it when a link 
   const opened = await settings({ name: 'settings', section: 'about', tab: 'request-log' });
   await flush();
   assert.ok(opened.host.querySelector('[data-testid=request-log]'));
-  assert.match(text(button(opened.host, 'Copy diagnostics').closest('.settings-row') ?? opened.host), /request log/);
+  assert.match(text(button(opened.host, 'Copy diagnostics').closest('.settings-row') ?? opened.host), /recent errors and requests/);
   await opened.unmount();
 });
 
@@ -292,4 +292,18 @@ test('focus: a turn with times marks the lines inside them; without times the ch
   assert.equal(rl.inFocus(at(T), null), false);
   assert.equal(rl.inFocus(at(T), { chat: 'c' }), false);
   assert.equal(rl.inFocus(at(T, { outcome: 'error' }), { chat: 'c', from: null, to: null }), true);
+});
+
+test('while private details are hidden, a log line that holds an address is asked about first', async () => {
+  useStore.setState({ prefs: { ...useStore.getState().prefs, hidePrivateDetails: true } });
+  responses['ledger.recent'] = lines;
+  const { host } = await render(h(RequestLog, { focus: null }));
+  await flush();
+  const copy = host.querySelector('[data-testid=request-log-line] button') as HTMLButtonElement;
+  await click(copy);
+  assert.equal(copy.textContent, 'Copy with hidden details');
+  assert.equal(
+    calls.some((c) => c[0] === 'clipboard.write'),
+    false,
+  );
 });

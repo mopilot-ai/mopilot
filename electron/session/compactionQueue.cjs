@@ -5,6 +5,7 @@ const { guardSend } = require('./contract/inputGuard.cjs');
 const { forgetMomoSent } = require('../momo/contract/context.cjs');
 const { forgetBotSent } = require('../molly/contract/context.cjs');
 const { turnSource } = require('./controllerSwitch.cjs');
+const { waitingItem } = require('./planTurn.cjs');
 
 /**
  * @typedef {{ source: { kind: string, key: string }, runtime: any, token: any, attempt: any,
@@ -122,6 +123,7 @@ function suspendCompactionStart(c, chatId, item, owner, token, attempt) {
       c.state.patch(chatId, { turn: 'idle', activeTurn: null });
     } else c.end(chatId, { drain: false });
   }
+  item = waitingItem(attempt, item);
   const retain = !inputIsGuarded(item);
   return { compactionQueued: retain, waitingFor: retain ? restoreCompaction(c, chatId, item, owner) : 'compaction' };
 }

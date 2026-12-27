@@ -107,6 +107,7 @@ function client(o: any = {}) {
     pairing: async () => pairing,
     sessions: sess,
     downloadSaved: o.downloadSaved,
+    share: o.share,
     version: '0.3.0',
     timers,
     onStatus: (s: string) => statuses.push(s),
@@ -116,9 +117,22 @@ function client(o: any = {}) {
 }
 
 /** Plays MoPilot's side of the handshake on a FakeWs. */
-async function handshake(ws: FakeWs, { secret = SECRET, badWelcome = false, panelTabs = true } = {}) {
+async function handshake(ws: FakeWs, { secret = SECRET, badWelcome = false, panelTabs = true, standby = false, requests = false } = {}) {
   const appNonce = 'a'.repeat(32);
-  await ws.from({ type: 'hello', protocol: 1, nonce: appNonce, ...(panelTabs ? { capabilities: [protocol.PANEL_TAB_CAPABILITY] } : {}) });
+  await ws.from({
+    type: 'hello',
+    protocol: 1,
+    nonce: appNonce,
+    ...(panelTabs || standby
+      ? {
+          capabilities: [
+            ...(panelTabs ? [protocol.PANEL_TAB_CAPABILITY] : []),
+            ...(standby ? [protocol.STANDBY_CAPABILITY] : []),
+            ...(requests ? [protocol.TAB_REQUEST_CAPABILITY] : []),
+          ],
+        }
+      : {}),
+  });
   const auth = ws.sent.at(-1);
   assert.equal(auth.type, 'auth');
   assert.equal(auth.version, '0.3.0');

@@ -54,7 +54,8 @@ test('the Notifications page: titles and the open-chat policy switch on this pho
   await click('Skip alerts for the chat I have open');
   assert.deepEqual(calls, [{ titles: true }, { skipOpenChat: false }]);
   assert.match(host.textContent!, /say only "A chat needs you"/, 'the fixed title is named on the page');
-  assert.match(host.textContent!, /Allow and Deny from a notification ask for Face ID or your passcode/);
+  assert.match(host.textContent!, /Your words never leave your devices\./);
+  assert.doesNotMatch(host.textContent!, /Allow and Deny/, 'a notification offers neither (push/actions.ts)');
 });
 
 test('no static copy on the phone names MoMo, so a phone of an account without it reads nothing of it', async () => {
@@ -104,15 +105,13 @@ test('the test notification says whether it was shown, starts over on each press
   assert.equal(button.disabled, true);
 });
 
-test('the opt-in card previews the real, fixed title before it asks, and the blocked card does not', async () => {
+test('the opt-in card says what a notification shows before it asks, and the blocked card does not', async () => {
   const push: any = { accept: async () => {}, later: async () => {} };
   const host = await mount(createElement(NotificationsCard, { push, step: 'explain', busy: false }));
-  assert.ok(host.querySelector('[aria-label="Example notification: A chat needs you"]'), 'the example uses the title a real one carries');
-  assert.match(host.textContent!, /MoPilot · now/);
-  assert.match(host.textContent!, /never appear in a notification/);
+  assert.match(host.textContent!, /says only that, never what a chat wrote/);
   assert.match(host.textContent!, /Not now/, 'declining is as easy to reach as accepting');
   const blocked = await mount(createElement(NotificationsCard, { push, step: 'blocked', busy: false }));
-  assert.doesNotMatch(blocked.textContent!, /MoPilot · now/);
+  assert.doesNotMatch(blocked.textContent!, /says only that/);
 });
 
 const online = {
@@ -148,6 +147,11 @@ test('Check connection names each step with a problem or a wait, never a secret'
     'Connected:bad',
   ]);
   assert.equal(steps({ phase: 'error', presence: {} })[2].state, 'bad', 'an errored connection is a relay problem');
+  assert.equal(
+    steps({ phase: 'offline', calm: { line: { kind: 'noInternet' } } })[2].note,
+    'This phone has no internet connection.',
+    'the relay is not blamed for a phone without internet',
+  );
   const asleep = steps({ phase: 'offline', presence: { p1: { state: 'sleeping', lastSeen: at - 120_000 } } });
   assert.equal(asleep[2].state, 'ok', 'the relay answered about the computer');
   assert.match(asleep[3].note, /^Asleep · last seen .* ago\. Is it awake and signed in\?$/);
@@ -206,7 +210,7 @@ test('Settings › an offline Mac shows the connection check as its detail, shar
   await click('Share report');
   assert.doesNotMatch(host.textContent!, /could not be shared/, 'a new attempt clears the old failure');
   await click('Back');
-  assert.match(host.textContent!, /MoPilot account/);
+  assert.match(host.textContent!, /Dana|Computers/);
 });
 
 test('with push wired the step for notifications is part of the check', async () => {
@@ -357,15 +361,15 @@ const noInviteApp = async (snap: any) => {
   return host;
 };
 
-test('an account with no invites gets Home as anyone does: a way to add a computer, never "not available"', async () => {
+test('an account with no invites is asked to connect a computer as anyone is, never told "not available"', async () => {
   const noComputer = { ...online, phase: 'ready', pairs: [], selectedPair: null, presence: {} };
   const home = await noInviteApp({ ...noComputer, user: { id: 'u', email: 'ann@example.com' } });
-  assert.match(home.textContent!, /Add a computer/);
+  assert.match(home.textContent!, /Scan the code on your computer/);
   assert.doesNotMatch(home.textContent!, /isn't available for/);
 });
 
-test('a listed computer that is away reads offline, not "not available for this account"', async () => {
-  const host = await noInviteApp({ ...online, phase: 'offline', selectedPair: null, presence: {} });
+test('a listed computer that is away reads so, not "not available for this account"', async () => {
+  const host = await noInviteApp({ ...online, phase: 'offline', selectedPair: null, presence: { p1: { state: 'gone' } } });
   await click('Settings');
   assert.match(host.textContent!, /Offline/);
   assert.doesNotMatch(host.textContent!, /Not available for this account/);

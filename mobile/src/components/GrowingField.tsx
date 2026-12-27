@@ -1,6 +1,6 @@
 // A multiline field whose box grows and shrinks over dur.sheet instead of jumping: the field lays out at its natural height off to the side of the flow, and the box's height follows it on a CSS transition, so everything stacked around the box (the pill, the transcript above) moves in the same frames. At rest the box is a plain height held in state: no shared value and no animated style exist for it, because one of each, mounted in every open chat, kept the UI thread busy all the time (about 3 s of every 9, #4986).
 import type { ComponentProps, ComponentType } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
 import type { StyleProp, TextInputProps, TextStyle } from 'react-native';
 import { dur, ease } from '../motion';
@@ -30,20 +30,24 @@ export function GrowingField({
 }) {
   const reduce = useReducedMotion();
   const [height, setHeight] = useState(minHeight);
-  // focused: the box carries its transition, so a height typed in is reached over dur.sheet; a height taken while nobody types is taken at once
-  const [focusedNow, setFocusedNow] = useState(false);
+  // focused, and for a moment after: the box carries its transition, so a height typed in is reached over dur.sheet and a send, which empties the field as the keyboard goes,
+  // shrinks it with the keyboard; a height taken while nobody types is taken at once
+  const [moves, setMoves] = useState(false);
+  const left = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(left.current), []);
   const placed = useRef(false);
   const target = useRef(minHeight);
   return (
-    <Animated.View style={[{ overflow: 'hidden', minHeight, height }, focusedNow && !reduce ? grow : null]}>
+    <Animated.View style={[{ overflow: 'hidden', minHeight, height }, moves && !reduce ? grow : null]}>
       <Input
         {...props}
         onFocus={(event) => {
-          setFocusedNow(true);
+          clearTimeout(left.current);
+          setMoves(true);
           onFocus?.(event);
         }}
         onBlur={(event) => {
-          setFocusedNow(false);
+          left.current = setTimeout(() => setMoves(false), dur.slow);
           onBlur?.(event);
         }}
         onLayout={(event) => {

@@ -120,4 +120,17 @@ const isSaveStep = (/** @type {string} */ state) => ['saving', 'data', 'saved', 
  */
 const downloadsDirOf = (folders, saves) => (saves && folders ? (chatId) => folders(chatId)?.downloads ?? null : undefined);
 
-module.exports = { saveStep, abandonSaves, isSaveStep, downloadsDirOf };
+/**
+ * The chat's folders as the chrome_* tools name them: its upload folder, and its downloads folder only where MoPilot
+ * saves the agent's downloads there (`saves`: its own extension); else Chrome saves where it always does (#1570).
+ * @param {((chatId: string) => { uploads: string, downloads: string | null } | null) | null | undefined} folders
+ */
+const chromeFolders = (folders, saves = false) =>
+  folders
+    ? (chatId) => {
+        const f = folders(chatId);
+        return f && { uploads: f.uploads, downloads: saves ? f.downloads : null };
+      }
+    : null;
+
+module.exports = { saveStep, abandonSaves, isSaveStep, downloadsDirOf, chromeFolders };

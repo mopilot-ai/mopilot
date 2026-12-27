@@ -103,6 +103,7 @@ class ExitGate {
    * @param [o.pauseMs] how long pausing may hold up the exit
    * @param [o.noticed] () => void: the one-line notice about background chats was shown
    * @param [o.stopKeeps] (chatIds) => Promise: stops the turns of background chats ("Quit and stop them")
+   * @param [o.committed] (reason) => void: nothing keeps the app open any more; only the goals' pause is left
    */
   constructor(o) {
     this.o = o;
@@ -152,6 +153,7 @@ class ExitGate {
       if (keepsToShow(sum)) this.o.noticed?.();
       if (answer === 'stop') await this.o.stopKeeps?.(sum.keeps);
     }
+    this.o.committed?.(reason);
     await this.pauseGoals(sum);
     this.passed = true;
     return true;
@@ -177,6 +179,7 @@ class ExitGate {
   }
 
   async pauseGoals(sum) {
+    // each pause is best effort: one that fails must not block quitting
     const codex = sum.goals.filter((g) => g.kind === 'codex');
     const claude = sum.goals.filter((g) => g.kind === 'claude');
     const acp = sum.goals.filter((g) => String(g.kind ?? '').startsWith('acp:'));
@@ -187,7 +190,6 @@ class ExitGate {
         Promise.resolve()
           .then(() => this.o.pauseCodex?.(codex))
           .catch((error) => {
-            // best effort on quit: a failed pause must not block quitting
             noteIgnored('pause the Codex goals before quitting', error);
           }),
       );
@@ -196,7 +198,6 @@ class ExitGate {
         Promise.resolve()
           .then(() => this.o.pauseClaude?.(claude))
           .catch((error) => {
-            // best effort on quit: a failed pause must not block quitting
             noteIgnored('pause the Claude goals before quitting', error);
           }),
       );
@@ -205,7 +206,6 @@ class ExitGate {
         Promise.resolve()
           .then(() => this.o.pauseAcp?.(acp))
           .catch((error) => {
-            // best effort on quit: a failed pause must not block quitting
             noteIgnored('pause the ACP goals before quitting', error);
           }),
       );
@@ -361,6 +361,7 @@ function askWindow(ipcMain, wc, channel, payload, ms) {
  * @param [o.acpTurns] () => AcpTurns (electron/harness/acpTurns.cjs): goalAction(chatId, 'pause')
  * @param o.prefs () => prefs (confirmClose)
  * @param [o.keepsRunning] () => the background Host's chats (electron/host/keepsRunning.cjs), or null
+ * @param [o.committed] (reason) => void (see ExitGate)
  */
 function createExitGate(o) {
   const collect = async () => {
@@ -438,6 +439,7 @@ function createExitGate(o) {
       ),
     noticed: () => o.keepsRunning?.()?.markSeen(),
     stopKeeps: (ids) => o.keepsRunning?.()?.stop(ids),
+    committed: o.committed,
     pauseCodex: async (goals) => {
       const codex = o.codex();
       if (typeof codex?.pauseAllActiveGoals === 'function') return codex.pauseAllActiveGoals();
@@ -446,7 +448,6 @@ function createExitGate(o) {
           Promise.resolve()
             .then(() => codex?.leased(g.chatId, 'thread/goal/set', { status: 'paused' }))
             .catch((error) => {
-              // best effort on quit: one chat failing to pause must not block the others
               noteIgnored('pause a Codex goal before quitting', error);
             }),
         ),
@@ -459,7 +460,6 @@ function createExitGate(o) {
           Promise.resolve()
             .then(() => turns?.goalAction(g.chatId, 'pause'))
             .catch((error) => {
-              // best effort on quit: one chat failing to pause must not block the others
               noteIgnored('pause a Claude goal before quitting', error);
             }),
         ),
@@ -472,7 +472,6 @@ function createExitGate(o) {
           Promise.resolve()
             .then(() => turns?.goalAction(g.chatId, 'pause'))
             .catch((error) => {
-              // best effort on quit: one chat failing to pause must not block the others
               noteIgnored('pause an ACP goal before quitting', error);
             }),
         ),

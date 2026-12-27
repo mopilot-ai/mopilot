@@ -13,18 +13,25 @@ function CommitInput({
   label,
   value,
   delay,
+  refused,
   onCommit,
   ...rest
-}: { label: string; value: string; delay: number; onCommit: (v: string) => void } & Record<string, unknown>) {
+}: { label: string; value: string; delay: number; refused: unknown; onCommit: (v: string) => void } & Record<string, unknown>) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // what was last sent: leaving the field before the home has answered does not send it again
+  const sent = useRef<string | null>(null);
   // what the home says wins, unless the user is mid-edit
-  useEffect(() => setText(value), [value]);
+  useEffect(() => ((sent.current = null), setText(value)), [value]);
+  // a change it refused goes back too, so the field never shows what isn't saved
+  const saved = useRef(value);
+  saved.current = value;
+  useEffect(() => void (refused && ((sent.current = null), setText(saved.current))), [refused]);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const commit = (v: string) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (v && v !== value) onCommit(v);
+    if (v && v !== (sent.current ?? value)) onCommit((sent.current = v));
   };
   return (
     <label>
@@ -48,17 +55,34 @@ function CommitInput({
 
 export function SettingsRows({ settings: s }: { settings: MomoSettingsView }) {
   const { act, busy, failed } = useMomoAct();
-  const set = (patch: Patch) => void act({ type: 'settings.set', patch });
+  // one change at a time, in order: a second one made while the first is on its way waits, it is not dropped
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const set = (patch: Patch) => void (queue.current = queue.current.then(() => act({ type: 'settings.set', patch })));
   return (
     <section className={styles.card} aria-label="Morning brief" aria-busy={busy}>
       <h2 className={styles.h1}>Morning brief</h2>
       <label>
         <input type="checkbox" checked={s.brief.on} disabled={busy} onChange={(e) => set({ briefOn: e.target.checked })} /> Send a brief
       </label>
-      <CommitInput label="Time" type="time" value={s.brief.time} delay={0} onCommit={(v) => set({ briefTime: v })} />
-      <CommitInput label="Quiet hours from" type="time" value={s.quietHours.from} delay={0} onCommit={(v) => set({ quietFrom: v })} />
-      <CommitInput label="Quiet hours to" type="time" value={s.quietHours.to} delay={0} onCommit={(v) => set({ quietTo: v })} />
+      <CommitInput refused={failed} label="Time" type="time" value={s.brief.time} delay={0} onCommit={(v) => set({ briefTime: v })} />
       <CommitInput
+        refused={failed}
+        label="Quiet hours from"
+        type="time"
+        value={s.quietHours.from}
+        delay={0}
+        onCommit={(v) => set({ quietFrom: v })}
+      />
+      <CommitInput
+        refused={failed}
+        label="Quiet hours to"
+        type="time"
+        value={s.quietHours.to}
+        delay={0}
+        onCommit={(v) => set({ quietTo: v })}
+      />
+      <CommitInput
+        refused={failed}
         label="Tell me now at most"
         type="number"
         min={0}

@@ -3,6 +3,7 @@
 // An unknown current row (an agent's own unanchored mode) is never a free pass: it reads as Ask, the floor a fresh chat starts on, never the target's own default.
 // Main (the switch that enforces it), the window (the sheet and chip that say it) and the phone read this one function, so they cannot disagree.
 import { carryRow, SHORT } from './permissionCarry.mjs';
+import { PERMISSION_LABEL } from './permissionMenu.mjs';
 
 /** How much each row lets the agent do without asking; Plan reads and plans only, so it ranks with Read-only (shared/host/policy.mjs). */
 const RANK = { plan: 0, 'read-only': 0, default: 1, 'auto-review': 2, 'full-access': 3 };
@@ -135,19 +136,33 @@ export function resolveAccess(decision, tapped) {
 
 /**
  * What an automatic switch (nobody to tap: #6336 A1 review) does with a decision: a "carry"/"plan" row as always, the
- * lower row of an "ask" decision (never the same-or-riskier row it would otherwise ask about), and nothing of a
- * "blocked" one — every one of its choices would widen, so it holds (`held: true`) rather than ask or silently widen.
+ * lower row of an "ask" decision (never the same-or-riskier row it would otherwise ask about, unless `keepFull`: the
+ * user said Full access may go along when a switch moves by itself), and nothing of a "blocked" one — every one of its
+ * choices would widen, so it holds (`held: true`) rather than ask or silently widen.
  * @param {ReturnType<typeof switchAccess>} decision
+ * @param {{ keepFull?: boolean }} [o]
  * @returns {{ go: boolean, id: string | null, permission: string | null, held: boolean }}
  */
-export function autoAccess(decision) {
+export function autoAccess(decision, { keepFull = false } = {}) {
   if (decision.kind === 'carry' || decision.kind === 'plan')
     return { go: true, id: decision.id, permission: decision.permission, held: false };
   if (decision.kind === 'ask') {
-    const lower = decision.choices.find((c) => c.id !== 'stay' && c.id !== 'allow-full-access');
+    const same = keepFull ? decision.choices.find((c) => c.id === 'allow-full-access') : null;
+    const lower = same ?? decision.choices.find((c) => c.id !== 'stay' && c.id !== 'allow-full-access');
     if (lower) return { go: true, id: lower.rowId, permission: lower.permission, held: false };
   }
   return { go: false, id: null, permission: null, held: true };
+}
+
+/**
+ * The words a switch leaves where the user will find them later when it lowers Full access, or null when it did not. The row is
+ * called what the composer's permission menu calls it. They tell what the switch did, not what the chat is on, so they stay true
+ * once the user raises the chat again.
+ * @param {string | null | undefined} from the chat's row before the switch @param {string | null | undefined} to the row it lands on
+ */
+export function loweredFullSay(from, to) {
+  if (from !== 'full-access' || typeof to !== 'string' || to === 'full-access' || !Object.hasOwn(PERMISSION_LABEL, to)) return null;
+  return `Full access lowered to ${PERMISSION_LABEL[/** @type {keyof typeof PERMISSION_LABEL} */ (to)]}`;
 }
 
 /** The mark every `accessHeldSay` message starts with: an automatic switch builds no other text this way. */

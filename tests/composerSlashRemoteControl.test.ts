@@ -105,7 +105,7 @@ test('Remote Control: links the chat, shows its state, and says why it is unavai
 });
 
 test('Remote Control on a harness that links the whole computer: the entry opens the side panel that asks, and links nothing itself', async () => {
-  store.set({ harnessOf: { t1: 'codex' }, summaryOpen: false });
+  store.set({ harnessOf: { t1: 'codex' }, summaryOpen: false, diffPanel: { open: false } });
   const m = await mountComposer({ threadId: 't1' });
   try {
     await m.type('/remote');

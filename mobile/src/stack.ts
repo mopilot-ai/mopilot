@@ -55,7 +55,7 @@ const home: Route = { kind: 'home', key: 'home' };
  */
 export function stackOf(nav: NavState): Route[] {
   if (nav.momo) return [home, { kind: 'momo', key: 'momo' }];
-  if (nav.settings) return [home, { kind: 'settings', key: 'settings', sheet: true }];
+  if (nav.settings) return [home, { kind: 'settings', key: 'settings' }];
   if (nav.newChat) {
     const sheet: Route = { kind: 'newChat', key: 'newChat', sheet: true };
     // iOS puts a push in the navigation controller *under* the New chat modal. Present Starting above it instead.

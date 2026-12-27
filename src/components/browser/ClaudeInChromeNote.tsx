@@ -31,6 +31,8 @@ const COPY_KEY = { own: 'claudeInChromeMigration', yourChrome: 'claudeInChromeYo
  */
 export function ClaudeInChromeNote({ threadId }: { threadId?: string }) {
   const [show, setShow] = useState(false);
+  // closed for good, whatever an answer to a question from before that says
+  const [closed, setClosed] = useState(false);
   const prefs = useStore((s) => s.prefs);
   const availability = useNativeAvailability();
   const nativeChrome = claudeRunsClaudeInChrome(availability);
@@ -44,11 +46,11 @@ export function ClaudeInChromeNote({ threadId }: { threadId?: string }) {
       live = false;
     };
   }, [threadId, known, nativeChrome]);
-  if (nativeChrome || !show) return null;
+  if (nativeChrome || !show || closed) return null;
   const route = chromeRouteOf(availability, prefs.browserChannel);
   const [note, action] = splitAction(copy('browser', COPY_KEY[route]));
   const done = () => {
-    setShow(false);
+    setClosed(true);
     // hidden here either way; one main didn't record shows again in the next window
     native.browser.dismissClaudeInChromeNote().catch(ignoring('remember the Claude in Chrome note was dismissed'));
   };

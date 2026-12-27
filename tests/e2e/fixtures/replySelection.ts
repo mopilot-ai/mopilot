@@ -9,8 +9,9 @@ export async function selectCompletedReply(page: Page, text: string) {
     .filter({ has: page.locator('.assistant-message').getByText(text, { exact: true }) });
   // Resolve ownership before checking completion: another turn's actions must never satisfy this wait.
   await turn.waitFor({ state: 'visible' });
-  // TurnView renders this shared response action only after !running && final, including replies without tool work.
-  await turn.getByRole('button', { name: 'Fork chat from here', exact: true }).waitFor({ state: 'visible' });
+  // TurnView renders the reply's own buttons only after !running && final, including replies without tool work. This one is
+  // on every agent's reply; Fork is there only where the agent can fork.
+  await turn.getByRole('button', { name: 'Good response', exact: true }).waitFor({ state: 'visible' });
   const reply = turn.locator('.assistant-message').getByText(text, { exact: true });
   // Visibility does not mean the reply intersects the transcript viewport. The toolbar needs an on-screen line.
   await reply.scrollIntoViewIfNeeded();

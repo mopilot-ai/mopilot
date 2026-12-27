@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, type Dirs, type Harness } from './fixtures/app';
-import { captureExternal } from './fixtures/externalUrls';
+import { captureExternal, openedExternal } from './fixtures/externalUrls';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { settingsEntry } from './fixtures/settings';
 
@@ -107,6 +107,9 @@ test.describe('Claude Code', () => {
     // back to the subscription: the key is kept; the next session runs on the login again
     await openAccounts(page);
     await pay.getByRole('button', { name: 'Subscription' }).click();
+    // Replace key opens the form again, and Cancel keeps the saved key
+    await pay.getByRole('button', { name: 'Replace key' }).click();
+    await pay.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(pay.getByRole('button', { name: 'Replace key' })).toBeVisible();
     await page.locator('.side-row', { hasText: 'Back to app' }).click();
     await standaloneNewChat(page).click();
@@ -179,7 +182,8 @@ test.describe('MoPilot credits on the Pay with row, signed in', () => {
     await expect.poll(() => authMode(harness)).toBe('mopilot');
     await expect(pay.getByRole('button', { name: 'MoPilot credits', exact: true })).toHaveClass(/on/);
     await expect(pay).toContainText('credits@example.test');
-    await expect(pay.getByRole('button', { name: 'Buy credits' })).toBeVisible();
+    await pay.getByRole('button', { name: 'Buy credits' }).click();
+    await expect.poll(async () => (await openedExternal(harness)).at(-1) ?? '').toContain('/credits');
 
     // back to the subscription
     await pay.getByRole('button', { name: 'Subscription', exact: true }).click();

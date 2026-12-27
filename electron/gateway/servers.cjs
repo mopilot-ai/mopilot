@@ -6,7 +6,8 @@ const { identityKey } = require('../../shared/identityKey.mjs');
  * @typedef {import('./catalog.cjs').StdioLaunch} StdioLaunch
  * @typedef {import('./catalog.cjs').HttpLaunch} HttpLaunch
  * @typedef {'none' | 'bearer' | 'basic' | 'urlParam' | 'oauth'} AuthType
- * @typedef {{ key: string, name: string, launch: StdioLaunch | HttpLaunch, auth: AuthType, addedAt: number }} ManagedServer
+ * @typedef {{ key: string, name: string, launch: StdioLaunch | HttpLaunch, auth: AuthType, addedAt: number, enabled?: false, off?: string[] }} ManagedServer
+ *   enabled: present (false) only while the user has the server switched off; off: the harness families (claude, codex, acp) it is withheld from, present only when not empty
  * @typedef {{ name: string, launch: StdioLaunch | HttpLaunch, auth?: AuthType }} ServerSpec what the user adds
  */
 
@@ -87,6 +88,12 @@ function checkSpec(/** @type {unknown} */ v) {
   return { server: { key: serverKey(launch), name, launch, auth } };
 }
 
+/** The harness families a server can be withheld from. */
+const AGENTS = Object.freeze(['claude', 'codex', 'acp']);
+
+/** A list of agents as the store keeps it: known families, once each, sorted; empty when it isn't one. */
+const agentsOf = (/** @type {unknown} */ v) => (Array.isArray(v) ? AGENTS.filter((a) => v.includes(a)) : []);
+
 /** The file's value as servers by key: only valid entries, each under the key its launch makes (B1: a damaged entry is dropped). */
 function shape(/** @type {unknown} */ value) {
   /** @type {Record<string, ManagedServer>} */
@@ -94,7 +101,15 @@ function shape(/** @type {unknown} */ value) {
   for (const v of Object.values(record(value) ?? {})) {
     const checked = checkSpec(v);
     const addedAt = record(v)?.addedAt;
-    if ('server' in checked && Number.isFinite(addedAt)) out[checked.server.key] = { ...checked.server, addedAt };
+    if ('server' in checked && Number.isFinite(addedAt)) {
+      const off = agentsOf(record(v)?.off);
+      out[checked.server.key] = {
+        ...checked.server,
+        addedAt,
+        ...(record(v)?.enabled === false ? { enabled: false } : {}),
+        ...(off.length ? { off } : {}),
+      };
+    }
   }
   return out;
 }
@@ -122,8 +137,31 @@ class ManagedServers {
     if ('error' in checked) return Promise.reject(new Error(checked.error));
     const server = { ...checked.server, addedAt: this.now() };
     return this.store.change((all) => {
-      if (all[server.key]) throw new Error(`${all[server.key].name} already runs through the gateway`);
+      if (all[server.key]) throw new Error(`${all[server.key].name} is already in the list`);
       all[server.key] = server;
+      return server;
+    });
+  }
+
+  /**
+   * Switches a server on or off, and withholds it from or offers it to one harness family. Nothing else about it changes.
+   * @param {string} key @param {{ enabled?: boolean, agent?: string, offered?: boolean }} change @returns {Promise<ManagedServer>}
+   */
+  setState(key, { enabled, agent, offered }) {
+    if (agent !== undefined && !AGENTS.includes(agent)) return Promise.reject(new Error('Not an agent the gateway knows'));
+    return this.store.change((all) => {
+      const server = all[key];
+      if (!server) throw new Error('That server is no longer in the list');
+      if (enabled === true) delete server.enabled;
+      else if (enabled === false) server.enabled = false;
+      if (agent !== undefined) {
+        const off = new Set(server.off ?? []);
+        if (offered) off.delete(agent);
+        else off.add(agent);
+        const next = AGENTS.filter((a) => off.has(a));
+        if (next.length) server.off = next;
+        else delete server.off;
+      }
       return server;
     });
   }
@@ -136,4 +174,4 @@ class ManagedServers {
   }
 }
 
-module.exports = { ManagedServers, AUTH_TYPES, serverKey, checkSpec, launchOf, serverUrl };
+module.exports = { ManagedServers, AUTH_TYPES, AGENTS, serverKey, checkSpec, launchOf, serverUrl };

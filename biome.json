@@ -346,6 +346,19 @@
     },
     {
       "includes": [
+        "tests/e2e/**/*.ts",
+        "tests/e2e/**/*.mjs"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
         "tests/e2e/**",
         "!tests/e2e/fixtures/settings.ts"
       ],

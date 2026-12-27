@@ -2,7 +2,6 @@
 import { machineLine } from '../../../../shared/host/machineLine.mjs';
 import type { LineMachine } from '../../../../shared/host/machineLine.d.mts';
 import type { Machine } from '../../remote/machines';
-import type { HostStatusVM } from '../items';
 import { t } from './adapters';
 
 export type CheckId = 'phone' | 'account' | 'relay' | 'mac' | 'app' | 'host';
@@ -46,6 +45,13 @@ export type SupportInput = {
   host: LineMachine | null;
   hostName?: string;
 };
+
+/** The same facts without the names a person gave their computers, for the log that is copied and sent. */
+export const unnamed = (i: SupportInput): SupportInput => ({
+  ...i,
+  mac: { ...i.mac, name: 'the computer' },
+  hostName: i.hostName && 'the machine',
+});
 
 const WAKING = new Set(['creating', 'setting-up', 'connecting', 'waking']);
 
@@ -167,12 +173,4 @@ export function runChecks(i: SupportInput, now: number): { checks: Check[]; diag
 export function checksReport(checks: readonly Check[]): string {
   const mark = { pass: '✓', fail: '✗', skip: '–' } as const;
   return checks.map((c) => `${mark[c.status]} ${c.label}${c.hint ? ` — ${c.hint}` : ''}`).join('\n');
-}
-
-/** How a Host reads on the machine page: its own state first, then what the Mac's link adds. */
-export function machineNotice(host: HostStatusVM, macPresence: 'online' | 'sleeping' | 'gone' | null): string | null {
-  if (host.reach !== 'direct') return null;
-  if (macPresence === 'sleeping') return t('machine.macAsleep');
-  if (macPresence === 'gone') return t('machine.macAway');
-  return null;
 }

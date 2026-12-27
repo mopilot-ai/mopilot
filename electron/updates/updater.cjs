@@ -12,7 +12,7 @@ const { userError } = require('../../shared/userError.mjs');
 const { downloadUpdate } = require('./download.cjs');
 const { macInstaller } = require('./macInstaller.cjs');
 const { prepareDownload, commitPreparedUpdate, restartUpdate } = require('./prepare.cjs');
-const { readUpdateFeed } = require('./feed.cjs');
+const { readUpdateFeed, feedAuth } = require('./feed.cjs');
 const { refreshUpdate } = require('./refresh.cjs');
 const { verifyRollbackFile, retireForRollback, stagedVersion } = require('./rollback.cjs');
 const { signatureReader, UNREAD_SIGNATURE } = require('./signature.cjs');
@@ -20,6 +20,8 @@ const { scheduleUpdates } = require('./schedule.cjs');
 const { STABLE_FEED_URL } = require('../../shared/stableUpdates.cjs');
 const { checkInstallerFeed, openInstaller, desktopInstaller } = require('./windows.cjs');
 const { prefsChanged, checkPlan, NEEDS_APPLICATIONS } = require('./plan.cjs');
+const { holdDownload, dropUnasked, stillWaiting } = require('./waits.cjs');
+const { stageError } = require('./staged.cjs');
 
 /** At most one progress broadcast per this many ms while downloading. */
 const PROGRESS_MS = 500;
@@ -30,11 +32,13 @@ class Updater {
    *   idle?: () => Promise<boolean>, token?: () => Promise<string | null>, team?: () => Promise<string | null>,
    *   downloadDir?: string, download?: typeof downloadUpdate, serve?: typeof import('./download.cjs').serveUpdate, endpoints?: typeof SERVICE,
    *   macInstaller?: ReturnType<typeof macInstaller>, desktopInstaller?: ReturnType<typeof desktopInstaller>,
-   *   activationAttempt?: (version: string, channel: string) => void, rolledBack?: () => string | null }} o
+   *   activationAttempt?: (version: string, channel: string) => void, rolledBack?: () => string | null,
+   *   waits?: () => Promise<'power' | 'wifi' | null>, recheckMs?: number }} o
    *   gate: the exit gate (electron/platform/exitGate.cjs); idle: nothing would stop on exit; downloadDir: where the
    *   macOS update is downloaded (default: userData/update-download); download, serve: the macOS download and its
    *   hand-off to Squirrel (electron/updates/download.cjs); endpoints: the MoPilot service's (null: none), for tests;
-   *   rolledBack: the version a Windows or Linux helper rolled back from, which only Check for updates offers again
+   *   rolledBack: the version a Windows or Linux helper rolled back from, which only Check for updates offers again;
+   *   waits: why a download should wait now (waits.cjs)
    */
   constructor(o) {
     this.o = o;
@@ -64,6 +68,8 @@ class Updater {
     /** @type {{ close: () => void } | null} the loopback server Squirrel reads the downloaded update from */
     this.served = null;
     this.idleGeneration = 0;
+    this.holdTimer = undefined;
+    this.asked = false;
     /** a check while an update is ready is reading the feed */
     this.refreshing = false;
     this.installWork = null;
@@ -136,19 +142,7 @@ class Updater {
 
   /** Squirrel retains downloaded artifacts even when the selected channel no longer owns them. */
   stageError(error) {
-    const artifact = this.stagedArtifact;
-    if (!artifact || (artifact.valid && artifact.channel === this.channel)) return error;
-    if (artifact.rollbackRevoked)
-      return (
-        (this.installer
-          ? 'A prepared update was superseded by a rollback. Retry the rollback download.'
-          : 'A prepared update was superseded by a rollback and may still apply on restart. Retry the rollback download before restarting.') +
-        (error ? ` ${error}` : '')
-      );
-    return (
-      `An update from ${artifact.channel !== this.channel ? 'a previous channel' : 'an earlier check'} was downloaded and may apply on restart. Check the selected channel before restarting.` +
-      (error ? ` ${error}` : '')
-    );
+    return stageError(this, error);
   }
 
   stagedState() {
@@ -206,6 +200,7 @@ class Updater {
       delete next.progress;
       delete next.preparing;
     }
+    if (next.status !== 'waiting') delete next.waiting;
     this.state = next;
     this.o.broadcast(this.state);
   }
@@ -227,12 +222,7 @@ class Updater {
    * @returns {Promise<Record<string, string>>}
    */
   async authHeaders(channel = this.channel) {
-    if (channel === 'stable') return {};
-    // signed out (null) asks without the header; a token that can't be read fails the check, which shows the reason
-    const token = await this.o.token?.().catch((error) => {
-      throw new Error(`Could not check the ${channel} channel: your MoPilot sign-in could not be read (${messageOf(error)})`);
-    });
-    return token ? { authorization: `Bearer ${token}` } : {};
+    return feedAuth(this.o.token, channel);
   }
 
   /**
@@ -277,19 +267,21 @@ class Updater {
       }
     }
     if (!this.supported) return this.state;
+    if (!this.auto) dropUnasked(this);
     this.stopSchedule?.();
     this.stopSchedule = this.auto ? scheduleUpdates(() => this.check(), { onError: ignoring('check for updates on schedule') }) : undefined;
     return this.state;
   }
 
   /** A check: scheduled ones are silent; `manual` (Check for updates) may ask to move the app. */
-  async check({ manual = false } = {}) {
+  async check({ manual = false, now = false } = {}) {
     if (this.disposed) return this.state;
     if (this.state.status === 'ready') return this.refresh();
     if (['checking', 'downloading', 'installing'].includes(this.state.status)) return this.state;
     // a Restart when idle still waiting for an update that is no longer ready ends with this check's generation
     if (this.state.restartWhenIdle) this.stopIdleWait(), this.set({ restartWhenIdle: false });
-    const context = { generation: ++this.generation, channel: this.channel };
+    this.asked = manual || (this.state.status === 'waiting' && this.asked);
+    const context = { generation: ++this.generation, channel: this.channel, auto: this.auto };
     if (!(await (this.signature ? this.signed() : this.ready)) || !this.supported || !this.current(context)) return this.state;
     if (this.manual) return this.checkFeed(context);
     if (this.nativeOperation)
@@ -323,13 +315,15 @@ class Updater {
     try {
       const headers = await this.authHeaders(context.channel);
       if (!this.current(context)) return this.state;
-      this.set({ status: 'checking', error: this.stageError(null) });
+      if (manual || this.state.status !== 'waiting') this.set({ status: 'checking', error: this.stageError(null) });
       const update = await this.readFeed(context, headers, manual);
       if (!this.current(context)) return this.state;
       if (!update) return this.settle({ status: 'idle', checkedAt: Date.now() }, true), this.state;
-      this.startDownload(context, update, headers);
+      if (!(await holdDownload(this, context, update, now))) this.startDownload(context, update, headers);
     } catch (e) {
       if (!this.current(context)) return this.state;
+      // nobody is looking: one failed read does not drop a waiting download
+      if (!manual && this.state.status === 'waiting') return stillWaiting(this, e), this.state;
       return this.set({ status: 'error', error: this.stageError(messageOf(e)), checkedAt: Date.now() }), this.state;
     }
     return this.state;

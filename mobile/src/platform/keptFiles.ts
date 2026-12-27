@@ -1,10 +1,10 @@
-// Device storage for the files of waiting messages: a SQLite table of ciphertext under a Keychain key that never leaves the phone. Only a build that says so keeps any.
+// Device storage for the files of waiting messages: a SQLite table of ciphertext under a Keychain key that never leaves the phone. A build can say that it keeps none.
 import { createKeptFiles } from '../keptFiles';
 import { upload } from '../remote/upload';
 import { sealedCrypto } from './sealedCrypto';
 import { openDatabase } from './sqliteOpen';
 
-export const keepFilesOn = (): boolean => process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES === '1';
+export const keepFilesOn = (): boolean => process.env.EXPO_PUBLIC_MOPILOT_KEEP_FILES !== '0';
 
 export function createProductionKeptFiles() {
   let opened: ReturnType<typeof openDatabase> | null = null;

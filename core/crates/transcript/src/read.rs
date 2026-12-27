@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufRead, Read};
 
 /// The first `limit` bytes of a file.
 pub fn head(file: &str, limit: u64) -> io::Result<Vec<u8>> {
@@ -95,12 +95,18 @@ fn may_matter(line: &str) -> bool {
 }
 
 /// The user messages a session can rewind to, each with what it follows: those with a file-history snapshot (sessions run with
-/// checkpointing; older chats have none). The first message follows nothing (null).
-pub fn checkpoints(text: &str) -> Map<String, Value> {
+/// checkpointing; older chats have none). The first message follows nothing (null). A line is held at a time: a chat of weeks
+/// has a transcript of gigabytes, and this is read whenever the chat is opened.
+pub fn checkpoints(lines: &mut dyn BufRead) -> io::Result<Map<String, Value>> {
     let mut snapshots = HashSet::new();
     let mut users = Vec::new();
-    for line in text.split('\n').filter(|line| may_matter(line)) {
-        let Ok(record) = serde_json::from_str::<Record>(line) else { continue };
+    let mut bytes = Vec::new();
+    while lines.read_until(b'\n', &mut bytes)? > 0 {
+        let line = String::from_utf8_lossy(&bytes);
+        let read = if may_matter(&line) { serde_json::from_str::<Record>(&line).ok() } else { None };
+        drop(line);
+        bytes.clear();
+        let Some(record) = read else { continue };
         match record.kind.as_ref().and_then(Value::as_str) {
             Some("file-history-snapshot") if !truthy(record.snapshot_update.as_ref()) => {
                 if let Some(Value::String(id)) = record.message_id.filter(|id| truthy(Some(id))) {
@@ -115,13 +121,17 @@ pub fn checkpoints(text: &str) -> Map<String, Value> {
             _ => {}
         }
     }
-    users.into_iter().filter(|(uuid, _)| snapshots.contains(uuid)).collect()
+    Ok(users.into_iter().filter(|(uuid, _)| snapshots.contains(uuid)).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn checkpoints(text: &str) -> Value {
+        Value::Object(super::checkpoints(&mut text.as_bytes()).expect("read"))
+    }
 
     fn lines(records: &[Value]) -> String {
         records.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")
@@ -145,13 +155,13 @@ mod tests {
             user("second", json!("a")),
             user("third", json!("second")),
         ]);
-        assert_eq!(Value::Object(checkpoints(&text)), json!({ "first": null, "second": "a" }));
+        assert_eq!(checkpoints(&text), json!({ "first": null, "second": "a" }));
     }
 
     #[test]
     fn no_snapshot_means_no_checkpoints() {
-        assert!(checkpoints("").is_empty());
-        assert!(checkpoints(&lines(&[user("a", Value::Null)])).is_empty());
+        assert_eq!(checkpoints(""), json!({}));
+        assert_eq!(checkpoints(&lines(&[user("a", Value::Null)])), json!({}));
     }
 
     #[test]
@@ -167,7 +177,7 @@ mod tests {
             user("b", json!(null)),
             json!({ "type": "user", "uuid": 7 }),
         ]);
-        assert_eq!(Value::Object(checkpoints(&text)), json!({ "b": null }));
+        assert_eq!(checkpoints(&text), json!({ "b": null }));
     }
 
     #[test]
@@ -188,7 +198,7 @@ mod tests {
             "{\"type\":\"assistant\",\"type\":\"user\",\"uuid\":\"p\",\"parentUuid\":\"one\"}\n",
             "{\"type\":\"user\",\"uuid\":\"p\",\"parentUuid\":\"two\"}\n",
         );
-        assert_eq!(Value::Object(checkpoints(text)), json!({ "p": "two" }));
+        assert_eq!(checkpoints(text), json!({ "p": "two" }));
     }
 
     #[test]
@@ -199,7 +209,7 @@ mod tests {
             "{\"type\":\"user\",\"uuid\":\"torn\n",
             "[\"user\"]\n",
         );
-        assert_eq!(Value::Object(checkpoints(text)), json!({ "p": null }));
+        assert_eq!(checkpoints(text), json!({ "p": null }));
     }
 
     #[test]
@@ -208,7 +218,27 @@ mod tests {
             "{\"type\":\"file-history-snapshot\",\"messageId\":\"p\"}\n",
             "{\"type\":\"user\",\"uuid\":\"p\",\"parentUuid\":null,\"message\":{\"content\":\"\\ud83d\"}}\n",
         );
-        assert_eq!(Value::Object(checkpoints(text)), json!({ "p": null }));
+        assert_eq!(checkpoints(text), json!({ "p": null }));
+    }
+
+    #[test]
+    fn a_line_of_bytes_that_are_no_text_loses_only_itself() {
+        let mut bytes = b"\xff\xfe \"user\"\n".to_vec();
+        bytes.extend(lines(&[snapshot("p"), user("p", Value::Null)]).into_bytes());
+        assert_eq!(Value::Object(super::checkpoints(&mut bytes.as_slice()).expect("read")), json!({ "p": null }));
+    }
+
+    #[test]
+    fn a_read_that_fails_part_way_is_no_answer() {
+        struct Failing;
+        impl Read for Failing {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("gone"))
+            }
+        }
+        let text = lines(&[snapshot("p"), user("p", Value::Null)]) + "\n";
+        let error = super::checkpoints(&mut io::BufReader::new(text.as_bytes().chain(Failing))).expect_err("failed");
+        assert_eq!(error.to_string(), "gone");
     }
 
     #[test]

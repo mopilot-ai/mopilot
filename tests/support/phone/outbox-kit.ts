@@ -45,6 +45,7 @@ export function withOutbox(runtime: any, o: { notify?: () => void; online?: () =
   runtime.send = (chatId: string, text: string, attachments: string[] = [], skills: string[] = [], momo?: true, pictures: string[] = []) =>
     box.add({ pairId: 'p', chatId, text, attachments, ...(skills.length ? { skills } : {}), ...(momo ? { momo } : {}) }, pictures);
   runtime.cancelSend = (id: string) => box.cancel(id);
+  runtime.holdSend = (id: string, on: boolean) => box.hold(id, on);
   runtime.editSend = (id: string, text: string) => box.edit(id, text);
   runtime.retrySend = (id: string) => box.retry(id);
   return box;

@@ -18,8 +18,8 @@ test('a chat reopened finds the rows above its snapshot at once, with no request
   const { host } = await mount(runtime, rowCache);
   await wait(50);
   assert.ok(at(host, 329), 'the newest row');
-  assert.ok(at(host, 250), 'a row of the saved pages, above the snapshot (the window mounts the newest 120 blocks)');
-  assert.equal(shown(host), 120);
+  assert.ok(at(host, 250), 'a row of the saved pages, above the snapshot');
+  assert.equal(shown(host), 330, 'the saved rows and the snapshot are one list (the phone is tall enough to mount them all)');
   assert.equal(reads(), 0, 'nothing was asked of the Mac for them');
 });
 
@@ -35,7 +35,7 @@ test('saved rows that arrive after the snapshot join above it and remount nothin
   assert.equal(shown(host), 30, 'the snapshot alone');
   release();
   await wait(50);
-  assert.equal(shown(host), 120, 'the saved rows joined above');
+  assert.equal(shown(host), 330, 'the saved rows joined above');
   assert.deepEqual([at(host, 300), at(host, 315), at(host, 329)], before, 'the same elements: nothing mounted again');
   const order = (host.textContent!.match(/text r\d{5}/g) ?? []).map((t) => Number(t.slice(6)));
   assert.deepEqual(
@@ -187,7 +187,7 @@ test('the rows are also saved a while after the chat settles, not only when it i
 
 test('the fill and the saving work together: the chat fills above the saved rows and stops when it is left', async () => {
   const kept = { ...backfill };
-  Object.assign(backfill, { rows: 1000, gap: 5, save: 30 });
+  Object.assign(backfill, { ahead: 1000, gap: 5, save: 30 });
   try {
     const { pages, rowCache, saved } = memory();
     await pages.save(KEY, { rows: rows(0, 330), more: true });

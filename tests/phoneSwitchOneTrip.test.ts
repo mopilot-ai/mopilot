@@ -1,22 +1,19 @@
 // A move to another agent is one round trip: the Mac's answer carries the chat's controls, a tap while another pick saves waits its turn, a read that began mid-move cannot undo it, and a model picked right after applies to the new agent (#6332 P4).
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useState } from 'react';
 import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
 import { scripted } from './support/phone/m3';
 import { deferred } from './support/async-scenarios';
-import { mockPhoneUi } from './support/phone/phoneUiMock';
 
 const shimPath = '../mobile/src/components/ChatModelSheet';
 const hookPath = '../mobile/src/remote/useChatControls';
 const clientPath = '../mobile/src/remote/client';
-const phone = mockPhoneUi();
-const { ChatModelPill, ChatModelSheets } = await import(shimPath);
+const pillsPath = '../mobile/src/components/ChatPills';
+const { ChatModelSheets } = await import(shimPath);
+const { ChatPills } = await import(pillsPath);
 const { useChatControls } = await import(hookPath);
 const { ownedRequest } = await import(clientPath);
-
-phone.set('v2');
-after(() => phone.set('classic'));
 
 const CLAUDE_MODELS = [
   { id: 'c1', label: 'Opus', efforts: [{ id: 'low', label: 'Low' }], defaultEffort: 'low' },
@@ -85,7 +82,12 @@ async function mount(runtime: any) {
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, { controls: s.controls, pendingAgent: s.pendingAgent, open: () => setSheet('model') }),
+      createElement(ChatPills, {
+        controls: s.controls,
+        pendingAgent: s.pendingAgent,
+        openModel: () => setSheet('model'),
+        openPermission: () => {},
+      }),
       createElement(ChatModelSheets, {
         request,
         chatId: 'c',
@@ -109,6 +111,7 @@ test('a move answered with the controls is one request: no read-back, and the pi
   const v = await mount(m.runtime);
   const reads = count(m, 'options.get');
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.equal(count(m, 'chat.switch'), 1);
@@ -123,6 +126,7 @@ test('an older Mac that sends no controls is read back as before', async () => {
   const v = await mount(m.runtime);
   const reads = count(m, 'options.get');
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.ok(count(m, 'options.get') > reads, 'read back');
@@ -133,6 +137,7 @@ test('a model picked right after a move is sent for the new agent, not turned in
   const m = mac();
   await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   await click('Model, Codex Next message');
@@ -149,8 +154,10 @@ test('two moves tapped while the first is out are both sent, in order, and the c
   const m = mac({ over: (method) => (method === 'chat.switch' && n++ === 0 ? first.promise : undefined) });
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await click('Model, Codex Confirming switch…');
+  await click('Agent');
   await click('Gemini');
   assert.equal(count(m, 'chat.switch'), 1, 'the second waits for the first');
   await act(async () => {
@@ -174,6 +181,7 @@ test('a read that began before the move and lands after its answer cannot undo i
   act(() => probe.reload());
   await flush();
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.equal(pill(v), 'Model, Codex Next message');
@@ -192,6 +200,7 @@ test('a refused move is taken back in the Mac’s words and the controls stay as
   });
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.deepEqual(v.failures, ['Codex is not signed in.']);
@@ -202,6 +211,7 @@ test('the first message after a held move says the chat is moving, until the Mac
   const m = mac();
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.equal(pill(v), 'Model, Codex Next message');
@@ -219,6 +229,7 @@ test('a send that ends takes the moving words back while the move is still held;
   const m = mac();
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   await act(async () => probe.markMoving());
@@ -233,11 +244,13 @@ test("a move's answer that holds nothing any more ends the moving words", async 
   const m = mac();
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   await act(async () => probe.markMoving());
   // back to the chat's own agent: the Mac's answer says nothing is held
   await click('Model, Codex Moving…');
+  await click('Agent');
   await click('Claude Code');
   await flush();
   assert.equal(probe.controls.switching, false);
@@ -249,6 +262,7 @@ test('a chat left while its message carried the move does not come back still sa
   const m = mac();
   await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await flush();
   await act(async () => probe.markMoving());
@@ -264,6 +278,9 @@ test('a move tapped while another pick saves counts from the tap: the pill names
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
   await click('Sonnet');
+  // the pick closed the sheet: the pill opens it again
+  await click(pill(v)!);
+  await click('Agent');
   await click('Codex');
   await flush();
   assert.equal(count(m, 'chat.switch'), 0, 'behind the save');
@@ -282,6 +299,9 @@ test('a move waiting behind a pick the Mac refuses is not sent, and that is said
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
   await click('Sonnet');
+  // the pick closed the sheet: the pill opens it again
+  await click(pill(v)!);
+  await click('Agent');
   await click('Codex');
   await act(async () => saved.reject(new Error('That model is not available.')));
   await flush();
@@ -297,8 +317,12 @@ test('two moves waiting behind one save are both counted, the newest shown, and 
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
   await click('Sonnet');
+  // the pick closed the sheet: the pill opens it again
+  await click(pill(v)!);
+  await click('Agent');
   await click('Codex');
   await click('Model, Codex Confirming switch…');
+  await click('Agent');
   await click('Gemini');
   await flush();
   assert.equal(probe.pendingAgent, 'acp:x');
@@ -317,8 +341,10 @@ test('dropping a waiting move back to the agent the chat is already on adds noth
   const m = mac({ over: (method) => (method === 'chat.switch' ? first.promise : undefined) });
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await click('Model, Codex Confirming switch…');
+  await click('Agent');
   await click('Claude Code');
   await act(async () => first.reject(new Error('Codex is not signed in.')));
   await flush();
@@ -336,9 +362,12 @@ const backAtTheMac = (m: ReturnType<typeof mac>) => Object.assign(m.st, { harnes
 test('picks still queued when the chat is left are sent, and leave nothing over what the Mac says later', async () => {
   const saved = deferred<unknown>();
   const m = mac({ carry: false, over: (method) => (method === 'options.set' ? saved.promise : undefined) });
-  await mount(m.runtime);
+  const v = await mount(m.runtime);
   await click('Model, Opus Low');
   await click('Sonnet');
+  // the pick closed the sheet: the pill opens it again
+  await click(pill(v)!);
+  await click('Agent');
   await click('Codex');
   await leave();
   await act(async () => saved.resolve({ chosen: true }));
@@ -370,6 +399,7 @@ test('an answer that arrives after the chat was left keeps no controls for its n
   const m = mac({ over: (method) => (method === 'chat.switch' ? moved.promise : undefined) });
   await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await leave();
   await act(async () =>
@@ -388,10 +418,13 @@ test('a move back that is dropped after an earlier move went through is said', a
   const m = mac({ over: (method) => (method === 'chat.switch' ? [first, second][n++].promise : undefined) });
   const v = await mount(m.runtime);
   await click('Model, Opus Low');
+  await click('Agent');
   await click('Codex');
   await click('Model, Codex Confirming switch…');
+  await click('Agent');
   await click('Gemini');
   await click('Model, Gemini Confirming switch…');
+  await click('Agent');
   await click('Claude Code');
   await act(async () => {
     m.st.harnessId = 'codex';

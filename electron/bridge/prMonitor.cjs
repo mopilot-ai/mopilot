@@ -10,5 +10,8 @@ module.exports = {
   createDraft: invoke('prMonitor:createDraft', 1),
   create: invoke('prMonitor:create', 2),
   merge: invoke('prMonitor:merge', 3),
+  finishState: invoke('prMonitor:finishState', 2),
+  finishStep: invoke('prMonitor:finishStep', 4),
+  finishWrite: invoke('prMonitor:finishWrite', 4),
   onChanged: on('prMonitor:changed'),
 };

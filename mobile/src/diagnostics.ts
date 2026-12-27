@@ -1,4 +1,5 @@
 // Check connection: named steps read from what the phone already knows, and a report of them that holds no code, key, name or chat text.
+import { cutOff } from './calmStatus';
 import type { MobileSnapshot } from './contracts';
 import { presenceLine } from './presence';
 import type { PermissionStep } from './push/permission';
@@ -23,18 +24,28 @@ export function checkSteps(
       ? { name: 'Computer paired', state: 'ok' }
       : { name: 'Computer paired', state: 'bad', note: 'Pair a computer in Settings.' },
   ];
+  // without the relay nothing is known of the computer: what it was last heard to do is no finding
+  const lost = cutOff(state);
   const relay: CheckStep =
-    state.phase === 'error'
-      ? { name: 'Reached the relay', state: 'bad', note: 'The relay did not answer. Check your connection.' }
+    state.phase === 'error' || lost
+      ? {
+          name: 'Reached the relay',
+          state: 'bad',
+          note:
+            state.calm?.line?.kind === 'noInternet'
+              ? 'This phone has no internet connection.'
+              : 'The relay did not answer. Check your connection.',
+        }
       : state.phase === 'online' || presence
         ? { name: 'Reached the relay', state: 'ok' }
         : { name: 'Reached the relay', state: 'wait', note: 'No answer yet.' };
   const line = presenceLine(presence, now);
-  const computer: CheckStep = !presence
-    ? { name: 'Computer is awake', state: 'wait', note: 'Not known yet.' }
-    : presence.state === 'online'
-      ? { name: 'Computer is awake', state: 'ok' }
-      : { name: 'Computer is awake', state: 'bad', note: `${line}. Is it awake and signed in?` };
+  const computer: CheckStep =
+    !presence || lost
+      ? { name: 'Computer is awake', state: 'wait', note: 'Not known yet.' }
+      : presence.state === 'online'
+        ? { name: 'Computer is awake', state: 'ok' }
+        : { name: 'Computer is awake', state: 'bad', note: `${line}. Is it awake and signed in?` };
   steps.push(
     relay,
     computer,

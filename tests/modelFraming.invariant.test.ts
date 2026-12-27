@@ -83,20 +83,20 @@ describe('model-facing framing', () => {
     // listed: it must route through MessageBubble / authoredCardOf, or draw only what the person typed (their own send).
     const ROUTES: Record<string, 'authoredCardOf' | 'MessageBubble'> = {
       'mobile/src/screens/MomoChat.tsx': 'authoredCardOf', // MoMo's page: user, liveUser rows
-      'mobile/src/components/MessageBubble.tsx': 'authoredCardOf', // ordinary chats, v1
+      'mobile/src/components/MessageBubble.tsx': 'authoredCardOf', // ordinary chats
       'mobile/src/components/SentBubble.tsx': 'MessageBubble', // the person's own send, through the same bubble
       'mobile/src/components/RiseGhost.tsx': 'MessageBubble', // the rising copy of the person's own send
       'mobile/src/presentation/findMatches.ts': 'authoredCardOf', // find's snippet: never a note MoPilot wrote
     };
     const OWN = [
-      'mobile/src/ui/items/fromRows.ts', // the v2 mapper: puts authoredCardOf's card on the item
       'mobile/src/presentation/sentMessages.ts', // row bookkeeping, draws nothing
       'mobile/src/presentation/thread.ts',
       'mobile/src/presentation/toolRuns.ts',
       'mobile/src/presentation/workingLine.ts',
       'mobile/src/components/TranscriptBlocks.tsx', // draws through MessageBubble / SentBubble
-      'mobile/src/components/RecycledTranscript.tsx', // the recycled list: types the blocks for recycling and draws them through TranscriptBlocks' renderer
-      'mobile/src/presentation/blockIndex.ts', // index jumps: reads the rows' words to find a quote's source, draws nothing
+      'mobile/src/presentation/rowHeights.ts', // estimates a row's height by its role, draws nothing
+      'mobile/src/presentation/blockIndex.ts', // names a quote's source row: reads the rows' words, draws nothing
+      'mobile/src/remote/useBlockWindow.ts', // finds the record of the person's own send by its words, draws nothing
     ];
     const branching = files.filter((f) => f.startsWith('mobile/src/') && /liveUser|role === 'user'|role="user"/.test(code(f)));
     assert.deepEqual(
@@ -105,7 +105,6 @@ describe('model-facing framing', () => {
       'classify a new surface that draws user-role rows',
     );
     for (const [file, how] of Object.entries(ROUTES)) assert.match(code(file), new RegExp(how), file);
-    assert.match(code('mobile/src/ui/items/fromRows.ts'), /authoredCardOf/);
     // the held queue draws message text of its own: it asks the same decision
     assert.match(code('mobile/src/components/QueuedMessages.tsx'), /authoredCardOf/);
   });

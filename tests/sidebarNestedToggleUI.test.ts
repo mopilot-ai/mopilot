@@ -101,6 +101,18 @@ test('a parent hides its nested sessions behind one row that counts them by stat
   await view.unmount();
 });
 
+test('a hidden nested session that waits for its usage limit is counted with none of the states', async () => {
+  const now = Date.now();
+  fresh(['top', 'k1', 'k2'], { unread: { k1: true }, chatLimited: { k2: { at: now, resetsAt: now + 3_600_000 } } });
+  fx.orchestration = orchestration({ k1: child('top', 1, 'finished'), k2: child('top', 2) });
+  const view = await mountSidebar();
+  await flush();
+  assert.match(rowOf(view.host, 'k2')!.textContent!, /Limited/);
+  await click(toggleOf(rowOf(view.host, 'top'))!);
+  assert.equal(summaryOf(view.host)!.getAttribute('aria-label'), 'Show 2 nested sessions, 1 unread');
+  await view.unmount();
+});
+
 test('the choice is kept per view across a reload, and the row caret hides or shows them', async () => {
   fresh(['top', 'k1', 'self'], { prefs: { sidebarFolders: ['/work/a'], sidebarProjectOrder: ['/work/a'] } }, '/work/a');
   fx.orchestration = orchestration({ k1: child('top', 1), self: child('self', 2) });

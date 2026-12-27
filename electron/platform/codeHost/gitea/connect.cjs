@@ -22,7 +22,9 @@ const connection = {
   host: { label: 'Gitea or Forgejo host', placeholder: 'codeberg.org' },
   user: null,
   token: { label: 'Access token' },
-  help: 'Connect gitea.com, codeberg.org, or your own gitea.<domain> or forgejo.<domain>. Create an access token in that site’s settings (Applications) with read and write access to repositories and issues and read access to your user and organizations.',
+  help: 'Scopes: read and write repositories and issues; read user and organizations.',
+  link: 'https://{host}/user/settings/applications',
+  hostError: 'MoPilot reads codeberg.org, gitea.com, gitea.<domain> and forgejo.<domain>.',
   /** The account key: the host itself, when MoPilot reads it as Gitea. */
   key: (/** @type {string | null} */ host) => (host && isGiteaHost(host) ? host : null),
   verify,

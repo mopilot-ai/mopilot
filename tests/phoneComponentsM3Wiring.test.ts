@@ -52,11 +52,11 @@ const appRuntime = (extra: (m: string, p: any) => unknown = () => undefined) => 
 test('the app offers New chat, opens the started chat, and reaches Changes from a chat', async () => {
   const { runtime, calls } = appRuntime((m) => (m === 'diff.list' ? { files: [] } : undefined));
   const host = await mount(createElement(MobileApp, { runtime, media: fakeMedia().media }));
-  await click('New chat');
-  assert.ok(host.querySelector('input[placeholder="Describe a task or ask a question"]'));
-  await click('Back');
-  await click('New chat');
-  await inputText('Describe a task or ask a question', 'hello');
+  await click('Start a new chat');
+  assert.ok(host.querySelector('input[placeholder="Describe a task"]'));
+  await click('Close');
+  await click('Start a new chat');
+  await inputText('Describe a task', 'hello');
   await click('Start chat');
   assert.ok(calls.some((c) => c[0] === 'chat.follow' && c[1].chatId === 'c2'));
   assert.ok(host.querySelector('[aria-label="Message this chat"]'), 'the chat is open');
@@ -74,7 +74,7 @@ test('without media the app hides New chat and the thread hides attachments and 
   const host = await mount(createElement(MobileApp, { runtime }));
   assert.doesNotMatch(host.textContent!, /New chat/);
   await click('Open chat');
-  assert.doesNotMatch(host.textContent!, /Photo library|Record voice note/);
+  assert.doesNotMatch(host.textContent!, /Photos|Dictate/);
 });
 
 test('a thread message carries its attachments, waits for uploads, and takes a dictated draft', async () => {
@@ -108,9 +108,8 @@ test('a thread message carries its attachments, waits for uploads, and takes a d
   await act(async () => attach(chunkReply({ stream: 's', index: 0, total: 1, purpose: 'file', name: 'photo.jpg' })));
   await flush();
   assert.equal(send().disabled, false);
-  await click('Record voice note');
+  await click('Dictate');
   await click('Stop and transcribe');
-  await click('Use text');
   assert.equal(draft, 'typed dictated');
   await click('Send');
   const sent = calls.find((c) => c[0] === 'chat.send')![1];
@@ -144,9 +143,8 @@ test('a dictated note fills an empty thread draft', async () => {
       media: fakeMedia().media,
     }),
   );
-  await click('Record voice note');
+  await click('Dictate');
   await click('Stop and transcribe');
-  await click('Use text');
   assert.equal(draft, 'only');
 });
 
@@ -205,18 +203,18 @@ test('a dropped connection keeps the new chat message, and it comes back with th
     await flush();
   };
   const host = await mount(createElement(MobileApp, { runtime: s.runtime, media: fakeMedia().media }));
-  await click('New chat');
-  await inputText('Describe a task or ask a question', 'half written');
+  await click('Start a new chat');
+  await inputText('Describe a task', 'half written');
   await notify({ ...snap, phase: 'offline', generation: 2, selectedPair: null });
-  assert.equal(host.querySelector('input[placeholder="Describe a task or ask a question"]'), null);
+  assert.equal(host.querySelector('input[placeholder="Describe a task"]'), null);
   await notify({ ...snap, generation: 3 });
-  assert.ok(host.querySelector('input[placeholder="Describe a task or ask a question"]'));
-  assert.equal(host.querySelector<HTMLInputElement>('input[placeholder="Describe a task or ask a question"]')!.value, 'half written');
-  await inputText('Describe a task or ask a question', 'done');
+  assert.ok(host.querySelector('input[placeholder="Describe a task"]'));
+  assert.equal(host.querySelector<HTMLInputElement>('input[placeholder="Describe a task"]')!.value, 'half written');
+  await inputText('Describe a task', 'done');
   await click('Start chat');
   await click('Back to chats');
-  await click('New chat');
-  assert.equal(host.querySelector<HTMLInputElement>('input[placeholder="Describe a task or ask a question"]')!.value, '');
+  await click('Start a new chat');
+  assert.equal(host.querySelector<HTMLInputElement>('input[placeholder="Describe a task"]')!.value, '');
 });
 
 test('another account does not land in the previous account’s New chat', async () => {
@@ -229,9 +227,9 @@ test('another account does not land in the previous account’s New chat', async
     await flush();
   };
   const host = await mount(createElement(MobileApp, { runtime: s.runtime, media: fakeMedia().media }));
-  await click('New chat');
+  await click('Start a new chat');
   await notify({ ...snap, user: { id: 'other' }, generation: 2 });
-  assert.equal(host.querySelector('input[placeholder="Describe a task or ask a question"]'), null);
+  assert.equal(host.querySelector('input[placeholder="Describe a task"]'), null);
   assert.ok(host.querySelector('button[aria-label="Open menu"]'), 'back on Chats');
 });
 

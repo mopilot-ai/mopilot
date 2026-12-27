@@ -1,17 +1,20 @@
-// A bot's background rhythms in its Settings: look around (on, how often, its focus) and the nightly memory tidy-up, each with Run now. Main checks every value (shared/molly/settings.mjs).
+// A bot's background rhythms in its Settings, as MoPilot's own Settings rows: look around (on, how often, its focus, Look now) and the nightly memory tidy-up (on, Tidy now). Each change is saved at once; main checks every value (shared/molly/settings.mjs).
 import { useState } from 'react';
 import { native } from '../../lib/native';
 import { ignoring } from '../../lib/ignored';
 import type { MollyBot } from '../../../shared/model/molly';
+import { Group, Row, Select, Toggle } from '../pages/settings/Controls';
 import { mollyCall } from './useMolly';
-import { Card } from './parts';
-import s from './bots.module.css';
+import { TextRow } from './SettingRows';
 
-const EVERY = [1, 2, 4, 8, 12, 24];
+const EVERY = [1, 2, 4, 8, 12, 24].map((h) => ({ value: String(h), label: `Every ${h === 1 ? 'hour' : `${h} hours`}` }));
+
+/** When it looks: 'on weekdays from 8:00 to 20:00', or 'from 9:00 to 17:00' when every day. */
+const schedule = (look: MollyBot['settings']['lookAround']) =>
+  `${look.weekdaysOnly ? 'on weekdays ' : ''}from ${look.from}:00 to ${look.to}:00`;
 
 export function Rhythms({ bot }: { bot: MollyBot }) {
   const look = bot.settings.lookAround;
-  const [focus, setFocus] = useState(look.focus);
   const [busy, setBusy] = useState(false);
   const act = async (work: () => Promise<unknown>, failed: string) => {
     setBusy(true);
@@ -23,103 +26,74 @@ export function Rhythms({ bot }: { bot: MollyBot }) {
     }
   };
   const running = (kind: 'look' | 'tidy') => bot.runs.some((r) => r.kind === kind && r.status === 'running');
+  const last = (kind: 'look' | 'tidy') => bot.runs.find((r) => r.kind === kind);
+  const failed = (kind: 'look' | 'tidy') => {
+    const run = last(kind);
+    return run?.status === 'failed' ? run.note : null;
+  };
+  const lookWhy = failed('look');
+  const tidyWhy = failed('tidy');
   return (
     <>
-      <Card
-        title="Look around"
-        meta={`A read-only run that suggests next steps, ${look.weekdaysOnly ? 'on weekdays ' : ''}from ${look.from}:00 to ${look.to}:00. Each look uses your plan, like a short chat.`}
-      >
-        <div className={s.field}>
-          <label>
-            <input
-              type="checkbox"
-              checked={look.on}
-              disabled={busy}
-              onChange={(e) =>
-                void act(() => native.molly.settings(bot.id, { lookAround: { on: e.target.checked } }), 'Could not change look around')
-              }
-            />{' '}
-            Look around on a schedule
-          </label>
-        </div>
-        <div className={s.field}>
-          <label htmlFor="bot-look-every">How often</label>
-          <select
-            id="bot-look-every"
-            className={s.select}
-            value={look.everyHours}
-            disabled={busy}
-            onChange={(e) =>
-              void act(
-                () => native.molly.settings(bot.id, { lookAround: { everyHours: Number(e.target.value) } }),
-                'Could not change look around',
-              )
-            }
-          >
-            {EVERY.map((h) => (
-              <option key={h} value={h}>
-                Every {h === 1 ? 'hour' : `${h} hours`}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={s.field}>
-          <label htmlFor="bot-look-focus">Look for</label>
-          <input
-            id="bot-look-focus"
-            className={s.input}
-            value={focus}
-            placeholder="Anything waiting on you: reviews, failing checks, questions, follow-ups"
-            onChange={(e) => setFocus(e.target.value)}
-          />
-        </div>
-        <div className={s.actions}>
+      <Group title="Background runs">
+        <Row
+          title="Look around"
+          desc={lookWhy ? `The last look failed. ${lookWhy}` : `Suggests next steps ${schedule(look)}. Uses your plan.`}
+        >
           <button
-            type="button"
-            className={s.button}
-            disabled={busy || focus === look.focus}
-            onClick={() => void act(() => native.molly.settings(bot.id, { lookAround: { focus } }), 'Could not save the focus')}
-          >
-            Save focus
-          </button>
-          <button
-            type="button"
-            className={s.button}
+            className="btn-pill"
             disabled={busy || running('look')}
             onClick={() => void act(() => native.molly.runNow(bot.id, 'look'), 'Could not start a look around')}
           >
             Look now
           </button>
-        </div>
-      </Card>
-      <Card
-        title="Memory tidy-up"
-        meta={`Each night after ${bot.settings.tidyUp.hour}:00, and only after a day with chats, it merges and moves lines of MEMORY.md. Your rules and undated lines stay; each run has one Undo in Memory.`}
-      >
-        <div className={s.field}>
-          <label>
-            <input
-              type="checkbox"
-              checked={bot.settings.tidyUp.on}
-              disabled={busy}
-              onChange={(e) =>
-                void act(() => native.molly.settings(bot.id, { tidyUp: { on: e.target.checked } }), 'Could not change tidy-up')
+          <Toggle
+            on={look.on}
+            label="Look around on a schedule"
+            onChange={(on) => act(() => native.molly.settings(bot.id, { lookAround: { on } }), 'Could not change look around')}
+          />
+        </Row>
+        {look.on && (
+          <>
+            <Row title="How often">
+              <Select
+                label="How often"
+                value={String(look.everyHours)}
+                options={EVERY}
+                onChange={(v) =>
+                  void act(() => native.molly.settings(bot.id, { lookAround: { everyHours: Number(v) } }), 'Could not change look around')
+                }
+              />
+            </Row>
+            <TextRow
+              title="Look for"
+              value={look.focus}
+              max={500}
+              placeholder="Reviews, failing checks, questions"
+              onSave={(focus) =>
+                mollyCall(() => native.molly.settings(bot.id, { lookAround: { focus } }), 'Could not save what to look for')
               }
-            />{' '}
-            Tidy up memory each night
-          </label>
-        </div>
-        <div className={s.actions}>
+            />
+          </>
+        )}
+        <Row
+          title="Tidy memory at night"
+          desc={tidyWhy ? `The last tidy-up failed. ${tidyWhy}` : 'Only when memory has grown. Each run can be undone.'}
+        >
           <button
-            type="button"
-            className={s.button}
+            className="btn-pill"
             disabled={busy || running('tidy')}
             onClick={() => void act(() => native.molly.runNow(bot.id, 'tidy'), 'Could not start a tidy-up')}
           >
             Tidy now
           </button>
-        </div>
-      </Card>
+          <Toggle
+            on={bot.settings.tidyUp.on}
+            label="Tidy memory at night"
+            onChange={(on) => act(() => native.molly.settings(bot.id, { tidyUp: { on } }), 'Could not change tidy-up')}
+          />
+        </Row>
+      </Group>
     </>
   );
 }

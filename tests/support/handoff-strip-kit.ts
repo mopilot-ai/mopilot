@@ -68,6 +68,10 @@ native.browser.signinDone = async (...a: any[]) => {
   if (fixture.signinFails) throw fixture.signinFails;
   return fixture.signinOk ?? true;
 };
+native.browser.signinOpen = async (...a: any[]) => {
+  fixture.calls.push(['signinOpen', ...a]);
+  return fixture.openOk ?? true;
+};
 // every icon renders as a tagged stand-in
 mockSource('src/components/ui/icons.tsx', iconStubs(taggedIcon));
 
@@ -107,6 +111,7 @@ afterEach(async () => {
   fixture.calls = [];
   fixture.chatOf = undefined;
   fixture.signinOk = undefined;
+  fixture.openOk = undefined;
   fixture.tabInFront = undefined;
   fixture.paneAsked = undefined;
 });

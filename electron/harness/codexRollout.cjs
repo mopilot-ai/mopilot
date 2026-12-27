@@ -1,6 +1,7 @@
 // A Codex thread's history read from its rollout file in main, for when the app-server that reads it is down: the
 // file found under $CODEX_HOME (sessions/YYYY/MM/DD or archived_sessions, plain or zstd-compressed), its turns paged. The
 // core reads the file and holds its turns (core/crates/rollout), so only the page asked for reaches the JS heap.
+const { redactor } = require('../../shared/secretRedact.cjs');
 const { coreCall } = require('../platform/core.cjs');
 const { clock } = require('../platform/ports/clock.cjs');
 const { fs } = require('../platform/ports/fs.cjs');
@@ -177,7 +178,12 @@ function createCodexRollouts({ codexHome, call = rolloutCall }) {
     try {
       const end = Math.min(held.count, Number(CURSOR.exec(o.cursor ?? '')?.[1] ?? held.count));
       const start = o.limit ? Math.max(0, end - o.limit) : 0;
-      return { path: file, cwd: held.cwd, turns: await turnsOf(held, start, end), nextCursor: start > 0 ? `rollout:${start}` : null };
+      return {
+        path: file,
+        cwd: held.cwd,
+        turns: redactor.value(await turnsOf(held, start, end)),
+        nextCursor: start > 0 ? `rollout:${start}` : null,
+      };
     } finally {
       finished(held);
     }

@@ -28,6 +28,9 @@ const f: any = {
   calls: [],
   tasks: false,
   copyText: null,
+  // a shell box's copy button, never asking (src/session/hiddenCopy.tsx)
+  useHiddenCopy: () => ({ armed: null, pass: () => true }),
+  CopyFace: ({ children }: { children: unknown }) => children,
   useStore: (select: any) => select(f.state),
   useSession: (id: string) => {
     f.calls.push(['useSession', id]);

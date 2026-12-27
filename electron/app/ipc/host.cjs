@@ -9,6 +9,7 @@ const { createAllowConnections } = require('../../host/allowConnections.cjs');
 const { createHostReturned } = require('../../host/hostReturned.cjs');
 const { macDefaultOf, hostPickOf } = require('../../host/remotePicks.cjs');
 const { createMachines, chatCapabilities, hostOwnership } = require('../../host/machines.cjs');
+const { onWillQuit } = require('../../host/quitSteps.cjs');
 const { createHostFolders } = require('../../host/folders.cjs');
 const { createGitSignInRead } = require('../../host/gitSignInRead.cjs');
 const { registerHostSignin } = require('./hostSignin.cjs');
@@ -28,6 +29,7 @@ const { CARRY_CODES } = require('../../../shared/host/codeCarry.mjs');
 const { CODE_CODES } = require('../../../shared/host/codeTransfer.mjs');
 const { remoteChatsFor, remoteSendFor, devApprovalMs, laneOf, keepAgent, kindOfChat } = require('../../host/wiring.cjs');
 const { queueItem } = require('../../session/queueItem.cjs');
+const { tabsGoBack } = require('../../capabilities/browser/chromeTabDrafts.cjs');
 const { momoHomeWiring } = require('../momoHomeWiring.cjs');
 const { createMachineChatStart } = require('../../host/machineChatStart.cjs');
 const { machineSideChat } = require('../../host/machineSideChat.cjs');
@@ -194,11 +196,7 @@ function register(
         return bindHostCapabilityRelay({ live: d.live, hostId: id, host, machines: service() });
       },
     }));
-    if (first)
-      stopHome = momoHome.attach(made, d, {
-        wake: wakeMachine,
-        safeStorage: safeStorage ?? require('electron').safeStorage,
-      });
+    if (first) stopHome = momoHome.attach(made, d, { wake: wakeMachine, safeStorage: safeStorage ?? require('electron').safeStorage });
     return made;
   };
   // the tool registry asks which surfaces a chat's owner Host has (electron/capabilities/contract/hostScope.cjs)
@@ -212,6 +210,7 @@ function register(
     machines: service,
     state: () => deps?.live.controller.state,
     tray: queueItem,
+    left: (text) => tabsGoBack(deps?.live, text),
     kindOf: (chatId) => kindOfChat(deps?.live, chatId),
     permissionOf: (chatId) => hostPickOf(deps?.live, chatId),
     userDefaultOf: macDefaultOf(deps?.readState),
@@ -248,17 +247,17 @@ function register(
   };
   if (deps?.live) Object.assign(deps.live, { remoteChats: chats.get, remoteForget: chats.forget, retireHostSideChats });
   // quitting ends what Host started: the ssh tunnels would otherwise outlive the app (they are its children), and the connections and the outbox with them
-  deps?.app.once?.('will-quit', () => {
-    void retireHostSideChats();
-    chats.get()?.dispose();
-    remote()?.dispose();
-    local.dispose();
-    allowConnections.dispose();
-    stopHome?.();
-    machines?.dispose();
-    orgAccess.dispose();
-    askpass?.close();
-  });
+  onWillQuit(deps?.app, [
+    () => retireHostSideChats(),
+    () => chats.get()?.dispose(),
+    () => remote()?.dispose(),
+    () => local.dispose(),
+    () => allowConnections.dispose(),
+    () => stopHome?.(),
+    () => machines?.dispose(),
+    () => orgAccess.dispose(),
+    () => askpass?.close(),
+  ]);
   // the browser tabs of every Host (electron/app/hostTabsWiring.cjs): which Host runs a chat, and a machine's connected Host for its browser
   if (deps?.live) {
     deps.live.hostOwnership = hostOwnership({ dir: deps.app.getPath('userData'), allowed });

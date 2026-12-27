@@ -49,8 +49,16 @@ export class PanelErrors {
     this.root.hidden = !message && !this.recoveries.size;
   }
 
-  /** @param {string} reason @param {string} text @param {boolean} inComposer the text is back in the box @param {() => unknown} [retry] */
-  failed(reason, text, inComposer, retry) {
+  /** What `message` said is over, as the action worked since: it goes, unless another one shows by now. @param {string} message */
+  over(message) {
+    if (message && this.notice.textContent === message) this.show('');
+  }
+
+  /**
+   * @param {string} reason @param {string} text @param {boolean} inComposer the text is back in the box @param {() => unknown} [retry]
+   * @param {string[]} [files] the names of its files the composer no longer has
+   */
+  failed(reason, text, inComposer, retry, files = []) {
     if (inComposer) return this.show(reason, retry);
     const block = this.document.createElement('details');
     block.className = 'message-recovery';
@@ -60,7 +68,7 @@ export class PanelErrors {
     const why = this.document.createElement('p');
     why.textContent = reason;
     const input = this.document.createElement('pre');
-    input.textContent = `Message: ${text}`;
+    input.textContent = [`Message: ${text}`, ...(files.length ? [`Files: ${files.join(', ')}`] : [])].join('\n');
     const copy = this.document.createElement('button');
     copy.type = 'button';
     copy.className = 'message-copy';

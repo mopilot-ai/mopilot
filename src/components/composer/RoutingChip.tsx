@@ -9,7 +9,7 @@ import { newChatBasic, newChatHarness, defaultHarness, defaultHarnessFallbackNot
 import { basicIdOf } from '../../harness/defaultHarness';
 import { basicLabel } from '../../session/harness/acp';
 import { TEMPORARY_BASIC_HARNESS } from '../../harness/family';
-import { useHarnessStatus } from '../../session/harness/select';
+import { useHarnessAccounts, useHarnessStatus } from '../../session/harness/select';
 import { cloudChip, temporaryChip, usesCodexCloud } from '../../harness/entries';
 import { useHostAgentChoice } from '../../session/useHostAgentChoice';
 import { HostAgentNote } from './HostAgentNote';
@@ -22,7 +22,14 @@ export function RoutingChip() {
   // the harness a temporary chat picked on a basic harness runs on (Claude Code)
   const temp = useHarnessStatus(TEMPORARY_BASIC_HARNESS);
   // the login new Claude Code chats use (the pool's active one), not whichever the last status read named
-  const active = useStore((s) => s.claudeAccounts.accounts.find((a) => a.id === s.claudeAccounts.active)?.email ?? null);
+  // each by the name the user gave it, else its email; a login billed per use (a key, a gateway, a routed provider) says what pays
+  const claudeActive = useHarnessAccounts('claude').active;
+  const active = claudeActive
+    ? claudeActive.kind === 'apiKey'
+      ? (claudeActive.plan ?? 'API key')
+      : (claudeActive.name ?? claudeActive.email)
+    : null;
+  const codexActive = useHarnessAccounts('codex').active;
   const fallback = useStore((s) => defaultHarnessFallbackNote(s));
   const standIn = useStore((s) => defaultHarness(s).kind);
   const host = useHostAgentChoice();
@@ -32,7 +39,7 @@ export function RoutingChip() {
     return (
       <div className="switch-chip routing-chip">
         <HarnessIcon h="codex" size={13} />
-        <span>{cloudChip(codex.email ?? codex.plan ?? 'signed in')}</span>
+        <span>{cloudChip(codexActive?.name ?? codex.email ?? codex.plan ?? 'signed in')}</span>
         <button className="btn-pill" onClick={clearCloudDestination}>
           Undo
         </button>

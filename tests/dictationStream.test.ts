@@ -12,7 +12,9 @@ let finish: () => Promise<any>;
 let listener: ((e: any) => void) | null = null;
 installNativeStub({
   speech: {
-    streamStart: (id: string, lang: string, engine: string) => (calls.push(['start', id, lang, engine]), start()),
+    streamStart: (id: string, lang: string, engine: string, ...more: unknown[]) => (
+      calls.push(['start', id, lang, engine, ...more]), start()
+    ),
     streamAudio: (id: string, pcm: Uint8Array) => (calls.push(['audio', id, pcm.length]), append()),
     streamFinish: (id: string) => (calls.push(['finish', id]), finish()),
     streamCancel: async (id: string) => void calls.push(['cancel', id]),
@@ -156,4 +158,9 @@ test('a failed stream answers null so the recording is transcribed instead; canc
     ],
   );
   assert.equal(calls.filter((c) => c[0] === 'source off').length, 1, 'the audio graph closes once');
+});
+
+test('the vocabulary’s words go with the stream’s start', async () => {
+  await startStream({ engine: 'local', capture: 'c', lang: 'en', stream: {} as MediaStream, onCaption() {}, hints: ['MoPilot'] });
+  assert.deepEqual(calls.find((c) => c[0] === 'start')!.at(-1), ['MoPilot']);
 });

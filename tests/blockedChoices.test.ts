@@ -285,7 +285,7 @@ test('the suggested next step, derived locally from the turn: unsaved documents,
   assert.equal(suggestNextStep([call('browser_navigate', { url: '' }, 'x')]), null);
 });
 
-test('Tab, alone, on an empty composer accepts the suggestion', () => {
+test('Tab or Right Arrow, alone, on an empty composer accepts the suggestion', () => {
   const k = (key: string, mods: Partial<Record<'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey', boolean>> = {}) => ({
     key,
     shiftKey: false,
@@ -298,8 +298,13 @@ test('Tab, alone, on an empty composer accepts the suggestion', () => {
   assert.equal(acceptsNextStep(k('Tab'), 'typed', 'Go on'), false);
   assert.equal(acceptsNextStep(k('Tab'), '', null), false);
   assert.equal(acceptsNextStep(k('Enter'), '', 'Go on'), false);
-  for (const m of ['shiftKey', 'altKey', 'metaKey', 'ctrlKey'] as const)
-    assert.equal(acceptsNextStep(k('Tab', { [m]: true }), '', 'Go on'), false);
+  assert.equal(acceptsNextStep(k('ArrowRight'), '', 'Go on'), true);
+  assert.equal(acceptsNextStep(k('ArrowRight'), 'typed', 'Go on'), false);
+  assert.equal(acceptsNextStep(k('ArrowRight'), '', null), false);
+  assert.equal(acceptsNextStep(k('ArrowLeft'), '', 'Go on'), false);
+  for (const key of ['Tab', 'ArrowRight'])
+    for (const m of ['shiftKey', 'altKey', 'metaKey', 'ctrlKey'] as const)
+      assert.equal(acceptsNextStep(k(key, { [m]: true }), '', 'Go on'), false);
 });
 
 test("the access card's sentence: apps listed compactly, extras, the takeover card, and one warning line", () => {

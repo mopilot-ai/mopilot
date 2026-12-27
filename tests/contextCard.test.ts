@@ -4,11 +4,15 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { fakeStore, render, one, settle } from './support/shell-panels-kit.ts';
 import { mockContextModules, ownerOf } from './support/context-kit.ts';
+import { mockSource } from './support/stubs.ts';
 import { createElement as h, act } from 'react';
 import { contextUsageKey } from '../src/store/contextUsage.ts';
 
-const store = fakeStore({ runtime: {}, segments: {} });
+const store = fakeStore({ runtime: {}, segments: {}, threads: {} });
 const ctx = mockContextModules(store);
+/** the machine the chat runs on, or null for this Mac */
+let machine: { machineId: string; folder: string } | null = null;
+mockSource('src/lib/chatMachine.ts', { useRemoteFolderValue: () => machine });
 const { ContextCard, OPEN_CONTEXT } = await import('../src/components/context/ContextCard.tsx');
 const { CategoryRows } = await import('../src/components/context/ContextLists.tsx');
 const { contextMeter } = await import('../src/components/context/contextMeter.ts');
@@ -310,5 +314,25 @@ test('a breakdown read back without its lists names its parts with nothing under
     'Custom agents',
     'MCP tools (deferred)',
   ]);
+  await r.unmount();
+});
+
+test('in a chat on a machine the memory files are named, not opened from this Mac', async () => {
+  reset({ k: [{ harness: 'claude', nativeId: 'k-native' }] });
+  ctx.answer = async () =>
+    withClaudeBreakdown(
+      emptySnapshot(claudeOwner, 1000),
+      {
+        ...claudeReply,
+        categories: [...claudeReply.categories, { name: 'Memory files', tokens: 400, kind: 'used' }],
+        memoryFiles: [{ path: '/repo/CLAUDE.md', tokens: 400 }],
+      },
+      1000,
+    )!;
+  machine = { machineId: 'm1', folder: '/repo' };
+  const r = await render(h(ContextCard, { threadId: 'k', onClose: () => {} }));
+  machine = null;
+  assert.equal(one(r.host, '.ctx-items .ctx-item-name', 'CLAUDE.md').closest('.ctx-item')!.getAttribute('title'), '/repo/CLAUDE.md');
+  assert.equal(r.host.querySelector('.ctx-link'), null);
   await r.unmount();
 });

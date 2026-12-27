@@ -3,6 +3,7 @@
 import type { Attachment, TurnState } from '../../shared/model/store';
 import type { Segment } from '../../shared/model/harness';
 import { suffixUnits } from '../../shared/textPrefix.mjs';
+import { handedOver } from '../../shared/secretShape.mjs';
 import { sessionMentions } from './sessionMentions';
 
 type ReferenceChat = { kind?: string; segments?: Segment[] | null };
@@ -38,7 +39,7 @@ export async function readChatReferences(text: string, deps: ChatReferenceDeps):
       const ids = new Set(turns.map((t) => t.id));
       turns = [...turns.map((t) => byId.get(t.id) ?? t), ...live.filter((t) => !ids.has(t.id))];
       const title = deps.title(m.id) ?? m.title;
-      const body = deps.transcript(title, turns);
+      const body = deps.transcript(title, handedOver(turns));
       const limit = 32_000;
       const clipped = body.length > limit;
       return {

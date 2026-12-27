@@ -1,4 +1,4 @@
-// New chat on a machine the phone reaches itself (#4603): from the machine page, and from Home's New session while the Mac is away.
+// New chat on a machine the phone reaches itself (#4603): from the machine page, and from Home's Start a new chat while the Mac is away.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, click, flush, inputText } from './support/phone/component-kit';
@@ -70,6 +70,7 @@ test('the machine page offers New chat, which lists the agents the Host says are
   assert.equal(document.querySelector('[data-screen="settings"]'), null, 'the page closes');
   assert.match(document.querySelector('[data-stack]')!.getAttribute('data-stack')!, /chat/, 'and the chat is open');
   assert.match(document.body.textContent!, /Fix the build please/, 'called what it was asked until the machine names it');
+  assert.match(document.body.textContent!, /fix the build/, 'with its first message in it from the first moment');
   void host;
 });
 
@@ -89,7 +90,7 @@ test('the machine page lists the chats this phone started there, with the Mac’
   assert.doesNotMatch(page, /Started and listed/);
 });
 
-test('with the Mac away Home offers New session when a machine is reachable and has an agent ready; with the flag off or no machine its tap opens the waiting page instead', async () => {
+test('with the Mac away Home offers Start a new chat when a machine is reachable and has an agent ready; with the flag off or no machine its tap opens the waiting page instead', async () => {
   const k = kit();
   const p = path({ enrolled: true });
   await p.direct.phones.load();
@@ -97,30 +98,30 @@ test('with the Mac away Home offers New session when a machine is reachable and 
   (p.direct.phones as any).reachable = () => true;
   (p.direct.phones as any).agents = () => agents;
   const host = await open({ direct: p.direct, machines: null, snap: away, home: true });
-  assert.match(host.textContent!, /New session/);
-  await click('New session');
+  assert.match(host.textContent!, /Start a new chat/);
+  await click('Start a new chat');
   await flush();
   assert.match(
     document.querySelector('[data-screen="settings"]')!.textContent!,
     /New chat.*Agent on Studio/s,
     'it opens New chat on that machine',
   );
-  // two machines reachable: New session opens the list of machines
+  // two machines reachable: Start a new chat opens the list of machines
   const records = p.direct.phones.records;
   (p.direct.phones as any).records = () => [...records(), { machineId: 'h2', name: 'Other' }];
   await open({ direct: p.direct, machines: null, snap: away, home: true });
-  await click('New session');
+  await click('Start a new chat');
   await flush();
   assert.doesNotMatch(document.querySelector('[data-screen="settings"]')!.textContent!, /Agent on/);
   (p.direct.phones as any).records = records;
   // the machine is down, no agent of its Host is ready, or the flag is off: the pill is still there, and its tap opens New chat's waiting page (no machine chat)
   const waits = async (why: string) => {
     await open({ direct: p.direct, machines: null, snap: away, home: true });
-    await click('New session');
+    await click('Start a new chat');
     await flush();
     assert.ok(document.querySelector('[data-screen="newChat"]'), why);
     assert.equal(document.querySelector('[data-screen="settings"]'), null, why);
-    await click('Back');
+    await click('Close');
   };
   (p.direct.phones as any).reachable = () => false;
   await waits('the machine is down');

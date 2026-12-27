@@ -1,4 +1,4 @@
-// Where a chat's content really ends while the room under a sent message dominates its height (#5686): the arrow and the end test read that, not the blank.
+// Where a chat's content really ends while the room under a sent message dominates its height (#5686): the arrow and the end test read that, not the blank. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type MutableRefObject, useCallback, useMemo, useRef } from 'react';
 import { perf } from '../perfLog';
 import { type Report, atEnd } from './followMath';

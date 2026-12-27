@@ -1,9 +1,9 @@
 // The four-tab Tasks of MoMo's page on the classic phone (M0a), where the Mac has the panel on (momo.tasks.list answers v: 2 and lists momo.tasks.mark): Active, Up next, Scheduled and Resolved over the Mac's own rows; a card opens the chat, a run waiting for the user is marked done or archived (and Reopened) on its own page, a loop keeps its Done, Snooze and Dismiss (Reopen once closed), a routine Pauses or Resumes, and Pause all is MoMo's own pause. Only the user's tap marks a run done; an Undo line stays a minute after a mark.
 import { useEffect, useRef, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
 import { Segmented } from '../components/Segmented';
-import { useTheme } from '../theme';
+import { Switch } from '../ui/ds/Switch';
 import type { PanelMark, PanelTab, PanelTask, PanelView } from '../momo/taskPanelContract';
 import { useTranslation } from '../ui/i18n';
 import type { Suggestion, SuggestionsView } from '../momo/suggestionsContract';
@@ -101,7 +101,6 @@ export function TaskTabs({
   onTab?: (tab: PanelTab) => void;
 }) {
   const { t } = useTranslation();
-  const theme = useTheme();
   // the page keeps the tab (an Add or a Hide comes back to where it was); the shell's own tab keeps it here
   const [own, setOwn] = useState<PanelTab>('active');
   const tab = shownTab ?? own;
@@ -124,12 +123,9 @@ export function TaskTabs({
       trailing={
         task.kind === 'routine' ? (
           <Switch
-            accessibilityRole="switch"
             accessibilityLabel={t(task.paused ? 'momoTasks.routineOff' : 'momoTasks.routineOn', { name: task.title })}
-            accessibilityState={{ checked: !task.paused, disabled: busy }}
             value={!task.paused}
             disabled={busy}
-            trackColor={{ true: theme.ok, false: theme.sunken }}
             onValueChange={() => toggle(task)}
           />
         ) : undefined

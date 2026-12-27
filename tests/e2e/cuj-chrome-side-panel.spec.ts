@@ -6,9 +6,6 @@ import type { Harness } from './fixtures/app';
 import type { ExtensionChrome } from './fixtures/extensionChrome';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const transcript = (page: Page) => page.getByRole('main');
 
 // a page in that Chrome, for the panel's @ list and the chat's tab
@@ -260,7 +257,11 @@ async function journey(
       const tabs = await c.tabs.query({});
       const tab = tabs.find((t: any) => t.url === url);
       if (!tab || tab.groupId < 0) return null;
-      return (await c.tabGroups.get(tab.groupId)).title as string;
+      // the group can go between the two answers: asked again
+      return c.tabGroups.get(tab.groupId).then(
+        (g: any) => g.title as string,
+        () => null,
+      );
     }, form);
   await expect.poll(groups, { timeout: 30_000 }).toMatch(/^🔔 /);
   // named for the chat, or plainly for the app while it has no title: never for its id ("MoPilot claude:5")

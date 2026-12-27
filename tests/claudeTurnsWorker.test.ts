@@ -78,7 +78,7 @@ function transcript(rows: object[]) {
 }
 const realSdk = (rows: object[]) => ({
   getSessionMessages: (id: string, opts: any) =>
-    sdk.getSessionMessages(id, { ...opts, sessionStore: { load: async () => rows }, dir: '/repo' }),
+    sdk.getSessionMessages(id, { sessionStore: { load: async () => rows }, ...opts, dir: '/repo' }),
 });
 const page = { liveTail: false, closedTail: false, open: false, limit: 0, before: null };
 const request = (file: string, sessionId: string = SID, extra: object = {}) => ({
@@ -124,7 +124,7 @@ test('the worker answers with the page the in-process reader builds, compacted h
 });
 
 test('a transcript read again unchanged parses nothing; an appended one, another edit cut or another file is read again', async () => {
-  const rows = records();
+  const rows = [user('u1', null), reply('a1', 'u1'), user('u2', 'a1'), reply('a2', 'u2')];
   const { dir, file } = transcript(rows);
   let reads = 0;
   const counting = { getSessionMessages: (id: string, opts: any) => (reads++, realSdk(rows).getSessionMessages(id, opts)) };

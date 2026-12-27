@@ -21,12 +21,15 @@ export function NativeRun({
   entries,
   onEntry,
   fallback,
+  hold = false,
 }: {
   runs: ProseRun[];
   entries: NonNullable<SelectableTextProps['menuEntries']>;
   /** an entry of the menu was chosen: its id, and the selected words for one marked `selection` */
   onEntry: (id: string, text: string) => void;
   fallback: ReactNode;
+  /** the text is still arriving: it stays the React text, in the same place the native view will take (so the swap, when it comes, moves nothing) */
+  hold?: boolean;
 }) {
   const Native = nativeSelectableText();
   const { t } = useTranslation();
@@ -48,7 +51,7 @@ export function NativeRun({
     };
   }, []);
   useEffect(() => {
-    if (!nativeGate.lazy()) return;
+    if (hold || !nativeGate.lazy()) return;
     // the screen is still: where is this run? (asked each time the view comes to rest)
     const consider = () => {
       const view = box.current;
@@ -79,11 +82,11 @@ export function NativeRun({
     };
     if (nativeGate.idle()) consider();
     return nativeGate.onIdle(consider);
-  }, [wanted]);
+  }, [wanted, hold]);
   if (!Native) return null;
   // a block with no styled run at all, or runs with no words in them (an empty list item, heading, link or table cell, an image with no description) has nothing for the view to lay out, and no leading to size it by: it is the React text. Nothing below indexes `runs` without this.
-  if (runs.every((run) => run.t === '')) return <>{fallback}</>;
-  const ready = wanted && height !== null;
+  if (!hold && runs.every((run) => run.t === '')) return <>{fallback}</>;
+  const ready = !hold && wanted && height !== null;
   return (
     // a finger on the React text asks for the native view at once, unless it is a scroll (a drag over runs would mount each of them): the next press selects
     <View
@@ -94,11 +97,11 @@ export function NativeRun({
       onTouchStartCapture={() => {
         // a shown native view answers this touch's long press itself; on React text the app's sheet does (see MessageBubble), since a view mounted now cannot take this touch
         nativeGate.touch(ready);
-        if (nativeGate.idle()) setWanted(true);
+        if (!hold && nativeGate.idle()) setWanted(true);
       }}
     >
       {!ready && fallback}
-      {wanted && (
+      {wanted && !hold && (
         <View
           style={ready ? undefined : HIDDEN}
           pointerEvents={ready ? 'auto' : 'none'}
@@ -107,7 +110,6 @@ export function NativeRun({
         >
           <Native
             runs={runs}
-            serif
             menuEntries={entries}
             style={{ height: height ?? Number(runs[0].lh) }}
             onContentSize={(e) => {

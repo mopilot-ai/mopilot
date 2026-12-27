@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
-import { mockStore, autoMock, stubComponent, render, setStore, impl, resetStore, native } from './support/thread-kit.ts';
+import { mockStore, autoMock, stubComponent, render, settle, setStore, impl, resetStore, native } from './support/thread-kit.ts';
 
 mockStore();
 autoMock('src/components/markdown/Markdown.tsx', 'md', { Markdown: stubComponent('Markdown'), CodeBlock: stubComponent('CodeBlock') });
@@ -64,5 +64,53 @@ test('audio task history renders the stored recording as a replayable audio cont
     } as any),
   );
   assert.equal(v.$('audio')?.getAttribute('src'), 'data:audio/wav;base64,AA');
+  await v.unmount();
+});
+
+test('a sent pasted text is a chip with its size that opens its preview; another file keeps its name', async () => {
+  native.fs.readText = async () => 'x'.repeat(40 * 1024);
+  const files =
+    '# Files mentioned by the user:\n## pasted-text.txt: /data/c/pasted-text.txt\n## notes.txt: /p/notes.txt\n\n## My request:\nlook';
+  const v = await render(message(files));
+  await settle();
+  const chips = v.$$('.mention-chip.file') as HTMLAnchorElement[];
+  assert.deepEqual(
+    chips.map((c) => c.textContent),
+    ['Pasted text · 40 KB', 'notes.txt'],
+  );
+  chips[0].click();
+  assert.deepEqual(opened, ['/data/c/pasted-text.txt']);
+  await v.unmount();
+});
+
+test('a sent mention of a pasted text is the same chip, and an ordinary mention stays an @name', async () => {
+  native.fs.readText = async () => 'y'.repeat(2048);
+  const v = await render(
+    h(UserMessage, {
+      threadId: 'c1',
+      turnId: 't1',
+      userIndex: 0,
+      canEdit: false,
+      item: {
+        type: 'userMessage',
+        id: 'u2',
+        content: [
+          { type: 'text', text: 'read this' },
+          { type: 'mention', name: 'pasted-text-2.txt', path: '/data/c/pasted-text-2.txt' },
+          { type: 'mention', name: 'notes.txt', path: '/p/notes.txt' },
+        ],
+      },
+    } as any),
+  );
+  await settle();
+  assert.deepEqual(
+    (v.$$('.user-mentions > *') as HTMLElement[]).map((c) => [c.tagName, c.textContent]),
+    [
+      ['A', 'Pasted text 2 · 2 KB'],
+      ['SPAN', '@notes.txt'],
+    ],
+  );
+  (v.$('.mention-chip.file') as HTMLAnchorElement).click();
+  assert.equal(opened.at(-1), '/data/c/pasted-text-2.txt');
   await v.unmount();
 });

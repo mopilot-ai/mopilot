@@ -23,13 +23,26 @@
   border-bottom: 0;
 }
 /* the band is one line high at any font size: the purpose follows the name on it, cut short where it runs out */
+/* a purpose left with room for less than a few words wraps to a second line, which the bar does not show */
 .inBand .identity {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
+  height: calc(var(--fs-chat) * 1.25);
+  overflow: hidden;
 }
 .inBand .title {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 3ch;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inBand .identity .purpose {
+  flex: 1 1 12ch;
+  min-width: 12ch;
 }
 /* the band passes the pointer through to drag the window: what the bar offers the pointer takes it back */
 .inBand :is(button, nav, .identity) {
@@ -82,11 +95,8 @@
 .tabs {
   margin-left: auto;
   display: flex;
-  /* in a narrow pane the pills scroll rather than push New chat out */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  /* the pills always show whole: in a narrow bar the purpose and then the name give way */
+  flex: none;
   gap: 2px;
   padding: 2px;
   border-radius: 9999px;
@@ -146,6 +156,15 @@
   font-weight: 620;
   color: var(--text);
 }
+/* a bot's row in the nav: a long name ends in an ellipsis before "paused" and the dot, not in a faded half letter */
+:global(.side-row) .navName {
+  text-overflow: ellipsis;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+:global(.side-row) .navFlag {
+  flex: none;
+}
 .meta {
   font-size: var(--fs-small);
   color: var(--text-3);
@@ -159,6 +178,7 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 10px;
 }
@@ -181,9 +201,6 @@
 .primary:hover {
   background: var(--accent);
   filter: brightness(1.06);
-}
-.danger {
-  color: var(--red);
 }
 .row {
   display: flex;
@@ -276,6 +293,15 @@
 .sidebarChat {
   font-size: var(--fs-small);
   color: var(--text-3);
+}
+/* words on an item or in a room, at the page's own text size */
+.words {
+  margin-top: 2px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.words :global(.md) {
+  font-size: var(--fs-ui);
 }
 .events {
   list-style: none;
@@ -421,4 +447,49 @@
 .noticeAction {
   color: var(--accent-strong);
   font-weight: 600;
+}
+/* the permission control under the greeting's composer */
+.composerFoot {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  margin-top: -6px;
+}
+/* the line on a bot's page when its agent is signed out or out of usage */
+.agentLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px auto 0;
+  padding: 6px 8px 6px 14px;
+  max-width: 920px;
+  border-radius: 9999px;
+  border: 1px solid var(--card-border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.linkText {
+  color: var(--text-3);
+}
+.linkBtn {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flash {
+  background: var(--row-hover);
+}
+/* the permission control beside a page's other choices is framed as they are; on its own words alone it read as switched off */
+.choice:global(.perm-btn) {
+  gap: 8px;
+  padding: 0 9px 0 12px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: 8px;
+}
+.choice:global(.perm-btn:not(.full-access)) {
+  color: var(--text);
 }

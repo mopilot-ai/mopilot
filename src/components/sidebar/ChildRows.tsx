@@ -1,5 +1,8 @@
 // Linked sidebar families use one rounded guide and one visual level; folding retains attention and open-pane rows.
-import { useEffect, type CSSProperties } from 'react';
+import { AbsentChats } from '../../session/listedChats';
+import { useLimitClock } from '../../lib/limitClock';
+import { limitedWords } from '../../../shared/snooze.mjs';
+import { useContext, useEffect, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, threadTitle } from '../../store/core';
 import { DEFAULT_PREFS } from '../../store/types';
@@ -38,6 +41,7 @@ const NO_ROWS: string[] = [];
 
 function ChildList({ parentId, activeThread, view, projectHostId, order }: Props) {
   const v = useSidebarLineage();
+  const absent = useContext(AbsentChats);
   const threads = useStore((s) => s.threads);
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const initialTitles = useStore((s) => s.chatInitialTitles);
@@ -50,13 +54,15 @@ function ChildList({ parentId, activeThread, view, projectHostId, order }: Props
   useAdapterTasksRevision();
   const hidden = useNestedHidden(view, parentId);
   const orderBy = order ?? (manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity');
-  const family = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt).descendants.get(parentId) ?? NO_ROWS;
+  const family = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt, absent).descendants.get(parentId) ?? NO_ROWS;
   const key = family.join('\n');
   // only this family's members: a delta in another chat leaves these slices shallow-equal
   const runtimes = useStore(useShallow((s) => family.map((id) => rowRuntime(s.runtime[id]))));
   const requests = useStore(useShallow((s) => s.pending.filter((p) => family.includes(p.threadId as string))));
   const elsewheres = useStore(useShallow((s) => family.map((id) => s.elsewhere[id])));
   const unreads = useStore(useShallow((s) => family.map((id) => !!s.unread[id])));
+  const limits = useStore(useShallow((s) => family.map((id) => s.chatLimited?.[id])));
+  useLimitClock(limits.some(Boolean));
   const handoffs = useStore(useShallow((s) => family.map((id) => !!chatAgentTabs(s.agentTabs, id, chatOf)?.tabs.some((t) => t.signin))));
   // Hidden rows do not mount, so the family itself asks main for their status snapshots.
   useEffect(() => {
@@ -74,6 +80,7 @@ function ChildList({ parentId, activeThread, view, projectHostId, order }: Props
           adapterTasks: adapterTasksOf(id),
           elsewhere: elsewheres[at],
           unread: unreads[at],
+          limited: !!limitedWords(limits[at], Date.now()),
           linked: v.children[id],
           asks: !!v.wrapUps?.[id]?.ask || handoffs[at],
         }),

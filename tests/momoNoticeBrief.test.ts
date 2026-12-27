@@ -28,7 +28,7 @@ const matter = (key: string, over: Partial<Matter> = {}): Matter => ({
 const input = (over: Partial<BriefInput> = {}): BriefInput => ({
   now: NOW,
   settings: noticeSettings('UTC'),
-  name: 'Du',
+  name: 'Jo',
   matters: [],
   events: [],
   unsorted: [],
@@ -57,7 +57,7 @@ test('needs-you puts held matters first, then the newest, then the key; snoozed 
   );
   assert.deepEqual(brief.needsYou[0], { matterKey: 'held', title: 'T held', summary: 'S held', pending: true, suspect: false });
   assert.equal(brief.needsYou[1].pending, false);
-  assert.deepEqual([brief.dayKey, brief.at, brief.name], ['2026-11-24', NOW.toISOString(), 'Du']);
+  assert.deepEqual([brief.dayKey, brief.at, brief.name], ['2026-11-24', NOW.toISOString(), 'Jo']);
 });
 
 test('watching is ordered by next check, then key', () => {
@@ -162,7 +162,7 @@ test('a brief runs only when on, outside quiet hours, and the user was active wi
 test('the brief is claimed once a day; a quiet day or a closed gate does not claim it', async () => {
   const store = createMemoryNoticeStore();
   const rest = {
-    name: 'Du',
+    name: 'Jo',
     matters: [matter('a')],
     events: [],
     unsorted: [],

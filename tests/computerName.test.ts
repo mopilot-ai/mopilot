@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cleanComputerName } from '../shared/remote/computerName.mjs';
 
 test('a reported host name becomes a short single-line name', () => {
-  assert.equal(cleanComputerName('Du’s MacBook Pro'), 'Du’s MacBook Pro');
+  assert.equal(cleanComputerName('Jo’s MacBook Pro'), 'Jo’s MacBook Pro');
   assert.equal(cleanComputerName('Studio-Mac.local'), 'Studio-Mac');
   assert.equal(cleanComputerName('  Studio\n\tMac  '), 'Studio Mac');
   assert.equal(cleanComputerName('a'.repeat(200))?.length, 64);
@@ -27,18 +27,20 @@ test('anything that is not a usable name is nothing', () => {
   for (const value of [undefined, null, 7, {}, '', '   ', '\u0000\u0007', '.local']) assert.equal(cleanComputerName(value), null);
 });
 
-test('a hello with no computer selected is ignored: nothing is observed or saved, and a selected one is observed', async () => {
+test('a hello is observed for the computer that was asked, on screen or not, for as long as the sign-in lasts', async () => {
   const { createComputerHello } = await import('../mobile/src/remote/computerHello.ts');
-  const observed: string[] = [];
-  const identities: any = { observe: (pairId: string) => observed.push(pairId) };
-  const owner = (selectedPair: string | null) => () => ({
-    generation: 1,
-    selectedPair,
-    vault: { updatePair: async () => true },
-    updatePairs: async () => undefined,
-  });
-  for (const selectedPair of [null, '']) createComputerHello(identities, owner(selectedPair))(Promise.resolve({ name: 'Studio' }));
-  assert.deepEqual(observed, []);
-  createComputerHello(identities, owner('p1'))(Promise.resolve({ name: 'Studio' }));
-  assert.deepEqual(observed, ['p1']);
+  const observed: Array<{ pair: string; current: () => boolean }> = [];
+  const identities: any = { observe: (pair: string, _answer: unknown, current: () => boolean) => observed.push({ pair, current }) };
+  let generation = 1;
+  const owner = () => ({ generation, vault: { updatePair: async () => true }, updatePairs: async () => undefined });
+  const observe = createComputerHello(identities, owner);
+  observe(Promise.resolve({ name: 'Studio' }), 'p1');
+  observe(Promise.resolve({ name: 'Laptop' }), 'p2');
+  assert.deepEqual(
+    observed.map((o) => o.pair),
+    ['p1', 'p2'],
+  );
+  assert.equal(observed[1].current(), true);
+  generation++;
+  assert.equal(observed[1].current(), false, 'the reply to a sign-in that is over');
 });

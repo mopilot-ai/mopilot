@@ -7,14 +7,16 @@ import { useMoreChats } from './useMoreChats';
 import { mark } from './launchTrace';
 import { createListStatus } from './listStatus';
 import { askRecent } from './recentShare';
-import type { ListCache } from './presentation/listCache';
+import { listKeyOf, type ListCache } from './presentation/listCache';
 
 /** The Mac's `chats.changed` events of a burst are answered by one read this long after the first. */
 export const LIST_REREAD_MS = 300;
 /** The computer the connection was last up to: kept while it is away, for the one-tap reconnect and for the chats' keys. */
-export function useLastPair(selected: string | null) {
+export function useLastPair(selected: string | null, pairs: { pairId: string }[]) {
   const last = useRef<string | null>(null);
   if (selected) last.current = selected;
+  // a computer no longer paired is not the one to show: its chats went with it
+  else if (last.current && !pairs.some((p) => p.pairId === last.current)) last.current = null;
   return last;
 }
 
@@ -31,7 +33,7 @@ export function chatListKey(
   state: { user?: { id?: string } | null; selectedPair: string | null; pairs: { pairId: string }[]; reconnect?: { pairId: string } | null },
   lastPair: string | null,
 ) {
-  return JSON.stringify([state.user?.id, chatPairOf(state, lastPair)]);
+  return listKeyOf(state.user?.id, chatPairOf(state, lastPair));
 }
 
 /** The same chats in the same order, as the Mac told them (they are plain data). */

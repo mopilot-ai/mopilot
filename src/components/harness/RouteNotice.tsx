@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { native } from '../../lib/native';
 import { abbreviateHome } from '../../lib/paths';
+import { fileManager } from '../../lib/platform';
 import { errorText } from '../../lib/ignored';
 import { toast } from '../../store/core';
 import type { HarnessRouteEntry } from '../../lib/native/routes';
@@ -61,7 +62,7 @@ export function RouteNotice({ harness, label, variant = 'row' }: { harness: stri
       {stale && <p className="route-text route-stale">{stale}</p>}
       <div className="route-actions">
         {r.file && (
-          <button type="button" className="link-btn" aria-label={`Show ${abbreviateHome(r.file)} in Finder`} onClick={reveal}>
+          <button type="button" className="link-btn" aria-label={`Show ${abbreviateHome(r.file)} in ${fileManager()}`} onClick={reveal}>
             Show config file
           </button>
         )}

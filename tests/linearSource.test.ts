@@ -69,14 +69,25 @@ test('a Linear reference is a key like ENG-12 or an issue’s link; anything els
 
 test('connecting checks the key with Linear, keeps it encrypted, and shows only its last four characters', async (t) => {
   const { dir, sent, l } = linear(t, () => ({ json: { data: { viewer: { name: 'Pat' } } } }));
-  assert.deepEqual(l.status(), { connected: false, last4: null });
+  assert.deepEqual(l.status(), { connected: false, last4: null, name: null });
   assert.deepEqual(await l.connect(` ${KEY} `), { ok: true, name: 'Pat' });
-  assert.deepEqual(l.status(), { connected: true, last4: 'xxxx' });
+  assert.deepEqual(l.status(), { connected: true, last4: 'xxxx', name: 'Pat' });
+  // a key kept before the name was: connected, whose is unknown
+  fs.rmSync(path.join(dir, 'linear-account'));
+  assert.deepEqual(l.status(), { connected: true, last4: 'xxxx', name: null });
+  fs.writeFileSync(path.join(dir, 'linear-account'), '');
+  assert.equal(l.status().name, null);
+  // a name that can't be kept leaves the key connected
+  fs.rmSync(path.join(dir, 'linear-account'));
+  fs.mkdirSync(path.join(dir, 'linear-account'));
+  assert.deepEqual(await l.connect(KEY), { ok: true, name: 'Pat' });
+  assert.deepEqual(l.status(), { connected: true, last4: 'xxxx', name: null });
+  fs.rmSync(path.join(dir, 'linear-account'), { recursive: true });
   assert.equal(sent[0].url, ENDPOINT);
   assert.equal(sent[0].auth, KEY);
   assert.equal(fs.readFileSync(path.join(dir, 'linear-key'), 'utf8').includes(KEY), false, 'never in plain text');
   assert.deepEqual(l.disconnect(), { ok: true });
-  assert.deepEqual(l.status(), { connected: false, last4: null });
+  assert.deepEqual(l.status(), { connected: false, last4: null, name: null });
   // not a personal key, or one Linear refuses: nothing is kept
   assert.match((await l.connect('ghp_abc')).error, /isn’t a Linear personal API key/);
   assert.equal((await l.connect(42)).ok, false);
@@ -157,7 +168,7 @@ test('not connected, a revoked key, rate limits, no answer, and an issue no one 
   // and connecting with a key Linear refuses keeps nothing
   const refused = linear(t, () => ({ status: 401, json: {} }));
   assert.match((await refused.l.connect(KEY)).error, /refused the API key/);
-  assert.deepEqual(refused.l.status(), { connected: false, last4: null });
+  assert.deepEqual(refused.l.status(), { connected: false, last4: null, name: null });
   assert.ok(warn.mock.calls.length > 0);
 });
 
@@ -169,7 +180,7 @@ test('a key that can’t be read counts as none; one that can’t be kept, or fo
   );
   const warn = t.mock.method(console, 'warn', () => {});
   fs.writeFileSync(path.join(dir, 'linear-key'), 'not a sealed secret');
-  assert.deepEqual(l.status(), { connected: false, last4: null });
+  assert.deepEqual(l.status(), { connected: false, last4: null, name: null });
   fs.rmSync(path.join(dir, 'linear-key'));
   await l.connect(KEY);
   const full = await l.find('ENG-12', { withText: true });

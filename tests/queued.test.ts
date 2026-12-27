@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { queuedLabel, sideQueued, withQueued } from '../src/lib/queued.ts';
+import { secretNote } from '../shared/secretShape.mjs';
 
 const q = (text: string, attachments: any[] = []) => ({ id: 'q', text, attachments, opts: {}, origin: null, queuedAt: 0 });
 
@@ -67,4 +68,16 @@ test('only what the user wrote goes back to the composer', async () => {
   assert.equal(isUserQueued(q('mine')), true);
   assert.equal(isUserQueued({ ...q('x'), sideSession: { id: 's' } }), false);
   assert.equal(isUserQueued({ ...q('x'), authored: { id: 'a' } }), false);
+});
+
+test('a queued message from the command line shows without its mark, and keeps it to be sent', () => {
+  const sent = q('fix the test\n\n[Sent from the command line]');
+  assert.equal(queuedLabel(sent), 'fix the test');
+  assert.equal(sent.text, 'fix the test\n\n[Sent from the command line]');
+});
+
+test('a queued message that gives its agent a secret shows the words, or the name when there are none', () => {
+  const note = secretNote([{ name: 'API_KEY', path: '/data/secrets/files/0123456789abcdef01234567/API_KEY' }]);
+  assert.equal(queuedLabel(q(`deploy it\n\n${note}`)), 'deploy it');
+  assert.equal(queuedLabel(q(note, [{ kind: 'file', path: '/a.txt', name: 'a.txt' }])), 'API_KEY, a.txt');
 });

@@ -53,3 +53,17 @@ test("the gave-up banner names the copy that keeps quitting, offers another Code
   );
   await r.unmount();
 });
+
+test('while private details are hidden, crash output that holds one is asked about first', async () => {
+  const copy = { path: '/Users/annlee/bin/codex', version: '1.0.0', via: 'path', from: 'PATH' };
+  useStore.setState({ codexRestart: 'gaveUp', codexQuit: { copy, pinned: false }, connError: 'exited' });
+  useStore.setState({ prefs: { ...useStore.getState().prefs, hidePrivateDetails: true } });
+  const r = await render(h(AccountExpiredBanner));
+  const ask = button(r.host, 'Copy crash output');
+  await click(ask);
+  assert.equal(text(ask), 'Copy with hidden details');
+  assert.equal(
+    calls.some((c) => c[0] === 'clipboard.write'),
+    false,
+  );
+});

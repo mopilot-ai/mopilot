@@ -264,11 +264,14 @@ class Admission {
     const q = this.o.quirks(id);
     const label = q?.label ?? id;
     let login = Array.isArray(q?.loginCommand) ? q.loginCommand : null;
-    // which of its modes stand for the composer's permission rows, from its quirks
-    const permissionModes = q?.permissionModes ?? {};
-    const agentModes = q?.agentModes ?? [];
-    // every mode's real risk, even one of the agent's own, static from its quirks (#6336 A1, switchPermission.cjs)
-    const anchors = q?.anchors ?? {};
+    // its modes, static from its quirks: those that stand for the composer's permission rows, the agent's own, what each truly risks, even
+    // one of its own (#6336 A1, switchPermission.cjs), and the id of its plan mode where it is not `plan` (Copilot's is a URL)
+    const modes = {
+      permissionModes: q?.permissionModes ?? {},
+      agentModes: q?.agentModes ?? [],
+      anchors: q?.anchors ?? {},
+      ...(q?.plan?.mode && q.plan.mode !== 'plan' ? { planMode: q.plan.mode } : {}),
+    };
     const bin = this.o.resolveBin(id);
     // its primary sign-in method, when its quirks name one: the rest and the terminal login are secondary
     const signIn = {
@@ -290,9 +293,7 @@ class Admission {
         login,
         catalog: null,
         images: null,
-        permissionModes,
-        agentModes,
-        anchors,
+        ...modes,
       };
     const stamp = binStamp(bin);
     const c = cachedFor(this.cache[id], bin, stamp);
@@ -325,9 +326,7 @@ class Admission {
         login,
         catalog,
         images,
-        permissionModes,
-        agentModes,
-        anchors,
+        ...modes,
         ...signIn,
         ...offPath,
       };
@@ -342,9 +341,7 @@ class Admission {
       login,
       catalog,
       images,
-      permissionModes,
-      agentModes,
-      anchors,
+      ...modes,
       ...(c.state === 'admitted' && c.plan ? { plan: c.plan } : {}),
       ...signIn,
       ...offPath,

@@ -52,6 +52,11 @@ test('the IPC checks what a window sends and serves only a harness whose quirks 
     ['finishSignIn', 'openai', 1, 'code'],
     ['finishSignIn', 'openai', 1, null],
   ]);
+  // a switch reads the same list for the target model's window, and a harness with no providers to connect has none
+  const live2: any = {};
+  register({}, { handle: () => {}, live: live2, shellEnv: { childEnv: () => ({}) } }, { service: () => service });
+  assert.equal(live2.providerCatalog('claude'), null);
+  assert.equal(await live2.providerCatalog('opencode'), 'catalog');
   assert.throws(() => call('providers:list', 7), /Not a harness/);
   assert.throws(() => call('providers:list', 'x'.repeat(101)), /Not a harness/);
   assert.throws(() => call('providers:list', ''), /Not a harness/);

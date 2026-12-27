@@ -90,8 +90,18 @@ test('IAB-12: with a note typed, the first Escape asks "Discard N marks?"; a sec
   await marks(2);
   await type(note(1), 'Make this bold');
   assert.equal(note(1).value, 'Make this bold');
-  // Escape in the pane (here in the note field): asks instead of leaving
+  // Escape in the pane (here in the note field): asks instead of leaving, and the app's earlier listener,
+  // which would hide the side pane, sees the key already taken
   await escape(note(1));
+  const taken = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  await click('Keep editing');
+  // with a modifier it is a shortcut (Shift+Escape clears the unread marks), not this bar's
+  const shortcut = new window.KeyboardEvent('keydown', { key: 'Escape', shiftKey: true, bubbles: true, cancelable: true });
+  await act(async () => void note(1).dispatchEvent(shortcut as any));
+  assert.equal(shortcut.defaultPrevented, false);
+  assert.match(text()!, /^2 marks\./);
+  await act(async () => void note(1).dispatchEvent(taken as any));
+  assert.equal(taken.defaultPrevented, true);
   assert.equal(f.exits, 0);
   assert.equal(text(), 'Discard 2 marks? Your notes will be lost.');
   assert.equal(f.pane.querySelector('.browser-annotate-text')!.getAttribute('role'), 'alert');

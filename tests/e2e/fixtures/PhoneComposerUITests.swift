@@ -45,9 +45,24 @@ final class PhoneComposerUITests: XCTestCase {
   }
 
   func chip(_ name: String) {
-    let node = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name),")).firstMatch
+    let node = valued(name)
     requireHittable(node, "chip \(name)")
     node.tap()
+  }
+
+  /// A control that says its value after its name ("Project, No project").
+  func valued(_ name: String) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name),")).firstMatch
+  }
+
+  /// New chat's setup: a row opens its list, a pick there leads back to the setup, and the setup closes with its own button.
+  func pickInSetup(_ row: String, _ label: String) {
+    chip("New chat")
+    chip(row)
+    tap(label)
+    requireHittable(valued(row), "the setup, back from \(row)")
+    tap("Close")
+    hidden(element("Dismiss"))
   }
 
   func hidden(_ node: XCUIElement) {
@@ -69,6 +84,12 @@ final class PhoneComposerUITests: XCTestCase {
     let text = field.value as? String ?? ""
     field.tap()
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+  }
+
+  /// The composer has no key for it: a tap on the page above it puts the keyboard away.
+  func dismissKeyboard() {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+    hidden(app.keyboards.firstMatch)
   }
 
   func shot(_ name: String) {
@@ -98,8 +119,11 @@ final class PhoneComposerUITests: XCTestCase {
   func scrollPick(_ label: String, in scroll: XCUIElement) {
     let target = element(label)
     for _ in 0..<12 {
-      if target.exists && target.isHittable { break }
-      scroll.swipeUp()
+      // its middle is in the list: a row the list's edge cuts counts as hittable, and the tap goes past it
+      if target.exists, scroll.frame.insetBy(dx: 0, dy: 8).contains(CGPoint(x: target.frame.midX, y: target.frame.midY)) { break }
+      // a finger's own drag: swipeUp() first asks how much of the list is in sight, and the system answers nothing for a list on glass
+      scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
     }
     XCTAssertTrue(target.isHittable, "Last row remains unreachable: \(label)")
     evidence("picked \(label) at \(target.frame) after scrolling; keyboard still up=\(app.keyboards.firstMatch.exists)")
@@ -121,10 +145,9 @@ final class PhoneComposerUITests: XCTestCase {
     shot("\(prefix)-mentions-keyboard")
     scrollPick("File src/file11.ts", in: mentions)
     XCTAssertTrue((field.value as? String ?? "").contains("@src/file11.ts"))
-    tap("Minimize keyboard")
-    hidden(app.keyboards.firstMatch)
-    evidence("\(prefix) keyboard dismissed by Minimize keyboard")
-    shot("\(prefix)-keyboard-minimized")
+    dismissKeyboard()
+    evidence("\(prefix) keyboard dismissed by a tap on the page")
+    shot("\(prefix)-keyboard-down")
   }
 
   func exercisePreview(_ prefix: String) {
@@ -166,16 +189,13 @@ final class PhoneComposerUITests: XCTestCase {
   }
 
   func testNewChatMenusSkillsAndImagePreview() {
-    tap("New session")
-    chip("Project")
-    pickInSheet("Native project")
+    tap("Start a new chat")
+    pickInSetup("Project", "Native project")
     exerciseMenus("new-chat")
     exercisePreview("new-chat")
     clear()
-    tap("Minimize keyboard")
-    hidden(app.keyboards.firstMatch)
-    chip("Agent")
-    pickInSheet("Codex")
+    dismissKeyboard()
+    pickInSetup("Agent", "Codex")
     type("/native-skill")
     tap("Skill /native-skill, Native selected skill")
     XCTAssertTrue(element("Remove skill native-skill").waitForExistence(timeout: 10))

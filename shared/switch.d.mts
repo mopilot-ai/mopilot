@@ -7,6 +7,8 @@ export interface LaneInstance {
   billing: Billing;
   status: string;
   limited?: boolean;
+  /** the user paused it from automatic switching */
+  paused?: boolean;
 }
 export type Decision<T extends LaneInstance = LaneInstance> = { action: 'switch' | 'confirm' | 'offer'; to: T } | { action: 'none' };
 export function sameLane(a: LaneInstance | null | undefined, b: LaneInstance | null | undefined): boolean;

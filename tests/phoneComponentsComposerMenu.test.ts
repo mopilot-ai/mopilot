@@ -106,7 +106,7 @@ test('typing / lists the chat’s commands with a short line each, narrows as on
   await flush();
   assert.equal(t.state.draft, '/compact ');
   assert.deepEqual(t.rows(), [], 'the menu is closed after a pick');
-  assert.equal((document.querySelector('input[placeholder="Message this chat"]') as HTMLInputElement).value, '/compact ');
+  assert.equal((document.querySelector('input[aria-label="Message this chat"]') as HTMLInputElement).value, '/compact ');
   await t.done();
 });
 
@@ -127,7 +127,7 @@ test('a skill beside the message is a chip, not text; it goes with the message, 
   await t.type('/pd');
   await act(async () => t.row(/pdf/).click());
   await flush();
-  await click('/pdf ×');
+  await click('Remove skill pdf');
   assert.equal(document.querySelector('button[aria-label="Remove skill pdf"]'), null);
   await t.type('plain');
   await click('Send');
@@ -139,7 +139,7 @@ test('the menu follows the caret, not the end of the text: a / typed before othe
   const t = await mount();
   await t.type('/re and more');
   assert.deepEqual(t.rows(), [], 'the caret is at the end, after "more"');
-  const input = document.querySelector('input[placeholder="Message this chat"]') as any;
+  const input = document.querySelector('input[aria-label="Message this chat"]') as any;
   const caretAt = async (n: number) => {
     await act(async () => input.__selectionChange({ nativeEvent: { selection: { start: n, end: n } } }));
     await flush();
@@ -196,7 +196,7 @@ test('an edit made at the caret moves it along with the letter typed, so the men
   const t = await mount();
   await t.type('/re and more');
   assert.deepEqual(t.rows(), [], 'the caret is at the end, after "more"');
-  const input = document.querySelector('input[placeholder="Message this chat"]') as any;
+  const input = document.querySelector('input[aria-label="Message this chat"]') as any;
   await act(async () => input.__selectionChange({ nativeEvent: { selection: { start: 3, end: 3 } } }));
   await flush();
   assert.deepEqual(t.rows(), ['Command /review, Review the changes']);
@@ -338,15 +338,15 @@ test('a menu with nothing to list says so, and one that cannot be read says why 
     },
   });
   await t.type('/');
-  assert.match(t.host.textContent!, /No commands here\./);
+  assert.match(t.host.textContent!, /No matches/);
   await t.type('hello @zzz');
   await wait(200);
-  assert.match(t.host.textContent!, /No chats or files match\./);
+  assert.match(t.host.textContent!, /No matches/);
   fail = true;
   await t.type('');
   await t.type('/');
   assert.match(t.host.textContent!, /Your computer is offline\./);
-  assert.doesNotMatch(t.host.textContent!, /No commands here/);
+  assert.doesNotMatch(t.host.textContent!, /No matches/);
   assert.equal(t.state.draft, '/', 'the draft is untouched');
   await t.done();
 });

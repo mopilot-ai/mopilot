@@ -54,7 +54,11 @@ export function AccountChoices({ h }: { h: HarnessId }) {
               <AccountAvatar account={r.account} label={avatars[i]} />
             </span>
           }
-          description={<span className={`acct-status ${r.status.tone}`}>{[r.plan, r.status.text].filter(Boolean).join(' · ')}</span>}
+          description={
+            <span className={`acct-status ${r.status.tone}`}>
+              {[r.plan, r.paused ? 'Paused' : '', r.status.text].filter(Boolean).join(' · ')}
+            </span>
+          }
           right={r.state === 'lapsed' ? <AlertTriangle size={13} className="acct-warn" /> : undefined}
           onSelect={() => chooseAccount(r.account)}
         >

@@ -24,10 +24,9 @@ final class MoPilotSelectableTextView: ExpoView, UITextViewDelegate {
   /// The runs as attributed before each paragraph's space is fitted to React Native's block height (see `fitParagraphs`): what a change is compared with.
   private var plain = NSAttributedString()
 
-  /// Each run: `t` its text, and as strings `fs` size, `lh` line height, `col` and `bg` as #rrggbb, `b` `i` `c` `d` flags ("1": bold, italic,
+  /// Each run: `t` its text, and as strings `fs` size, `lh` line height, `col` its colour as #rrggbb, `b` `i` `c` `d` flags ("1": bold, italic,
   /// inline code, strikethrough), `u` a link's URL, `ps` the space after its paragraph, `hi` and `fh` the paragraph's head and first-line indents.
   var runs: [[String: String]] = [] { didSet { restyle() } }
-  var serif: Bool = true { didSet { restyle() } }
   /// The app's own entries in the edit menu (`first`: ahead of the system's, as Ask is), and the same as VoiceOver actions on the text.
   var menuEntries: [[String: String]] = [] { didSet { textView.accessibilityCustomActions = actions() } }
 
@@ -66,28 +65,45 @@ final class MoPilotSelectableTextView: ExpoView, UITextViewDelegate {
     return CGFloat(value)
   }
 
-  /// The run's font: the system face or its serif design at the run's size, semibold or italic when it says so, Menlo for inline code.
-  private func font(_ run: [String: String], size: CGFloat) -> UIFont {
+  /// The run's font: the system face at the run's size, semibold or italic when it says so, its monospaced design for inline code.
+  private func font(_ run: [String: String]) -> UIFont {
+    // a size that is not a positive number is the default, as UIKit traps on a font of no size
+    let size = max(Self.number(run["fs"], 17), 1)
     if run["c"] == "1" {
-      // inline code at the footnote size the React renderer gives it (the run carries it, scaled with the system text size)
-      let code = Self.number(run["cs"], size * 0.8)
-      return UIFont(name: "Menlo", size: code) ?? UIFont.monospacedSystemFont(ofSize: code, weight: .regular)
+      // inline code has a size of its own, a little under the text's (the run carries it, scaled with the system text size)
+      return UIFont.monospacedSystemFont(ofSize: max(Self.number(run["cs"], size - 2), 1), weight: run["b"] == "1" ? .semibold : .medium)
     }
-    var base = UIFont.systemFont(ofSize: size, weight: run["b"] == "1" ? .semibold : .regular)
-    if serif, let design = base.fontDescriptor.withDesign(.serif) { base = UIFont(descriptor: design, size: size) }
-    if run["i"] == "1", let traits = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic)) {
-      base = UIFont(descriptor: traits, size: size)
+    let base = UIFont.systemFont(ofSize: size, weight: run["b"] == "1" ? .semibold : .regular)
+    guard run["i"] == "1", let slanted = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic))
+    else { return base }
+    return UIFont(descriptor: slanted, size: size)
+  }
+
+  /// The tallest face of the paragraph each run stands in: React Native sets one baseline for a whole Text by its tallest face, so code beside
+  /// words stands on their baseline. A list item's mark is a Text of its own there, and a line break has no letter to stand on it.
+  private static func tallest(_ runs: [[String: String]], _ fonts: [UIFont]) -> [CGFloat] {
+    var out = fonts.map(\.lineHeight)
+    var start = 0
+    for (index, run) in runs.enumerated() {
+      let text = run["t"] ?? ""
+      let ends = text.hasSuffix("\n")
+      if text.hasSuffix("\t"), run["c"] != "1" {
+        start = index + 1
+      } else if ends || index == runs.count - 1 {
+        let words = (start...index).filter { runs[$0]["t"] != "\n" }
+        if let peak = words.map({ fonts[$0].lineHeight }).max() { words.forEach { out[$0] = peak } }
+        start = index + 1
+      }
     }
-    return base
+    return out
   }
 
   private func attributed() -> NSAttributedString {
     let out = NSMutableAttributedString()
-    for run in runs {
-      // a size or leading that is not a positive number is the default, as UIKit traps on a font of no size
-      let size = max(Self.number(run["fs"], 17), 1)
-      let lineHeight = max(Self.number(run["lh"], 26), 1)
-      let font = font(run, size: size)
+    let fonts = runs.map(font)
+    let tallest = Self.tallest(runs, fonts)
+    for (index, run) in runs.enumerated() {
+      let lineHeight = max(Self.number(run["lh"], 24), 1)
       let paragraph = NSMutableParagraphStyle()
       paragraph.minimumLineHeight = lineHeight
       paragraph.maximumLineHeight = lineHeight
@@ -97,15 +113,16 @@ final class MoPilotSelectableTextView: ExpoView, UITextViewDelegate {
       paragraph.firstLineHeadIndent = Self.number(run["fh"], 0)
       if paragraph.headIndent > 0 { paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)] }
       var attrs: [NSAttributedString.Key: Any] = [
-        .font: font,
+        .font: fonts[index],
         .foregroundColor: Self.color(run["col"]) ?? UIColor.label,
         .paragraphStyle: paragraph,
-        .baselineOffset: (lineHeight - font.lineHeight) / 2,
+        .baselineOffset: (lineHeight - tallest[index]) / 2,
       ]
-      if let background = Self.color(run["bg"]) { attrs[.backgroundColor] = background }
       if let url = run["u"], let link = URL(string: url) {
         attrs[.link] = link
         attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        // the underline is quieter than the words, as the React renderer draws it
+        attrs[.underlineColor] = Self.color(run["col"])?.withAlphaComponent(0.4)
       }
       if run["d"] == "1" { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       out.append(NSAttributedString(string: run["t"] ?? "", attributes: attrs))
@@ -142,32 +159,27 @@ final class MoPilotSelectableTextView: ExpoView, UITextViewDelegate {
   }
 
   /// Gives each block of text the space after it that makes it as tall as the React text block it replaces: its own space plus what React Native
-  /// adds to its lines. A paragraph with no space after it continues into the next: JS split one block there only so a line of another height keeps
-  /// its own leading (`splitAtHeights`), and React draws both as one Text. Returns what the last block needs (the space after it is not part of
-  /// the height of the text). Only the spacing attribute is written, and only where it changes, so a selection is kept and a second pass changes nothing.
+  /// adds to its lines. Returns what the last block needs (the space after it is not part of the height of the text). Only the spacing attribute is
+  /// written, and only where it changes, so a selection is kept and a second pass changes nothing.
   private func fitParagraphs() -> CGFloat {
     let storage = textView.textStorage
     let layout = textView.layoutManager
     let text = storage.string as NSString
     var tail: CGFloat = 0
-    var block: CGFloat = 0
     var changes: [(NSRange, NSParagraphStyle)] = []
     var at = 0
     while at < text.length {
       let range = text.paragraphRange(for: NSRange(location: at, length: 0))
       at = NSMaxRange(range)
+      var block: CGFloat = 0
       layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)) { _, used, _, _, _ in
         block += used.height
       }
       guard let base = plain.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle,
         let style = base.mutableCopy() as? NSMutableParagraphStyle
       else { continue }
-      // no space after it and more text to come: the block goes on
-      let continues = base.paragraphSpacing == 0 && at < text.length
-      let extra = continues ? 0 : Self.blockHeight(block) - block
-      if !continues { block = 0 }
-      tail = extra
-      style.paragraphSpacing = base.paragraphSpacing + extra
+      tail = Self.blockHeight(block) - block
+      style.paragraphSpacing = base.paragraphSpacing + tail
       let have = storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
       if abs((have?.paragraphSpacing ?? -1) - style.paragraphSpacing) > 0.001 { changes.append((range, style)) }
     }

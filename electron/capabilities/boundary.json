@@ -6,6 +6,7 @@
     "tools/sessionControl.cjs",
     "tools/sessionText.cjs",
     "tools/simulatorTools.cjs",
+    "tools/terminalTools.cjs",
     "browser/downloadName.cjs",
     "browser/browserShortcuts.cjs",
     "browser/handoffPages.cjs",

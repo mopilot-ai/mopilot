@@ -14,14 +14,19 @@ const { createElement: h, act } = await import('react');
 const calls: any[] = [];
 let notify: (v: any) => void = () => {};
 let sendFails = false;
+let sendRefused = false;
+let sendLate: any = false;
 let authoredInputs: Record<string, Record<string, { by: 'momo'; title: string; at: number }>> = {};
 let momoChats: Record<string, string> = {};
 stubStore({
+  toastFailure: () => () => {},
   useStore: (sel: (s: any) => unknown) => sel({ authoredInputs, momoChats }),
   stopAllTasks: async () => {},
-  sendOrDraft: async (...a: any[]) => {
-    calls.push(['send', ...a]);
+  sendMessage: async (id: string, text: string, _attachments: unknown[], opts: unknown) => {
+    calls.push(['send', id, text, opts]);
+    if (sendLate) return new Promise((done) => (sendLate = done));
     if (sendFails) throw new Error('main gone');
+    return !sendRefused;
   },
 });
 const asked: string[] = [];
@@ -155,6 +160,15 @@ test('the wrap-up box shows the recap and question; an answer is the user’s re
   await click(v.host.querySelector('.wrap-up-actions button')!);
   await flush();
   sendFails = false;
+  // an answer that did not go out leaves the box asking, never "Sent"
+  assert.equal(v.host.querySelector('.wrap-up-sent'), null);
+  sendRefused = true;
+  await click(v.host.querySelector('.wrap-up-actions button')!);
+  await flush();
+  sendRefused = false;
+  assert.equal(v.host.querySelector('.wrap-up-sent'), null);
+  assert.ok(v.host.querySelector('.wrap-up-actions button'));
+  calls.pop();
   assert.deepEqual(calls, [
     // the agent's message behind a label is not the user's words; a label sent as it reads is
     ['send', 'top', 'Push the branch', { human: false }],
@@ -409,4 +423,19 @@ test('MoMo’s chats draw no task list or box, ordinary chats still do (#4927)',
   momoChats = {};
   await act(async () => notify(view({ top: { items, stale: true } })));
   assert.ok(v.host.querySelector('.turn-tasks'));
+});
+
+test('an answer that fails late does not reopen the newer box answered since', async () => {
+  const box = (recap: string) => view({}, { top: { recap, ask: 'Go?', actions: [{ label: 'Go', message: null }] } });
+  const v = await render(h(TurnBox, { threadId: 'top', turns: running }));
+  await act(async () => notify(box('First.')));
+  sendLate = true;
+  await click(v.host.querySelector('.wrap-up-actions button')!);
+  const first = sendLate;
+  sendLate = false;
+  await act(async () => notify(box('Second.')));
+  await click(v.host.querySelector('.wrap-up-actions button')!);
+  await act(async () => first(false));
+  assert.ok(v.host.querySelector('.wrap-up-sent'));
+  calls.length = 0;
 });

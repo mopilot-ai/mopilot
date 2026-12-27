@@ -233,3 +233,19 @@ test("the latest turn's unanswered questions dock in the composer's place until 
   assert.equal(dockedAsyncQuestions([], none), null);
   assert.equal(dockedAsyncQuestions([{ items: [command, answer] }], none), null);
 });
+
+test('a compaction after a finished reply (a chat read back) stays in view under it, not folded as work', () => {
+  const reply = { type: 'agentMessage', id: 'r', text: 'Here it is', phase: null } as any;
+  const compaction = { type: 'contextCompaction', id: 'k' } as any;
+  const note = { type: 'statusNote', id: 'n', kind: 'account', text: 'Moved' } as any;
+  for (const last of [reply, answer]) {
+    const done = splitTurn([command, last, compaction, note], false);
+    assert.equal(done.final, last);
+    assert.deepEqual(done.after, [compaction]);
+    assert.deepEqual(done.work, [command, note]);
+  }
+  // work after the compaction keeps it where it happened, and a running turn is left as it is
+  assert.equal(splitTurn([answer, compaction, command], false).after, undefined);
+  assert.equal(splitTurn([reply, compaction], true).final, null);
+  assert.equal(splitTurn([command, compaction], false).final, null);
+});

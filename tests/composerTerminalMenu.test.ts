@@ -26,7 +26,7 @@ test('+ panel: a new chat starts a terminal agent from its own section, between 
     assert.deepEqual(labels(), ['Add', 'Start in a terminal', 'Plugins']);
     assert.deepEqual(
       $$('.add-panel-title')
-        .slice(7)
+        .slice(9)
         .map((x) => x.textContent),
       ['Aider', 'Codex', 'Slack'],
     );

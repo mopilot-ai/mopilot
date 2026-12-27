@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { memoryPairing, fakeChromeApi } from './support/chrome-extension-kit.ts';
 import { el } from './support/side-panel-page.ts';
+import { fakeTimers } from './support/extension-background/fixture.ts';
 
 const require = createRequire(import.meta.url);
 const { ChromePairing, NAME_MAX } = require('../electron/capabilities/browser/chromePairing.cjs');
@@ -14,7 +15,9 @@ const { browserSettings } = require('../electron/app/chromeBrowserSettings.cjs')
 const { chromeRelayHealth } = require('../electron/capabilities/capabilityHealth.cjs');
 const { extensionStatus } = require('../electron/capabilities/nativeAvailability/status.cjs');
 const appRelay = require('../electron/app/chromeRelay.cjs');
-const { OptionsTabs, TABS, SHORTCUTS_PAGE, LEVEL_TEXT, settingsOf } = await import('../electron/chrome-extension/src/optionsTabs.mjs');
+const { OptionsTabs, TABS, SHORTCUTS_PAGE, LEVEL_TEXT, SAVED_MS, settingsOf } = await import(
+  '../electron/chrome-extension/src/optionsTabs.mjs'
+);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const safeStorage = (on = true) => ({
@@ -90,13 +93,19 @@ test('browserSettings: only on the extension channel; a name, a saved site revok
     set: mock.fn((origin: string) => sites.delete(origin)),
   };
   const setup = { kind: 'extension', pairing: memoryPairing({ secret: 'S'.repeat(43), port: 1, paired: true }) };
-  assert.throws(() => browserSettings({ setup: { kind: 'relay' }, grants }, {}), /isn't serving this Chrome/);
-  assert.throws(() => browserSettings({ setup: { kind: 'extension', pairing: null }, grants }, {}), /isn't serving this Chrome/);
-  assert.throws(() => browserSettings({ setup, grants: null }, {}), /isn't serving this Chrome/);
-  assert.deepEqual(browserSettings({ setup, grants }, {}), { name: null, sites: [{ origin: 'https://a.example', level: 'write' }] });
-  assert.equal(browserSettings({ setup, grants }, { name: 'Work' }).name, 'Work');
-  for (const revoke of ['https://b.example', 5]) assert.throws(() => browserSettings({ setup, grants }, { revoke }), /no longer saved/);
-  assert.deepEqual(browserSettings({ setup, grants }, { revoke: 'https://a.example' }).sites, []);
+  // the app's open Settings hear of a change made here, and of nothing else
+  const told: string[] = [];
+  const ask = (p: object, live: object = {}) => browserSettings({ setup, grants, broadcast: (c: string) => told.push(c), ...live }, p);
+  assert.throws(() => ask({}, { setup: { kind: 'relay' } }), /isn't serving this Chrome/);
+  assert.throws(() => ask({}, { setup: { kind: 'extension', pairing: null } }), /isn't serving this Chrome/);
+  assert.throws(() => ask({}, { grants: null }), /isn't serving this Chrome/);
+  assert.deepEqual(ask({}), { name: null, sites: [{ origin: 'https://a.example', level: 'write' }] });
+  for (const revoke of ['https://b.example', 5]) assert.throws(() => ask({ revoke }), /no longer saved/);
+  assert.deepEqual(told, []);
+  assert.equal(ask({ name: 'Work' }).name, 'Work');
+  assert.deepEqual(told, ['availability:changed']);
+  assert.deepEqual(ask({ revoke: 'https://a.example' }).sites, []);
+  assert.deepEqual(told, ['availability:changed', 'availability:changed']);
   assert.deepEqual(grants.set.mock.calls[0].arguments, ['https://a.example', null]);
 });
 
@@ -130,9 +139,10 @@ function tabsPage(reply: (m: any) => any = () => ({ status: 'connected', result:
   };
   const chrome: any = fakeChromeApi();
   chrome.reply = reply;
-  const t = new OptionsTabs({ document, chrome });
+  const timers = fakeTimers();
+  const t = new OptionsTabs({ document, chrome, ...timers });
   const panels = () => chrome.log.filter((l: any) => l[0] === 'runtime.sendMessage').map((l: any) => l[1]);
-  return { t, els, chrome, document, panels };
+  return { t, els, chrome, document, panels, timers };
 }
 
 test('options tabs: click and the ARIA keys select one tab at a time; Connection and Site permissions read the settings, Shortcuts the shortcut', async () => {
@@ -222,6 +232,7 @@ test('options tabs: the saved sites list with Revoke; Save name checks the name,
   await tick();
   assert.deepEqual(p.panels().at(-1).params, { revoke: 'https://a.example' });
   assert.equal(p.els['sites-list'].children.length, 1);
+  assert.equal(p.els['save-name'].textContent, '', 'a site let go saves no name');
   // Save name: checked here first
   const submit = () => {
     const e = { preventDefault: mock.fn() };
@@ -248,6 +259,18 @@ test('options tabs: the saved sites list with Revoke; Save name checks the name,
   assert.equal(p.els['save-name'].disabled, false);
   assert.equal(name, 'Studio');
   assert.equal(p.els['chrome-name'].value, 'Studio');
+  // Save says Saved, for a moment or until it is pressed again
+  assert.equal(p.els['save-name'].textContent, 'Saved');
+  const said = p.timers.timeouts.at(-1)!;
+  assert.equal(said.ms, SAVED_MS);
+  said.f();
+  assert.equal(p.els['save-name'].textContent, 'Save');
+  submit();
+  await tick();
+  assert.equal(p.els['save-name'].textContent, 'Saved');
+  p.els['chrome-name'].value = '';
+  submit();
+  assert.equal(p.els['save-name'].textContent, 'Save');
   assert.equal(p.panels().filter((m: any) => m.params?.revoke === 'https://b.example').length, 0);
   // a read doesn't overwrite a name being typed
   p.document.activeElement = p.els['chrome-name'];
@@ -277,6 +300,27 @@ test('options tabs: not connected says to connect; MoPilot’s own error is show
   assert.equal(p.els['settings-error'].hidden, true);
   assert.equal(p.els['name-form'].hidden, false);
   assert.equal(p.els['chrome-name'].value, '');
+  assert.equal(p.els['sites-empty'].hidden, false);
+  // disconnected with the list on screen: its rows go with it, for nothing would come of their Revoke
+  answer = { status: 'connected', result: { name: 'Work', sites: [{ origin: 'https://a.example', level: 'read' }] } };
+  await p.t.load();
+  assert.equal(p.els['sites-list'].children.length, 1);
+  answer = { status: 'unpaired', error: "MoPilot isn't connected." };
+  await p.t.load();
+  assert.deepEqual([p.els['sites-list'].children.length, p.els['sites-empty'].hidden], [0, true]);
+  assert.equal(p.els['settings-error'].textContent, 'Connect to MoPilot to see these settings.');
+  // Shortcuts shows neither: a read that fails while it is up says nothing there
+  await p.t.select('shortcuts');
+  assert.equal(p.els['settings-error'].hidden, true);
+  await p.t.load();
+  assert.equal(p.els['settings-error'].hidden, true);
+  // while a change that failed is told on any tab
+  answer = { status: 'connected', error: 'Use a name of 1 to 80 characters.' };
+  await p.t.load({ name: ' ' });
+  assert.equal(p.els['settings-error'].textContent, 'Use a name of 1 to 80 characters.');
+  await p.t.load();
+  assert.equal(p.els['settings-error'].textContent, 'Use a name of 1 to 80 characters.', 'nor does a read take it back');
+  await p.t.select('connection');
   // two reads: the first's late answer is dropped, as is its late failure
   let first = true;
   let release!: () => void;

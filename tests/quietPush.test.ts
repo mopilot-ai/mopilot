@@ -308,3 +308,31 @@ test('opening the remote gives the app notifier the bridge’s catch-up', () => 
   assert.equal(typeof notifier.onBanner, 'function');
   assert.equal(typeof notifier.onCatchUp, 'function');
 });
+
+test('a muted chat that finishes sends the phone nothing; what it needs an answer for still goes, unless those are muted too', () => {
+  const requests: any[] = [];
+  const remote: any = {
+    devices: { list: () => [{ pairId: 'p1' }] },
+    pushRequest: (req: any) => (requests.push(req), Promise.resolve('sent')),
+  };
+  const bridge = createPushBridge({ remote: () => remote, getKinds: () => ({ turn: true }) });
+  const muted: { asks: boolean } = { asks: false };
+  const notifier: any = new Notifier({
+    getMode: () => 'always',
+    show: () => ({ close() {} }),
+    onBanner: bridge.onBanner,
+    isMuted: (chatId: string, needs: boolean) => chatId === 'quiet' && (!needs || muted.asks),
+  });
+  notifier.notify('turn', 'loud', { title: 'Done' });
+  notifier.notify('turn', 'quiet', { title: 'Done' });
+  notifier.notify('approval', 'quiet', { title: 'Run?' });
+  muted.asks = true;
+  notifier.notify('approval', 'quiet', { title: 'Run again?' });
+  assert.deepEqual(
+    requests.map((r) => [r.kind, r.ref]),
+    [
+      ['done', chatRef('p1', 'loud')],
+      ['needsYou', chatRef('p1', 'quiet')],
+    ],
+  );
+});

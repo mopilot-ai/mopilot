@@ -1,4 +1,4 @@
-// A chat reopened on the rows it last showed draws the footer the Mac's answer will have (#5686 row 7): the "Worked" line under a finished turn with steps, and the Changes chip it was left with, so the answer adds nothing under the reader and moves nothing.
+// A chat reopened on the rows it last showed draws the place under them as the Mac's answer will have it (#5686 row 7): the copy of its reply and the changes it was left with, so that nothing is added under the reader when the Mac answers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
@@ -118,43 +118,23 @@ async function open({
   };
 }
 
-test('a chat reopened before the Mac answers draws the "Worked" line and the Changes chip it was left with, and the answer keeps those very views', async () => {
+test('a chat reopened before the Mac answers offers the copy of its reply and the changes it was left with, and the answer keeps those very views', async () => {
   forgetRows();
   const first = await open({ answers: true });
-  assert.ok(button(first.host, /^Worked, hide the steps$/), 'the live chat has the line');
-  assert.ok(button(first.host, /^Changes/), 'and the chip');
+  assert.ok(button(first.host, /^Copy reply$/), 'the live chat has it');
+  assert.ok(button(first.host, /^Changes/), 'and the changes');
   await first.done();
   assert.deepEqual(recentChanges(KEY), { files: 1, added: 12, removed: 3 }, 'the chip is kept with the rows');
 
   const again = await open({ answers: false });
-  const line = button(again.host, /^Worked, hide the steps$/);
+  const copy = button(again.host, /^Copy reply$/);
   const chip = button(again.host, /^Changes/);
-  assert.ok(line, 'the saved rows have the line before the Mac answers');
+  assert.ok(copy, 'the saved rows have it before the Mac answers');
   assert.ok(chip, 'and the chip');
   assert.match(again.host.textContent!, /All clean\./);
   await again.answer();
-  assert.equal(button(again.host, /^Worked, hide the steps$/), line, 'the line is the same view: nothing was added under the reader');
+  assert.equal(button(again.host, /^Copy reply$/), copy, 'the same view: nothing was added under the reader');
   assert.equal(button(again.host, /^Changes/), chip, 'and so is the chip');
-  await again.done();
-});
-
-test('the saved turn folds as the live one does, and the fold holds when the Mac answers', async () => {
-  forgetRows();
-  const first = await open({ answers: true });
-  // folded when it was left: it is kept unfolded, as it opens again
-  await act(async () => button(first.host, /^Worked, hide the steps$/)!.click());
-  await flush();
-  await first.done();
-  const again = await open({ answers: false });
-  assert.ok(button(again.host, /^Read 2 files, ran 1 command$/), 'the saved steps are there');
-  await act(async () => button(again.host, /^Worked, hide the steps$/)!.click());
-  assert.equal(button(again.host, /^Read 2 files/), undefined, 'folded before the Mac answers');
-  assert.match(again.host.textContent!, /All clean\./);
-  await again.answer();
-  assert.equal(button(again.host, /^Read 2 files/), undefined, 'and still folded after');
-  assert.ok(button(again.host, /^Worked, show the steps$/));
-  await act(async () => button(again.host, /^Worked, show the steps$/)!.click());
-  assert.ok(button(again.host, /^Read 2 files/));
   await again.done();
 });
 
@@ -167,7 +147,7 @@ test('the sealed copy keeps the chip with the rows: a chat opened from disk draw
   forgetRows(); // the app was closed: only the sealed copy is left
   const again = await open({ answers: false, rowCache });
   assert.ok(button(again.host, /^Changes/), 'the chip is drawn from disk');
-  assert.ok(button(again.host, /^Worked, hide the steps$/));
+  assert.ok(button(again.host, /^Read 2 files, ran 1 command$/));
   await again.answer();
   await again.done();
 });
@@ -206,14 +186,13 @@ test('the sealed copy holds the rows with their chip; rows kept without one stay
   assert.deepEqual(await cache.loadChat('none'), { rows: [], changes: null });
 });
 
-test('the saved rows offer no Copy or Retry and the chip they were left with does nothing: they may be old (a newer turn on the Mac); the Mac’s rows offer them', async () => {
+test('the saved rows offer the copy of what is on screen, no Retry, and changes that open nothing yet: a newer turn may be on the Mac', async () => {
   forgetRows();
   const first = await open({ answers: true });
   await first.done();
   const again = await open({ answers: false });
-  assert.ok(button(again.host, /^Worked, hide the steps$/), 'the line is there');
   assert.equal(button(again.host, /^Retry$/), undefined, 'no Retry: it would send the saved message again');
-  assert.equal(button(again.host, /^Copy reply$/), undefined, 'no Copy of a reply that may be old');
+  assert.ok(button(again.host, /^Copy reply$/), 'the reply on screen can be copied at once');
   const chip = button(again.host, /^Changes/)!;
   assert.equal(chip.getAttribute('aria-disabled'), 'true', 'the chip does nothing yet');
   assert.equal((chip as HTMLButtonElement).disabled, true);
@@ -234,7 +213,7 @@ test('a chat left mid-turn opens with no Retry, and when the Mac answers that th
   assert.equal(button(again.host, /^Retry$/), undefined);
   await again.answer();
   assert.equal(button(again.host, /^Retry$/), undefined, 'the turn runs: nothing to retry');
-  assert.equal(button(again.host, /^Worked/), undefined, 'and no "Worked" line claims it is done');
+  assert.equal(button(again.host, /^Copy reply$/), undefined, 'and nothing claims it is done');
   await again.done();
 });
 
@@ -285,7 +264,7 @@ test('a read the socket refused waits quietly while the connection comes back, t
     forgetRows();
     const fails = { error: new Error(code) as Error | null };
     const t = await open({ answers: true, followFails: fails });
-    assert.match(t.host.textContent!, /Reconnecting…/);
+    assert.ok(t.host.querySelector('[aria-label="Loading chat"]') ?? /Loading|Waiting/.test(t.host.textContent!), 'it still waits');
     assert.doesNotMatch(t.host.textContent!, /INVALID_STATE_ERR|Could not load this chat|Couldn.t reach|offline or asleep/);
     assert.equal(button(t.host, /^Retry$/), undefined);
     // the relay tells the runtime the socket is lost; it reconnects (the computer away, then back) and the page reads with no tap

@@ -149,6 +149,7 @@ test('each user move is the intent the home serves; a move it does not serve yet
     [{ type: 'move.retry' }, { kind: 'move-retry' }],
     [{ type: 'move.stay' }, { kind: 'move-stay' }],
     [{ type: 'move.dismiss' }, { kind: 'move-ack' }],
+    [{ type: 'setup.open' }, { kind: 'google', intent: 'connect', client: 'desktop' }],
     [
       { type: 'home.reclaim', moveId: 'mv', toId: 'm' },
       { kind: 'reclaim', moveId: 'mv', toId: 'm' },

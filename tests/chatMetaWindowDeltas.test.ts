@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { chatChanges, type ChatMaps, type ChatNote } from '../src/lib/chatMeta.ts';
+import { applyChat, chatChanges, type ChatMaps, type ChatNote } from '../src/lib/chatMeta.ts';
 import { tmp } from './support/chat-store-profile.ts';
 
 const require = createRequire(import.meta.url);
@@ -29,6 +29,7 @@ const maps = (o: Partial<ChatMaps> = {}): ChatMaps => ({
   unread: {},
   worktreeOf: {},
   chatProject: {},
+  chatSection: {},
   claudeArchived: {},
   claudeChats: {},
   chatNotes: {},
@@ -123,4 +124,14 @@ test("a chat whose saved config or notes aren't what they should be takes a wind
   );
   // not a patch at all: as it came (main refuses it)
   assert.equal(windowPatch(null, {}), null);
+});
+
+test('another window hears where a chat was filed, and archiving then unarchiving keeps it there', (t) => {
+  const w = world(t);
+  w.store.patchMeta('c', { pinned: false });
+  assert.deepEqual(w.windowSends(maps(), maps({ chatSection: { c: 's1' } })), [true]);
+  assert.equal(applyChat(maps(), 'c', w.sent.at(-1)[2].chat).chatSection!.c, 's1');
+  w.store.patchMeta('c', { claudeArchived: true });
+  w.store.patchMeta('c', { claudeArchived: null });
+  assert.equal(w.store.get('c').meta.section, 's1');
 });

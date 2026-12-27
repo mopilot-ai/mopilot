@@ -1,4 +1,4 @@
-// The composer's contenteditable input: atomic skill, chat, tab and file reference chips, and serializing the draft to prompt text.
+// The composer's contenteditable input: drawing the draft with its atomic chips (composerReferenceChips.ts) and serializing it to prompt text.
 
 import { noteRenderer, type BusyWhy } from '../../lib/rendererNote';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type ClipboardEvent, type Ref } from 'react';
@@ -7,24 +7,28 @@ import type { Attachment } from '../../store/types';
 import { openSkill } from '../markdown/SkillLink';
 import { SkillGlyph } from '../markdown/SkillGlyph';
 import { openPath } from '../../session/open';
-import { modKey } from '../../lib/platform';
+import { isMac, modKey } from '../../lib/platform';
+import { cleanIncomingText } from '../../lib/hiddenCharacterNotice';
+import { isPlainPasteChord } from '../../lib/plainPaste';
+import { useComposerIncoming } from './useComposerIncoming';
 import { sessionMentions } from '../../lib/sessionMentions';
-import { tabMentions } from '../../../shared/tabMentions.mjs';
-import { fileMentions } from '../../lib/fileMentions';
-import { fileBaseName } from '../../lib/fileIcon';
+import { tabChipsEdited } from '../../lib/tabChips';
 import { FileTypeIcon } from '../ui/FileTypeIcon';
 import { deleteAdjacentSkill } from '../../lib/skillDeletion';
 import { useCommandHighlight } from './useCommandHighlight';
 import { useComposerComposition } from '../../lib/composerComposition';
 import { imeComposing } from '../../lib/focus';
-import { readEditor, caretOffset, placeCaret, selectedText } from '../../lib/composerEditorDocument';
+import { readEditor, caretIn, caretOffset, placeCaret, selectedText } from '../../lib/composerEditorDocument';
 import type { slashCommandPresentation } from '../../lib/composerSkills';
 import { editComposerList, restoreComposerLists, startComposerList } from '../../lib/composerLists';
-import { clearComposerBoundaries, holdTrailingNewline, pasteComposerBlocks } from '../../lib/composerBlockEdit';
+import { clearComposerBoundaries, holdTrailingNewline } from '../../lib/composerBlockEdit';
+import { insertComposerText, referenceFragment, removeReferenceChip } from './composerReferenceChips';
 
 export type ComposerInputElement = HTMLDivElement & {
   value: string;
   selectionStart: number;
+  /** Where the caret is, or null while it is somewhere else (selectionStart is 0 then). */
+  caret: number | null;
   setSelectionRange: (start: number, end: number) => void;
   replaceRange: (start: number, end: number, text: string) => void;
   /**
@@ -36,55 +40,6 @@ export type ComposerInputElement = HTMLDivElement & {
   /** Skill chips have zero prompt characters, so their identity is needed to tell their two caret edges apart. */
   setCaretAfterSkill: (attachment: Attachment) => void;
 };
-
-type Reference =
-  | (ReturnType<typeof sessionMentions>[number] & { kind: 'chat' })
-  | (ReturnType<typeof tabMentions>[number] & { kind: 'tab' })
-  | { kind: 'file'; start: number; end: number; token: string; title: string; path: string };
-
-/**
- * Chat, browser tab and `@path` file references in a draft, in order; each stays an atomic chip holding its serialized
- * token. A file mention is one only outside a chat or tab token (fileMentions already skips markdown links).
- */
-export function references(text: string): Reference[] {
-  const tokens: Reference[] = [
-    ...sessionMentions(text).map((m) => ({ ...m, kind: 'chat' as const })),
-    ...tabMentions(text).map((m) => ({ ...m, kind: 'tab' as const })),
-  ];
-  const files = fileMentions(text).map((m) => ({ ...m, kind: 'file' as const, title: m.token }));
-  return [...tokens, ...files].sort((a, b) => a.start - b.start);
-}
-
-/** Render serialized references with DOM text APIs, so titles cannot inject markup. */
-function referenceFragment(text: string, hosts?: HTMLElement[]) {
-  const out = document.createDocumentFragment();
-  let at = 0;
-  for (const m of references(text)) {
-    out.append(document.createTextNode(text.slice(at, m.start)));
-    const token = document.createElement('span');
-    token.className =
-      m.kind === 'tab' ? 'composer-session-token composer-tab-token' : m.kind === 'file' ? 'composer-file-token' : 'composer-session-token';
-    token.dataset.sessionToken = m.token;
-    if (m.kind === 'file') token.dataset.filePath = m.path;
-    token.contentEditable = 'false';
-    if (m.kind === 'file') {
-      // the chip shows the file's icon and name; the token it serializes to keeps the whole path
-      const icon = document.createElement('span');
-      icon.className = 'composer-file-icon';
-      // React draws the icon into this host (a portal, as a skill chip's); a pasted fragment gets it when the draft is redrawn
-      icon.dataset.fileIconPath = m.path;
-      hosts?.push(icon);
-      const name = document.createElement('span');
-      name.textContent = fileBaseName(m.path.replaceAll('\\', '/'));
-      token.append(icon, name);
-    } else token.textContent = m.title;
-    token.title = m.kind === 'tab' ? `${m.title}\n${m.url}` : m.kind === 'file' ? m.path : m.title;
-    out.append(token);
-    at = m.end;
-  }
-  out.append(document.createTextNode(text.slice(at)));
-  return out;
-}
 
 export function ComposerInput({
   ref,
@@ -98,6 +53,7 @@ export function ComposerInput({
   onChange,
   onKeyDown,
   onPaste,
+  canAttach,
   onSelect,
   onSessionOpen,
   onSessionSend,
@@ -114,12 +70,15 @@ export function ComposerInput({
   onChange: (text: string, attachments: Attachment[], caret: number) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
+  /** whether the chat takes a file, which a too long plain paste may point to */
+  canAttach?: () => boolean;
   onSelect: (text: string, caret: number) => void;
   onSessionOpen?: (id: string) => void;
   onSessionSend?: (id: string) => void;
 }) {
   const elRef = useRef<ComposerInputElement | null>(null);
   const rendered = useRef('');
+  const { pasteHere, onDragStart, onDragEnd, onDrop } = useComposerIncoming(elRef, disabled, insertComposerText, canAttach);
   // Browser edits can replace text nodes even when they serialize to the same draft.
   const editRevision = useRef(0);
   const previousRanges = useRef<NonNullable<typeof commandPresentation>['ranges']>([]);
@@ -272,6 +231,7 @@ export function ComposerInput({
     const caret = caretOffset(el);
     // an edit in the browser drew no render of ours: a newline it left at the end is held again here
     holdTrailingNewline(el, next.text);
+    tabChipsEdited(value, next.text);
     onChange(next.text, nextAttachments, caret);
   };
 
@@ -284,6 +244,7 @@ export function ComposerInput({
             Object.defineProperties(el, {
               value: { configurable: true, get: () => readEditor(el).text },
               selectionStart: { configurable: true, get: () => caretOffset(el) },
+              caret: { configurable: true, get: () => caretIn(el) },
               setSelectionRange: { configurable: true, value: (start: number, end: number) => placeCaret(el, start, end) },
               setCaretAfter: {
                 configurable: true,
@@ -345,6 +306,12 @@ export function ComposerInput({
           sync();
         }}
         onKeyDown={(e) => {
+          // nothing in the Edit menu answers to this chord on a Mac, so the composer pastes it itself (and Chromium's own Ctrl+Shift+V paste on Windows and Linux is not run a second time)
+          if (isPlainPasteChord(e, isMac)) {
+            e.preventDefault();
+            pasteHere();
+            return;
+          }
           onKeyDown(e);
           let listEdited = false;
           editingList.current = true;
@@ -371,8 +338,12 @@ export function ComposerInput({
           }
         }}
         onSelect={() => onSelect(elRef.current!.value, elRef.current!.selectionStart)}
+        // pressing the × keeps the caret where it is
+        onMouseDown={(e) => void ((e.target as HTMLElement).closest('.composer-tab-remove') && e.preventDefault())}
         onClick={(e) => {
           const session = (e.target as HTMLElement).closest<HTMLElement>('[data-session-token]');
+          if (session && (e.target as HTMLElement).closest('.composer-tab-remove'))
+            return void (disabled || (removeReferenceChip(e.currentTarget, session), sync()));
           if (session) {
             // the selector above guarantees the attribute
             const mention = sessionMentions(session.dataset.sessionToken!)[0];
@@ -410,18 +381,17 @@ export function ComposerInput({
           document.execCommand('delete');
           sync();
         }}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onDrop={onDrop}
         onPaste={(e) => {
           if (disabled) return e.preventDefault();
           onPaste(e);
           if (e.defaultPrevented) return;
           e.preventDefault();
           // Plain text only: pasting another page must not introduce editable skill markup.
-          const text = e.clipboardData.getData('text/plain');
-          const container = document.createElement('div');
-          container.append(referenceFragment(text));
-          if (restoreComposerLists(container) || references(text).length) {
-            pasteComposerBlocks(e.currentTarget, container.innerHTML);
-          } else document.execCommand('insertText', false, text);
+          const text = cleanIncomingText(e.clipboardData.getData('text/plain'));
+          insertComposerText(e.currentTarget, text);
         }}
       />
       {sessionMenu && (

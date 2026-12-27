@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { toRendererSegment } = require('../platform/chats.cjs');
 const { sliceSegments } = require('../../shared/handoff.mjs');
 const { prefixUnits, suffixUnits } = require('../../shared/textPrefix.mjs');
+const { handedOver } = require('../../shared/secretShape.mjs');
 const { assistantReplies } = require('../../shared/assistantReplies.mjs');
 const { PanelHistoryMedia } = require('./panelHistoryMedia.cjs');
 const { peerCallImage } = require('./callImage.cjs');
@@ -127,7 +128,8 @@ async function collectPeerTranscript(record, readTurns, signal, scoped = false, 
   if (omitted && segments.length > 1) fail('switched_history_too_large');
   const turns = sliceSegments(segments, history).flat();
   media?.apply(turns);
-  return { segments, turns, omitted };
+  // read in pieces or for another chat's agent; whole, it is the person's own view of the chat
+  return { segments, turns: scoped ? turns : handedOver(turns), omitted };
 }
 
 /** Reference attachments retain the recent end, with the same segment and omission rules. */
@@ -182,14 +184,14 @@ async function readPeerTurns(record, readTurns, { open = false } = {}) {
  * with more than one segment (it switched harness) keeps the slicing between its segments, which needs each whole: it is read whole.
  * @param {any} record
  * @param {any} nativeReader the native reader, with its `recent` read
- * @param {{ open?: boolean, enough?: (turns: any[]) => boolean }} [o]
+ * @param {{ open?: boolean, enough?: (turns: any[]) => boolean, within?: number }} [o] within: how much of the end is read for a reader to whom fewer turns will do
  */
-async function readPeerRecentTurns(record, nativeReader, { open = false, enough } = {}) {
+async function readPeerRecentTurns(record, nativeReader, { open = false, enough, within } = {}) {
   if (!record || record.segments.length !== 1 || typeof nativeReader.recent !== 'function' || typeof enough !== 'function')
     return readPeerTurns(record, nativeReader, { open });
   const history = await collectPeerTranscript(
     record,
-    (seg, signal, o) => nativeReader.recent(seg, signal, { open: o.open, enough }),
+    (seg, signal, o) => nativeReader.recent(seg, signal, { open: o.open, enough, within }),
     undefined,
     true,
     false,

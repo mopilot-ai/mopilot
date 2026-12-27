@@ -5,6 +5,7 @@ const path = require('node:path');
 const { ProjectsStore } = require('../../platform/projects.cjs');
 const { ownerOf } = require('../../platform/segmentOwner.cjs');
 const { registerSidebarTools } = require('./sidebarTools.cjs');
+const { sidebarChatDeps } = require('./sidebarChatWiring.cjs');
 const { registerSettingsTools } = require('./settingsTools.cjs');
 const { registerConnectorTools } = require('./connectorTools.cjs');
 const { claudeProvider, codexProvider, acpProvider } = require('./connectorProviders.cjs');
@@ -42,6 +43,7 @@ function register(_ipcMain, deps) {
     patchPrefs,
     projects: () => new ProjectsStore(file).list().projects,
     ask,
+    ...sidebarChatDeps(live),
   });
   registerSettingsTools(live.capabilities, { owner, prefs, patchPrefs, ask });
   const kindOf = (chatId) => live.controller?.ref(chatId)?.kind ?? null;

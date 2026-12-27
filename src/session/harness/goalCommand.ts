@@ -16,7 +16,7 @@ export function goalOff(threadId: string | null, s: AppState = getState()): stri
   return goalOffReason(threadId ? s.threads[threadId] : null, !!threadId, s.newChatTemporary);
 }
 
-/** Runs a typed /goal. Resolves false when what it sends didn't go out (sendMessage said why) or an edit failed. */
+/** Runs a typed /goal. Resolves false, which gives the typed line back, when it was refused or didn't go out (said why) or an edit failed. */
 export async function runGoalCommand(threadId: string | null, args: string) {
   // a chat on a machine is drawn as an ACP chat: the agent its machine runs it on decides, as the agent of a chat here does
   const claude =
@@ -28,7 +28,7 @@ export async function runGoalCommand(threadId: string | null, args: string) {
       ? ({ kind: 'set', objective: args.trim() } as const)
       : parsed;
   const off = goalOff(threadId);
-  if (off && cmd.kind === 'set') return toast(off, 'error');
+  if (off && cmd.kind === 'set') return toast(off, 'error'), false;
   if (claude) {
     // the command goes out as typed; clearing also stops the loop
     if (cmd.kind === 'clear') return threadId ? clearGoal(threadId, true) : toast('No goal set');
@@ -36,7 +36,7 @@ export async function runGoalCommand(threadId: string | null, args: string) {
     return sendMessage(threadId, cmd.kind === 'set' ? `/goal ${cmd.objective}` : '/goal', [], { human: true });
   }
   const why = blockedReason(threadId, 'goal');
-  if (why) return void toast(why, 'error');
+  if (why) return toast(why, 'error'), false;
   if (cmd.kind === 'show') return showGoal(threadId);
   if (cmd.kind === 'pause') return threadId ? pauseGoal(threadId) : toast('No goal set');
   if (cmd.kind === 'resume') return threadId ? resumeGoal(threadId) : toast('No goal set');

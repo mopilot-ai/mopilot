@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { download } from './download.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const UPSTREAM = JSON.parse(readFileSync(path.join(root, 'electron/autoRoute/squilla/upstream.json'), 'utf8'));
@@ -47,9 +48,9 @@ function present(out, file) {
 export const complete = (out, upstream = UPSTREAM) => upstream.files.every((f) => present(out, f));
 
 /**
- * @param {{ out?: string, from?: string, fetchImpl?: (url: string) => Promise<{ ok: boolean, status: number, arrayBuffer: () => Promise<ArrayBuffer | Uint8Array> }>, log?: (s: string) => void, upstream?: typeof UPSTREAM }} [o]
+ * @param {{ out?: string, from?: string, get?: (url: string, deps: { log: (s: string) => void }) => Promise<Buffer>, log?: (s: string) => void, upstream?: typeof UPSTREAM }} [o]
  */
-export async function fetchAssets({ out = DEFAULT_OUT, from, fetchImpl = fetch, log = console.log, upstream = UPSTREAM } = {}) {
+export async function fetchAssets({ out = DEFAULT_OUT, from, get = download, log = console.log, upstream = UPSTREAM } = {}) {
   for (const file of upstream.files) {
     if (present(out, file)) continue;
     const target = path.join(out, file.name);
@@ -59,10 +60,7 @@ export async function fetchAssets({ out = DEFAULT_OUT, from, fetchImpl = fetch, 
       if (!local) throw new Error(`${file.name} is not in ${from}`);
       bytes = readFileSync(local);
     } else {
-      const url = fileUrl(file, upstream);
-      const res = await fetchImpl(url);
-      if (!res.ok) throw new Error(`${file.name}: HTTP ${res.status} from ${url}`);
-      bytes = Buffer.from(new Uint8Array(await res.arrayBuffer()));
+      bytes = await get(fileUrl(file, upstream), { log });
     }
     verify(file, bytes);
     rmSync(target, { force: true });

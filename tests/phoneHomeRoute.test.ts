@@ -82,12 +82,10 @@ test('A: the forwarders are the same functions for good, and each calls the hand
       [
         'open',
         'review',
-        'machine',
         'showChat',
         'momo',
         'scheduled',
         'settings',
-        'computers',
         'createChat',
         'away',
         'pair',
@@ -127,4 +125,49 @@ test('I: a chat list read that finds the same chats in the same order is the lis
   assert.equal(sameChats(a, [a[0]]), false, 'one fewer');
   assert.equal(sameChats(a, [a[0], { id: 'c2', title: 'B', state: 'working' }]), false, 'one changed');
   assert.equal(sameChats(a, [a[1], a[0]]), false, 'another order');
+});
+
+test('with the computer on screen away, a computer that removed this phone is still said; the away reason itself stays on its row', async () => {
+  const refusedPath = '../mobile/src/relayRefused';
+  const { removedLine } = await import(refusedPath);
+  for (const [error, shown] of [
+    [removedLine('Studio'), true],
+    ['The relay closed the connection.', false],
+  ] as const) {
+    forgetRows();
+    const s = scripted(() => undefined, { ...online, phase: 'offline', error });
+    s.runtime.start = async () => {};
+    s.runtime.subscribe = () => () => {};
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime })));
+    await flush();
+    assert.equal(host.textContent!.includes(error), shown, error);
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test('after a computer removed this phone, no Retry or Sign out is offered; another failure still offers both', async () => {
+  const refusedPath = '../mobile/src/relayRefused';
+  const { removedLine } = await import(refusedPath);
+  for (const [error, offered] of [
+    [removedLine('Studio'), false],
+    ['Could not reach the relay.', true],
+  ] as const) {
+    forgetRows();
+    const s = scripted(() => undefined, { ...online, phase: 'error', pairs: [], selectedPair: null, error });
+    s.runtime.start = async () => {};
+    s.runtime.subscribe = () => () => {};
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime })));
+    await flush();
+    assert.equal(host.textContent!.includes('Sign out to sign in again'), offered, error);
+    assert.equal(host.textContent!.includes('Retry'), offered, error);
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

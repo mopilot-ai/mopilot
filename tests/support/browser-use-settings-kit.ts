@@ -51,6 +51,8 @@ export const f: any = {
       // Site permissions below the table (its own test: browserWebPermissionsSettingsUI.test.ts): never answered here
       webPermissions: () => new Promise(() => {}),
     },
+    // f.told: tells the page that the extension's name or sites changed (null once the page no longer listens)
+    availability: { onChanged: (cb: () => void) => ((f.told = cb), () => (f.told = null)) },
   },
 };
 installNativeStub(f.native);

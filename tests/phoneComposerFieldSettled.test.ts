@@ -2,17 +2,13 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
-import { mockPhoneUi } from './support/phone/phoneUiMock';
 import { createDraftStore } from '../mobile/src/presentation/drafts';
 
-mockPhoneUi();
 // variable paths keep React Native's own types out of the root typecheck
 const chatPath = '../mobile/src/components/ChatComposer';
 const momoPath = '../mobile/src/screens/MomoChat';
-const flagPath = '../mobile/src/ui/chatFlag';
 const { ChatComposer } = await import(chatPath);
 const { MomoDraftComposer } = await import(momoPath);
-const { bindChatFlag } = await import(flagPath);
 
 const mounted: { root: any; host: HTMLElement }[] = [];
 afterEach(async () => {
@@ -20,7 +16,6 @@ afterEach(async () => {
     await act(async () => m.root.unmount());
     m.host.remove();
   }
-  bindChatFlag(() => false);
 });
 
 async function render(element: any) {
@@ -63,12 +58,10 @@ const chat = (drafts: any) =>
     menuOpen: false,
   });
 
-for (const ui of ['classic', 'v2'])
-  for (const end of ['__blur', '__focus'] as const)
-    test(`the ${ui} chat composer: ${end.slice(2)} ends the wait`, async () => {
-      bindChatFlag(() => ui === 'v2');
-      await journey(chat, end);
-    });
+for (const end of ['__blur', '__focus'] as const)
+  test(`the chat composer: ${end.slice(2)} ends the wait`, async () => {
+    await journey(chat, end);
+  });
 
 for (const end of ['__blur', '__focus'] as const)
   test(`MoMo's composer: ${end.slice(2)} ends the wait`, async () => {

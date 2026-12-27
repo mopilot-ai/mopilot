@@ -350,7 +350,11 @@ test('a peer rejects when the relay never says hello, leaves no socket when stop
   wire({ pair: 'p_load000009' });
   wire({ nonce: makeNonce(3, 'm2p', 2).toString('base64') });
   wire({});
-  await waitFor(() => !(ledger.report().phantom + ledger.report().corrupt + seen.length < 4), 'four ledger outcomes');
+  // five outcomes land (two phantoms, one corrupt, and two frames that reach the sink, the corrupt one included): wait for each, not for a total that four of them reach early
+  await waitFor(
+    () => ledger.report().phantom >= 2 && ledger.report().corrupt >= 1 && seen.length >= 2,
+    'two phantom frames, one corrupt frame and two recorded frames',
+  );
   assert.equal(ledger.report().phantom, 2, 'a frame for the wrong direction or pair is not ours');
   assert.equal(ledger.report().corrupt, 1, 'a changed nonce is corruption');
   assert.equal(seen.length, 2);

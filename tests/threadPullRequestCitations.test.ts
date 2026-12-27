@@ -10,7 +10,7 @@ const cited = 'https://github.com/mopilot-ai/mopilot-internal/pull/2961';
 const owned = 'https://github.com/org/repo/pull/42';
 const reply = (text: string) => ({ status: 'completed', items: [{ type: 'agentMessage', text, phase: 'final_answer' }] });
 const analysis = reply(
-  `Du’s complaint is supported by the history. We should batch CI validation while keeping review PRs small.\n\n` +
+  `Jo’s complaint is supported by the history. We should batch CI validation while keeping review PRs small.\n\n` +
     `- Mac queue wait was 19 minutes at p95.\n` +
     `- [PR #2961](${cited}) explicitly says repeated retests as main moved led to combining slices into a 643-file PR.`,
 );

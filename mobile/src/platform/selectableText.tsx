@@ -6,7 +6,6 @@ import type { ProseRun } from '../presentation/proseRuns';
 export type SelectableTextProps = {
   /** the run's styled stretches (presentation/proseRuns.ts) */
   runs: ProseRun[];
-  serif: boolean;
   /** the app's own entries in the edit menu: one marked `native` is done by the view itself (`selectAll`: Select Cell), one marked `first` goes ahead of the system's (Ask, then Copy, as in ChatGPT), one marked `near` right after Copy (Select Cell), the rest after the system's; one marked `selection` acts on the selected words (it is not offered as a VoiceOver action, which has none); one marked `off` is greyed, with `why` under it; one marked `vo` is a VoiceOver action of the text only, not a line of the menu (Select Text, which a reply's React text offered) */
   menuEntries?: {
     id: string;

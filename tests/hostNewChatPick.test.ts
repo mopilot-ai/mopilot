@@ -380,3 +380,33 @@ test('a remote send with no draft pick starts on the last used harness while new
   set({ newChatHost: PICK, prefs: { ...st().prefs, hostPicks: {}, newChatStart: 'default' } });
   assert.equal(await S.createChatThread('hello'), 'acp:host-codex:1');
 });
+
+test('a removed machine is no longer hidden, and a removed project loses its mark', async () => {
+  const { forgetHostMachine, dropGoneHostPick, deleteProject } = await import('../src/store/projects.ts');
+  set({
+    prefs: { ...st().prefs, hiddenMachines: ['this-mac', 'box', 'mini'], projectMarks: { p: { color: 'red' }, q: { color: 'blue' } } },
+  });
+  forgetHostMachine('box');
+  assert.deepEqual(st().prefs.hiddenMachines, ['this-mac', 'mini']);
+  dropGoneHostPick(['mini']);
+  assert.deepEqual(st().prefs.hiddenMachines, ['this-mac']);
+  dropGoneHostPick(['other']);
+  assert.deepEqual(st().prefs.hiddenMachines, ['this-mac']);
+  impl['projects.remove'] = async () => undefined;
+  impl['projects.list'] = async () => ({ projects: [] });
+  await deleteProject('p');
+  assert.deepEqual(st().prefs.projectMarks, { q: { color: 'blue' } });
+  const before = st().prefs.projectMarks;
+  await deleteProject('unmarked');
+  assert.equal(st().prefs.projectMarks, before);
+  set({ prefs: { ...st().prefs, projectMarks: undefined } });
+  await deleteProject('p');
+  assert.equal(st().prefs.projectMarks, undefined);
+});
+
+test('only a Codex that main gave up on is down', async () => {
+  const { HARNESS_DOWN } = await import('../src/store/harnessDown.ts');
+  const down = (conn: string) => Object.values(HARNESS_DOWN).map((entry) => entry.down({ ...st(), conn } as any));
+  assert.deepEqual(down('error'), [true, false, false, false]);
+  assert.deepEqual(down('ready'), [false, false, false, false]);
+});

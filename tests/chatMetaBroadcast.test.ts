@@ -113,3 +113,38 @@ test('a send that fails is reported and costs only its own chat: later changes s
     ['d', 'c'],
   );
 });
+
+test('with the chat store: a snooze and a usage limit main writes reach every window and survive a restart, and no window writes them', (t) => {
+  const { threads, ui } = tmp(t);
+  const sent: [string, any][] = [];
+  const queued: (() => void)[] = [];
+  let store: any;
+  const heard = createChatMetaBroadcast({
+    broadcast: (id: string, chat: unknown) => sent.push([id, chat]),
+    get: (id: string) => store.get(id),
+    failed: () => {},
+    defer: (fn: () => void) => queued.push(fn),
+  });
+  store = new ChatsStore(threads, { uiState: ui, onChange: (id: string, v: unknown) => heard.changed(id, v) });
+  const h = new Map<string, any>();
+  registerChats({ handle: (ch: string, f: any) => h.set(ch, f) }, { store, uiState: ui, broadcast: () => {} });
+  const flush = () => queued.splice(0).forEach((fn) => fn());
+  store.patchMeta('c', { snooze: { until: 9_000, at: 1_000, back: null } });
+  flush();
+  assert.deepEqual(sent.at(-1)?.[1].meta.snooze, { until: 9_000, at: 1_000, back: null });
+  // woken: windows hear that it is back, and why
+  store.patchMeta('c', { snooze: { until: null, at: 2_000, back: 'approval' } });
+  store.patchMeta('c', { limited: { at: 2_000, resetsAt: 8_000 } });
+  flush();
+  assert.deepEqual(sent.at(-1)?.[1].meta.snooze, { until: null, at: 2_000, back: 'approval' });
+  assert.deepEqual(sent.at(-1)?.[1].meta.limited, { at: 2_000, resetsAt: 8_000 });
+  // a window's patch cannot change either
+  h.get('chats:patchMeta')({ sender: 'w1' }, 'c', { snooze: null, limited: null, pinned: true });
+  assert.deepEqual(store.get('c').meta.snooze, { until: null, at: 2_000, back: 'approval' });
+  assert.deepEqual(store.get('c').meta.limited, { at: 2_000, resetsAt: 8_000 });
+  assert.equal(store.get('c').meta.pinned, true);
+  // a restart reads them back
+  const reopened = new ChatsStore(threads, { uiState: ui }).snapshot().chats.c.meta;
+  assert.deepEqual(reopened.snooze, { until: null, at: 2_000, back: 'approval' });
+  assert.deepEqual(reopened.limited, { at: 2_000, resetsAt: 8_000 });
+});

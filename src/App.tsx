@@ -11,6 +11,7 @@ import { useShownThread } from './lib/shownThread';
 import { startLimitWatch } from './session/harness/billing';
 import { useStore, setPrefs } from './store/core';
 import { showPanel, useShellFit } from './store/shellPanels';
+import { useSwitchedOffPage } from './store/switchedOffPage';
 import { panelShown } from './lib/shellFit';
 import { useTerminalMachine } from './session/useTerminalMachine';
 import { useLocalFolder } from './lib/chatMachine';
@@ -29,6 +30,7 @@ import { SummarySlot } from './components/panels/SummarySlot';
 import { usePresence } from './components/ui/Presence';
 import { SidePaneSlot } from './components/panels/SidePaneSlot';
 import { useShortcuts } from './session/appShortcuts';
+import { RecentChatSwitcher } from './components/RecentChatSwitcher';
 import { MomoRoute } from './components/momo/MomoRoute';
 import { BotsRoute } from './components/bots/BotsRoute';
 import { BotsNav } from './components/bots/BotsNav';
@@ -52,10 +54,11 @@ import { AddMachineDialog } from './components/pages/settings/AddMachineDialog';
 import { useResolvedDark } from './components/markdown/Markdown';
 import { ColdStart, useColdStartCapped } from './components/pages/WelcomeColdStart';
 import { useProjectGroups } from './components/sidebar/Sidebar';
+import { useShortcutChats } from './components/sidebar/useChatSections';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { useDocked } from './lib/docked';
-import { useUpdatePrefsSync } from './session/updates';
-import { focusedChat, primaryChat, visibleChats } from './store/split';
+import { useAgentUpdatesSync, useUpdatePrefsSync } from './session/updates';
+import { focusedChat, laneRoute, primaryChat, sidePaneOpen, visibleChats } from './store/split';
 import { lazyPage } from './lib/lazyPage';
 import { SearchPalette } from './components/search/SearchPalette';
 import { BrowserImportDialog } from './components/dialogs/BrowserImportDialog';
@@ -110,6 +113,16 @@ const ReviewNav = lazyPage(
   'Review',
   () => import('./components/pages/Review'),
   (m) => m.ReviewNav,
+);
+const Issues = lazyPage(
+  'Issues',
+  () => import('./components/pages/Issues'),
+  (m) => m.Issues,
+);
+const IssuesNav = lazyPage(
+  'Issues',
+  () => import('./components/pages/Issues'),
+  (m) => m.IssuesNav,
 );
 const Projects = lazyPage(
   'Projects',
@@ -166,7 +179,9 @@ export function App() {
   // sidebar leaves room for the chat's minimum and theirs.
   // each split view pane shares the lane too, at its minimum width
   const splitCount = useStore((s) => (s.route.name === 'settings' ? 0 : visibleChats(s).length - (primaryChat(s) ? 1 : 0)));
-  const beside = besideWidth(route.name, diffOpen, paneFull, summaryOpen) + splitCount * SPLIT_PANE_MIN_WIDTH;
+  const lane = useStore(laneRoute);
+  const paneCovers = useStore((s) => s.paneFull && sidePaneOpen(s));
+  const beside = besideWidth(lane, diffOpen, paneFull, summaryOpen) + splitCount * SPLIT_PANE_MIN_WIDTH;
   const viewport = useViewportWidth();
   const [sidebarWidth, setSidebarWidth] = useState(() => validSidebarWidth(prefs.sidebarWidth, viewport, beside));
   // A drag can reach zero without replacing the width used when reopening the sidebar. The saved width is
@@ -192,6 +207,7 @@ export function App() {
   useShellFit(viewport, splitCount * SPLIT_PANE_MIN_WIDTH, summaryChat);
   // here, at the app's root: a change in Settings must apply at once, whatever page is open (D-77)
   useUpdatePrefsSync();
+  useAgentUpdatesSync();
 
   // Portaled popovers live outside .app, so the theme and its variables go on <html>.
   useEffect(() => {
@@ -214,6 +230,7 @@ export function App() {
   const momoAllowed = useMomoAllowed();
   const momoRail = momoRailOn(route, momoPrefs);
   const mollyEnabled = useMollyEnabled();
+  useSwitchedOffPage('bots', route.name === 'bots', !mollyEnabled);
   const pageNav =
     route.name === 'scheduled' ? (
       <ScheduledNav />
@@ -223,6 +240,8 @@ export function App() {
       <ReviewNav />
     ) : route.name === 'bots' && mollyEnabled ? (
       <BotsNav />
+    ) : route.name === 'issues' ? (
+      <IssuesNav />
     ) : route.name === 'momo' && momoAllowed && !momoRail ? (
       <MomoNav tab={route.tab} chatId={route.chatId} />
     ) : null;
@@ -252,7 +271,7 @@ export function App() {
         {sidebarOpen && pageNav && <PageNavColumn>{pageNav}</PageNavColumn>}
         <main className="main">
           <div className="main-row">
-            <div className="main-content" hidden={paneFull && diffOpen && (route.name === 'thread' || route.name === 'home')}>
+            <div className="main-content" hidden={paneCovers}>
               {/* split view beside the route's page; Settings and the docked panel show the page alone */}
               {/* the chat being left, while the next one renders: nothing typed or clicked goes to it */}
               <SplitFrame primaryInert={shown.stale} splits={!isSettings && !docked}>
@@ -271,6 +290,7 @@ export function App() {
                     {route.name === 'plugins' && <Plugins tab={route.tab} plugin={route.plugin} codexOk={codexOk} />}
                     {route.name === 'scheduled' && <Scheduled />}
                     {route.name === 'review' && <Review />}
+                    {route.name === 'issues' && <Issues />}
                     {route.name === 'projects' && <Projects />}
                     {route.name === 'cloud' && codexOk && <CloudTask id={route.id} />}
                     <MomoRoute route={route} />
@@ -281,23 +301,23 @@ export function App() {
                 {route.name === 'settings' && <Settings section={route.section} />}
               </SplitFrame>
             </div>
+            {/* a chat's lane (laneRoute): the routed chat's, or a focused split view pane's beside any page */}
             {!docked && (
-              <>
-                {/* a chat's lane: the routed chat's, or a focused split view pane's beside any page */}
-                <SummarySlot routeName={summaryChat !== null ? 'thread' : route.name} summaryOpen={summaryOpen} diffOpen={diffOpen}>
-                  {summaryChat !== null && <SummaryPanel threadId={summaryChat} />}
-                </SummarySlot>
-                <SidePaneSlot cwd={activeCwd} threadId={focusedId} />
-              </>
+              <SummarySlot routeName={lane} summaryOpen={summaryOpen} diffOpen={diffOpen}>
+                {summaryChat !== null && <SummaryPanel threadId={summaryChat} />}
+              </SummarySlot>
             )}
+            {/* docked, this pane and the terminal below are hidden, never unmounted: that would end their shells and pages */}
+            <SidePaneSlot cwd={activeCwd} threadId={focusedId} />
           </div>
           {/* its first shell starts in the folder, so it waits until the chat's machine is known */}
-          {bottomOpen && !docked && !locating && <TerminalPanel cwd={activeCwd} machine={terminalMachine} />}
+          {bottomOpen && !locating && <TerminalPanel cwd={activeCwd} machine={terminalMachine} hidden={docked} />}
         </main>
       </div>
       <AppShortcuts />
       <RunningTaskPollers />
       <SearchPalette />
+      <RecentChatSwitcher />
       <Dialogs />
       <ShortcutRename />
       <AccountSignInDialog />
@@ -313,6 +333,6 @@ export function App() {
 /** The app's shortcuts, which step through the sidebar's chats: a leaf, so any chat's metadata re-renders only it. */
 function AppShortcuts() {
   const { groups, recents } = useProjectGroups(true);
-  useShortcuts([...groups, { threads: recents }]);
+  useShortcuts(useShortcutChats(groups, recents));
   return null;
 }

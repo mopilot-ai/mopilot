@@ -92,7 +92,7 @@ test('switches, devices and computers are kept across process runs', () => {
   s.setEnabled(true);
   s.setLan(true);
   const key = newKeyPair().x;
-  const d = s.addDevice({ name: 'Du’s iPhone', key });
+  const d = s.addDevice({ name: 'Jo’s iPhone', key });
   assert.deepEqual(d.scopes, DEFAULT_SCOPES);
   assert.equal(d.expired, false);
   assert.equal(d.hostOnlyApprovals, false);

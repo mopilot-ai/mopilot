@@ -15,14 +15,18 @@ export type SheetWindow = {
 
 const DAY = 24 * 60 * 60_000;
 
+/** A time ahead (ms) as a clock says it: "3:00 PM" within a day, "Mon 2:00 AM" beyond. */
+export function clockWords(ms: number, now: number): string {
+  const time = { hour: 'numeric', minute: '2-digit' } as const;
+  return ms - now < DAY ? new Date(ms).toLocaleTimeString([], time) : new Date(ms).toLocaleString([], { weekday: 'short', ...time });
+}
+
 /** "resets 3:00 PM" within a day, "resets Mon 2:00 AM" beyond, the provider's own words where only those are known. */
 export function resetClock(w: Pick<UsageWindow, 'resetsAt' | 'resetsText'>, now: number): string | null {
   if (w.resetsAt === null) return w.resetsText ? text('ring.resets', { at: w.resetsText }) : null;
   const ms = w.resetsAt * 1000;
   if (ms <= now) return null;
-  const time = { hour: 'numeric', minute: '2-digit' } as const;
-  const at = ms - now < DAY ? new Date(ms).toLocaleTimeString([], time) : new Date(ms).toLocaleString([], { weekday: 'short', ...time });
-  return text('ring.resets', { at });
+  return text('ring.resets', { at: clockWords(ms, now) });
 }
 
 export function sheetWindow(w: UsageWindow, now: number): SheetWindow {

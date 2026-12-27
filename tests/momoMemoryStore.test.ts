@@ -264,7 +264,7 @@ test('two saves at once are both kept, in the order they were made', async () =>
   const [a, b, c] = await Promise.all([
     s.save({ text: 'one', source: src }),
     s.save({ text: 'two', source: src }),
-    s.writeFile('aboutYou', 'Du'),
+    s.writeFile('aboutYou', 'Jo'),
   ]);
   assert.equal(a.fact.id, 'f1');
   assert.equal(b.fact.id, 'f2');
@@ -315,9 +315,9 @@ test('an edit to the text another fact already has is refused, so no two facts s
 test('About you and the persona are read and written whole; a missing one reads as empty', async () => {
   const { s } = store();
   assert.equal(s.readFile('aboutYou'), '');
-  await s.writeFile('aboutYou', '# Du\nBuilds MoPilot.');
+  await s.writeFile('aboutYou', '# Jo\nBuilds MoPilot.');
   await s.writeFile('persona', 'Warm, brief.');
-  assert.equal(s.readFile('aboutYou'), '# Du\nBuilds MoPilot.');
+  assert.equal(s.readFile('aboutYou'), '# Jo\nBuilds MoPilot.');
   assert.equal(s.readFile('persona'), 'Warm, brief.');
   assert.equal(fs.statSync(path.join(s.dir, 'persona.md')).mode & 0o777, 0o600);
 });
@@ -337,9 +337,9 @@ test('the summary is the persona, about the user, then the most relevant facts, 
   });
   assert.deepEqual(s.summary({ query: 'Rome' }).facts.slice(0, 2), ['- Newest likely fact about Rome (likely)', '- Sure fact']);
   await s.writeFile('persona', 'P'.repeat(4000));
-  await s.writeFile('aboutYou', 'Du 😀 builds things');
+  await s.writeFile('aboutYou', 'Jo 😀 builds things');
   const full = s.summary();
-  assert.equal(full.aboutYou, 'Du 😀 builds things');
+  assert.equal(full.aboutYou, 'Jo 😀 builds things');
   assert.ok(full.persona.endsWith('…') && estimateTokens(full.persona) <= 666, 'the persona is clipped to a third');
   assert.equal(full.facts.length, 3);
   // the whole summary stays within the budget, in tokens, whatever the script

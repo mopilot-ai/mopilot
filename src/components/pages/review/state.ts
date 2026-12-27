@@ -26,8 +26,8 @@ export const useReview = create<{
 }>(() => ({ lists: { mine: null, review: null, team: null }, selected: null, error: null, teamError: null, query: '' }));
 
 export const FIELDS = 'number,title,url,repository,updatedAt,isDraft,state,author';
-export async function gh(args: string[]) {
-  const r = await native.git.gh(useStore.getState().home, args);
+export async function gh(args: string[], cwd = useStore.getState().home) {
+  const r = await native.git.gh(cwd, args);
   if (!r.ok) throw new Error(r.stderr.split('\n')[0] || 'gh failed');
   return r.stdout;
 }

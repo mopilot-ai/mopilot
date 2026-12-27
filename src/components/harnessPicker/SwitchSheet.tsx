@@ -33,7 +33,7 @@ export const MODES: { id: PendingSwitch['mode']; label: string; desc: string }[]
   {
     id: 'auto',
     label: 'Automatic (recommended)',
-    desc: 'Carries the conversation verbatim when it fits; older turns are condensed when it doesn’t.',
+    desc: 'Sends the recent conversation in full and shortens older turns to fit. Your next agent can read the rest.',
   },
   {
     id: 'summary',
@@ -190,7 +190,11 @@ function Sheet({
       </h5>
       <p>
         Applies to your next message.{' '}
-        {mode === 'workspace' ? 'Only your workspace carries over.' : 'Your conversation and workspace carry over.'}
+        {mode === 'workspace'
+          ? 'Only your workspace is sent.'
+          : mode === 'summary'
+            ? 'A summary and your workspace are sent.'
+            : 'Your conversation and workspace are sent; older turns may be shortened.'}
       </p>
       {extras?.accountLine && <div className="ss-line">{extras.accountLine}</div>}
       {extras?.effortLine && <div className="ss-line">{extras.effortLine}</div>}

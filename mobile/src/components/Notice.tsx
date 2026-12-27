@@ -1,25 +1,20 @@
-// A calm amber line for what is not known yet (an offline Mac, an action that could not be read back); real failures use ErrorLine.
+// A calm card for what MoPilot has to say in a chat and is not a failure (an action that could not be read back, a warning a start came with); real failures use ErrorLine.
 import { Text, View } from 'react-native';
-import { useStyles } from './ui';
 import { useTheme } from '../theme';
-import { typo, typoWeight } from '../typography';
+import { typo } from '../typography';
+import { radii, spacing } from '../ui/ds/tokens';
 
-export function Notice({ lead, text }: { /** Bold first words, e.g. "Stop not confirmed." */ lead?: string; text: string }) {
-  const styles = useStyles();
+export function Notice({ lead, text }: { /** First words that stand out, e.g. "Stop not confirmed." */ lead?: string; text: string }) {
   const theme = useTheme();
   return (
     <View
       accessibilityRole="alert"
-      style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: theme.warnSoft }}
+      style={{ paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: radii.surface, backgroundColor: theme.fill }}
     >
-      <Text style={{ ...styles.muted, ...typo.subhead, color: theme.warn }}>
-        {lead ? <Text style={{ fontWeight: typoWeight.semibold }}>{lead} </Text> : null}
+      <Text style={{ ...typo.subhead, color: theme.ink2 }}>
+        {lead ? <Text style={{ ...typo.subheadSemibold, color: theme.ink }}>{lead} </Text> : null}
         {text}
       </Text>
     </View>
   );
 }
-
-/** What the saved rows show while the Mac does not answer: they may be out of date. */
-export const SAVED_ON_PHONE = 'Saved on this phone · may be out of date';
-export const SavedOnPhone = () => <Notice text={SAVED_ON_PHONE} />;

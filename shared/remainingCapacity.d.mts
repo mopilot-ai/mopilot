@@ -8,6 +8,8 @@ export interface Capacity {
   fraction: number | null;
   /** what its plan logins hold together, in plan units; null when not known (or pay per use) */
   units: number | null;
+  /** every plan login with usage left is paused from automatic switching: it holds nothing for a new session (not out of usage) */
+  paused?: true;
 }
 export const LOW_CAPACITY: number;
 export const PLAN_SIZES: Readonly<{ codex: Readonly<Record<string, number>>; claude: Readonly<Record<string, number>> }>;
@@ -20,6 +22,7 @@ export function remainingCapacity(
         account: string;
         status: string;
         limited: boolean;
+        paused?: boolean;
         active?: boolean;
         billing?: string;
         left?: number | null;

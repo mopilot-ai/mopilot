@@ -153,6 +153,7 @@
   border-radius: 16px;
   background: rgba(var(--ink), 0.03);
   font-size: var(--fs-chat);
+  user-select: text;
 }
 .skill-detail-foot {
   display: flex;

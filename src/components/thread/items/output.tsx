@@ -16,6 +16,7 @@ import { shownToolName } from '../../../lib/ownToolLines';
 import { controlSource, skyProblemText, type SkyProblem, type SkyProblemAction } from '../../../lib/agentNarration';
 import { prefixUnits } from '../../../../shared/textPrefix.mjs';
 import { fingerprint, withKeys } from '../../../lib/listKeys';
+import { CopyFace, useHiddenCopy } from '../../../session/hiddenCopy';
 import type { ToolCallItem } from './stepModel';
 import type { SkillCall } from '../../../session/skillToolCall';
 export function ShellBox({
@@ -32,6 +33,7 @@ export function ShellBox({
   live?: boolean;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
+  const hidden = useHiddenCopy();
   // a running command's box follows its newest line
   useEffectOn([live, output], () => {
     if (live && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -40,8 +42,8 @@ export function ShellBox({
     <div className="shell-box">
       <div className="shell-head">
         <span>Shell</span>
-        <button className="shell-copy" onClick={() => copyText(cmd, 'Copied command')} title="Copy command">
-          Copy
+        <button className="shell-copy" onClick={() => hidden.pass(cmd) && copyText(cmd, 'Copied command')} title="Copy command">
+          <CopyFace asking={hidden.armed !== null}>Copy</CopyFace>
         </button>
       </div>
       <div className="shell-scroll" ref={scroll}>

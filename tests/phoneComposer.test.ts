@@ -1,167 +1,213 @@
-// The composer: a + menu for photo, camera and voice, and one round button that sends, or stops a running turn.
-import { test } from 'node:test';
+// The composer: a capsule at rest, a card while a message is written, and one primary button that dictates, sends or stops, whichever is next.
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
-import { scripted, fakeMedia } from './support/phone/m3';
-
+import { act, createElement, createRoot, flush, click, inputText } from './support/phone/component-kit';
+import { mountComposer, styleOf, unmountComposers } from './support/phone/composer-kit';
 import { fakeDraft } from './support/phone/drafts';
+import { fakeMedia, scripted } from './support/phone/m3';
+
 const composerPath = '../mobile/src/components/Composer';
+const shellPath = '../mobile/src/components/ComposerShell';
 const threadPath = '../mobile/src/screens/Thread';
-const { Composer } = await import(composerPath);
+const { composerRect, COMPOSER_FOOT } = await import(composerPath);
+const { composerSizes, fieldLines, OPEN_MARGIN, REST_MARGIN, COMPOSER_INSET } = await import(shellPath);
 const { Thread } = await import(threadPath);
+const g = globalThis as any;
+afterEach(async () => {
+  await unmountComposers();
+  for (const name of ['__phoneKeyboardHeight', '__phoneWindowTop', '__phoneFontScale', '__phoneReduceMotion']) delete g[name];
+});
 
-async function mount(node: any) {
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () => root.render(node));
-  await flush();
-  return {
-    host,
-    done: async () => {
-      await act(async () => root.unmount());
-      host.remove();
-    },
-  };
-}
-const button = (host: HTMLElement, label: string) => host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
-/** Whether the menu is shown: the view that holds a menu control carries `display`. */
-const menuShown = (host: HTMLElement, label: string) => {
-  for (let el = button(host, label)?.parentElement; el; el = el.parentElement) {
-    const style = el.dataset.style && JSON.parse(el.dataset.style);
-    if (style?.display) return style.display === 'flex';
+const STOP = 'Stop this chat’s turn';
+const SEND = 'Send message';
+const MIC = 'Dictate';
+/** Everything beside +. */
+const end = (labels: string[]) => labels.filter((label) => label !== 'Add to session');
+const focus = (v: { field: () => any }) => act(async () => v.field().focus());
+const blur = (v: { field: () => any }) => act(async () => v.field().blur());
+/** The box itself: the first view that carries its margins. */
+const box = (host: HTMLElement) =>
+  [...host.querySelectorAll('[data-style]')].map(styleOf).find((st) => st.marginLeft === OPEN_MARGIN || st.marginLeft === REST_MARGIN)!;
+
+test('the right end holds what can be done next: dictate, send, or stop, with the others beside it only where they are of use', async () => {
+  const stop = () => {};
+  const none = null;
+  const cases: [string, Parameters<typeof mountComposer>[0], boolean, string[]][] = [
+    ['at rest', {}, false, [MIC]],
+    ['written in, nothing typed', {}, true, [MIC]],
+    ['typed', { draft: 'hi' }, false, [MIC, SEND]],
+    ['a turn runs, at rest', { composer: { running: true, stop } }, false, [STOP]],
+    ['a turn runs, written in', { composer: { running: true, stop } }, true, [MIC, STOP]],
+    ['a turn runs, typed', { draft: 'and this', composer: { running: true, stop } }, false, [STOP, SEND]],
+    [
+      'a turn runs, files on their way',
+      { composer: { running: true, stop, carries: true, tray: createElement('i') } },
+      false,
+      [STOP, SEND],
+    ],
+    ['spaces are not a message', { draft: '  ' }, false, [MIC]],
+    ['no microphone', { media: none }, false, [SEND]],
+    ['no microphone, a turn runs', { media: none, composer: { running: true, stop } }, true, [STOP]],
+    ['a new chat has no turn to stop', { composer: { running: true } }, false, [MIC]],
+  ];
+  for (const [name, options, focused, labels] of cases) {
+    const v = await mountComposer(options);
+    if (focused) await focus(v);
+    assert.deepEqual(end(v.labels()), labels, name);
+    await v.done();
   }
-  throw new Error(`no menu around ${label}`);
-};
-const props = (over: Record<string, unknown> = {}) => ({
-  draft: '',
-  setDraft: () => {},
-  placeholder: 'Message this chat',
-  focusKey: 'message',
-  autoFocus: false,
-  running: false,
-  disabled: false,
-  stopDisabled: false,
-  send: () => {},
-  stop: () => {},
-  ...over,
 });
 
-test('one round button sends, or stops a running turn while nothing is typed', async () => {
+test('each of them does what it says, and one that cannot is disabled', async () => {
   const calls: string[] = [];
-  const idle = await mount(createElement(Composer, props({ draft: 'hi', send: () => calls.push('send'), stop: () => calls.push('stop') })));
-  assert.equal(button(idle.host, 'Stop this chat’s turn'), null);
-  await click('Send message');
-  assert.deepEqual(calls, ['send']);
-  await idle.done();
-
-  const running = await mount(
-    createElement(Composer, props({ running: true, send: () => calls.push('send'), stop: () => calls.push('stop') })),
-  );
-  assert.equal(button(running.host, 'Send message'), null);
-  await click('Stop this chat’s turn');
-  assert.deepEqual(calls, ['send', 'stop']);
-  await running.done();
-
-  // text typed while a turn runs is a follow-up: the round button sends it, and a Stop link stays above the field
-  const typing = await mount(createElement(Composer, props({ running: true, draft: 'also do this', stop: () => calls.push('stop 2') })));
-  assert.ok(button(typing.host, 'Send message'));
-  await click('Stop this chat’s turn');
-  assert.equal(calls.at(-1), 'stop 2');
-  await typing.done();
-  const held2 = await mount(createElement(Composer, props({ running: true, draft: 'x', stopDisabled: true })));
-  assert.equal(button(held2.host, 'Stop this chat’s turn')!.disabled, true);
-  await held2.done();
-
-  const off = await mount(createElement(Composer, props({ disabled: true })));
-  assert.equal(button(off.host, 'Send message')!.disabled, true);
-  await off.done();
-  const held = await mount(createElement(Composer, props({ running: true, stopDisabled: true })));
-  assert.equal(button(held.host, 'Stop this chat’s turn')!.disabled, true);
-  await held.done();
-});
-
-test('the + button opens Add to session, the mic opens and closes the voice menu, and the thumbnails sit inside the box', async () => {
-  const none = await mount(createElement(Composer, props()));
-  assert.equal(button(none.host, 'Add to session'), null, 'without media there is no +');
-  assert.equal(button(none.host, 'Dictate'), null, 'and no mic');
-  await none.done();
-
-  let added = 0;
-  const v = await mount(
-    createElement(
-      Composer,
-      props({
-        menu: createElement('button', { 'aria-label': 'Menu item' }, 'Voice'),
-        onAttach: () => added++,
-        tray: createElement('span', { 'aria-label': 'Tray' }, 'tray'),
-        placeholder: 'What should change in the plan?',
-        autoFocus: true,
-      }),
-    ),
-  );
-  assert.ok(v.host.querySelector('input[placeholder="What should change in the plan?"]'));
-  assert.ok(v.host.querySelector('[aria-label="Tray"]'));
-  await click('Add to session');
-  assert.equal(added, 1);
-  assert.equal(menuShown(v.host, 'Menu item'), false);
-  await click('Dictate');
-  assert.equal(menuShown(v.host, 'Menu item'), true);
-  assert.ok(button(v.host, 'Send message'), 'the mic sits beside send; it does not replace it');
-  await click('Close dictation');
-  assert.equal(menuShown(v.host, 'Menu item'), false);
+  const v = await mountComposer({ draft: 'hi', composer: { running: true, stop: () => calls.push('stop') } });
+  await click(STOP);
+  assert.deepEqual(calls, ['stop']);
+  await click(SEND);
+  assert.deepEqual(v.sent, ['hi']);
+  assert.deepEqual(end(v.labels()), [STOP], 'sent: the turn that runs can be stopped, and there is nothing to send');
   await v.done();
 
-  // something going on in the menu holds it open, and its close button then does nothing
-  const held = await mount(
-    createElement(Composer, props({ menu: createElement('button', { 'aria-label': 'Menu item' }, 'Voice'), menuOpen: true })),
-  );
-  assert.equal(menuShown(held.host, 'Menu item'), true);
-  assert.equal(button(held.host, 'Close dictation')!.disabled, true, 'it cannot be closed while a recording is going on');
+  const none = await mountComposer({ media: null });
+  assert.equal(none.button(SEND)!.disabled, true, 'nothing is typed');
+  assert.equal(none.button('Add to session'), null, 'without media there is no +');
+  await none.done();
+
+  const held = await mountComposer({ composer: { running: true, stop: () => {}, stopDisabled: true } });
+  assert.equal(held.button(STOP)!.disabled, true);
   await held.done();
+
+  const going = await mountComposer({ composer: { running: true, stop: () => {}, stopping: true } });
+  assert.deepEqual(end(going.labels()), ['Stopping…'], 'a tapped Stop says so until the turn has ended');
+  assert.equal(going.button('Stopping…')!.disabled, true);
+  assert.ok(going.host.querySelector('[role="progressbar"]'));
 });
 
-test('in a chat the mic holds the voice note and + opens the sheet; a recording keeps the voice menu open until it is cancelled', async () => {
+test('it is a capsule of one line at rest, and a card while it has the keyboard, a draft, or something to show', async () => {
+  const pills = createElement('button', { 'aria-label': 'Model, Opus 5.5' });
+  const v = await mountComposer({ composer: { pills } });
+  const holder = () => v.button('Model, Opus 5.5')!.parentElement!;
+  const rest = () => {
+    const b = box(v.host);
+    assert.equal(b.marginLeft, REST_MARGIN);
+    assert.equal(holder().getAttribute('pointer-events'), 'none', 'at rest the pills take no touch');
+    assert.equal(holder().getAttribute('importantforaccessibility'), 'no-hide-descendants', 'and are not read out');
+    assert.equal(styleOf(holder()).opacity, 0);
+  };
+  const card = (why: string) => {
+    assert.equal(box(v.host).marginLeft, OPEN_MARGIN, why);
+    assert.equal(holder().getAttribute('pointer-events'), 'box-none', why);
+    assert.equal(styleOf(holder()).opacity, 1, why);
+  };
+  rest();
+  await focus(v);
+  card('the keyboard is in it');
+  await inputText('Message', 'hello');
+  await blur(v);
+  card('a draft keeps it open');
+  await act(async () => v.draft.set(''));
+  rest();
+  await v.done();
+
+  const tray = await mountComposer({ composer: { tray: createElement('b', null, 'a quote') } });
+  assert.equal(box(tray.host).marginLeft, OPEN_MARGIN);
+  assert.match(tray.text(), /a quote/);
+});
+
+test('the discs keep their place when it opens, and Reduce Motion takes the way there', async () => {
+  const bar = (host: HTMLElement) => [...host.querySelectorAll('[data-style]')].map(styleOf).find((st) => st.left === COMPOSER_INSET)!;
+  const v = await mountComposer();
+  const { rest, disc } = composerSizes(1);
+  assert.equal(rest, 56);
+  assert.equal(bar(v.host).marginBottom, disc, 'in the middle of the capsule');
+  assert.equal(disc, COMPOSER_INSET, 'as far from its edge as from the card’s');
+  assert.equal(box(v.host).transitionDuration, 350, 'it opens with the keyboard');
+  await v.done();
+  g.__phoneReduceMotion = true;
+  const still = await mountComposer();
+  assert.equal(box(still.host).transitionDuration, undefined);
+});
+
+test('at larger text the capsule grows with its line, and the field never takes more than its share of the screen', () => {
+  assert.equal(composerSizes(1.35).rest, 24 * 1.35 + 32);
+  assert.equal(fieldLines(926, 24, false), 6, 'six lines, then it scrolls');
+  assert.equal(fieldLines(667, 24, false), 4, 'fewer where the keyboard leaves little');
+  assert.equal(fieldLines(667, 24, true), 2, 'and fewer still under files');
+  assert.equal(fieldLines(568, 60, true), 2, 'never less than two');
+});
+
+test('a tap anywhere on its text takes the keyboard, and a new key builds the field anew', async () => {
+  const v = await mountComposer();
+  let wrapper = v.field();
+  while (!wrapper.__touchEnd) wrapper = wrapper.parentElement;
+  let focused = 0;
+  v.field().focus = () => focused++;
+  await act(async () => wrapper.__touchEnd());
+  assert.equal(focused, 1);
+  await v.done();
+  const auto = await mountComposer({ composer: { focusKey: 'plan', autoFocus: true } });
+  assert.equal(auto.field().getAttribute('data-auto-focus'), 'true');
+  assert.equal(box(auto.host).marginLeft, OPEN_MARGIN, 'it opens with the field that takes the keyboard');
+});
+
+test('+ hands over where the box stands: right above the keyboard while that is up, which a measure does not see', async () => {
+  const boxes: any[] = [];
+  g.__phoneWindowTop = 830;
+  const v = await mountComposer({ composer: { onAttach: (at: any) => boxes.push(at) } });
+  await click('Add to session');
+  g.__phoneKeyboardHeight = 336;
+  await click('Add to session');
+  assert.deepEqual(boxes, [
+    { x: 0, y: 830, width: 300, height: 40 },
+    { x: 0, y: 926 - 336 - COMPOSER_FOOT - 40, width: 300, height: 40 },
+  ]);
+  await v.done();
+  const above = { x: 8, y: 200, width: 100, height: 102 };
+  assert.deepEqual(composerRect(above, 590), above, 'one that already stands above the keyboard stays where it was measured');
+});
+
+test('in a chat + opens the menu over the page, and the mic records into the message', async () => {
   const { runtime } = scripted((m) =>
     m === 'chat.follow' ? { rev: 1, feedSeq: 0, session: { turn: 'idle', cards: [] }, itemsShape: 'rows', items: [] } : undefined,
   );
-  const v = await mount(
-    createElement(Thread, {
-      runtime,
-      chatId: 'c',
-      back: () => {},
-      drafts: fakeDraft(''),
-      media: fakeMedia().media,
-    }),
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const { media, log } = fakeMedia();
+  await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft(''), media })));
+  await flush();
+  assert.equal(host.querySelector('[role="menuitem"]'), null);
+  await click('Add to session');
+  assert.deepEqual(
+    [...host.querySelectorAll('[role="menuitem"]')].map((row) => row.getAttribute('aria-label')),
+    ['Camera', 'Photos', 'Files'],
   );
-  assert.equal(menuShown(v.host, 'Record voice note'), false);
-  await click('Dictate');
-  assert.equal(menuShown(v.host, 'Record voice note'), true);
-  await click('Close dictation');
-  await click('Dictate');
-  await click('Record voice note');
-  assert.equal(menuShown(v.host, 'Cancel recording'), true, 'a recording is not hidden by closing the menu');
+  await click('Camera');
+  assert.ok(log.includes('camera'));
+  await click(MIC);
+  assert.ok(log.includes('start'));
   await click('Cancel recording');
-  assert.equal(menuShown(v.host, 'Record voice note'), true);
-  await v.done();
+  assert.ok(log.includes('cancel'));
+  await act(async () => root.unmount());
+  host.remove();
 });
 
-test('a chat that is running offers Stop when nothing is typed, and stopping asks the computer', async () => {
-  const { runtime, calls } = scripted((m) =>
-    m === 'chat.follow' ? { rev: 1, feedSeq: 0, session: { turn: 'running', cards: [] }, itemsShape: 'rows', items: [] } : undefined,
-  );
-  const v = await mount(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') }));
-  await click('Stop this chat’s turn');
-  assert.ok(calls.some(([m]) => m === 'chat.stop'));
-  await v.done();
-});
-
-test('a turn that waits for you can be stopped too, not only one that is working', async () => {
-  const { runtime, calls } = scripted((m) =>
-    m === 'chat.follow' ? { rev: 1, feedSeq: 0, session: { turn: 'awaitingUser', cards: [] }, itemsShape: 'rows', items: [] } : undefined,
-  );
-  const v = await mount(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') }));
-  await click('Stop this chat’s turn');
-  assert.ok(calls.some(([m]) => m === 'chat.stop'));
-  await v.done();
+test('Stop asks the computer, for a turn that works and for one that waits for you', async () => {
+  for (const turn of ['running', 'awaitingUser']) {
+    const { runtime, calls } = scripted((m) =>
+      m === 'chat.follow' ? { rev: 1, feedSeq: 0, session: { turn, cards: [] }, itemsShape: 'rows', items: [] } : undefined,
+    );
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') })));
+    await flush();
+    await click(STOP);
+    assert.ok(
+      calls.some(([m]) => m === 'chat.stop'),
+      turn,
+    );
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

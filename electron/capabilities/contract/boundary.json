@@ -15,6 +15,7 @@
     "serverRequests.cjs",
     "session.cjs",
     "sessionsNote.cjs",
+    "stepRules.cjs",
     "surfaceNote.cjs",
     "thisMacControl.cjs",
     "toolRefusal.cjs",

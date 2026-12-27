@@ -15,6 +15,9 @@ const GATED_BY_ENTRY: Record<string, string> = {
   'files/FilePreview.tsx': 'SidePane',
   // opens a file the user names, for the pane's file tab (gated by SidePane when it shows the chat's folder)
   'FileDocumentPreview.tsx': 'SidePane',
+  // the database and book viewers: only FilePreview mounts them (previewViews.ts), for a file SidePane shows from this Mac
+  'FileDatabasePreview.tsx': 'SidePane',
+  'FileBookPreview.tsx': 'SidePane',
   // reads this Mac's own temp folder
   'BrowserAnnotate.tsx': 'SidePane',
   // the Changes branch row: SummaryPanel mounts it only with this Mac's git checkout of a local chat (useLocalFolder)
@@ -23,6 +26,9 @@ const GATED_BY_ENTRY: Record<string, string> = {
   'CommitHistory.tsx': 'SummaryPanel',
   // the Files pane's blame gutter: only FilePreview reads it, for a file SidePane shows from this Mac
   'files/FileBlame.tsx': 'SidePane',
+  // code navigation and file history: only FilePreview reads them, for a file of this Mac (a machine file gets the outline)
+  'files/useFileNav.tsx': 'SidePane',
+  'files/fileHistory.ts': 'SidePane',
 };
 const ENTRIES = ['SidePane.tsx', 'SummaryPanel.tsx'];
 
@@ -54,10 +60,14 @@ test('the entry points read the chat’s machine', () => {
 
 /** Components that read a thread's folder without the gate, each for one reason. */
 const NOT_GATED: Record<string, string> = {
+  // the folder's name beside a chat in the recent-chats list: nothing is opened or read from it
+  'RecentChatSwitcher.tsx': 'display only',
   // the approval's folder label only: nothing is opened, read or linked from it
   'thread/NeedsYouStrip.tsx': 'display only',
   // the folder shortens the paths it shows; its links go through ChatScope, which reads the chat's machine
   'thread/TranscriptView.tsx': 'display; links via ChatScope',
+  // compares the chat's repository with a local file's before opening a commit; SidePane shows that file view for local chats
+  'panels/files/useFileNav.tsx': 'gated by SidePane',
 };
 const COMPONENTS = path.join(ROOT, 'src/components');
 const THREAD_CWD = /(threads\[[^\]]+\]\??\.cwd|[tT]hread\??\.cwd)/;

@@ -22,18 +22,23 @@ function createRunsOn({
 }) {
   /**
    * For the approvals of one chat: what to add to the card of each that acts in a folder (shared/runsOn.mjs `runsInFolder`).
-   * Reads nothing while the flag is off or no such approval waits; a folder that cannot be read leaves what the request names.
+   * Reads nothing while the flag is off or no such approval waits; a computer or folder that cannot be read leaves the rest of the line, never the card.
    * @param {string} chatId @param {{ method?: unknown, params?: unknown }[]} approvals the ones the chat holds
    * @returns {Promise<(approval: { method?: unknown, params?: unknown }) => { runsOn?: string }>}
    */
   return async function runsOn(chatId, approvals) {
     if (!enabled() || !approvals.some((a) => runsInFolder(a.method, a.params))) return () => ({});
     const unnamed = platform === 'darwin' ? 'This Mac' : 'This computer';
-    const computer = machineName(chatId) ?? cleanComputerName(hostname().split('.')[0]) ?? unnamed;
-    const folder = await cwdOf(chatId).catch((error) => {
-      noteIgnored('read the folder an approval runs in', error);
-      return null;
-    });
+    let computer = '';
+    /** @type {string | null} */
+    let folder = null;
+    try {
+      computer = machineName(chatId) ?? cleanComputerName(hostname().split('.')[0]) ?? unnamed;
+      folder = await cwdOf(chatId);
+    } catch (error) {
+      // the card, which a person must be able to answer, never fails with its line
+      noteIgnored('read where an approval runs', error);
+    }
     return ({ method, params }) => {
       const line = runsInFolder(method, params) ? runsOnLine({ computer, folder, params }) : '';
       return line ? { runsOn: line } : {};

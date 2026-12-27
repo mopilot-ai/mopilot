@@ -2,6 +2,8 @@
 import type { Sent } from './sentMessages';
 import { unread } from '../../../electron/chrome-extension/src/panelPreview.mjs';
 import { usageLimitFailure } from '../../../shared/failureReason.mjs';
+import { quotedIn, quotedParts, type QuotedPart } from '../../../shared/quotedContext.mjs';
+import { parseUserText } from '../../../shared/userText.mjs';
 import { callIdOf, liveStep, savedExtras, type StepExtras } from './stepRows';
 import { stepFacts, type Kind } from './toolRuns';
 export type Data = Record<string, unknown>;
@@ -52,12 +54,10 @@ export type Thread = {
   /** When the usage limit the chat stopped on resets (ms), as the Mac's snapshot says; absent when it names none. */
   limitResetsAt?: number;
 };
-/** A row of the transcript; a step also says what kind of step it was, how long it took and how far it got, where that is known. */
+/** A row of the transcript; a step also says what kind of step it was, how long it took and how far it got, where that is known. An `aside` is an item with no row of its own. */
 export type Row = {
   role: string;
   text: string;
-  /** A provider-classified usage limit, not an arbitrary HTTP number or something said by a model. */
-  usageLimit?: true;
   /** When that limit resets (ms), on the limit note that ends the chat, where the Mac named a time. */
   resetsAt?: number;
   optimistic?: boolean;
@@ -69,12 +69,36 @@ export type Row = {
   /** how many pictures a message of yours carries, and the id the computer finds them by (messages.image) */
   images?: number;
   messageId?: string;
+  /** what a message of yours quotes (lines of a file, selected text, a comment), shown above its words */
+  quoted?: QuotedPart[];
+  /** a message of yours as its agent got it, where that is more than its words: what Try again sends */
+  asSent?: string;
 } & StepExtras;
 
 /** The pictures a message of yours carries: how many, and the id to ask the computer for them by; none when it has no usable id. */
 function picturesOf(count: number, id: unknown): { images?: number; messageId?: string } {
   const named = typeof id === 'string' && id && id.length <= 2048 ? id : undefined;
   return Number.isSafeInteger(count) && count > 0 && named ? { images: Math.min(count, 99), messageId: named } : {};
+}
+/**
+ * What you typed and what you quoted, from a message as its agent got it, which is how a turn still running and a chat on a machine give it: the
+ * parts the app put around your words are not yours to read. A saved message of the Mac comes read already, its quotes beside it. Read once per item.
+ */
+const yours = new WeakMap<Data, Pick<Row, 'text' | 'quoted' | 'asSent'>>();
+function wordsOf(item: Data, raw: string) {
+  let made = yours.get(item);
+  if (!made) {
+    const parsed = parseUserText(raw);
+    const quoted = item.quoted === undefined ? quotedIn(parsed) : quotedParts(item.quoted);
+    made = {
+      text: parsed.text,
+      ...(quoted.length || item.quoted !== undefined ? { quoted } : {}),
+      // a saved message has its words alone; the newest one brings what its agent got beside them
+      ...(parsed.text !== raw ? { asSent: raw } : typeof item.asSent === 'string' ? { asSent: item.asSent } : {}),
+    };
+    yours.set(item, made);
+  }
+  return made;
 }
 /** An answer that is not a chat snapshot (a computer whose MoPilot this phone cannot read). */
 export const UNREADABLE = 'The chat could not be read. Try again.';
@@ -181,14 +205,20 @@ export function row(item: Data, shape: string): Row {
     if (out.role === 'user')
       return {
         ...out,
+        ...wordsOf(item, out.text),
         ...(typeof item.clientId === 'string' ? { clientId: item.clientId } : {}),
         ...picturesOf(Number(item.images) || 0, item.id),
       };
     // item.limit is only ever true for a kind:'limit' statusNote (electron/capabilities/browser/chromePanelLive.cjs): a
     // routine's own note (#6243), whose text can read like a quota message, never sets it and so never reaches usageLimitFailure
-    if (out.role === 'note' && (item.usageLimit === true || (item.limit === true && usageLimitFailure(undefined, out.text))))
-      return { ...out, usageLimit: true };
-    return out.role === 'step' ? { ...out, ...stepFacts(item, out.text, false), ...savedExtras(item) } : out;
+    if (out.role === 'note' && item.limit === true && usageLimitFailure(undefined, out.text)) return { ...out, role: 'limit' };
+    // the error a turn on a machine ended with (shared/host/threadRows.mjs): not a step the agent took
+    if (out.role === 'step' && typeof item.id === 'string' && item.id.startsWith('e-') && item.state === 'failed')
+      return { ...out, role: 'failure' };
+    if (out.role !== 'step') return out;
+    // a step on a machine comes with its call, and reads as it did while it ran
+    const line = item.call && typeof item.call === 'object' ? liveStep(item.call as Data) : null;
+    return { ...out, ...stepFacts(item, out.text, false), ...savedExtras(item), ...(line && { text: line.text }) };
   }
   const type = item.type;
   if (type === 'userMessage') {
@@ -196,26 +226,25 @@ export function row(item: Data, shape: string): Row {
     return {
       role: 'user',
       ...(typeof item.clientId === 'string' ? { clientId: item.clientId } : {}),
-      text: content
-        .filter((v: Data) => v.type === 'text')
-        .map((v: Data) => v.text)
-        .join('\n'),
+      ...wordsOf(
+        item,
+        content
+          .filter((v: Data) => v.type === 'text')
+          .map((v: Data) => v.text)
+          .join('\n'),
+      ),
       ...picturesOf(content.filter((v: Data) => v.type === 'image' || v.type === 'localImage').length, item.messageId ?? item.id),
     };
   }
   if (type === 'agentMessage') return { role: 'assistant', text: String(item.text ?? '') };
   // gated on kind === 'limit' alone: a routine's own statusNote (kind: 'routine', #6243) never reaches usageLimitFailure here either
-  if (type === 'statusNote' && item.kind === 'limit') {
+  if (type === 'statusNote') {
     const text = String(item.text ?? '');
-    return { role: 'note', text, ...(usageLimitFailure(undefined, text) && { usageLimit: true }) };
+    return { role: item.kind === 'limit' && usageLimitFailure(undefined, text) ? 'limit' : 'note', text };
   }
-  const text =
-    typeof item.text === 'string'
-      ? item.text
-      : Array.isArray(item.summary)
-        ? item.summary.join('\n')
-        : (item.description ?? item.command ?? item.type ?? 'Activity');
-  const step = liveStep(item, typeof text === 'string' ? text : JSON.stringify(text));
+  const step = liveStep(item);
+  // the agent's thinking, a compaction: the line under the turn says it (workingLine.ts), the transcript keeps no row of it
+  if (!step) return { role: 'aside', text: '' };
   return { role: 'step', ...step, ...stepFacts(item, step.text, true), ...callIdOf(item) };
 }
 
@@ -237,8 +266,11 @@ function mergedRows(thread: Thread): (Row & Data)[] {
   const identity = (item: Data) => (typeof item.rowId === 'string' ? item.rowId : item.id);
   for (const [index, item] of thread.items.entries()) {
     const id = identity(item);
-    const at = id == null ? -1 : rows.findIndex((saved) => saved.id === id);
     const r = row(item, 'items');
+    // a message of yours is the same one when it carries the id its sender gave it, whatever each source calls its row
+    const mine = r.role === 'user' ? r.clientId : undefined;
+    const at = rows.findIndex((saved) => (id != null && saved.id === id) || (!!mine && saved.role === 'user' && saved.clientId === mine));
+    if (r.role === 'aside' || (r.role === 'note' && !r.text)) continue;
     if (at >= 0) {
       const saved = rows[at];
       // The history read can be newer than the live ring. An older streamed prefix cannot truncate it.
@@ -261,7 +293,7 @@ function mergedRows(thread: Thread): (Row & Data)[] {
       ...r,
       text,
       ...(typeof item.rowId === 'string' ? { id: item.rowId } : r.role === 'assistant' ? { id: String(item.id) } : {}),
-      role: r.role === 'assistant' ? 'preview' : r.role === 'user' ? 'liveUser' : r.role === 'note' ? 'note' : 'live',
+      role: r.role === 'assistant' ? 'preview' : r.role === 'user' ? 'liveUser' : r.role === 'step' ? 'live' : r.role,
     };
     // A saved snapshot need not be a prefix (a ring can be clipped). Use the next known live identity as an anchor.
     const following = new Set(
@@ -280,7 +312,7 @@ export function displayRows(thread: Thread): Row[] {
   const rows = mergedRows(thread);
   const last = rows.at(-1);
   // the Mac's reset time belongs to the limit note a chat ends on, not to an older one
-  return thread.limitResetsAt && last?.usageLimit ? [...rows.slice(0, -1), withReset(last, thread.limitResetsAt)] : rows;
+  return thread.limitResetsAt && last?.role === 'limit' ? [...rows.slice(0, -1), withReset(last, thread.limitResetsAt)] : rows;
 }
 
 /** The limit note with its reset time, made once per row and time: like every saved row it is the same object on the next commit. */

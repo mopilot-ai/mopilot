@@ -14,12 +14,21 @@ const FONTS: Record<string, string> = ownTable({
 });
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
+const LINE_HEIGHTS: Record<string, string> = { compact: '1.45', relaxed: '1.85' };
+const CHAT_WIDTHS: Record<string, string> = { wide: '960px', full: '100%' };
+
 export function appearanceVars(
-  p: Pick<Prefs, 'codeFontSize' | 'themePreset' | 'bgOverride' | 'fgOverride' | 'accent' | 'fontFamily' | 'zoomLevel'>,
+  p: Pick<
+    Prefs,
+    'codeFontSize' | 'themePreset' | 'bgOverride' | 'fgOverride' | 'accent' | 'fontFamily' | 'zoomLevel' | 'lineHeight' | 'chatWidth'
+  >,
   fontSize: number,
   dark: boolean,
 ): Record<string, string> {
   const v: Record<string, string> = { '--fs-chat': `${fontSize}px`, '--fs-code': `${p.codeFontSize}px` };
+  // Line height and Chat width (Settings -> Appearance): normal sets nothing, so the stylesheets' own values stand
+  if (Object.hasOwn(LINE_HEIGHTS, p.lineHeight)) v['--lh-chat'] = LINE_HEIGHTS[p.lineHeight];
+  if (Object.hasOwn(CHAT_WIDTHS, p.chatWidth)) v['--composer-w'] = CHAT_WIDTHS[p.chatWidth];
   // the page zoom main applies (electron/app/zoom.cjs), for the title bar to keep clear of the window buttons, which don't zoom
   v['--zoom'] = String(zoomFactorOf(normalizeZoomLevel(p.zoomLevel)));
   const preset = themeById(p.themePreset);

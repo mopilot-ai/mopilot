@@ -71,7 +71,7 @@ function world(o: any = {}) {
         return o.ownSettings ?? { model: null, effort: null };
       },
       setAcpOption: async () => {},
-      switchHarness: async (_id: string, w: any) => {
+      routeHarness: async (_id: string, w: any) => {
         if (o.switchThrows) throw new Error('no switch');
         switched.push(w.harness);
         if (o.recordPending) states.chat = { ...states.chat, pendingSwitch: { harness: w.harness } };
@@ -278,9 +278,8 @@ test('Global Auto moves a new chat to the best harness first, through the pendin
     ['claude', 'codex'],
   );
   assert.deepEqual(seen[0][1].models, ['gpt-5.5-mini', 'gpt-5.5']);
-  assert.deepEqual(w.record.meta.config.autoRouteState, { turns: 1, switchedAt: 0 });
-  assert.deepEqual(w.changed, ['chat']);
-  assert.equal(w.states.chat.autoRoute.harness, 'codex');
+  w.service.switchSettled({ chatId: 'chat', ps: { harness: 'codex' }, dropped: false });
+  assert.deepEqual([w.record.meta.config.autoRouteState, w.states.chat.autoRoute.harness], [{ turns: 1, switchedAt: 0 }, 'codex']);
   // the turn then routes inside the new harness
   assert.equal((await w.dispatch(w.turn())).opts.model, 'gpt-5.5-mini');
 });
@@ -298,6 +297,7 @@ test('Global Auto stays without a clear lead, and remembers a lead across turns'
   assert.match(w.states.chat.autoRoute.reason, /waiting to confirm/);
   await start(w);
   assert.deepEqual(w.switched, ['codex']);
+  w.service.switchSettled({ chatId: 'chat', ps: { harness: 'codex' }, dropped: false });
   assert.deepEqual(w.record.meta.config.autoRouteState, { turns: 5, switchedAt: 4 });
 });
 
@@ -469,7 +469,7 @@ test('Global Auto shares a model list read still running, forgets a failed one, 
         calls++;
         return fail ? Promise.reject(new Error('down')) : Promise.resolve([{ id: 'gpt-5.5', efforts: [] }]);
       },
-      switchHarness: async () => {},
+      routeHarness: async () => {},
     },
     router: async () => null,
     scorer: { score: () => [] },

@@ -1,4 +1,4 @@
-// The arithmetic of a chat's keyboard lift, run on the UI thread every frame (#5686): how much room the keyboard has taken, and where the offset of a reader at the end goes with it.
+// The arithmetic of a chat's keyboard lift, run on the UI thread every frame (#5686): how much room the keyboard has taken, and where the offset of a reader at the end goes with it. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { REST_END } from './followMath';
 
 /** A lift whose height has not changed for this long (ms) is over: the next change is a new one (a candidate bar, the keyboard closing). */

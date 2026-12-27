@@ -4,4 +4,6 @@ const { invoke, send } = require('./spec.cjs');
 module.exports = {
   take: invoke('platform:terminals:take', 1),
   save: send('platform:terminals:save', 2),
+  stoppedBytes: invoke('platform:terminals:stoppedBytes'),
+  clearStopped: invoke('platform:terminals:clearStopped'),
 };

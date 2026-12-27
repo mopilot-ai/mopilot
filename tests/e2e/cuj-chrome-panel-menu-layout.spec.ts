@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-test.skip(process.platform !== 'darwin', 'the real Chrome extension pairs with the macOS app');
 test.use({ harnesses: 'codex' });
 test.describe.configure({ timeout: 240_000 });
 
@@ -59,21 +58,25 @@ test('model menus fit above an expanded draft and preserve reachable choices in 
       const menu = document.getElementById('model-menu');
       const r = menu.getBoundingClientRect();
       const c = document.getElementById('composer').getBoundingClientRect();
-      return r.width > 0 && r.width <= 300 && r.left >= c.left && r.right <= c.right
-        && r.top >= 5 && r.bottom <= c.top - 5 && r.height <= 360
-        && menu.scrollHeight > menu.clientHeight
-        && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
+      const page = document.documentElement;
+      return {
+        width: r.width > 0 && r.width <= 300, besideComposer: r.left >= c.left && r.right <= c.right,
+        aboveComposer: r.top >= 5 && r.bottom <= c.top - 5, height: r.height <= 360,
+        pageWidth: page.scrollWidth <= page.clientWidth, scrolls: menu.scrollHeight > menu.clientHeight,
+      };
     })()`;
-    await expect.poll(() => side.inPanel(fits)).toBe(true);
+    // Whether two models have to scroll in the tall window depends on the machine's font; in the two smaller spaces below they do.
+    const FITS = { width: true, besideComposer: true, aboveComposer: true, height: true, pageWidth: true };
+    await expect.poll(() => side.inPanel(fits)).toMatchObject(FITS);
     await side.screenshot(info.outputPath('expanded-draft-models.png'));
     const tallHeight = await side.inPanel('innerHeight');
     await cdp.send('Browser.setWindowBounds', { windowId, bounds: { height: 682 } });
     await expect.poll(() => side.inPanel('innerHeight')).toBeLessThan(tallHeight);
-    await expect.poll(() => side.inPanel(fits)).toBe(true);
+    await expect.poll(() => side.inPanel(fits)).toMatchObject({ ...FITS, scrolls: true });
 
     // A narrow host and larger menu text exercise both axes, rather than a text-only menu assertion.
     await side.inPanel(`document.body.style.width = 'min(320px, 100%)'; document.body.style.fontSize = '24px'`);
-    await expect.poll(() => side.inPanel(fits)).toBe(true);
+    await expect.poll(() => side.inPanel(fits)).toMatchObject({ ...FITS, scrolls: true });
     await side.inPanel(`document.getElementById('model-menu').scrollTop = document.getElementById('model-menu').scrollHeight`);
     const last = await side.inPanel(`(() => {
       const menu = document.getElementById('model-menu');

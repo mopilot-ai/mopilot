@@ -36,7 +36,7 @@ test('launched as a new background instance through LaunchServices, token not in
   ]);
 });
 
-test('line decoder handles split and joined chunks and skips bad lines', () => {
+test('line decoder handles split and joined chunks and skips bad lines', async () => {
   const got: unknown[] = [];
   const errs: unknown[] = [];
   const feed = lineDecoder(
@@ -46,6 +46,8 @@ test('line decoder handles split and joined chunks and skips bad lines', () => {
   feed('{"id":1,"res');
   feed('ult":2}\n{"id":2}\n\nnot json\n{"id"');
   feed(':3}\n');
+  // lines read together may be handed on in more than one turn
+  await new Promise<void>((done) => feed.reader.finishInput(done));
   assert.deepEqual(got, [{ id: 1, result: 2 }, { id: 2 }, { id: 3 }]);
   assert.equal(errs.length, 1);
 });

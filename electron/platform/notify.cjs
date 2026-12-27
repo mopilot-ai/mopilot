@@ -3,6 +3,7 @@
 // "done", and merges same-kind notifications from different chats within 60 seconds.
 
 const { noteIgnored } = require('../ignored.cjs');
+const { masked } = require('./hidePrivate.cjs');
 const { identityKey } = require('../../shared/identityKey.mjs');
 const { createQuietHold } = require('./quietHold.cjs');
 const { AWAY_MS } = require('../../shared/attention.mjs');
@@ -65,7 +66,7 @@ function mergedTitle(kind, needs, n, group = null) {
 class Notifier {
   /**
    * @param {object} o
-   * @param {(n: {id: string, groupId: string, title: string, body: string, chatId: string}) => {close(): void} | null} o.show
+   * @param {(n: {id: string, groupId: string, title: string, body: string, chatId: string, tone: string, again?: boolean}) => {close(): void} | null} o.show
    * @param {() => string} o.getMode the current Notifications setting
    * @param {() => Record<string, boolean>} [o.getKinds] per-kind switches (prefs.notifyKinds); a kind set to false never notifies
    * @param {() => boolean} [o.isFocused] whether any app window has focus
@@ -74,6 +75,8 @@ class Notifier {
    * @param {(b: { kind: string, chatId: string, needs: boolean, chatTitle: string, cardId?: string, channelId?: string }) => void} [o.onBanner] called when an OS banner is about to be shown (`cardId`: the card a "needs you" banner is for, when its caller named one; `channelId`: the channel a MoMo banner's chat is the journal of)
    * @param {(chatId: string) => boolean} [o.isLinkedChild] whether the chat is a session another chat started and still reports to; its "done" says nothing (the parent's wake-up turn reports for the family), its "needs you" still does
    * @param {{ hold(chatId: string, needs: boolean, kind?: string): boolean, retract(chatId: string): void, check(): Promise<void> } | null} [o.quietHold] keeps back the banners of the quiet hours (quietHold.cjs); MoMo's keep their own
+   * @param {(chatId: string, needs: boolean, from?: { machineId?: string, folder?: string }) => boolean} [o.isMuted] whether this chat's notice is silenced: its chat, project or machine is muted
+   * @param {(chatId: string) => boolean} [o.isSnoozed] whether the chat is snoozed: a snoozed chat's "done" says nothing (a need or failure wakes it first), as the feed lists nothing of it
    * @param {(kind: string, chatId: string, opts: object) => void} [o.onHeard] told of every notice as it is raised, before the setting decides (the attention feed)
    */
   constructor({
@@ -87,8 +90,12 @@ class Notifier {
     isLinkedChild = () => false,
     quietHold = null,
     onHeard = () => undefined,
+    isSnoozed = () => false,
+    isMuted = /** @type {(chatId: string, needs: boolean, from?: { machineId?: string, folder?: string }) => boolean} */ (() => false),
   }) {
+    this.isMuted = isMuted;
     this.onHeard = onHeard;
+    this.isSnoozed = isSnoozed;
     this.isLinkedChild = isLinkedChild;
     this.onBanner = onBanner;
     /** @type {(chatId: string) => void} a chat's need is answered or opened: a push still waiting for the person to leave the Mac is dropped (notifyPush.cjs) */
@@ -170,6 +177,16 @@ class Notifier {
     }
   }
 
+  /** Whether the chat is snoozed now. */
+  snoozedChat(chatId) {
+    try {
+      return !!this.isSnoozed(chatId);
+    } catch (error) {
+      noteIgnored('look up whether a chat is snoozed', error);
+      return false;
+    }
+  }
+
   childOf(chatId) {
     try {
       return !!this.isLinkedChild(chatId);
@@ -190,7 +207,11 @@ class Notifier {
   deliver(kind, chatId, opts) {
     if (this.quiet(kind, chatId, opts)) return null;
     if (this.getKinds()?.[kind] === false) return null;
-    const needs = needsYou(kind, opts.status);
+    // `needs`: a notice of another kind that waits for the person all the same (a held message from another chat)
+    const needs = opts.needs === true || needsYou(kind, opts.status);
+    // a snoozed chat is quiet until something needs the person: that wakes it before this is asked
+    if (!needs && kind !== 'momo' && this.snoozedChat(chatId)) return null;
+    if (kind !== 'momo' && this.isMuted(chatId, needs, opts)) return null;
     // a chat that needs the person (an approval) is never held back while another clicks, as Claude Desktop's aren't
     if (this.deferred && !needs) {
       // MoMo's is dropped, never shown later: whether MoMo is on, its switch and quiet hours were decided now (MoMo's chat keeps the item)
@@ -239,6 +260,7 @@ class Notifier {
       title,
       body,
       chatTitle: opts.chatTitle ?? title,
+      failed: opts.failed === true || sub === 'failed',
     });
     group.at = now;
     this.groups.set(key, group);
@@ -246,7 +268,7 @@ class Notifier {
   }
 
   /** Show only the live members, using the original message when one chat remains. */
-  _showGroup(key, group, chatId) {
+  _showGroup(key, group, chatId, again = false) {
     const chats = [...group.chats.keys()];
     const merged = chats.length > 1;
     const message = group.chats.get(chatId);
@@ -272,6 +294,8 @@ class Notifier {
         title: shown.title,
         body: shown.body,
         chatId,
+        tone: group.needs ? 'needs' : message.failed ? 'failed' : 'done',
+        ...(again && { again }),
       }),
     );
     if (!handle) {
@@ -336,7 +360,7 @@ class Notifier {
       notificationIO(() => e.handle?.close());
       if (this.groups.get(e.key) === e.group) this.groups.delete(e.key);
     } else if (e.group !== replacingGroup) {
-      this._showGroup(e.key, e.group, [...e.group.chats.keys()].at(-1));
+      this._showGroup(e.key, e.group, [...e.group.chats.keys()].at(-1), true);
     }
   }
 }
@@ -349,7 +373,7 @@ class Notifier {
  */
 function showNotice({ Notification }, { title, body }) {
   if (!Notification.isSupported()) return;
-  notificationIO(() => new Notification({ title, body }).show());
+  notificationIO(() => new Notification({ title: masked(title), body: masked(body) }).show());
 }
 
 /**
@@ -363,6 +387,9 @@ function showNotice({ Notification }, { title, body }) {
  * @param {(chatId: string) => unknown} [o.onClick]
  * @param {(b: { kind: string, chatId: string, needs: boolean, chatTitle: string }) => void} [o.onBanner]
  * @param {(chatId: string) => boolean} [o.isLinkedChild] a session another chat started and still reports to
+ * @param {(chatId: string) => boolean} [o.isSnoozed] the chat is snoozed: its "done" notices wait
+ * @param {(chatId: string, needs: boolean, from?: { machineId?: string, folder?: string }) => boolean} [o.isMuted] the chat is muted (electron/app/noticeMutes.cjs)
+ * @param {(kind: string) => { silent: boolean, sound?: string, play?: () => void } | undefined} [o.soundOf] how a 'needs', 'done' or 'failed' notice sounds (electron/app/notifySounds.cjs)
  * @param {(kind: string, chatId: string, opts: object) => void} [o.onHeard] told of every notice as it is raised
  * @param {() => unknown} [o.getQuietHours] the quiet hours setting (prefs.notifyQuietHours); with quietFile, banners wait through them (quietHold.cjs)
  * @param {string} [o.quietFile] where what waited is kept
@@ -370,7 +397,22 @@ function showNotice({ Notification }, { title, body }) {
  */
 function registerNotify(
   ipcMain,
-  { Notification, getMode, getKinds, isFocused, isLinkedChild, onClick, onBanner, onHeard, getQuietHours, quietFile, powerMonitor },
+  {
+    Notification,
+    getMode,
+    getKinds,
+    isFocused,
+    isLinkedChild,
+    isSnoozed,
+    isMuted,
+    soundOf,
+    onClick,
+    onBanner,
+    onHeard,
+    getQuietHours,
+    quietFile,
+    powerMonitor,
+  },
 ) {
   /** @type {Notifier} */
   let notifier;
@@ -381,7 +423,7 @@ function registerNotify(
           file: quietFile,
           deliver: (held) => notifier.onCatchUp(held),
           // the mode and switches as they are when the hours end
-          still: (kind) => getMode() !== 'never' && getKinds?.()?.[kind] !== false,
+          still: (kind, chatId) => getMode() !== 'never' && getKinds?.()?.[kind] !== false && !isMuted?.(chatId, true),
         })
       : null;
   notifier = new Notifier({
@@ -389,18 +431,29 @@ function registerNotify(
     onBanner,
     onHeard,
     isLinkedChild,
+    isSnoozed,
+    isMuted,
     getMode,
     getKinds,
     isFocused,
     showNotice: (n) => showNotice({ Notification }, n),
-    show: ({ id, groupId, title, body, chatId }) => {
+    show: ({ id, groupId, title, body, chatId, tone, again }) => {
       if (!Notification.isSupported())
         return {
           close() {
             /* nothing to close: no notification was shown */
           },
         };
-      const n = new Notification({ id, groupId, title, body, silent: false });
+      // shown again for the chats still waiting: it made its sound already
+      const sound = again ? { silent: true } : (soundOf?.(tone) ?? { silent: false });
+      const n = new Notification({
+        id,
+        groupId,
+        title: masked(title),
+        body: masked(body),
+        silent: sound.silent,
+        ...(sound.sound && { sound: sound.sound }),
+      });
       const handle = { close: () => n.close() };
       let failed = false;
       n.on('failed', (_event, error) => {
@@ -414,7 +467,9 @@ function registerNotify(
       });
       n.show();
       // Native failure may be emitted during show(), before Notifier records the handle.
-      return failed ? null : handle;
+      if (failed) return null;
+      sound.play?.();
+      return handle;
     },
   });
   notifier.idleMs = () => (typeof powerMonitor?.getSystemIdleTime === 'function' ? powerMonitor.getSystemIdleTime() * 1000 : null);

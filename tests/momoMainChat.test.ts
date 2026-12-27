@@ -129,7 +129,7 @@ test('MoMo turned off while a call waits its turn refuses it, and makes no chat'
 });
 
 test('every window hears of the tag before the chat, and of each meta change main makes after', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   assert.deepEqual(
     w.log.filter((l: any) => l[0] !== 'claude'),
@@ -154,8 +154,8 @@ test('before a brain is picked: Claude Code on Opus with the first Claude login,
   assert.equal(w.svc.getBrain(), null);
   const { chatId } = await w.svc.ensureMainChat();
   assert.match(chatId, /^claude:/);
-  assert.deepEqual(w.svc.getBrain(), { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: 'Opus', effort: null });
-  assert.deepEqual(w.claude.own.get(chatId), { model: 'opus', effort: null, account: 'du@work' });
+  assert.deepEqual(w.svc.getBrain(), { harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: 'Opus', effort: null });
+  assert.deepEqual(w.claude.own.get(chatId), { model: 'opus', effort: null, account: 'jo@work' });
   assert.deepEqual(w.prefs.momo.feed, true);
   // another brain kept beside the main one stays as it is
   const side = world({ prefs: { momo: { brain: { side: { harness: 'codex' } } } } });
@@ -233,10 +233,10 @@ test('a background chat (a routine’s run) starts in MoMo’s workspace on its 
     ['changed', acp, 'routine'],
   );
   const claude = await w.svc.startBackground(
-    { harness: 'claude', account: 'du@home', model: 'sonnet' },
+    { harness: 'claude', account: 'jo@home', model: 'sonnet' },
     { momo: 'routine', routineId: 'momo.r' },
   );
-  assert.equal(w.claude.own.get(claude).account, 'du@home');
+  assert.equal(w.claude.own.get(claude).account, 'jo@home');
   assert.ok(w.changes.includes(claude));
   await assert.rejects(w.svc.startBackground({ harness: 'nope' }, { momo: 'routine' }), (e: any) => e.code === 'no_harness');
   w.allowed = false;

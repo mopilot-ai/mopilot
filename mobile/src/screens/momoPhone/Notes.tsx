@@ -1,7 +1,7 @@
 // MoMo's Notes tab: the list, a note with the sources behind each line, edit, History with Undo, Forget, empty, and the read-only cached copy while the home sleeps.
 import { say } from '../../momoPhone/say';
 import { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Group, GroupItem } from '../../components/Grouped';
 import { Pill } from '../MomoPill';
 import { useTheme } from '../../theme';
@@ -9,7 +9,9 @@ import { typo } from '../../typography';
 import type { MomoNoteView } from '../../../../shared/momoView';
 import type { PhoneView } from '../../momoPhone/types';
 import { editNote, historyRows, lineBadge, noteRow, notesState, whyLine } from '../../momoPhone/workModels';
-import { ActPill, ButtonRow, Body, Card, Serif, Title, type Act } from './parts';
+import { ActPill, ButtonRow, Body, Card, Words, Title, type Act } from './parts';
+import { radii } from '../../ui/ds/tokens';
+import { TextInput } from '../../ui/ds/TextInput';
 
 export function NotesScreen({
   view,
@@ -108,7 +110,14 @@ export function NoteDetail({ view, note, act }: { view: PhoneView; note: MomoNot
                   multiline
                   value={text}
                   onChangeText={setText}
-                  style={{ ...typo.body, color: theme.ink, backgroundColor: theme.sunken, borderRadius: 14, padding: 10, marginTop: 6 }}
+                  style={{
+                    ...typo.body,
+                    color: theme.ink,
+                    backgroundColor: theme.sunken,
+                    borderRadius: radii.control,
+                    padding: 10,
+                    marginTop: 6,
+                  }}
                 />
                 <Body>{editNote()}</Body>
                 <ButtonRow top={8}>
@@ -125,7 +134,7 @@ export function NoteDetail({ view, note, act }: { view: PhoneView; note: MomoNot
                 </ButtonRow>
               </>
             ) : (
-              <Serif>{line.text}</Serif>
+              <Words>{line.text}</Words>
             )}
             {why && (
               <>
@@ -176,7 +185,7 @@ export function NewNote({ act, done }: { act: Act; done: () => void }) {
         placeholder={say('title')}
         value={title}
         onChangeText={setTitle}
-        style={{ ...typo.body, color: theme.ink, backgroundColor: theme.sunken, borderRadius: 14, padding: 10, marginTop: 8 }}
+        style={{ ...typo.body, color: theme.ink, backgroundColor: theme.sunken, borderRadius: radii.control, padding: 10, marginTop: 8 }}
       />
       <TextInput
         accessibilityLabel={say('noteText')}
@@ -184,7 +193,7 @@ export function NewNote({ act, done }: { act: Act; done: () => void }) {
         multiline
         value={text}
         onChangeText={setText}
-        style={{ ...typo.body, color: theme.ink, backgroundColor: theme.sunken, borderRadius: 14, padding: 10, marginTop: 8 }}
+        style={{ ...typo.body, color: theme.ink, backgroundColor: theme.sunken, borderRadius: radii.control, padding: 10, marginTop: 8 }}
       />
       <ButtonRow>
         <Pill

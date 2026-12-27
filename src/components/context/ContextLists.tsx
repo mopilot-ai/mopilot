@@ -3,6 +3,7 @@ import type { ContextDetails, ContextLists as Lists, NamedTokens, TokenBreakdown
 import { contextTokens } from '../../lib/contextFormat';
 import { openFile } from '../../session/open';
 import { basename } from '../../lib/paths';
+import { useNotOnThisMac } from '../../lib/remoteFolder';
 import { ChevronRight } from '../ui/icons';
 import { shareOf, type ContextMeterModel, type LegendRow } from './contextMeter';
 
@@ -60,9 +61,11 @@ function itemsFor(name: string, lists: Lists | null, details: ContextDetails | n
 }
 
 function ItemRow({ item }: { item: Item }) {
+  // a file of the chat's machine is named only: this Mac's own at that path is another file
+  const elsewhere = useNotOnThisMac();
   return (
     <div className="ctx-item" title={item.title}>
-      {item.onOpen ? (
+      {item.onOpen && !elsewhere ? (
         <button type="button" className="ctx-link" onClick={item.onOpen}>
           {item.name}
         </button>

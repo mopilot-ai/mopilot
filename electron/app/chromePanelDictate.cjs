@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { noteIgnored } = require('../ignored.cjs');
 const { userError } = require('../../shared/userError.mjs');
 const { noSpeechReason, SPEECH_TOO_LONG, speechFailure, speechSettles, takesWav } = require('../../shared/speech.mjs');
+const { applyVocabulary } = require('../../shared/dictationWords.mjs');
 
 /**
  * How long a service may take while another could still be asked, and the limit for the whole clip from its arrival
@@ -164,7 +165,8 @@ function createPanelDictation({ live, prefs, readinessMs = 10_000, nextMs = NEXT
       current();
       const res = await along(chain, forms, { lang: a.language, chatId: a.chatId, current, deadline });
       if (res?.error) throw new Error(res.error);
-      const text = String(res?.text ?? '').trim();
+      // the words for every project: this surface names no project
+      const text = applyVocabulary(String(res?.text ?? '').trim(), prefs().dictationVocabulary);
       if (!text || !keep) return { text };
       // kept with the window's recordings; a clip that can't be saved still leaves its text
       try {

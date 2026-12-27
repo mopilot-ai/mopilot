@@ -42,6 +42,7 @@ async function closeSkillPane(page: Page) {
 
 test('a Claude skill opens its definition from the / menu, the sent chip, the Skill call and the Skills page; an unknown one stays text', async ({
   page,
+  harness,
 }) => {
   await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
 
@@ -70,6 +71,19 @@ test('a Claude skill opens its definition from the / menu, the sent chip, the Sk
   await expect(skillPane(page)).toContainText(DESCRIPTION);
   await expect(skillPane(page)).toContainText(BODY);
   await expect(skillTab(page)).toBeVisible();
+
+  // source and rendered, the path on the clipboard, and the folder
+  await skillPane(page).getByRole('button', { name: 'View source', exact: true }).click();
+  await expect(skillPane(page)).toContainText('description:');
+  await skillPane(page).getByRole('button', { name: 'View rendered', exact: true }).click();
+  await expect(skillPane(page)).not.toContainText('description:');
+  await skillPane(page).getByRole('button', { name: 'Copy skill path' }).click();
+  await expect.poll(() => harness.app.evaluate(({ clipboard }) => clipboard.readText())).toContain('e2e-notes');
+  await harness.app.evaluate(({ shell }) => {
+    shell.showItemInFolder = (file: string) => void ((globalThis as any).__revealed = file);
+  });
+  await skillPane(page).getByRole('button', { name: 'Reveal skill in folder' }).click();
+  await expect.poll(() => harness.app.evaluate(() => (globalThis as any).__revealed as string)).toContain('e2e-notes');
 
   // closed, the chip opens it again from the keyboard
   await closeSkillPane(page);

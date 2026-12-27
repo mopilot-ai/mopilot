@@ -1,4 +1,4 @@
-// The Claude-baseline building blocks: glass circles and capsules, chips, session rows and their fold, sheet groups, the composer shell, headers, and the new tokens.
+// The Claude-baseline building blocks: glass circles and capsules, chips, session rows and their fold, sheet groups, headers, and the new tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
@@ -6,21 +6,21 @@ import { act, createElement, createRoot } from './support/phone/component-kit';
 const glassPath = '../mobile/src/components/Glass';
 const rowPath = '../mobile/src/components/SessionRow';
 const groupPath = '../mobile/src/components/Grouped';
-const composerPath = '../mobile/src/components/ComposerBox';
 const sheetPath = '../mobile/src/components/SheetFrame';
 const headerPath = '../mobile/src/components/PageHeader';
 const themePath = '../mobile/src/theme';
 const motionPath = '../mobile/src/motion';
 const fontsPath = '../mobile/src/fonts';
-const { GlassCircle, GlassCapsule, Capsule, Chip } = await import(glassPath);
+const { Capsule, Chip } = await import(glassPath);
+const backPath = '../mobile/src/components/BackDisc';
+const { BackDisc } = await import(backPath);
 const { StatusGlyph, SectionHeader, SessionRow, FoldCapsule, NestedGuide } = await import(rowPath);
 const { Group, GroupItem, GroupLabel } = await import(groupPath);
-const { ComposerBox, ComposerButton, ModelPill } = await import(composerPath);
 const { SheetFrame, SheetHeader } = await import(sheetPath);
 const { PageHeader } = await import(headerPath);
 const { light, dark } = await import(themePath);
 const { spring } = await import(motionPath);
-const { serifFamily, monoFamily } = await import(fontsPath);
+const { serifFamily, monoFamily, namedMonoFamily } = await import(fontsPath);
 
 async function render(node: any, isDark = false) {
   (globalThis as any).__phoneDark = isDark;
@@ -43,46 +43,22 @@ const press = async (el: HTMLElement) => act(async () => el.click());
 const text = (host: HTMLElement, t: string) =>
   [...host.querySelectorAll('span[data-style]')].find((n) => n.textContent === t) as HTMLElement;
 
-test('a glass circle is a 48 pt round button with its state dot only when asked', async () => {
+test('Back is a round 44 pt glass button; the accent dot, and the words for it, are there only while another chat waits', async () => {
   let hits = 0;
-  const icon = createElement('span', null, 'i');
-  for (const [badge, colour] of [
-    ['on', light.ok],
-    ['off', light.ink3],
-  ] as const) {
-    const r = await render(createElement(GlassCircle, { label: 'Where it runs', onPress: () => hits++, badge }, icon));
-    const b = button(r.host, 'Where it runs');
-    assert.equal(style(b).width, 48);
-    assert.equal(style(b).borderRadius, 24);
-    assert.equal(style(b).backgroundColor, light.surface);
-    assert.ok(Number(b.dataset.activeOpacity) < 1, 'it dims while held');
-    const dot = [...b.querySelectorAll('[data-style]')].map(style).find((s) => s.position === 'absolute');
-    assert.equal(dot.backgroundColor, colour);
-    await press(b);
-    await r.done();
-  }
-  const plain = await render(createElement(GlassCircle, { label: 'Back', onPress: () => {} }, icon));
-  assert.ok(![...button(plain.host, 'Back').querySelectorAll('[data-style]')].map(style).some((s) => s.position === 'absolute'));
+  const dots = (el: Element) => [...el.querySelectorAll('[data-style]')].map(style).filter((s) => s.position === 'absolute');
+  const plain = await render(createElement(BackDisc, { onPress: () => hits++ }));
+  const back = button(plain.host, 'Back');
+  assert.equal(style(back).width, 44);
+  assert.equal([...back.querySelectorAll('[data-style]')].map(style).find((s) => s.borderRadius === 22).width, 44, 'the disc is round');
+  assert.equal(dots(back).length, 0);
+  await press(back);
   await plain.done();
+  const waiting = await render(createElement(BackDisc, { label: 'Back to chats', waiting: true, onPress: () => hits++ }));
+  const badged = button(waiting.host, 'Back to chats');
+  assert.equal(dots(badged)[0].backgroundColor, light.accent);
+  await press(badged);
+  await waiting.done();
   assert.equal(hits, 2);
-});
-
-test('a glass capsule holds one 40 pt button per item, each pressable by its label', async () => {
-  const seen: string[] = [];
-  const r = await render(
-    createElement(GlassCapsule, {
-      items: [
-        { label: 'History', onPress: () => seen.push('h'), icon: createElement('span', null, 'h') },
-        { label: 'More', onPress: () => seen.push('m'), icon: createElement('span', null, 'm') },
-      ],
-    }),
-  );
-  await press(button(r.host, 'History'));
-  await press(button(r.host, 'More'));
-  assert.deepEqual(seen, ['h', 'm']);
-  assert.equal(style(button(r.host, 'More')).width, 40);
-  assert.ok(Number(button(r.host, 'More').dataset.activeOpacity) < 1);
-  await r.done();
 });
 
 test('the New chat capsule and a chip name what they do and dim while held', async () => {
@@ -98,11 +74,12 @@ test('the New chat capsule and a chip name what they do and dim while held', asy
   );
   for (const label of ['New chat', 'New task', 'Agent, Codex']) {
     const b = button(r.host, label);
-    assert.ok(Number(b.dataset.activeOpacity) < 1, label);
+    // glass answers a touch itself; the chip dims
+    if (label === 'Agent, Codex') assert.ok(Number(b.dataset.activeOpacity) < 1, label);
     await press(b);
   }
   assert.equal(n, 3);
-  assert.equal(style(button(r.host, 'New chat')).minHeight, 48);
+  assert.equal(style(r.host.querySelector('[data-glass]')).minHeight, 56);
   assert.equal(style(button(r.host, 'Agent, Codex')).minHeight, 40);
   assert.equal(style(text(r.host, 'Codex')).color, light.ink);
   await r.done();
@@ -153,7 +130,7 @@ test('a session row: title, grey line (text or a node), nested inset, and its ow
   assert.equal(style(text(r.host, 'Waiting for you · 2m')).color, light.ink2);
   const child = button(r.host, 'Build APKs, Working');
   assert.equal(style(child).paddingLeft, 60);
-  assert.equal(style(text(r.host, 'Build APKs')).fontSize, 16);
+  assert.equal(style(text(r.host, 'Build APKs')).fontSize, 17);
   assert.equal(child.dataset.activeUnderlay, light.sunken, 'a held row lays its colour under the content');
   await press(top);
   await press(child);
@@ -232,7 +209,46 @@ test('sheet groups: label, rows with chevron or check, blue link and red sign-ou
   await r.done();
 });
 
-test('group hairlines are inset as in Claude’s Settings: from where the row above starts its title, to a row padding short of the edge', async () => {
+test('a row with a long value keeps its name on one line: `stack` puts the value under it, at the size a value has there', async () => {
+  const beside = await render(
+    createElement(Group, null, createElement(GroupItem, { key: 'a', title: 'Live updates', value: 'missed: 0' })),
+  );
+  assert.equal(text(beside.host, 'missed: 0').getAttribute('data-number-of-lines') ?? '1', '1', 'beside the name, cut to a line');
+  assert.equal(
+    text(beside.host, 'missed: 0').parentElement,
+    text(beside.host, 'Live updates').parentElement!.parentElement,
+    'a sibling of the name’s column',
+  );
+  await beside.done();
+  const under = await render(
+    createElement(
+      Group,
+      null,
+      createElement(GroupItem, {
+        key: 'a',
+        title: 'Live updates',
+        value: 'live events missed: 0 · net re-reads: 0',
+        detail: 'Missed: re-reads.',
+        stack: true,
+      }),
+    ),
+  );
+  const value = text(under.host, 'live events missed: 0 · net re-reads: 0');
+  assert.equal(
+    value.parentElement,
+    text(under.host, 'Live updates').parentElement,
+    'in the name’s own column, so the name is not squeezed',
+  );
+  assert.equal(style(value).color, light.ink2);
+  assert.equal(
+    under.host.textContent,
+    'Live updatesMissed: re-reads.live events missed: 0 · net re-reads: 0',
+    'drawn once, after the grey line',
+  );
+  await under.done();
+});
+
+test('group hairlines are inset 20 on both sides, whatever the row above holds, and one row has none', async () => {
   const r = await render(
     createElement(
       Group,
@@ -243,82 +259,25 @@ test('group hairlines are inset as in Claude’s Settings: from where the row ab
       createElement(GroupItem, { key: 'd', title: 'Last' }),
     ),
   );
-  const lines = [...r.host.querySelectorAll('[data-style]')].map(style).filter((st) => st.borderTopWidth === 1);
+  const lines = [...r.host.querySelectorAll('[data-style]')].map(style).filter((st) => st.borderTopWidth === 0.5);
   assert.deepEqual(
     lines.map((st) => [st.marginLeft, st.marginRight, st.borderTopColor]),
     [
-      [54, 16, light.line],
-      [16, 16, light.line],
-      [54, 16, light.line],
+      [20, 20, light.line],
+      [20, 20, light.line],
+      [20, 20, light.line],
     ],
-    'after a row with a glyph the line starts at its title (16 + 24 + 14); after a plain row at the row padding',
   );
+  // a view only as high as its line rounds away between two pixels: each is a point high and takes no room
+  assert.ok(lines.every((st) => st.height === 1 && st.marginBottom === -1));
   await r.done();
   const one = await render(createElement(Group, null, createElement(GroupItem, { key: 'only', title: 'Alone' })));
   assert.equal(
-    [...one.host.querySelectorAll('[data-style]')].map(style).filter((st) => st.borderTopWidth === 1).length,
+    [...one.host.querySelectorAll('[data-style]')].map(style).filter((st) => st.borderTopWidth === 0.5).length,
     0,
     'one row, no line',
   );
   await one.done();
-});
-
-test('the composer shell: chips, +, the model pill, the strong send end; without + or chips when not given', async () => {
-  const seen: string[] = [];
-  let typed = '';
-  const r = await render(
-    createElement(ComposerBox, {
-      value: '',
-      onChangeText: (t: string) => (typed = t),
-      placeholder: 'Reply…',
-      onAttach: () => seen.push('attach'),
-      chips: createElement('span', null, 'chips'),
-      bar: createElement(ModelPill, { model: 'Opus 5.5', detail: 'High', onPress: () => seen.push('model') }),
-      end: createElement(ComposerButton, {
-        label: 'Send',
-        strong: true,
-        onPress: () => seen.push('send'),
-        icon: createElement('span', null, '↑'),
-      }),
-    }),
-  );
-  await press(button(r.host, 'Add to session'));
-  await press(button(r.host, 'Model, Opus 5.5 High'));
-  await press(button(r.host, 'Send'));
-  assert.deepEqual(seen, ['attach', 'model', 'send']);
-  assert.equal(style(button(r.host, 'Send')).backgroundColor, light.btn);
-  assert.equal(style(button(r.host, 'Add to session')).backgroundColor, light.sunken);
-  assert.ok(r.host.querySelector('input[placeholder="Reply…"]'));
-  assert.ok(r.host.textContent!.includes('chips'));
-  await r.done();
-  const bare = await render(
-    createElement(ComposerBox, {
-      value: 'x',
-      onChangeText: () => {},
-      placeholder: 'Ask MoMo anything',
-      editable: false,
-      bar: createElement(ModelPill, { model: 'GPT-5.5', onPress: () => {} }),
-      end: createElement(ComposerButton, {
-        label: 'Stop',
-        strong: true,
-        disabled: true,
-        onPress: () => {},
-        icon: createElement('span', null, '■'),
-      }),
-    }),
-  );
-  assert.equal(button(bare.host, 'Add to session'), null);
-  assert.ok(button(bare.host, 'Model, GPT-5.5'));
-  const stop = button(bare.host, 'Stop');
-  assert.equal(stop.disabled, true);
-  assert.equal(style(stop).opacity, 0.45);
-  assert.equal(stop.dataset.activeOpacity, '0.45', 'a disabled button does not dim further');
-  assert.equal(bare.host.textContent!.includes('chips'), false);
-  await bare.done();
-  const empty = await render(createElement(ComposerBox, { value: '', onChangeText: () => {}, placeholder: 'Reply…', chips: '' }));
-  assert.ok(empty.host.querySelector('input'), 'an empty chips value draws no row (and no raw text)');
-  await empty.done();
-  assert.equal(typed, '');
 });
 
 test('a sheet: ✕ or ‹, the centred title, an optional right control, then its content', async () => {
@@ -351,7 +310,7 @@ test('the page header centres its title and grey line between the side controls;
     }),
   );
   assert.equal(r.host.querySelector('[role="header"]')!.textContent, 'Chats');
-  assert.equal(style(text(r.host, 'Sub-session of Android startup check')).fontSize, 12);
+  assert.equal(style(text(r.host, 'Sub-session of Android startup check')).fontSize, 13);
   await r.done();
   const bare = await render(createElement(PageHeader, { subtitle: createElement('span', null, 'Online') }));
   assert.equal(bare.host.querySelector('[role="header"]'), null);
@@ -360,12 +319,10 @@ test('the page header centres its title and grey line between the side controls;
 });
 
 test('in dark the blocks draw the dark tokens', async () => {
-  const r = await render(
-    createElement(GlassCircle, { label: 'Back', onPress: () => {}, badge: 'on' }, createElement('span', null, 'i')),
-    true,
-  );
-  assert.equal(style(button(r.host, 'Back')).backgroundColor, dark.surface);
-  assert.equal(style(button(r.host, 'Back')).borderColor, dark.glassLine);
+  const r = await render(createElement(BackDisc, { onPress: () => {}, waiting: true }), true);
+  const badged = button(r.host, 'Back');
+  const dot = [...badged.querySelectorAll('[data-style]')].map(style).find((s) => s.position === 'absolute');
+  assert.equal(dot.backgroundColor, dark.accent);
   await r.done();
 });
 
@@ -374,20 +331,22 @@ test('baseline tokens: graphic orange and amber, the drawer step, and Claude’s
     assert.match(palette.orange, /^#[0-9a-f]{6}$/);
     assert.notEqual(palette.drawer, palette.bg);
   }
-  assert.equal(light.bg, '#fafaf8');
-  assert.equal(dark.bg, '#151515');
+  assert.equal(light.bg, '#FAF9F7');
+  assert.equal(dark.bg, '#191919');
   // response 0.36 s as the reference has it, but critically damped (damping 2 · √stiffness): the reference's 0.88 overshoots
   const w = (2 * Math.PI) / 0.36;
   assert.ok(Math.abs(spring.baseline.stiffness - w * w) < 0.5);
   assert.ok(Math.abs(spring.baseline.damping - 2 * w) < 0.05);
 });
 
-test('the serif is the system one on iOS and the generic serif elsewhere; the mono face is unchanged', () => {
+test('the serif is the system one on iOS and the generic serif elsewhere; so is the mono face, which also has a name for a view that finds fonts by it', () => {
   assert.equal(serifFamily(), 'ui-serif');
-  assert.equal(monoFamily(), 'Menlo');
+  assert.equal(monoFamily(), 'ui-monospace');
+  assert.equal(namedMonoFamily(), 'Menlo');
   (globalThis as any).__phonePlatform = 'android';
   try {
     assert.equal(serifFamily(), 'serif');
+    assert.equal(namedMonoFamily(), 'monospace');
   } finally {
     delete (globalThis as any).__phonePlatform;
   }

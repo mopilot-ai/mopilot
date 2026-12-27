@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { withSelections } from '../shared/selections.mjs';
 import { parseUserText } from '../shared/userText.mjs';
-import { annotationAttachment, selectionAttachment, editSelection, removeSelection, updateAnnotation } from '../src/lib/annotations.ts';
+import {
+  annotationAttachment,
+  editSelection,
+  removeSelection,
+  selectionAttachment,
+  sentAnnotations,
+  updateAnnotation,
+} from '../src/lib/annotations.ts';
 
 const require = createRequire(import.meta.url);
 const { buildInput } = require('../electron/harness/codex.cjs');
@@ -40,6 +47,18 @@ test('annotation JSON round trips Unicode, line breaks and embedded closing tags
   assert.equal(body.split('</response-annotations>').length, 2);
   assert.ok(!body.includes(attachment.annotationId!));
   assert.ok(!body.includes('reply-1'));
+});
+
+test('a sent message gives its annotations back as drafts, without the question it answered', () => {
+  const annotations = [{ text: 'quoted', annotation: 'why?' }, { text: 'no comment' }, { text: 'Ready?' }];
+  const drafts = (questionReply?: { question: string; annotationIndex: number }) =>
+    sentAnnotations({ annotations, questionReply })?.map(({ name, text, annotation }) => ({ name, text, annotation }));
+  const own = [
+    { name: 'Annotation', text: 'quoted', annotation: 'why?' },
+    { name: 'Annotation', text: 'no comment', annotation: '' },
+  ];
+  assert.deepEqual(drafts({ question: 'Ready?', annotationIndex: 2 }), own);
+  assert.deepEqual(drafts(), [...own, { name: 'Annotation', text: 'Ready?', annotation: '' }]);
 });
 
 test('legacy selections and annotations can travel together without moving a comment into the request', () => {

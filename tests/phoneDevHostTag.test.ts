@@ -30,6 +30,7 @@ async function show(devEndpoints: unknown) {
   const runtime: any = { snapshot: () => state, subscribe: () => () => {}, start: async () => {}, request: async () => ({}) };
   await act(async () => root.render(createElement(MobileApp, { runtime, version: '0.1.0', devEndpoints })));
   await flush();
+  await click('Swipe back'); // the pairing page, which opens by itself with no computer
   const home = host.textContent!;
   await click('Settings');
   await click('About');

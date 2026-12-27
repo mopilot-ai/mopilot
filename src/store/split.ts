@@ -2,6 +2,7 @@
 
 import type { Route } from './types';
 import type { SplitLayout, SplitPane } from '../../shared/model/window';
+import { isDocked } from '../lib/docked';
 export type { SplitLayout, SplitPane } from '../../shared/model/window';
 
 /** Split panes beside the primary pane, at most: Claude Desktop's grid holds four panes in a row. */
@@ -80,6 +81,16 @@ export const focusedSplitChat = (s: ViewState): string | null => (s.split?.focus
 
 /** Whether a split pane (not the primary) shows the chat on screen. */
 export const inSplitPane = (s: ViewState, chatId: string) => panesShown(s) && !!s.split?.panes.some((p) => p.chatId === chatId);
+
+/**
+ * The page the lane beside the content belongs to: 'thread' while a chat has the focus (the primary pane's, or a split
+ * pane's next to any page), else the route's own.
+ */
+export const laneRoute = (s: ViewState): Route['name'] => (panesShown(s) && focusedChat(s) !== null ? 'thread' : s.route.name);
+
+/** Whether an open side pane is on screen: it stands beside a chat or Home (SidePaneSlot); other pages and the docked panel (src/lib/docked.ts) have none. */
+export const sidePaneShown = (s: ViewState): boolean => !isDocked() && ['thread', 'home'].includes(laneRoute(s));
+export const sidePaneOpen = (s: ViewState & { diffPanel: { open: boolean } }): boolean => s.diffPanel.open && sidePaneShown(s);
 
 /** Which page the primary pane shows and which pane has focus: work that waited checks the view is still this one. */
 export const viewToken = (s: ViewState) => ({ route: s.route, focus: s.split?.focus ?? 'primary' });

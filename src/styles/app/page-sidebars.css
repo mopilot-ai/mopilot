@@ -370,6 +370,7 @@ button.plugin-row {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  user-select: text;
 }
 .pr-comment {
   border: 0.5px solid rgba(var(--ink), 0.1);

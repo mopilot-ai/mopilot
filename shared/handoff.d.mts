@@ -6,11 +6,20 @@ export const HARNESS_LABEL: Record<HarnessId, string>;
 export const HANDOFF_LABEL: Record<HandoffMode, string>;
 export const DIVIDER_BACK: string;
 export const SUMMARY_PROMPT: string;
-export const estimateTokens: (text: string) => number;
-/** The target model's context window as far as the picker knows it. */
-export function targetWindow(model: string): number;
-/** The most tokens the handoff may take of the target model's context window. */
-export const handoffBudget: (model: string) => number;
+export { estimateTokens } from './tokenEstimate.mjs';
+/** What each earlier picture sent again costs the handoff's budget, tokens. */
+export const IMAGE_TOKENS: number;
+/** The target model's context window: the real one when known (`known`), else what its name says, else a guess by `harness`. */
+export function targetWindow(model: string, known?: number | null, harness?: string | null): number;
+/** The most tokens the whole handoff may take (a hard cap). */
+export const handoffBudget: (model: string, known?: number | null, harness?: string | null) => number;
+/** How many earlier pictures the budget can carry (at most a quarter of it). */
+export const imagesThatFit: (model: string, known?: number | null, harness?: string | null) => number;
+/** The conversation cannot fit the target's window in any useful form. */
+export class HandoffTooLarge extends Error {
+  constructor(window: number);
+  window: number;
+}
 export function dividerText(
   from: HarnessKind,
   to: HarnessKind,
@@ -30,8 +39,18 @@ export function switchDivider(
   back: boolean,
   cause?: unknown,
 ): string;
-/** The conversation within a token budget: newest turns verbatim, older ones as one-liners. */
-export function renderConversation(turns: TurnState[], budgetTokens: number, firstNumber?: number): { text: string; condensed: number };
+/** The conversation within a token budget: newest turns verbatim, older ones as one-liners; `hard`: never over it, the oldest only named. */
+export function renderConversation(
+  turns: TurnState[],
+  budgetTokens: number,
+  firstNumber?: number,
+  hard?: boolean,
+): {
+  text: string;
+  condensed: number;
+  receipt: { full: number; shortened: number; omitted: number; firstOmitted: number; clipped: boolean };
+  tooLarge?: boolean;
+};
 export function turnMessageTexts(turn: TurnState): { user: string; reply: string };
 /** Who hands the chat over: a first-tier harness by its id, or a basic one by its kind and name. */
 export type HandoffSource = { from: HarnessId; fromLabel?: undefined } | { from: string; fromLabel: string };
@@ -50,7 +69,18 @@ export type HandoffParts = HandoffSource & {
   workspace: string;
   /** the "## Tabs and targets this chat holds" section (heldText), when it holds any */
   held?: string;
+  /** the target model's real context window, tokens, when known */
+  window?: number | null;
+  /** the harness the chat goes to: its window is guessed by it when `window` is not known */
+  targetHarness?: string | null;
+  /** how the new agent can read the turns the handoff cut: with MoPilot's tool, from a file, or not at all */
+  readback?: { kind: 'tool' } | { kind: 'file'; path: string } | null;
+  /** earlier pictures sent again with the message: each takes IMAGE_TOKENS of the budget */
+  images?: number;
 };
+export type HandoffReceiptOut = import('./model/harness').HandoffReceipt;
+/** The handoff with its receipt; `tooLarge`: no useful form fits (text empty). */
+export function composeHandoffWithReceipt(o: HandoffParts): { text: string; receipt: HandoffReceiptOut; tooLarge?: boolean };
 /** The <sage-handoff> block placed before the user's next message on the new segment. */
 export function composeHandoff(o: HandoffParts): string;
 /** The "## Workspace" section: the directory, its branch and uncommitted changes. */

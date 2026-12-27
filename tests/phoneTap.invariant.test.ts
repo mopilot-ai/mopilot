@@ -53,3 +53,12 @@ test('the checker flags each platform pressable, aliases included, and lets Tap 
   const ok = `import { Text, View } from 'react-native'; import { GestureDetector } from 'react-native-gesture-handler'; import { Tap } from './Tap'; import Default from 'react-native'; import * as RN from 'react-native'; import 'react-native'; import type { Pressable } from './elsewhere';`;
   assert.deepEqual(barePressables('y.tsx', ok), []);
 });
+
+test('a button that opens a system menu wears the icon that is given a whole square: SwiftUI answers only where the label is drawn', () => {
+  const menus = walk(path.join(MOBILE, 'src')).flatMap((f) => readFileSync(f, 'utf8').match(/<Menu\s[^>]*?label=\{<\w+/g) ?? []);
+  assert.ok(menus.length >= 3);
+  assert.deepEqual(
+    menus.filter((m) => !m.endsWith('<SystemMenuIcon')),
+    [],
+  );
+});

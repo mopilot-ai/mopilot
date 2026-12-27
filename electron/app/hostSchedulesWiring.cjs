@@ -17,7 +17,7 @@ const READ_MS = 60_000;
  * @param {{ latest: (id: string) => Promise<number>, claim: (id: string, due: number, fields: object) => Promise<object | null>, update: (id: string, due: number, patch: object) => Promise<void> }} o.ledger the run ledger
  * @param {string} o.dir where the app keeps what each machine holds
  * @param {(e: object) => void} o.announce windows learn of a chat a run made (automations.cjs announceRunChat)
- * @param {(chatId: string | null, task: { id: string, name: string }, o?: { error?: string }) => void} o.notify the run's notice
+ * @param {(chatId: string | null, task: { id: string, name: string }, o?: { error?: string, skipped?: boolean }) => void} o.notify the run's notice (a skipped run ends a streak of the same failure, and is told to no one)
  * @param {(e: { id: string }) => void} o.changed the Scheduled page reads the task again
  */
 function wireHostSchedules({ live, store, ledger, dir, announce, notify, changed }) {
@@ -52,7 +52,7 @@ function wireHostSchedules({ live, store, ledger, dir, announce, notify, changed
         return;
       }
       changed({ id: run.taskId });
-      if (run.status === 'skipped') return;
+      if (run.status === 'skipped') return void notify(null, { id: run.taskId, name: '' }, { skipped: true });
       const task = (await store.list()).tasks.find((t) => String(t.id) === run.taskId);
       notify(
         chatId,

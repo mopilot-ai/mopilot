@@ -5,16 +5,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { ensureSageMcp } from '../scripts/build-sage-mcp.mjs';
 import { hostServer, STORE } from './support/native-host-kit.ts';
 
 const stops: (() => void)[] = [];
 after(() => stops.forEach((s) => s()));
 const server = (o: any = {}) => hostServer(stops, o);
 
-const SAGE_MCP = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'native', 'sage-mcp', 'build', 'sage-mcp');
+// built once per run, under a lock shared with the other test files; null where there is no swift toolchain
+const SAGE_MCP = ensureSageMcp({ log: console.error }) ?? '';
 
 test('the real host (sage-mcp --chrome-native-host) passes Chrome’s message to main and main’s answer back', {
-  skip: !fs.existsSync(SAGE_MCP) && 'sage-mcp is not built here',
+  skip: !SAGE_MCP && 'needs a swift toolchain to build sage-mcp',
 }, async () => {
   const seen: any[] = [];
   const { socket } = await server({ verify: async (v: any) => (seen.push(v), null) });

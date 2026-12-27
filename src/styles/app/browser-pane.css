@@ -1,5 +1,7 @@
 /* Browser pane stage, annotation controls, agent bar, toolbar and new-tab content. */
 .browser-pane {
+  /* its width decides the toolbar's shape (browser-narrow.css) */
+  container: browser-pane / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -478,4 +480,21 @@ button.browser-agent-access:hover { background: rgba(var(--ink), 0.12); }
 }
 .browser-find .chat-find-input {
   flex: 0 1 220px;
+}
+
+.browser-btn.browser-profile {
+  display: flex;
+  align-items: center;
+  width: auto;
+  max-width: 120px;
+  min-width: 0;
+  flex: none;
+  gap: 3px;
+  padding: 0 6px;
+  font-size: var(--fs-small);
+}
+.browser-profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

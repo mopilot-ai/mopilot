@@ -49,6 +49,8 @@ test('Skills: All harnesses lists a plugin skill once, with its detail; the harn
   await expect(detail).toContainText('Claude Code: on');
   await expect(detail).toContainText('Tidy them all.');
   await expect(detail.getByRole('button', { name: 'Try now' })).toBeVisible();
+  // the keyboard is the dialog's, not the message box's behind it
+  await expect(detail).toBeFocused();
   await shot(page, '2-skill-detail');
   await detail.getByRole('button', { name: 'Close' }).click();
 

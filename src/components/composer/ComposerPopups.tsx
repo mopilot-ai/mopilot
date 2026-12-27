@@ -335,9 +335,13 @@ export function MentionPopup({
       clearTimeout(timer);
     };
   }, [query]);
-  // the chat's browser tabs come first: rows 0…tabs.length-1
-  const tabs = useBrowserTabMentions(threadId, query);
-  const count = tabs.length + results.length + chats.length;
+  // the chat's browser tabs come first: rows 0…tabs.length-1. The row that asks for one comes last, so Enter still picks what the search found
+  const rows = useBrowserTabMentions(threadId, query);
+  const tabs = rows.filter((t) => !t.pick);
+  // and only once the search has answered: Enter on a file's name typed fast must not open Chrome
+  const ask = localAnswer ? rows.filter((t) => t.pick) : [];
+  const found = tabs.length + results.length + chats.length;
+  const count = found + ask.length;
   useEffect(() => {
     if (index >= count) setIndex(0);
   }, [count, index, setIndex]);
@@ -347,9 +351,11 @@ export function MentionPopup({
     const file = results[selected - tabs.length - chats.length];
     if (tab) onPickTab(tab);
     else if (file) onPick(file.path, file.match_type === 'directory');
-    else if (chat && canPick(chat.id)) onPickChat(chat);
+    else if (chat) {
+      if (canPick(chat.id)) onPickChat(chat);
+    } else onPickTab(ask[0]);
   });
-  const shownNote = note ?? (count ? null : localNote);
+  const shownNote = note ?? (found ? null : localNote);
   if (!count && !shownNote) return null;
   return (
     <Popover anchor={anchor} open onClose={onClose} placement="top-start" matchWidth>
@@ -387,7 +393,12 @@ export function MentionPopup({
               <FileTypeIcon path={r.path} isDir={r.match_type === 'directory'} />
             </span>
             <span className="mention-name mention-file">{highlight(r.file_name, r.indices, r.path.length - r.file_name.length)}</span>
-            {parentFolder(r.path) && <span className="mention-path">{parentFolder(r.path)}</span>}
+            {parentFolder(r.path) && (
+              <span className="mention-path">
+                {/* cut at its beginning (direction: rtl): on its own, or the dot of `.github` would be drawn last */}
+                <bdi>{parentFolder(r.path)}</bdi>
+              </span>
+            )}
           </div>
         ))}
         {shownNote && (
@@ -395,6 +406,7 @@ export function MentionPopup({
             {shownNote}
           </div>
         )}
+        <BrowserTabRows tabs={ask} index={index - found} setIndex={() => setIndex(found)} onPick={onPickTab} />
       </div>
     </Popover>
   );

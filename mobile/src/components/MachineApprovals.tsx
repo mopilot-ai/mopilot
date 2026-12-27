@@ -29,9 +29,16 @@ function CardButton({
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
-      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, backgroundColor: theme.surface, opacity: disabled ? 0.5 : 1 }}
+      style={{
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: 16,
+        borderRadius: 22,
+        backgroundColor: theme.bg,
+        opacity: disabled ? 0.5 : 1,
+      }}
     >
-      <Text style={{ ...typo.subheadMedium, color: deny ? theme.ink2 : theme.ink }}>{label}</Text>
+      <Text style={{ ...typo.subheadSemibold, color: deny ? theme.ink2 : theme.ink }}>{label}</Text>
     </Tap>
   );
 }
@@ -65,7 +72,7 @@ export function MachineApprovals({
             ) : (
               <>
                 {state.kind === 'unreachable' && (
-                  <Text style={{ ...typo.callout, color: theme.warn }}>{cardLine('unreachable', { machine })}</Text>
+                  <Text style={{ ...typo.callout, color: theme.ink }}>{cardLine('unreachable', { machine })}</Text>
                 )}
                 <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                   {state.kind === 'unreachable' ? (

@@ -102,3 +102,14 @@ test('I: the check names a mixed set, a sibling that moved and a patch left behi
   assert.deepEqual(problems(scoped, ['@scope+pkg+1.2.3.patch']), []);
   assert.match(problems(scoped, ['@scope+pkg+1.2.4.patch'])[0], /resolves @scope\/pkg at 1\.2\.3/);
 });
+
+test('I: React Native’s scroll view keeps the views of a list whose anchoring is off for now', () => {
+  // without it the first touch after a sent message is lost: the views under the finger move to another parent, and iOS cancels the touch
+  const patches = path.join(ROOT, 'mobile/patches');
+  const patch = fs.readdirSync(patches).find((file) => file.startsWith('react-native+'));
+  assert.ok(patch, 'mobile/patches has the patch of react-native');
+  assert.match(
+    fs.readFileSync(path.join(patches, patch), 'utf8'),
+    /^\+\s+this\.props\.maintainVisibleContentPosition !== undefined \|\|$/m,
+  );
+});

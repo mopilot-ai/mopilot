@@ -1,4 +1,4 @@
-// The sidebar column for a page with its own nav (Scheduled, Plugins, Code Review, Bots): a way back to the chats, the page's nav, and the account footer.
+// The sidebar column for a page with its own nav (Scheduled, Plugins, Code Review, Issues, Bots): a way back to the chats, the page's nav, and the account footer.
 import type { ReactNode } from 'react';
 import { navigate } from '../../store/panes';
 import { ArrowLeft } from '../ui/icons';
@@ -8,7 +8,7 @@ export function PageNavColumn({ children }: { children: ReactNode }) {
   return (
     <div className="page-nav-column">
       <div className="sidebar-section page-nav-back">
-        <button type="button" className="side-row muted" onClick={() => navigate({ name: 'home' })}>
+        <button type="button" className="side-row" onClick={() => navigate({ name: 'home' })}>
           <span className="side-row-icon">
             <ArrowLeft size={16} strokeWidth={1.7} />
           </span>

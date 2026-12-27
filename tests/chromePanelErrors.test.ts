@@ -39,6 +39,9 @@ test('recoveries combine independent messages and survive notices without detach
   assert.equal(root.textContent, 'Independent current notice');
   errors.show('');
   assert.equal(root.hidden, true);
+  errors.failed('With files', 'Compare these', false, undefined, ['a.png', 'b.pdf']);
+  assert.equal(root.querySelector('pre')!.textContent, 'Message: Compare these\nFiles: a.png, b.pdf');
+  root.querySelectorAll('button')[1].click();
   errors.failed('Still in composer', 'Editable draft', true);
   assert.equal(root.textContent, 'Still in composer');
   assert.equal(root.hidden, false);

@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import { createElement, act } from 'react';
 import { toolLayoutScope, toolLayout, resetToolLayouts } from '../../src/lib/toolPaneLayout.ts';
 import { render, click, byText, press } from './shell-chrome-kit.ts';
+import { mockSource } from './stubs.ts';
+
+/** The header's Utilities ask for a new title: what that does is chatMenuActions.test.ts's, and a title bar test has no agent to ask. */
+mockSource('src/session/chatMenuActions.ts', { regenerateTitleBlocked: () => null, regenerateChatTitle: async () => undefined });
 
 /** The tab menu's store actions for titleBarUI's store mock, recorded by `log`. */
 export const tabMenuStoreExports = (log: (name: string) => (...a: any[]) => void) => ({
@@ -78,6 +82,57 @@ export function browserTabMenuTests({ reset, set, TitleBar, calls, THREAD }: any
     menu = host.querySelector('[role=menu]')!;
     assert.equal((byText(menu, 'Close tabs to the right') as HTMLButtonElement).disabled, false);
     await unmount();
+  });
+  test('a pinned tab is its icon alone and first; its menu unpins it, and renaming shows the field', async () => {
+    reset();
+    await set({
+      diffPanel: { open: true },
+      paneTabs: [
+        { id: 'files', kind: 'files' },
+        { id: 'b1', kind: 'browser', title: 'Page', pinned: true, ownerChat: THREAD.id },
+      ],
+      paneActive: 'files',
+    });
+    const v = await render(createElement(TitleBar));
+    const tabs = () => [...v.host.querySelectorAll('.tb-tabs .tb-tab:not(.chat-tab)')];
+    assert.deepEqual(
+      tabs().map((t) => t.getAttribute('aria-label')),
+      ['Page', 'Files'],
+    );
+    assert.equal(tabs()[0].getAttribute('title'), 'Page');
+    // a page with an address: the tooltip still begins with the name the tab does not show
+    await set({
+      paneTabs: [
+        { id: 'files', kind: 'files' },
+        {
+          id: 'b1',
+          kind: 'browser',
+          title: 'Page',
+          customTitle: 'Staging admin',
+          url: 'https://a.test/x',
+          pinned: true,
+          ownerChat: THREAD.id,
+        },
+      ],
+    });
+    assert.equal(tabs()[0].getAttribute('title'), 'Staging admin\nhttps://a.test/x');
+    assert.equal(tabs()[0].getAttribute('aria-label'), 'Staging admin');
+    await set({
+      paneTabs: [
+        { id: 'files', kind: 'files' },
+        { id: 'b1', kind: 'browser', title: 'Page', pinned: true, ownerChat: THREAD.id },
+      ],
+    });
+    assert.equal(tabs()[0].querySelector('span'), null);
+    assert.equal(tabs()[0].querySelector('button'), null);
+    await contextMenu(tabs()[0]);
+    assert.ok(byText(v.host, 'Unpin tab'));
+    await click(byText(v.host, 'Rename'));
+    assert.ok(tabs()[0].querySelector('input'));
+    await act(
+      async () => void tabs()[1].dispatchEvent(new (globalThis as any).window.MouseEvent('pointerdown', { bubbles: true, button: 2 })),
+    );
+    await v.unmount();
   });
   test('the real tab strip splits a visible target beside the selected tool and below it without foreign tabs', async () => {
     resetToolLayouts();

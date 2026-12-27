@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fakeSafe } from './support/remoteKit.ts';
 
 const { RoutineStore, MAX_ROUTINES, MAX_STEPS } = createRequire(import.meta.url)('../electron/capabilities/routines/routineStore.cjs');
 
@@ -34,6 +35,20 @@ const make = (o: any = {}) => {
 };
 const STEP = { tool: 'browser_navigate', args: { url: 'https://a.test/' } };
 const draft = (name: string, extra: any = {}) => ({ kind: 'browser', name, steps: [STEP], params: [], ...extra });
+
+test('the first routine is saved before anything else made its folder, which only the user can open', (t) => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'routine-first-'));
+  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
+  const dir = path.join(data, 'routines');
+  const open = (safeStorage: any) =>
+    new RoutineStore({ file: path.join(dir, 'routines.sealed'), keyFile: path.join(dir, 'routines.key'), safeStorage });
+  // without the system keychain nothing is written, not even the folder
+  assert.throws(() => open(fakeSafe({ available: false })).save(draft('Beans')), /the system keychain is unavailable/);
+  assert.equal(fs.existsSync(dir), false);
+  const saved = open(fakeSafe()).save(draft('Beans'));
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.deepEqual(open(fakeSafe()).list(), [saved], 'the next start reads it back');
+});
 
 test('save, get by id or name in any case, list newest change first; the file holds them sealed', () => {
   const { store, mem } = make();

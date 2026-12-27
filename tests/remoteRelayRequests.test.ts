@@ -5,7 +5,7 @@ import { R, RelayClient, rig, withTimers } from './support/remote-relay-kit.ts';
 import { deferred, tick } from './support/async-scenarios.ts';
 import { FakeSocket } from './support/remoteSocket.ts';
 
-test('renewal: the open socket gets a fresh JWT every 10 minutes; none to give, or a socket replaced meanwhile, sends nothing', async () => {
+test('renewal: the open socket gets a fresh JWT every 10 minutes; none to give sends nothing and is asked for again a minute later', async () => {
   await withTimers(async () => {
     const { client, sockets } = rig({ tokens: ['jwt-1', 'jwt-2', null, 'jwt-4'], answerPings: true });
     client.start();
@@ -17,9 +17,31 @@ test('renewal: the open socket gets a fresh JWT every 10 minutes; none to give, 
     mock.timers.tick(R.RENEW_MS);
     await tick();
     assert.equal(sockets[0].sentOf('auth').length, 1, 'no token, no auth message');
-    mock.timers.tick(R.RENEW_MS);
+    mock.timers.tick(R.RENEW_AGAIN_MS);
     await tick();
     assert.deepEqual(sockets[0].sentOf('auth').at(-1), { t: 'auth', token: 'jwt-4' });
+    // and every ten minutes again
+    mock.timers.tick(R.RENEW_MS - 1);
+    await tick();
+    assert.equal(sockets[0].sentOf('auth').length, 2);
+    mock.timers.tick(1);
+    await tick();
+    assert.equal(sockets[0].sentOf('auth').length, 3);
+    client.stop();
+  });
+});
+
+test('renewal: a dial with a fixed credential never starts the renewal timer and never sends auth', async () => {
+  await withTimers(async () => {
+    const { client, sockets } = rig({ fixedCredential: true, answerPings: true });
+    client.start();
+    await tick();
+    sockets[0].hello();
+    for (let i = 0; i < 3; i++) {
+      mock.timers.tick(R.RENEW_MS);
+      await tick();
+    }
+    assert.equal(sockets[0].sentOf('auth').length, 0);
     client.stop();
   });
 });

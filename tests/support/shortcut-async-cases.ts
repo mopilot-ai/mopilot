@@ -1,9 +1,11 @@
 // Shortcut async completion tests cover independent reads and retirement of delayed native actions.
+import { registerPastePlainCases } from './shortcut-paste-plain-cases.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { SHORTCUT_ACTIONS } from '../../shared/shortcuts.mjs';
 export function registerShortcutAsyncCases(fx: any) {
+  registerPastePlainCases(fx);
   const {
     reset,
     mount,
@@ -53,7 +55,7 @@ export function registerShortcutAsyncCases(fx: any) {
     assert.deepEqual(calls.filter((c) => c[0] === 'openPaneTab').at(-1), [
       'openPaneTab',
       'terminal',
-      { cwd: '/repo/subdir', title: 'Run', command: ['/bin/zsh', '-lc', 'echo ok'] },
+      { cwd: '/repo/subdir', title: 'Run', command: ['/bin/zsh', '-lc', 'echo ok'], keepOutput: true },
     ]);
     let third: any;
     await act(async () => {
@@ -243,6 +245,20 @@ export function registerShortcutAsyncCases(fx: any) {
     }
     await cmd('shortcut', 'new-chat');
     composer.remove();
+    await unmount();
+  });
+  test('the native "Go to chat N" shortcut picks a row of the open model picker instead, and goes to the chat once the list is closed', async () => {
+    const { claimPickerNumbers } = await import('../../src/lib/pickerNumberKeys.ts');
+    reset({ route: { name: 'thread', id: 'a' } });
+    await mount();
+    const release = claimPickerNumbers((n) => n === 2);
+    await cmd('shortcut', 'chat-2');
+    assert.equal(getState().route.id, 'a', 'the list took it');
+    await cmd('shortcut', 'chat-1');
+    assert.equal(getState().route.id, 'a');
+    release();
+    await cmd('shortcut', 'chat-2');
+    assert.equal(getState().route.id, 'b');
     await unmount();
   });
 }

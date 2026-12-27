@@ -137,7 +137,7 @@ test('blame rows name a commit once per run, say when a line is not committed, a
 
 test('an editor disconnected or closed before its server client loads connects nothing', async () => {
   const statuses: unknown[] = [];
-  const target = { root: '/r', path: '/r/a.ts', open: () => undefined };
+  const target = { root: '/r', path: '/r/a.ts' };
   const early = make('x', { name: 'a.ts', lang: 'typescript' });
   early.editor.connectLanguageServer(target, (s) => statuses.push(s))();
   const closed = make('x', { name: 'a.ts', lang: 'typescript' });
@@ -147,4 +147,12 @@ test('an editor disconnected or closed before its server client loads connects n
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(statuses, []);
   early.editor.destroy();
+});
+
+test('code navigation’s editor calls: the caret, a jump to the nearest line holding the word, and no server to ask', async () => {
+  const { editor } = make('one\ntwo\nthree\n');
+  assert.equal(editor.goToPlace(1, 99, 'two'), 2);
+  assert.deepEqual(editor.caret(), { offset: 7, line: 2, column: 3 });
+  assert.equal(await editor.ask('definition', 0), null);
+  editor.destroy();
 });

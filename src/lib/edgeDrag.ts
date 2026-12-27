@@ -1,4 +1,5 @@
 // Dragging a panel edge without re-rendering what the panel holds: captured pointer, one DOM write per frame, one commit on release.
+import { onDocked } from './docked';
 
 /** Values pushed between frames shown once per animation frame, at the last one. */
 export interface FrameCoalescer<T> {
@@ -59,9 +60,10 @@ export interface EdgeDrag {
  * panel holding thousands of rows is laid out once per frame rather than once per mouse event, and React state (the
  * panel's and everything under it) changes only on release. The pointer is captured because listeners on the window
  * stop hearing it over an iframe or a <webview>: a release there would leave the edge following a mouse with no button
- * held. A release the edge does not hear still ends the drag: the lost capture, a move with no button held, or the
- * window losing focus. Returns a stop that drops the drag
- * without committing (an unmount, a new press).
+ * held. A release the edge does not hear still ends the drag: the lost capture, a move with no button held, the
+ * window losing focus, or the window docking as the small computer-use panel (heard while it still has its size, so
+ * the drag ends in the room it was made in). Returns a stop that drops the drag without committing (an unmount, a new
+ * press).
  */
 export function startEdgeDrag(
   press: { currentTarget: Element; pointerId: number },
@@ -85,6 +87,7 @@ export function startEdgeDrag(
     edge.removeEventListener('pointermove', move);
     for (const type of ENDS) edge.removeEventListener(type, release);
     window.removeEventListener('blur', end);
+    offDocked();
     if (edge.hasPointerCapture(id)) edge.releasePointerCapture(id);
   };
   const release = (event: PointerEvent) => {
@@ -101,6 +104,7 @@ export function startEdgeDrag(
   edge.addEventListener('pointermove', move);
   for (const type of ENDS) edge.addEventListener(type, release);
   window.addEventListener('blur', end);
+  const offDocked = onDocked(end);
   edge.setPointerCapture(id);
   return stop;
 }

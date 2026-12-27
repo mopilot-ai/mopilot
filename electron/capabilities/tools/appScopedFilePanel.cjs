@@ -71,10 +71,10 @@ async function filePanel(ctl, c, args) {
     await ctl.preflight(c);
     // pressing Save or Open is the model's to flag as irreversible, like a click on the button would be
     const irr = confirm ? ctl.consequence(c, 'file_panel', args, {}, null) : null;
-    if (irr) await ctl.confirm(c, 'file_panel', irr);
+    if (irr) await ctl.confirmInTurn(c, 'file_panel', irr, id);
     await ctl.waitForUser(c);
     // (taking the app checks that the call may still act: Stop, Esc, its turn)
-    ctl.lock(c.chatId, c.app, id ?? 0);
+    await ctl.lockInTurn(c.chatId, c.app, id ?? 0);
     // a folder outside the sidebar needs Go to Folder, which the panel takes only with its app briefly in front
     const foreground = mayForeground(ctl.ladder, c.app, 'file_panel');
     const r = await c.helper.call(

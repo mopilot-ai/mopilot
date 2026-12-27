@@ -44,6 +44,7 @@ export const chatProxy = {
   pauseQueue: (chatId: string, paused: boolean) => native.session.pauseQueue(chatId, paused),
   /** "Steer" on a queued message: into the running turn, or as the next one. */
   sendNow: (chatId: string, queueId: string) => native.session.sendNow(chatId, queueId),
+  sendAllQueued: (chatId: string) => native.session.sendAllQueued(chatId),
 
   /** Stop on a Claude chat: its goal is paused first when one is active, then the turn is interrupted. */
   stopClaude: (chatId: string, turnId?: string) => native.session.claudeStop(chatId, turnId),

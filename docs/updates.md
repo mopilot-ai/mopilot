@@ -159,3 +159,30 @@ the same checks on pull requests and, after each push to its `main`, installs th
 The cask sets `auto_updates`: the app keeps updating itself in /Applications, and `brew upgrade` replaces it only when
 the installed app is older than the cask. `brew uninstall --zap` removes its settings and caches but leaves `~/.mopilot`,
 which holds agent worktrees, plugins and connectors.
+
+## When a download waits
+
+On a Mac, a download does not start by itself on battery below 40 percent, or while the network the system
+lists is marked expensive (a personal hotspot) or constrained (Low Data Mode). The sidebar and Settings › About
+say "Waiting for power" or "Waiting for Wi-Fi" with "Download now"; the machine is read again each minute and
+the download goes on by itself. A rollback never waits (the feed has no other urgency mark), a ready update
+stays on offer while a newer one would have to wait, turning automatic updates off drops a wait that no one
+asked for, and where the system cannot tell (Windows, Linux, a
+failed command) the update downloads as before. Owner: `electron/updates/waits.cjs`.
+
+## Agents' command-line tools
+
+Each agent's Version row has "New versions": "Remind me" (default), "Update by itself" or "Off" (no note in the
+harness picker or the All agents banner, and Update all leaves it out; the agent's own page still offers the
+update). "Remind me" shows the picker's note on one opening for each new version. By itself runs the same
+command as the Update button, only while no chat of that agent runs, one agent at a time and once per version
+(choosing it again after another setting tries a cancelled or failed version once more).
+Installs MoPilot cannot identify, or that need admin rights, are never touched. Owner:
+`electron/harness/autoUpdates.cjs`.
+
+## Suggested next message
+
+Settings › General › Chats, "Suggest a next message": "Where built in" (default: Claude Code, Codex and ACP
+agents that send their own), "Every agent" (MoPilot also writes one for the other ACP agents that offer a small model, at most 12 words,
+on that model and with no tools, only for the chat on screen, never for MoMo or under ten percent of the plan) or
+"Off". Tab or the "Tab" button takes it; typing hides it. Owner: `electron/app/nextSteps.cjs`.

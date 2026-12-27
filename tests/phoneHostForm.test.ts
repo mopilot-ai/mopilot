@@ -77,8 +77,8 @@ test('the questions and plain fields of a form are the thread’s question card;
 test('what the person gave becomes the form’s content: labels are the options’ values, one value is one value, a list stays a list, and an empty one is left out', () => {
   const form = formOf(FORM)!;
   assert.deepEqual(
-    formContent(form, { lang: ['TypeScript'], tools: ['Lint', 'Format'], name: 'Du', size: '3', ratio: ['0.5'], ok: 'Yes' }),
-    { lang: 'ts', tools: ['lint', 'fmt'], name: 'Du', size: 3, ratio: 0.5, ok: true },
+    formContent(form, { lang: ['TypeScript'], tools: ['Lint', 'Format'], name: 'Jo', size: '3', ratio: ['0.5'], ok: 'Yes' }),
+    { lang: 'ts', tools: ['lint', 'fmt'], name: 'Jo', size: 3, ratio: 0.5, ok: true },
   );
   assert.deepEqual(formContent(form, { lang: 'JavaScript', tools: 'Lint', ok: false }), { lang: 'js', tools: ['lint'], ok: false });
   assert.deepEqual(formContent(form, { ok: ['no'] }), { ok: false });

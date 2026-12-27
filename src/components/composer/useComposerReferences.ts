@@ -15,6 +15,7 @@ import { sessionOf } from '../../store/session/useSession';
 import type { Attachment } from '../../store/types';
 import type { ComposerInputElement } from './ComposerInput';
 import { native } from '../../lib/native';
+import { pastedTextGone } from '../../lib/pastedTextFiles';
 import { cloudSidebarAccount } from '../../lib/cloudSidebarAccount';
 import { repositoryDraftProblem } from '../../store/repositoryDraft';
 
@@ -27,17 +28,26 @@ interface Input {
   /** null while the chat's harness hasn't resolved */
   kind: HarnessKind | null;
   cloudCap: boolean;
+  /** whether main has answered for this chat's agent: false while its capabilities are read again, when `cloudCap` says nothing */
+  capsLoaded: boolean;
 }
 
 /** Each input/route owns its pending read. A new input can prepare while the retired read finishes. */
 export function useComposerReferences(input: Input, editor: RefObject<ComposerInputElement | null>) {
-  const canCloud = !input.threadId && !input.goalMode && input.cloudCap;
-  const environment = useStore((s) => (canCloud ? s.newChatCloudEnv?.id : null));
+  // While the agent's capabilities are read again (an account, a flag or a machine changed) `cloudCap` is false for want of an answer: the same
+  // agent keeps the answer it last had, so an Enter then still goes where the picked environment says. Another agent has no answer yet and no cloud.
+  const lastCap = useRef<{ kind: HarnessKind | null; cloud: boolean } | null>(null);
+  if (input.capsLoaded) lastCap.current = { kind: input.kind, cloud: input.cloudCap };
+  const cloudCap = input.capsLoaded ? input.cloudCap : lastCap.current?.kind === input.kind && lastCap.current.cloud;
+  const canCloud = !input.threadId && !input.goalMode && cloudCap;
+  // The cloud environment the message would go to. What the agent can do is read again whenever an account, a flag or a machine changes, and is
+  // unknown until then: on its own it says nothing about where the message goes, so it is not part of the identity below
+  const environment = useStore((s) => (canCloud ? (s.newChatCloudEnv?.id ?? null) : null));
   const route = useStore((s) => (input.threadId ? null : s.route));
   const hostId = useStore((s) => (!input.threadId ? newChatHostPick(s)?.id : undefined));
   const folder = useStore((s) => (!input.threadId ? newChatHostPick(s)?.path : undefined));
   const repository = useStore((s) => (input.threadId ? undefined : s.newChatRepositoryGroup));
-  const cloudOwner = useStore((s) => (repository && canCloud ? cloudSidebarAccount(s) : undefined));
+  const cloudOwner = useStore((s) => (repository && environment ? cloudSidebarAccount(s) : undefined));
   const identity = [
     input.threadId,
     input.text,
@@ -45,7 +55,6 @@ export function useComposerReferences(input: Input, editor: RefObject<ComposerIn
     input.goalMode,
     input.planMode,
     input.kind,
-    canCloud,
     environment,
     route,
     hostId,
@@ -60,8 +69,11 @@ export function useComposerReferences(input: Input, editor: RefObject<ComposerIn
   const started = useRef(0);
   const [preparing, setPreparing] = useState<unknown[] | null>(null);
 
-  const prepareReferences = async () => {
-    const { threadId, text, attachments, kind } = input;
+  /** `sent`: a send of text other than the box's (a /command emptied the box): the box is then to stay as it is while the send prepares. */
+  const prepareReferences = async (sent?: { text: string }) => {
+    const { threadId, attachments, kind } = input;
+    const text = sent?.text ?? input.text;
+    const box = sent ? editor.current?.value : text;
     const current = owner.current;
     if (pending.current === current) return null;
     const state = getState();
@@ -88,8 +100,8 @@ export function useComposerReferences(input: Input, editor: RefObject<ComposerIn
       const host = threadId ? null : newChatHostPick(state);
       return (
         owner.current === current &&
-        editor.current?.value === text &&
-        (!canCloud || state.newChatCloudEnv?.id === environment) &&
+        editor.current?.value === box &&
+        (!canCloud || (state.newChatCloudEnv?.id ?? null) === environment) &&
         (!!threadId || state.route === route) &&
         host?.id === hostId &&
         host?.path === folder &&
@@ -103,7 +115,12 @@ export function useComposerReferences(input: Input, editor: RefObject<ComposerIn
     setPreparing(current);
     let refs: Attachment[] | null = null;
     try {
-      refs = await chatReferences(text, threadId ?? null);
+      // a pasted text whose file is gone (a draft waited too long) is never sent as a dead path: the box stays as it is. Looked up
+      // here, inside the pending mark, so a second Enter while it runs returns at once; a message without one waits for nothing
+      const gone = pastedTextGone(attachments);
+      if (gone && (await gone)) {
+        if (isCurrent()) toast('Pasted text is gone. Remove it and paste again.', 'error');
+      } else refs = await chatReferences(text, threadId ?? null);
     } catch (error) {
       if (isCurrent()) toast(`Couldn't reference the chat: ${errorText(error)}`, 'error');
     } finally {

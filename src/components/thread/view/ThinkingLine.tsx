@@ -1,4 +1,5 @@
 // The running turn's line while the model thinks: the dots status line under the task list (statusSlot.tsx), which at the turn's start waits before it shows so a quick first token never flashes it, or Codex's shimmering row in place.
+import { useCompacting } from '../../context/useCompacting';
 import { InlineCounts } from '../../tasks/SessionsCount';
 import { ThinkingDots } from '../../ui/icons';
 import type { ActivityUx } from '../../../session/activityUx';
@@ -23,6 +24,8 @@ export function ThinkingLine({
   /** wait before showing: only before the turn's first step, since after one the slot already held a running group's line */
   reveal?: boolean;
 }) {
+  // "Compacting context" is the one running line then
+  if (useCompacting(chatId)) return null;
   if (ux !== 'dots')
     return (
       <div className="step-row active item-enter">

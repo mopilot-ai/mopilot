@@ -14,6 +14,9 @@ const {
   machineHarnessOf,
 } = require('../../shared/scheduleTask.mjs');
 const { ChatStarter, setupScriptOf } = require('./chatStart.cjs');
+const { gateOf, gateSkipReason, gateFailure, promptWithGate, gateUntrusted, GATE_UNTRUSTED } = require('../../shared/scheduleGate.mjs');
+const { runLocalGate } = require('./scheduleGateEnv.cjs');
+const { RunSkipped } = require('./scheduler.cjs');
 
 const LABEL = ownTable({ codex: 'Codex', claude: 'Claude Code' });
 
@@ -36,6 +39,8 @@ class AutomationRunner {
    * @param o.started (event) => void: a chat was made, for the windows that are open
    * @param [o.record] (automation, chatId, harness) => Promise<void>: record an attended run in history
    * @param [o.home] the folder a run without one starts in
+   * @param [o.gate] (command, cwd, {env}) => Promise<{kind, exitCode, output, message?}>: runs a task's "Only run if" command on this Mac (scheduleGateEnv.cjs runLocalGate)
+   * @param [o.machineGate] (hostId, {command, cwd, task}) => Promise<{kind, exitCode, output, message?}>: asks a machine to run it in the task's folder there; throws why it can't (not reachable, an older Host)
    * @param [o.machine] () => the Host's chat starter for machines (electron/app/ipc/host.cjs live.machineChats), or
    *   undefined while Host is not wired: a task with a `host_id` runs there
    */
@@ -57,12 +62,18 @@ class AutomationRunner {
    * @param a the task (automation.toml)
    * @param {object} opts
    * @param opts.unattended true for runs the scheduler starts: nobody is watching
+   * @param [opts.gate] true for a run nobody asked for (a scheduled time, an event): the task's "Only run if" command decides first (Run now ignores it)
    * @param [opts.origin] the window that asked (Run now), for its message to show there
    */
-  async run(a, { unattended, origin = null }) {
+  async run(a, { unattended, origin = null, gate = false }) {
     if (a.transfer_from) throw new Error('This task is waiting to finish switching apps. Try again after its previous app is closed.');
     const kind = runWithOf(a);
     const hostId = machineOf(a);
+    // a command nobody at MoPilot wrote never runs by itself (its file was edited elsewhere): the run fails, and says how to allow it
+    if (gate && gateUntrusted(a)) throw new Error(GATE_UNTRUSTED);
+    // the command runs in the task's folder: here, or on the task's machine when this Mac starts the run there (the machine's own scheduler checks the tasks it keeps itself)
+    const checked = gate ? await this.checkGate(a) : null;
+    if (checked) a = { ...a, prompt: checked.prompt };
     if (hostId) return this.runOnMachine(a, hostId, { unattended });
     if (!(await this.o.usable(kind, { unattended })))
       // a basic harness is signed in and installed from Settings → Other agents: the harness menu has none
@@ -85,6 +96,39 @@ class AutomationRunner {
     if (sent?.started === false && !sent.held && !sent.discarded)
       throw Object.assign(new Error(`The task’s message didn’t start: ${sent.error ?? 'the harness refused it'}`), { chatId });
     return chatId;
+  }
+
+  /**
+   * The task's "Only run if" command, before any chat exists and without a model: null when the task has none; its prompt (with the output, when the
+   * task asks for it) when it exits 0; the run skipped (never a failure) when it exits otherwise; a failure with the reason when it times out or can't start.
+   * @param a the task
+   */
+  async checkGate(a) {
+    const command = gateOf(a);
+    if (!command) return null;
+    const hostId = machineOf(a);
+    const r = hostId
+      ? await this.checkOnMachine(a, hostId, command)
+      : await (this.o.gate ?? runLocalGate)(command, a.cwds?.[0] || this.home, { env: { MOPILOT_SCHEDULED_TASK: String(a.id) } });
+    if (r.kind === 'skip') throw new RunSkipped(gateSkipReason(r.exitCode ?? 1));
+    if (r.kind !== 'pass') throw new Error(gateFailure(r));
+    return { prompt: promptWithGate(a, r.output) };
+  }
+
+  /**
+   * The command on the task's machine, in its folder there: a machine that can't be asked now fails the run with the reason, never runs it unchecked and never queues it.
+   * @param a the task @param {string} hostId @param {string} command
+   */
+  async checkOnMachine(a, hostId, command) {
+    const folder = a.cwds?.[0];
+    if (!folder) throw new Error('Pick a folder on the machine for this task.');
+    if (!this.o.machineGate)
+      throw new Error('Host isn’t available, so the “Only run if” check can’t run on its machine and the run didn’t start.');
+    try {
+      return await this.o.machineGate(hostId, { command, cwd: folder, task: String(a.id) });
+    } catch (error) {
+      throw new Error(`${String(/** @type {Error} */ (error)?.message ?? error).replace(/[.\s]+$/, '')}, so the run didn’t start.`);
+    }
   }
 
   /**

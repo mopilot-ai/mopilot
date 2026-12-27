@@ -12,6 +12,7 @@ import {
   REMOTE_ID,
   type RemoteHost,
   connectRemote,
+  pickMachineAgent,
   sshToSelf,
   startRemoteChat,
   startRemoteHost,
@@ -83,17 +84,6 @@ async function say(page: Page, harnessId: string, error: unknown) {
     .then((r) => JSON.stringify(r).slice(0, 800))
     .catch((e) => `threw ${String(e).slice(0, 200)}`);
   return new Error(`menu: ${drawn} / the Host answers: ${asked} / host log: ${tail(remote.hostLog)} / ${String(error).slice(0, 160)}`);
-}
-
-/** The agent of the new chat, picked in the machine's model picker (the folder picked before it decides which agents the machine offers). */
-async function pickMachineAgent(page: Page, label: string) {
-  await page.getByRole('button', { name: 'Select model' }).click({ timeout: 20_000 });
-  const toList = page.getByRole('button', { name: 'Select harness and model' });
-  if (await toList.isVisible().catch(() => false)) await toList.click();
-  await page.locator('.hp-harnesses .hp-row').filter({ hasText: label }).first().hover();
-  await page.getByRole('menuitemradio').first().click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Select model' })).toBeVisible();
 }
 
 /** The `/` menu open on an empty message. */

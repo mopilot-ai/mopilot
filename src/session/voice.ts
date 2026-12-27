@@ -1,5 +1,6 @@
 // Codex voice chat in the renderer: starting it in the right chat, the realtime session, mute and the voice bar's state.
 
+import { holdReading } from './readAloud';
 import { create } from 'zustand';
 import { onCodexNotification } from '../harness/adapters/codex';
 import { useStore, toast } from '../store/core';
@@ -61,6 +62,17 @@ interface VoiceState {
 }
 
 export const useVoice = create<VoiceState>(() => ({ threadId: null, phase: 'idle', muted: false, caption: null, level: 0, error: null }));
+
+// a reply being read stops for the voice chat's microphone, and none starts while the chat is on
+let unhold: (() => void) | null = null;
+useVoice.subscribe(({ phase }) => {
+  const on = phase !== 'idle' && phase !== 'error';
+  if (on) unhold ??= holdReading();
+  else {
+    unhold?.();
+    unhold = null;
+  }
+});
 
 /** Vite's build flags (absent outside a Vite build, e.g. under node); DEV records data-channel events for tests. */
 export const voiceEnv: { DEV?: boolean } = import.meta.env ?? {};

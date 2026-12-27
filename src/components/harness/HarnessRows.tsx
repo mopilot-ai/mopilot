@@ -143,6 +143,8 @@ export function HarnessRow({ h }: { h: HarnessId }) {
         .join(' · ')
     : (view.empty?.hint ?? view.empty?.title);
   const act = (a: RowAction) => {
+    // a sign-in's terminal shows on the agent's own page, not on this list
+    if (a.do === 'signin' || a.do === 'relogin') navigate({ name: 'settings', section: h });
     if (a.do === 'signin') return void signInHarness(h);
     if (a.do === 'relogin' || a.do === 'use') return void chooseAccount(a.account);
     if (a.do === 'location') return navigate({ name: 'settings', section: h, tab: 'advanced' });

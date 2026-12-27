@@ -46,7 +46,13 @@ for (const capabilities of [
   test(`authenticated capability acknowledgement ${JSON.stringify(capabilities)} is exact`, () => {
     const ws = port();
     const secret = 'synthetic-unit-secret';
-    const peer = new ExtensionPeer(ws, secret, 1000, () => null);
+    const peer = new ExtensionPeer(
+      ws,
+      secret,
+      1000,
+      () => null,
+      () => false,
+    );
     assert.equal(ws.sent[0].protocol, 1);
     const accepted =
       Array.isArray(capabilities) &&
@@ -70,7 +76,13 @@ for (const capabilities of [
 
 test('unproved capability advertisement never authenticates an extension', () => {
   const ws = port();
-  const peer = new ExtensionPeer(ws, 'synthetic-unit-secret', 1000, () => null);
+  const peer = new ExtensionPeer(
+    ws,
+    'synthetic-unit-secret',
+    1000,
+    () => null,
+    () => false,
+  );
   ws.emit(
     'message',
     JSON.stringify({ type: 'auth', protocol: 1, nonce: 'n'.repeat(16), proof: 'wrong', capabilities: [MEMBERSHIP_CAPABILITY] }),

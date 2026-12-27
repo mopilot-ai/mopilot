@@ -14,7 +14,9 @@ const picksPath = '../mobile/src/remote/lastPicks';
 const { ownedRequest } = await import(clientPath);
 const { MacLinkProvider } = await import(linkPath);
 const { useUsageRing } = await import(hookPath);
-const { UsageRing, ringTurns } = await import(ringPath);
+const { UsageRing } = await import(ringPath);
+const progressPath = '../mobile/src/components/ProgressRing';
+const { ringTurns } = await import(progressPath);
 const { ChatHeader } = await import(headerPath);
 const { MobileApp } = await import(appPath);
 const { rememberPick, forgetPicks } = await import(picksPath);
@@ -205,7 +207,7 @@ test('a chat’s header shows its own plan’s ring and opens the sheet', async 
   assert.match(host.textContent!, /Usage details/);
 });
 
-test('the home asks for the agent the last new chat started on, else the Mac’s first, and shows its ring', async () => {
+test('the home asks for the agent the last new chat started on, else the Mac’s first; the drawer’s Usage row says the figure and opens the page', async () => {
   for (const [picked, target] of [
     [null, {}],
     ['codex', { harness: 'codex' }],
@@ -224,8 +226,10 @@ test('the home asks for the agent the last new chat started on, else the Mac’s
     s.runtime.start = async () => {};
     await show(createElement(MobileApp, { runtime: s.runtime }));
     assert.deepEqual(asked[0], target);
-    await press(button('View usage, 93% used'));
-    assert.match(host.textContent!, /Usage details/);
+    await press(button('Open menu'));
+    await press(button('Usage, 93%'));
+    assert.ok(host.querySelector('[data-screen="settings"]'), 'Settings, on its Usage page');
+    assert.match(host.querySelector('[data-screen="settings"]')!.textContent!, /Usage/);
     await act(async () => root.unmount());
     host.remove();
     root = undefined;

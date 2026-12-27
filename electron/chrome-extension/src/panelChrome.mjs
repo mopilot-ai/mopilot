@@ -42,7 +42,9 @@ export class PanelChrome {
     });
     listen(this.doc, 'keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Escape') this.menu(false);
+      if (e.key !== 'Escape' || this.$('header-menu').hidden) return;
+      this.menu(false);
+      this.$('more').focus();
     });
     listen(this.$('app'), 'click', () => this.menu(false));
     listen(this.$('usage-off'), 'click', () => {

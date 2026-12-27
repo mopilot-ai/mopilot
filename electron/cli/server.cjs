@@ -16,6 +16,9 @@ const { noteIgnored, messageOf } = require('../ignored.cjs');
 const { CliError, plan } = require('./policy.cjs');
 const { sendAndWait } = require('./wait.cjs');
 const { Admission, inspectPeer, sessionKey, NOT_ASKED } = require('./admission.cjs');
+const { auditLimiter } = require('./auditLimit.cjs');
+const { asCommandLine } = require('./origin.cjs');
+const { withCliMark } = require('../../shared/cliMark.mjs');
 
 /** The wire's version: a client that speaks another is told to update. */
 const PROTOCOL = 1;
@@ -24,6 +27,10 @@ const MAX_LINE = 1024 * 1024;
 /** The audit log is cut over to `audit.jsonl.1` at this size. */
 const AUDIT_BYTES = 1024 * 1024;
 const TOKEN = /^[0-9a-f]{64}$/;
+/** At most this many connections wait for their hello at once: a newer one closes the oldest silent one, so a crowd of silent connections can't lock the user's own command out. */
+const MAX_PENDING = 32;
+/** What a connection is told when it is closed for a newer one. */
+const CROWDED = 'MoPilot was busy with too many connections that said nothing, and closed this one. Run the command again.';
 
 /** The remote service's client for the command line (electron/remote/service.cjs CLI_METHODS). */
 const CLI_CLIENT = Object.freeze({ kind: /** @type {const} */ ('cli') });
@@ -151,10 +158,10 @@ class CommandLineServer {
   /**
    * @param {object} o
    * @param {string} o.dir the command line's folder (cliDir(userData))
-   * @param {() => { call: (client: any, method: string, params: unknown) => Promise<unknown>, ops: { reachable: (chatId: string) => boolean } } | null | undefined} o.remote
+   * @param {() => { call: (client: any, method: string, params: unknown) => Promise<unknown>, ops: { reachable: (chatId: string) => boolean, adopt?: (chatId: string) => boolean } } | null | undefined} o.remote
    *   the remote service (electron/remote/service.cjs), once main has one
    * @param {() => { invoke: Function } | null | undefined} o.registry the capability registry agents' tools are in
-   * @param {() => Map<string, { segments: { kind: string, nativeId: string }[] }> | null | undefined} o.records the chats' records
+   * @param {() => Map<string, { segments: { kind: string, nativeId: string }[], meta?: { config?: any } }> | null | undefined} o.records the chats' records
    * @param {string} [o.version] the app's version, in the welcome
    * @param {NodeJS.Platform} [o.platform]
    * @param {() => number} [o.now]
@@ -170,6 +177,9 @@ class CommandLineServer {
    * @param {(pid: number) => Promise<unknown>} [o.started] when a process started (the core's proc.started)
    * @param {() => ReturnType<typeof import('./wait.cjs').turnWatch> | null | undefined} [o.turns] the controller's turn ends (./wait.cjs)
    * @param {() => string | null} [o.canAsk] why the user can't be asked now, else null (./admission.cjs)
+   * @param {(params: Record<string, unknown>) => Promise<Record<string, unknown>>} [o.start]
+   *   starts a new chat with the access main decides (./capStart.cjs) and answers with its id and that access; none: no chat is started
+   * @param {(chatId: string, url: string) => Promise<string | null>} [o.prRepo] why a pull request isn't the chat's repository's, else null (./prRepo.cjs); none: no pull request is bound
    */
   constructor(o) {
     this.o = o;
@@ -183,7 +193,8 @@ class CommandLineServer {
       approve: o.approve,
       started: o.started ?? ((/** @type {number} */ pid) => coreCall('proc.started', undefined, String(pid))),
       now: this.now,
-      audit: (/** @type {Record<string, unknown>} */ e) => this.audit(e),
+      audit: (/** @type {Record<string, unknown>} */ e) =>
+        e.event === 'not asked' ? this.limit.note(`not asked:${e.reason}`, e) : this.audit(e),
       listening: () => !!this.address,
       canAsk: o.canAsk,
     });
@@ -193,7 +204,13 @@ class CommandLineServer {
       ? o.listener(createServer)
       : this.platform === 'win32'
         ? new PipeListener({ createServer, random: o.random })
-        : new PrivateSocketListener({ prefix: 'mpcli-', createServer });
+        : new PrivateSocketListener({ prefix: 'mpcli-', createServer, recordOwner: true });
+    /** refusals of one kind are written once per ten seconds with a count (./auditLimit.cjs) */
+    this.limit = auditLimiter({ write: (e) => this.audit(e) });
+    /** connections that have not said hello yet */
+    this.pending = 0;
+    /** @type {Set<() => void>} what closes each of them, oldest first */
+    this.silent = new Set();
     /** @type {Set<net.Socket>} */
     this.conns = new Set();
     /** @type {string | null} */
@@ -218,6 +235,7 @@ class CommandLineServer {
   close() {
     // allowances last while this endpoint listens: a new one asks again
     this.admission.reset();
+    this.limit.flush();
     for (const s of this.conns) s.destroy();
     this.conns.clear();
     this.listener.close();
@@ -252,7 +270,21 @@ class CommandLineServer {
   }
 
   #accept(/** @type {net.Socket} */ socket) {
+    // too many waiting for a hello: the oldest silent one is told why and closed for this one (a counted line, never one per connection)
+    if (this.pending >= MAX_PENDING) {
+      this.limit.note('refused:crowded', { event: 'refused', reason: 'too many waiting' });
+      this.silent.values().next().value?.();
+    }
     this.conns.add(socket);
+    this.pending++;
+    let helloPending = true;
+    const crowded = () => refuse('crowded');
+    this.silent.add(crowded);
+    /** this connection said hello, was refused or left: it no longer counts as waiting */
+    const helloOver = () => {
+      if (helloPending) (helloPending = false), this.pending--;
+      this.silent.delete(crowded);
+    };
     let authed = false;
     /** set once the connection is refused or told to update: nothing it says after that is read */
     let ended = false;
@@ -279,7 +311,9 @@ class CommandLineServer {
       if (ended) return;
       ended = true;
       clearTimeout(timer);
-      this.audit({ event: 'refused', reason });
+      helloOver();
+      // a closure for a newer connection was counted above
+      if (reason !== 'crowded') this.limit.note(`refused:${reason}`, { event: 'refused', reason });
       const message = this.#refusalText(reason);
       send({ type: 'error', error: { code: 'unauthorized', message } });
       socket.end();
@@ -287,10 +321,11 @@ class CommandLineServer {
     };
     const timer = setTimeout(() => refuse('no hello'), this.helloTimeoutMs);
     timer.unref();
-    // who is at the other end, asked once as it connects (a check that throws is a refusal)
-    const peer = Promise.resolve()
-      .then(() => this.peerCheck({ socket }))
-      .catch(() => ({ why: 'peer unknown', chain: [] }));
+    // who is at the other end, asked once after a right hello and never before (a check that throws is a refusal)
+    const checkPeer = () =>
+      Promise.resolve()
+        .then(() => this.peerCheck({ socket }))
+        .catch(() => ({ why: 'peer unknown', chain: [] }));
     const onLine = (/** @type {string} */ line) => {
       if (checking) return void waiting.push(line);
       if (ended || socket.destroyed || !line.trim()) return;
@@ -304,11 +339,12 @@ class CommandLineServer {
       }
       if (!authed) {
         clearTimeout(timer);
+        helloOver();
         if (msg?.type !== 'hello') return refuse('no hello');
         if (!sameToken(msg.token, /** @type {string} */ (this.token))) return refuse('wrong token');
         if (msg.version !== PROTOCOL) {
           ended = true;
-          this.audit({ event: 'refused', reason: 'version' });
+          this.limit.note('refused:version', { event: 'refused', reason: 'version' });
           send({
             type: 'error',
             error: { code: 'version', message: 'Update the mopilot command: Settings → General → Command line tool.' },
@@ -318,7 +354,7 @@ class CommandLineServer {
         }
         // the token is right: the peer's own check decides; a refused client's waiting lines are never read
         checking = true;
-        return void peer
+        return void checkPeer()
           // a client that hung up during the check is not asked about
           .then(async ({ why, chain }) => why ?? (socket.destroyed ? 'gone' : await this.admission.admit(chain, conn)))
           .catch(() => 'not allowed')
@@ -342,7 +378,10 @@ class CommandLineServer {
           send({
             id: msg?.id ?? null,
             ok: false,
-            error: { code: typeof error?.code === 'string' ? error.code : 'failed', message: messageOf(error) },
+            error: {
+              code: typeof error?.code === 'string' ? error.code : 'failed',
+              message: messageOf(error),
+            },
           }),
         )
         .finally(() => calls.delete(ac));
@@ -356,6 +395,7 @@ class CommandLineServer {
     });
     socket.on('close', () => {
       clearTimeout(timer);
+      helloOver();
       this.conns.delete(socket);
       // the command line went away (Ctrl-C): nobody waits for these calls, so they stop
       for (const ac of calls) ac.abort();
@@ -371,6 +411,7 @@ class CommandLineServer {
    * @param {string} reason
    */
   #refusalText(reason) {
+    if (reason === 'crowded') return CROWDED;
     if (reason !== 'just denied') return /** @type {Record<string, string>} */ (NOT_ASKED)[reason] ?? 'MoPilot refused this connection.';
     const minutes = Math.max(1, Math.ceil((this.admission.quietUntil - this.now()) / 60_000));
     return `MoPilot asked about a command line moments ago and was told no, so it asks again in ${minutes} minute${minutes === 1 ? '' : 's'}. If you didn't see that question, another program asked: see ${this.auditFile}.`;
@@ -401,7 +442,11 @@ class CommandLineServer {
   async #remote(/** @type {{ method: string, params: Record<string, unknown> }} */ step) {
     const remote = this.o.remote();
     if (!remote) throw new CliError('starting', 'MoPilot is still starting. Try again in a moment.');
-    return remote.call(CLI_CLIENT, step.method, step.params);
+    // a message it sends carries the mark that says so (shared/cliMark.mjs); a new chat first gets the access main allows it
+    const marked = typeof step.params.text === 'string' ? { ...step.params, text: withCliMark(step.params.text) } : step.params;
+    if (step.method !== 'chat.start') return remote.call(CLI_CLIENT, step.method, marked);
+    if (!this.o.start) throw new CliError('starting', 'MoPilot is still starting. Try again in a moment.');
+    return this.o.start(marked);
   }
 
   /** `chat send --wait` (./wait.cjs). */
@@ -418,13 +463,23 @@ class CommandLineServer {
     const registry = this.o.registry();
     const remote = this.o.remote();
     if (!registry || !remote) throw new CliError('starting', 'MoPilot is still starting. Try again in a moment.');
-    // a chat kept from the coding side (MoMo's) is never one the command line acts for
-    const record = remote.ops.reachable(step.chatId) ? this.o.records()?.get(step.chatId) : null;
+    // one `chat list` showed gets its record here too; one kept from the coding side (MoMo's) is never one the command line acts for
+    const record = remote.ops.adopt?.(step.chatId) || remote.ops.reachable(step.chatId) ? this.o.records()?.get(step.chatId) : null;
     if (!record) throw new CliError('no_chat', `No chat ${step.chatId}. Run \`mopilot chat list\` for the ids.`);
     const last = record.segments.at(-1);
     if (!last) throw new CliError('no_chat', 'That chat has not started yet: send it a message first.');
     // the call is the chat's own: its current segment, so each tool's owner check and cards are the chat's
-    const res = await registry.invoke(step.chatId, segmentKey(last.kind, last.nativeId), step.tool, step.args, { signal: signal ?? null });
+    // a pull request outside the chat's own repository is not bound from here: set_pr_monitor asks nobody for a local chat
+    if (step.tool === 'set_pr_monitor') {
+      const why = this.o.prRepo
+        ? await this.o.prRepo(step.chatId, String(step.args.url))
+        : 'MoPilot is still starting. Try again in a moment.';
+      if (why) throw new CliError('not_this_repo', why);
+    }
+    // the card the call raises says the command line asked (./origin.cjs)
+    const res = await asCommandLine(() =>
+      registry.invoke(step.chatId, segmentKey(last.kind, last.nativeId), step.tool, step.args, { signal: signal ?? null }),
+    );
     if (!res.ok) throw new CliError(res.error.code, res.error.message);
     return contentValue(res.content);
   }

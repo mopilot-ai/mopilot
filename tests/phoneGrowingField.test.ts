@@ -67,10 +67,6 @@ test('the first height, and text that arrives while nobody is typing (a draft re
   await act(async () => r.input().__focus());
   await r.layout(80);
   assert.deepEqual(moving(r.box()), [80, 300, snap], 'focused: a move');
-  await act(async () => r.input().__blur());
-  await r.layout(30);
-  assert.equal(r.box().height, 30);
-  assert.equal(moving(r.box()), null, 'blurred again: at once');
   await r.done();
 });
 
@@ -84,7 +80,7 @@ test('a height measured again within half a point is the same height, and the bo
   await r.done();
 });
 
-test('the transition is in the box’s style from the moment the field is focused, before any height changes, and leaves with the blur', async () => {
+test('the transition is in the box’s style from the moment the field is focused, before any height changes, and stays a moment after the blur', async (t) => {
   // a transition added by the same update that changes the height does not run: the first growth jumped on the phone and only the shrink after it moved
   const r = await render();
   await r.layout(27);
@@ -93,9 +89,19 @@ test('the transition is in the box’s style from the moment the field is focuse
   assert.deepEqual(moving(r.box()), [27, 300, snap], 'focused: already there, with the height unchanged');
   await r.layout(60);
   assert.deepEqual(moving(r.box()), [60, 300, snap], 'so the first growth is a move from 27 to 60');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   await act(async () => r.input().__blur());
-  assert.equal(moving(r.box()), null, 'blurred: gone before the next height, which is taken at once');
-  assert.equal(r.box().height, 60);
+  await r.layout(24);
+  assert.deepEqual(moving(r.box()), [24, 300, snap], 'a send empties the field as the keyboard goes: it shrinks with it');
+  await act(async () => t.mock.timers.tick(200));
+  await act(async () => r.input().__focus());
+  await act(async () => t.mock.timers.tick(1000));
+  assert.ok(moving(r.box()), 'typed in again meanwhile: still there');
+  await act(async () => r.input().__blur());
+  await act(async () => t.mock.timers.tick(450));
+  assert.equal(moving(r.box()), null, 'then gone');
+  await r.layout(60);
+  assert.equal(r.box().height, 60, 'and a height taken while nobody types is taken at once');
   await r.done();
 });
 

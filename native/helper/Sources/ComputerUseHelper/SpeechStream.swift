@@ -9,15 +9,17 @@ import Speech
 final class SpeechStreams {
     private final class Session {
         let recognizer: SFSpeechRecognizer
+        let hints: [String]
         var request: SFSpeechAudioBufferRecognitionRequest
         var task: SFSpeechRecognitionTask?
         var text = SpeechStreamText()
         var finishing: ((String) -> Void)?
         /// requests in a row that ended in an error before hearing anything
         var failures = 0
-        init(_ recognizer: SFSpeechRecognizer) {
+        init(_ recognizer: SFSpeechRecognizer, hints: [String]) {
             self.recognizer = recognizer
-            request = SpeechStreams.request()
+            self.hints = hints
+            request = speechStreamRequest(hints: hints)
         }
     }
 
@@ -28,19 +30,11 @@ final class SpeechStreams {
     var finishTimeout: TimeInterval = 10
     var notify: (String, [String: Any]) -> Void = { _, _ in }
 
-    private static func request() -> SFSpeechAudioBufferRecognitionRequest {
-        let r = SFSpeechAudioBufferRecognitionRequest()
-        r.shouldReportPartialResults = true
-        r.requiresOnDeviceRecognition = true
-        if #available(macOS 13, *) { r.addsPunctuation = true }
-        return r
-    }
-
     func dispatch(_ method: String, _ params: [String: Any], _ reply: @escaping (Result<Any, HelperError>) -> Void) {
         guard let id = params["session"] as? String, !id.isEmpty else { return reply(.failure(.invalidParams("session"))) }
         switch method {
         case "speech.stream.start":
-            do { reply(.success(try start(id, language: params["language"] as? String))) } catch let e as HelperError { reply(.failure(e)) } catch {
+            do { reply(.success(try start(id, language: params["language"] as? String, hints: params["hints"] as? [String] ?? []))) } catch let e as HelperError { reply(.failure(e)) } catch {
                 reply(.failure(HelperError(-32603, "internal", error.localizedDescription)))
             }
         case "speech.stream.append":
@@ -54,7 +48,7 @@ final class SpeechStreams {
         }
     }
 
-    private func start(_ id: String, language: String?) throws -> [String: Any] {
+    private func start(_ id: String, language: String?, hints: [String]) throws -> [String: Any] {
         guard speechAuthorization() == "authorized" else { throw HelperError(1, "permission_denied", "speech recognition permission not granted") }
         let locale = recognizerLocale(language)
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
@@ -62,7 +56,7 @@ final class SpeechStreams {
         }
         queue.sync {
             sessions[id]?.task?.cancel()
-            let s = Session(recognizer)
+            let s = Session(recognizer, hints: hints)
             sessions[id] = s
             listen(id, s)
         }
@@ -103,7 +97,7 @@ final class SpeechStreams {
             }
         }
         // the request ended before the dictation did (a long pause): keep listening with a new one
-        s.request = Self.request()
+        s.request = speechStreamRequest(hints: s.hints)
         listen(id, s)
     }
 

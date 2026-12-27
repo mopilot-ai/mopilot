@@ -109,6 +109,23 @@ export function acpPlanOn(acp, marker = acp?.plan) {
 }
 
 /**
+ * Whether the session can be put in the plan mode its quirks mark (harness/acp/planMode.cjs alignPlan): a mode it lists,
+ * or a config option it has, with that value among a select's. A session that lists neither yet is taken at its quirks' word.
+ * @param {{ modes?: any, configOptions?: any } | null | undefined} acp
+ * @param {{ mode?: string, configOption?: string, value?: unknown } | null | undefined} marker
+ */
+export function acpPlanOffered(acp, marker) {
+  if (typeof marker?.mode === 'string') {
+    const available = acp?.modes?.availableModes;
+    return !Array.isArray(available) || !available.length || available.some((m) => m?.id === marker.mode);
+  }
+  if (typeof marker?.configOption !== 'string') return false;
+  if (!Array.isArray(acp?.configOptions)) return true;
+  const opt = acp.configOptions.find((o) => o?.id === marker.configOption);
+  return !!opt && (opt.type !== 'select' || selectValues(opt).some((v) => v.value === marker.value));
+}
+
+/**
  * Whether the session is in the agent's plan mode (its quirks' plan marker, or a mode called "plan"), so a turn sent now ends in a plan.
  * @param {{ modes?: any, configOptions?: any, plan?: { mode?: string, configOption?: string, value?: unknown } | null } | null | undefined} acp
  */

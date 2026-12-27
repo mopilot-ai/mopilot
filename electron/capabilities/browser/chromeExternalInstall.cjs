@@ -2,9 +2,8 @@
 //
 // - macOS reads ~/Library/Application Support/Google/Chrome/External Extensions/<id>.json at its next start. With
 //   {"external_update_url": <the Web Store's update URL>} Chrome shows "New extension added" and the user enables it
-//   with one click; nothing is installed silently. Windows would be a registry key and is not done (the native host is
-//   macOS only too); other Chromium browsers are left out because only Google Chrome is paired with and hosts the
-//   native messaging host (chromeNativeHost.cjs hostFolders).
+//   with one click; nothing is installed silently. Windows would be a registry key and is not done; other Chromium browsers
+//   are left out because only Google Chrome is paired with and hosts the native messaging host (chromeNativeHost.cjs hostFolders).
 // - The file is written once per install state: when Chrome has a user data folder, neither the store's nor the dev
 //   key's extension is in the profile, and the offer wasn't made before to this Chrome folder (a small record in
 //   MoPilot's data). A user who removes the extension is remembered by Chrome itself (external_uninstalls), and a

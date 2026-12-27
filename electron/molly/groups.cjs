@@ -2,6 +2,10 @@
 
 const { listeners, roomPrompt, GROUP_MIN, GROUP_TEXT_MAX, CONTEXT_MESSAGES } = require('../../shared/molly/groups.mjs');
 const { cleanName } = require('../../shared/molly/soul.mjs');
+const { plainCause, noteAgentProblem, clearAgentProblem } = require('./undelivered.cjs');
+
+/** A member that has not started its turn this soon after being told is counted as answering. */
+const START_GRACE_MS = 5000;
 
 /** Direct requests one bot may send to other bots in an hour. */
 const SEND_PER_HOUR = 20;
@@ -15,12 +19,41 @@ const WAITING = Object.freeze({
 });
 
 /**
- * @param {{ need: () => any, requireBot: (id: string) => any, botChats: any, peers: () => any, broadcast: (channel: string) => void,
- *           newId: () => string, now: () => number, onError: (e: Error) => void }} o peers: the app's peer message service
+ * @param {{ need: () => any, sync: () => any, requireBot: (id: string) => any, botChats: any, peers: () => any, broadcast: (channel: string) => void,
+ *           newId: () => string, now: () => number, onError: (e: Error) => void,
+ *           setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void }} o peers: the app's peer message service
  */
-function createBotGroups({ need, requireBot, botChats, peers, broadcast, newId, now, onError }) {
+function createBotGroups({
+  need,
+  sync,
+  requireBot,
+  botChats,
+  peers,
+  broadcast,
+  newId,
+  now,
+  onError,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}) {
+  /** @type {Map<string, { at: number, completed: boolean }>} when each member chat's last turn ended, and whether it completed */
+  const ended = new Map();
+  /** @type {Set<any>} pages told to read again when a member's grace ends */
+  const timers = new Set();
+  /** The page reads again once a member just told can no longer be taken for answering on the grace alone. */
+  function readAgainAfterGrace() {
+    const timer = setTimer(() => {
+      timers.delete(timer);
+      broadcast('molly:changed');
+    }, START_GRACE_MS + 1);
+    timer?.unref?.();
+    timers.add(timer);
+  }
   /** @type {Map<string, number[]>} when each bot sent its recent direct requests */
   const sent = new Map();
+  /** The last message of the owner's a member could not be told, and why: kept in the store, so a reopened app says it too. */
+  const missedKey = (groupId, botId) => `group:missed:${groupId}:${botId}`;
+  const missedBy = (s, groupId, botId) => JSON.parse(s.setting.get(missedKey(groupId, botId)) || 'null');
 
   function requireGroup(id) {
     const g = need().groups.get(id);
@@ -133,14 +166,22 @@ function createBotGroups({ need, requireBot, botChats, peers, broadcast, newId, 
           message: words,
           authorName: nameOf(author),
         });
-        if (!fromChatId) await botChats.tell(chatId, prompt, `In ${group.name}`);
-        else {
+        if (!fromChatId) {
+          await botChats.tell(chatId, prompt, `In ${group.name}`);
+          clearAgentProblem(s, member.botId);
+          readAgainAfterGrace();
+        } else {
           const sent = await pass(fromChatId, chatId, prompt);
           if (sent.delivery === 'held' || sent.delivery === 'blocked') waiting[sent.delivery].push(member.botId);
+          else readAgainAfterGrace();
         }
       } catch (error) {
         // the speaking bot is told which members its words did not reach
         waiting.refused.push({ botId: member.botId, reason: error.code ?? 'failed' });
+        if (!fromChatId) {
+          noteAgentProblem(s, member.botId, error);
+          s.setting.set(missedKey(group.id, member.botId), JSON.stringify({ message: message.id, cause: plainCause(error) }));
+        }
         onError(error);
       }
     }
@@ -202,12 +243,49 @@ function createBotGroups({ need, requireBot, botChats, peers, broadcast, newId, 
     };
   }
 
+  /**
+   * What the room says under its messages, one entry for each member: what came of the latest message meant for it. It is
+   * answering, waiting on its owner's approval, paused, was not reached (with the cause), failed its turn, or finished without posting. A paused
+   * one that also waits on its owner says both. Nothing
+   * once it has answered, or once the owner has said something else since.
+   */
+  function listening(s, group, members, messages) {
+    const roster = members.map((m) => ({ id: m.botId, name: m.bot.name, slug: m.bot.slug }));
+    const meantFor = (message, botId) =>
+      !message.paused &&
+      listeners({ author: message.author, text: message.text, depth: message.depth, replies: group.replies, members: roster }).to.includes(
+        botId,
+      );
+    const lastOwner = messages.findLastIndex((x) => x.author === 'owner');
+    return members.flatMap((m) => {
+      const at = messages.findLastIndex((x) => meantFor(x, m.botId));
+      if (at < 0) return [];
+      const say = (/** @type {string} */ state, /** @type {string | null} */ cause = null) => [
+        { botId: m.botId, name: m.bot.name, chatId: m.chatId, state, cause, paused: m.bot.paused === true },
+      ];
+      const turn = m.chatId && botChats.isUsable(m.chatId) ? botChats.stateOf(m.chatId) : 'idle';
+      if (turn === 'approval' || turn === 'question') return say(turn);
+      if (turn === 'running') return say('answering');
+      const answered = messages.slice(at + 1).some((x) => x.author === m.botId);
+      if (answered || at < lastOwner) return [];
+      if (m.bot.paused) return say('paused');
+      const miss = missedBy(s, group.id, m.botId);
+      if (miss?.message === messages[at].id) return say('missed', miss.cause);
+      // a message still waiting in its chat's queue is about to start; a turn that ended since the message settles it
+      if (m.chatId && botChats.hasQueued(m.chatId)) return say('answering');
+      const end = m.chatId ? ended.get(m.chatId) : undefined;
+      if (end && end.at >= messages[at].at) return say(end.completed ? 'silent' : 'failed');
+      return say(now() - messages[at].at < START_GRACE_MS ? 'answering' : 'silent');
+    });
+  }
+
   /** The rooms for the page: members, the latest messages, and the members' open items. */
   function view() {
     const s = need();
     return s.groups.list().map((g) => {
       const members = memberBots(s, g.id);
       const rooms = new Set(members.map((m) => m.chatId).filter(Boolean));
+      const messages = s.groups.messages(g.id, 60);
       return {
         ...g,
         held: members.flatMap((m) =>
@@ -216,7 +294,8 @@ function createBotGroups({ need, requireBot, botChats, peers, broadcast, newId, 
             .map((h) => ({ ...h, to: m.bot.name })),
         ),
         members: members.map((m) => ({ botId: m.botId, name: m.bot.name, chatId: m.chatId })),
-        messages: s.groups.messages(g.id, 60),
+        messages,
+        listening: listening(s, g, members, messages),
         items: members.flatMap((m) =>
           s.items.list(m.botId).map((i) => ({ botId: m.botId, botName: m.bot.name, number: i.number, title: i.title, status: i.status })),
         ),
@@ -224,7 +303,22 @@ function createBotGroups({ need, requireBot, botChats, peers, broadcast, newId, 
     });
   }
 
-  return { create, update, remove, post, botPost, send, held, view };
+  /** A member's turn ended (`completed`: it did not fail or stop): the room reads again, and the grace no longer counts for it. */
+  function turnEnded(chatId, { completed = false } = {}) {
+    const s = sync();
+    if (!s) return;
+    ended.set(chatId, { at: now(), completed });
+    if (s.groups.byChat(chatId)) broadcast('molly:changed');
+  }
+
+  /** Bots are turned off: no page is told to read again, and no turn is remembered. */
+  function stop() {
+    for (const timer of timers) clearTimer(timer);
+    timers.clear();
+    ended.clear();
+  }
+
+  return { create, update, remove, post, botPost, send, held, view, turnEnded, stop };
 }
 
 module.exports = { createBotGroups, SEND_PER_HOUR };

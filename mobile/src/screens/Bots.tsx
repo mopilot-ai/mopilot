@@ -1,18 +1,19 @@
 // The Bots destination on the phone: each bot with what needs you first (an item's question with its quick replies, a request from someone not on Who can ask), its open items, and its chats; the groups with their latest messages and a box to speak. A chat opens in the ordinary chat screen.
 import { useMemo, useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import type { MobileRuntime } from '../contracts';
-import { GlassCircle } from '../components/Glass';
+import { BackDisc } from '../components/BackDisc';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
-import { Button, ErrorLine, useStyles } from '../components/ui';
+import { Button, ErrorLine, useScreenInsets, useStyles } from '../components/ui';
 import { createBotsApi, type PhoneBot, type PhoneGroup } from '../bots/api';
 import { messageOf } from '../momo/api';
 import { useLoad } from '../momo/useLoad';
 import { useTheme } from '../theme';
 import { useHardwareBack } from '../useHardwareBack';
 import { typo } from '../typography';
+import { radii } from '../ui/ds/tokens';
+import { TextInput } from '../ui/ds/TextInput';
 
 const ROLE: Record<string, string> = { home: 'Home Chat', worker: 'Worker', group: 'Group chat' };
 
@@ -25,6 +26,7 @@ export const botLine = (b: PhoneBot) =>
 export function Bots({ runtime, back, openChat }: { runtime: MobileRuntime; back: () => void; openChat: (chatId: string) => void }) {
   const styles = useStyles();
   const theme = useTheme();
+  const insets = useScreenInsets(); // a full page over the app's frame
   const api = useMemo(() => createBotsApi(runtime), [runtime]);
   const loaded = useLoad(runtime, () => api.state(), [api]);
   const [botId, setBotId] = useState<string | null>(null);
@@ -53,15 +55,8 @@ export function Bots({ runtime, back, openChat }: { runtime: MobileRuntime; back
   const bot = data?.bots.find((b) => b.id === botId) ?? null;
   const group = data?.groups.find((g) => g.id === groupId) ?? null;
   return (
-    <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <PageHeader
-        title={bot?.name ?? group?.name ?? 'Bots'}
-        left={
-          <GlassCircle label="Back" onPress={close}>
-            <Icon name="chevron.left" glyph="‹" size={20} color={theme.ink} />
-          </GlassCircle>
-        }
-      />
+    <View style={[{ flex: 1, backgroundColor: theme.bg }, insets]}>
+      <PageHeader title={bot?.name ?? group?.name ?? 'Bots'} left={<BackDisc onPress={close} />} />
       <ScrollView contentContainerStyle={{ padding: 16 }}>
         <ErrorLine text={error ?? loaded.error} />
         {!data && loaded.loading ? <Text style={styles.muted}>Opening your bots…</Text> : null}
@@ -188,7 +183,7 @@ function GroupPage({ group, busy, act, api }: { group: PhoneGroup; busy: boolean
           ...typo.body,
           color: theme.ink,
           backgroundColor: theme.surface,
-          borderRadius: 16,
+          borderRadius: radii.surface,
           padding: 12,
           marginVertical: 12,
           minHeight: 80,

@@ -2,6 +2,7 @@
 // one effort bar, whose thumb carries the name of the stop in effect, shared by the composer's model picker and MoMo's brain chip.
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
 import { effortLabel } from '../../lib/format';
+import { typedText } from '../../lib/focus';
 import { MenuRow, useFocusWhileOpen } from '../ui/MenuList';
 import { ChevronRight } from '../ui/icons';
 
@@ -70,6 +71,8 @@ export interface EffortPanelProps {
   /** Auto picks the model and effort for each message: the head names what Auto runs on (`model`) and the note (`noEffort`)
    *  says what it picks; no effort bar, speed or account here */
   auto?: boolean;
+  /** a letter or digit typed on the panel (outside a field): the picker's search takes it, so typing finds a model without knowing where the field is */
+  onType?: (text: string) => void;
   /** below the bar: speed tiers, notes, the account row */
   children?: ReactNode;
 }
@@ -166,6 +169,11 @@ export function EffortPanel(p: EffortPanelProps) {
       className="menu effort-pop hp-pop"
       tabIndex={-1}
       onKeyDown={(e) => {
+        const typed = p.onType && typedText(e);
+        if (typed) {
+          e.preventDefault();
+          return p.onType!(typed);
+        }
         if (p.auto || !efforts.length) return;
         // let child radio groups (speed tiers) keep their own arrow keys
         if ((e.target as HTMLElement | null)?.closest?.('[role="radiogroup"], [role="radio"]')) return;

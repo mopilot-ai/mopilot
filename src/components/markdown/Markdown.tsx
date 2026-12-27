@@ -18,6 +18,7 @@ import { watchFades } from '../../lib/stepFade';
 import { useStreamedSegments, viewRemarkPlugins } from './markdownRuns';
 import { codeMayGrow, type MarkdownTree } from '../../lib/markdownBlocks';
 import { useCopyConfirm } from '../../session/copyConfirm';
+import { CopyFace } from '../../session/hiddenCopy';
 import { giveBackToComposer } from '../../store/send';
 import { useStore } from '../../store/core';
 import { AgentChatContext } from '../agents/AgentChatContext';
@@ -28,6 +29,7 @@ import { InlineCodePath, MessageLink } from './MessagePathLink';
 import { skillPath } from '../../lib/skills';
 import { Visualization } from './Visualization';
 import { PullRequestLink } from './PullRequestLink';
+import { PeekHover } from './LinkPeek';
 import { PullRequestReferenceTime } from './prReferenceTime';
 import { historicalPullRequestUrl, pullRequestUrl } from '../../../shared/pullRequest.mjs';
 import { ISSUE_REF_PROPERTY, remarkIssueRefs } from '../../lib/issueRefs';
@@ -142,13 +144,19 @@ export const Markdown = memo(function Markdown({
         if (pullRequest) {
           const url = historicalPullRequestUrl(pullRequest, completedAt);
           const target = url === pullRequest ? href! : `${url}${href!.match(/[?#].*$/)?.[0] ?? ''}`;
-          return <MessagePullRequestLink url={url} href={target} cwd={linkCwd} />;
+          return (
+            <PeekHover href={target}>
+              <MessagePullRequestLink url={url} href={target} cwd={linkCwd} />
+            </PeekHover>
+          );
         }
         return (
-          <MessageLink href={href} cwd={linkCwd}>
-            {href && !issueRef && <Favicon href={href} />}
-            <InLink.Provider value={true}>{children}</InLink.Provider>
-          </MessageLink>
+          <PeekHover href={href}>
+            <MessageLink href={href} cwd={linkCwd}>
+              {href && !issueRef && <Favicon href={href} />}
+              <InLink.Provider value={true}>{children}</InLink.Provider>
+            </MessageLink>
+          </PeekHover>
         );
       },
       code: ({ className, children, node, ...rest }) => {
@@ -376,7 +384,7 @@ export function CodeBlock({
   const wrapPref = useStore((s) => s.prefs.wrapCode);
   const [wrap, setWrap] = useState(wrapPref);
   const [highlighted, setHighlighted] = useState<{ code: string; lang: string; dark: boolean; html: string } | null>(null);
-  const { copied, copy } = useCopyConfirm();
+  const { copied, armed, copy } = useCopyConfirm();
   useEffect(() => {
     if (streaming) return;
     let alive = true;
@@ -404,7 +412,9 @@ export function CodeBlock({
             </button>
             {/* the icon is the confirmation; the title stays the action, so the button keeps one accessible name */}
             <button className="icon-btn xs" onClick={() => copy(code)} title="Copy">
-              {copied === code ? <Check size={13} className="copy-check" /> : <Copy size={13} />}
+              <CopyFace asking={armed === code}>
+                {copied === code ? <Check size={13} className="copy-check" /> : <Copy size={13} />}
+              </CopyFace>
             </button>
           </div>
         </div>

@@ -64,6 +64,7 @@ test('the core serves the proc routes', { skip }, async () => {
     'proc.spawn',
     'proc.started',
     'proc.table',
+    'proc.usage',
     'proc.want',
     'proc.write',
     'rank.close',

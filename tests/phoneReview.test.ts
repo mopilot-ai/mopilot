@@ -7,14 +7,14 @@ const receiptsPath = '../mobile/src/presentation/receipts';
 const cardPath = '../mobile/src/components/RequestCard';
 const { choiceLabel, receiptLine } = await import(receiptsPath);
 const { RequestCard } = await import(cardPath);
-import { mount, buttons, choices, runtimeFor, sheet, CARD } from './support/phone/review-kit';
+import { mount, buttons, choices, measured, runtimeFor, sheet, CARD } from './support/phone/review-kit';
 
 test('a receipt says where the card was answered, and with what when this phone did it', () => {
-  assert.equal(receiptLine({ by: 'mac' }), 'Answered on your Mac');
+  assert.equal(receiptLine({ by: 'mac' }), 'Answered on your computer');
   assert.equal(receiptLine({ by: 'phone' }, 'ios'), 'Answered on this iPhone');
   assert.equal(receiptLine({ by: 'phone' }, 'android'), 'Answered on this phone');
   assert.equal(receiptLine({ by: 'phone', choice: 'Allowed once' }, 'ios'), 'Allowed once · answered on this iPhone');
-  assert.equal(receiptLine({ by: 'mac', choice: 'Denied' }), 'Denied · answered on your Mac');
+  assert.equal(receiptLine({ by: 'mac', choice: 'Denied' }), 'Denied · answered on your computer');
   // by default the phone this runs on
   assert.match(receiptLine({ by: 'phone' }), /^Answered on this (iPhone|phone)$/);
 });
@@ -26,6 +26,34 @@ test('a choice is named by its label, and a plan that was sent back by what that
   assert.equal(choiceLabel({ kind: 'plan', choices }, 'once'), 'Allow once');
   assert.equal(choiceLabel({ choices }, 'nope'), undefined);
   assert.equal(choiceLabel({}, 'once'), undefined);
+});
+
+test('a plain approval in the quick review reads as the chat’s approval card: a grey hand, and the command in mono in a box of its own', async () => {
+  const card = { id: 'k', rev: 1, title: 'Run this command?', detail: 'rm -rf dist coverage', choices };
+  const open = await mount(createElement(RequestCard, { card, answer: async () => true }));
+  assert.ok(open.host.querySelector('[data-symbol="hand.raised"]'), 'the hand heads it');
+  const command = [...open.host.querySelectorAll('span')].find((n) => n.textContent === 'rm -rf dist coverage')!;
+  const shown = JSON.parse(command.getAttribute('data-style')!);
+  assert.deepEqual([shown.fontFamily, shown.borderRadius], ['ui-monospace', 12]);
+  const around = JSON.parse(command.closest('[data-style*="#F0EEE9"]')!.getAttribute('data-style')!).backgroundColor;
+  assert.notEqual(shown.backgroundColor, around, 'the box stands out from the grey card');
+  // answered: the receipt, and neither the hand nor the command
+  const done = await mount(createElement(RequestCard, { card, answer: async () => true, receipt: { by: 'mac' } }));
+  assert.equal(done.host.querySelector('[data-symbol="hand.raised"]'), null);
+  assert.doesNotMatch(done.host.textContent!, /rm -rf/);
+  // a card with something to fill in is not a plain approval: no hand, and its words stay body text
+  const asks = {
+    id: 'q',
+    rev: 1,
+    title: 'A question for you',
+    detail: 'Pick one',
+    questions: [{ id: 'q', question: 'Which?', options: [{ label: 'One' }] }],
+    choices: [{ key: 'submit', label: 'Send answer' }],
+  };
+  const question = await mount(createElement(RequestCard, { card: asks, answer: async () => true }));
+  assert.equal(question.host.querySelector('[data-symbol="hand.raised"]'), null);
+  const words = [...question.host.querySelectorAll('span')].find((n) => n.textContent === 'Pick one')!;
+  assert.equal(JSON.parse(words.getAttribute('data-style')!).fontFamily, undefined);
 });
 
 test('a card keeps its title and loses its buttons once answered, with a receipt of where', async () => {
@@ -40,7 +68,7 @@ test('a card keeps its title and loses its buttons once answered, with a receipt
   assert.deepEqual(buttons(mine.host), []);
   assert.doesNotMatch(mine.host.textContent!, /rm -rf/, 'the details go with the buttons');
   const elsewhere = await mount(createElement(RequestCard, { card, answer: async () => true, answered: true }));
-  assert.match(elsewhere.host.textContent!, /Answered on your Mac/);
+  assert.match(elsewhere.host.textContent!, /Answered on your computer/);
   assert.deepEqual(buttons(elsewhere.host), []);
 });
 
@@ -67,11 +95,12 @@ test('the card locks at the first tap: a second tap while the answer is on its w
 test('the sheet shows the command and the three choices of the chat that asks, answers once, and keeps a receipt', async () => {
   const r = runtimeFor({ cards: [CARD] });
   const { host } = await mount(sheet(r.runtime, { position: '1 of 2', next: () => {} }));
-  assert.match(host.textContent!, /Clean up generated files1 of 2 · shop/);
+  await measured(host);
+  assert.match(host.textContent!, /1 of 2shopClean up generated files/);
   assert.match(host.textContent!, /Run this command\?rm -rf dist coverage/);
   assert.deepEqual(
     buttons(host).filter((b) => /Allow|Always|Deny/.test(b!)),
-    ['Allow once', 'Always in this chat', 'Deny'],
+    ['Deny', 'Allow once', 'Always in this chat'],
   );
   assert.deepEqual(r.calls.find(([m]) => m === 'chat.follow')![1], { chatId: 'c1', items: 30 });
   await click('Allow once');
@@ -133,7 +162,7 @@ test('a card answered on the Mac first becomes its receipt; a lost connection is
   });
   const { host } = await mount(sheet(r.runtime));
   await click('Deny');
-  assert.match(host.textContent!, /Answered on your Mac/);
+  assert.match(host.textContent!, /Answered on your computer/);
   assert.ok(![...host.querySelectorAll('button')].some((b) => b.textContent === 'Deny'));
   const lost = runtimeFor({
     cards: [CARD],

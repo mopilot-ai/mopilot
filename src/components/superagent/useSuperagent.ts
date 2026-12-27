@@ -38,5 +38,5 @@ export function useSuperagent() {
     [load],
   );
 
-  return { state, failure, change };
+  return { state, failure, change, reload: load };
 }

@@ -23,6 +23,7 @@ function fakeRelay() {
     open: new Set(),
     state: new Set(),
     error: new Set(),
+    missed: new Set(),
   };
   return {
     state: 'open',
@@ -45,7 +46,8 @@ function fakeRelay() {
     emit(kind: string, v: any) {
       for (const fn of [...handlers[kind]]) fn(v);
     },
-    listeners: () => handlers.frame.size + handlers.event.size + handlers.open.size + handlers.state.size + handlers.error.size,
+    listeners: () =>
+      handlers.frame.size + handlers.event.size + handlers.open.size + handlers.state.size + handlers.error.size + handlers.missed.size,
   };
 }
 

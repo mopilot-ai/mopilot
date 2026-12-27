@@ -95,7 +95,7 @@ test('items go through the tools: add, list, show, update, comment, link and clo
   const call = (tool: string, args: object = {}) => w.registry.invoke(chatId, 's', tool, args);
   const added = json(await call('bot_item_add', { title: 'Fix it', done_means: 'green', description: 'The thing' }));
   assert.equal(added.number, 1);
-  assert.equal(added.status, 'working');
+  assert.equal(added.status, 'planned', 'nobody works on it yet');
   const list = jsonList(await call('bot_item_list'));
   assert.equal(list.length, 1);
   assert.equal(list[0].done_means, 'green');
@@ -117,12 +117,13 @@ test('items go through the tools: add, list, show, update, comment, link and clo
   assert.equal((await call('bot_item_update', { number: 1, comment: 'stale', expected_version: 1 })).error.code, 'stale');
   const commented = json(await call('bot_item_comment', { number: 1, text: 'A note' }));
   assert.equal(commented.version > changed.version, true);
-  const linked = json(await call('bot_item_link', { number: 1, kind: 'pr', ref: 'https://example.test/pr/1' }));
+  const linked = json(await call('bot_item_link', { number: 1, kind: 'pr', ref: 'https://github.com/o/r/pull/1' }));
   assert.equal(linked.number, 1);
   assert.equal(w.store.items.links(linked.uid)[0].kind, 'pr');
   const closed = json(await call('bot_item_close', { number: 1, note: 'done' }));
   assert.equal(closed.status, 'done');
-  const canceled = json(await call('bot_item_add', { title: 'Drop it' }));
+  const canceled = json(await call('bot_item_add', { title: 'Drop it', status: 'working' }));
+  assert.equal(canceled.status, 'working', 'one the bot starts on itself says so');
   assert.equal(json(await call('bot_item_close', { number: canceled.number, canceled: true })).status, 'canceled');
   assert.equal((await call('bot_item_show', { number: 9 })).error.code, 'not_found');
   assert.equal((await call('bot_item_list', { include_closed: true })).ok, true);

@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { storedFiles } = await import('./support/ledgerImportKit.ts');
 const { LedgerImport, codexRequests, recorded, spanKey, liveSpans, addSpans } = require('../electron/ledger/backfill.cjs');
 const { RequestLedger, dayOf } = require('../electron/ledger/store.cjs');
 const { CodexLedgerTap } = require('../electron/ledger/codexTap.cjs');
@@ -141,8 +142,7 @@ test('a request MoPilot recorded is left out by the live tap’s own key; one ru
     'the tap’s request from the ledger, the later one from the import; the stopped turn’s repeat is none',
   );
   assert.equal(total(by('gpt-5.4')), 1, 'U once, though its rollout is in sessions and archived_sessions');
-  const stored = JSON.parse(fs.readFileSync(path.join(dir, 'imported.json'), 'utf8'));
-  assert.equal(stored.v, 2);
+  const stored = { files: storedFiles(dir) };
   assert.deepEqual(new Set(Object.values(stored.files).map((f: any) => f.harness)), new Set(['codex']));
 });
 
@@ -196,7 +196,7 @@ test('rollouts are read again only when changed; one the core cannot read keeps 
   const found = await quiet(() => imp.importOutside(roots, on));
   assert.deepEqual(found, both([0, 0], [1, 0, 1]), 'it says the file could not be read');
   assert.equal(total((await imp.rows(ALL, none)).filter((r: any) => r.harness === 'codex')), 1);
-  const stored = JSON.parse(fs.readFileSync(path.join(dir, 'imported.json'), 'utf8'));
+  const stored = { files: storedFiles(dir) };
   assert.equal(stored.files[claudeFile].harness, undefined);
 });
 

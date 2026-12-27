@@ -3,6 +3,7 @@
 const { readAuth, defaultHome } = require('./records.cjs');
 const { AccountProviders, DEFAULT_ID } = require('./providers.cjs');
 const { codexServerId } = require('../contract/sameAccount.cjs');
+const { claimSlot } = require('../contract/loginNotes.cjs');
 
 /** @typedef {InstanceType<typeof import('../codexAccounts.cjs').Accounts>} Accounts */
 
@@ -20,6 +21,8 @@ class AccountCliLogin extends AccountProviders {
     const auth = readAuth(defaultHome());
     let d = this.get(DEFAULT_ID);
     const key = auth?.kind === 'chatgpt' ? codexServerId(auth) : null;
+    // another account behind the CLI's login keeps nothing of the last one; a key names no account
+    if (key) claimSlot(this.meta, this.history, 'codex', DEFAULT_ID, key);
     const into =
       key &&
       this.state.accounts.find(

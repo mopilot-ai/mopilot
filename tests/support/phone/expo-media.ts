@@ -1,38 +1,8 @@
-// Controllable stand-ins for expo-image-picker, expo-media-library, expo-image-manipulator, expo-document-picker, expo-audio and expo-file-system in the phone media adapter tests.
+// Controllable stand-ins for expo-image-picker, expo-document-picker, expo-audio and expo-file-system in the phone media adapter tests.
 const state = () => (globalThis as any).__phoneMedia as Record<string, any>;
 export const requestMediaLibraryPermissionsAsync = async () => {
   state().libraryPermissionAsked = true;
   return { granted: state().library !== 'denied' };
-};
-/** The photo library: `state().access` is 'all' | 'limited' | 'none' | 'undetermined' (asking turns it into `askResult`). */
-export const getPermissionsAsync = async (writeOnly: boolean, granular: string[]) => {
-  state().libraryAsked = { writeOnly, granular };
-  const access = state().access ?? 'all';
-  return { granted: access === 'all' || access === 'limited', canAskAgain: access === 'undetermined', accessPrivileges: access };
-};
-export const requestPermissionsAsync = async () => {
-  state().libraryPrompted = true;
-  const access = state().askResult ?? 'none';
-  return { granted: access === 'all' || access === 'limited', canAskAgain: false, accessPrivileges: access };
-};
-export const getAssetsAsync = async (options: unknown) => {
-  state().assetsOptions = options;
-  if (state().assetsFail) throw new Error('library unavailable');
-  return { assets: state().assets ?? [] };
-};
-export const getAssetInfoAsync = async (id: string) => {
-  const info = state().infos?.[id];
-  if (!info) throw new Error('missing asset');
-  return info;
-};
-export const presentPermissionsPickerAsync = async (types: unknown) => {
-  state().manageOpened = types;
-  state().access = state().afterManage ?? state().access;
-};
-export const SaveFormat = { JPEG: 'jpeg' };
-export const manipulateAsync = async (uri: string, actions: unknown[], options: unknown) => {
-  (state().manipulated ??= []).push({ uri, actions, options });
-  return state().manipulateResult ?? { uri: `${uri}.jpg`, base64: 'SlBFRw==' };
 };
 export const getDocumentAsync = async (options: unknown) => (
   (state().documentOptions = options), state().documentResult ?? { canceled: true, assets: null }

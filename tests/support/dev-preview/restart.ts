@@ -15,10 +15,7 @@ export async function savedPreview(t: TestContext) {
   const instances: any[] = [];
   const spawned: any[] = [];
   t.after(() => {
-    for (const p of instances) {
-      p.stopAll();
-      p.killNow();
-    }
+    for (const p of instances) p.stopAll();
     fs.rmSync(cwd, { recursive: true, force: true });
   });
   const spawn = (file: string, args: string[], options: any) => {

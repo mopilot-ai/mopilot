@@ -116,21 +116,29 @@ export function measuredBy(config, repoRoot = root) {
 }
 
 /**
- * Check a coverage report against the changes since the merge base of `base` and HEAD. Logs the files
- * in scope, the covered/total counts and any uncovered locations; returns the exit code.
+ * What the working tree changes since the merge base of `base` and HEAD: the diff, and the files git does not track.
+ * @param {string} base @param {(args: string[]) => string} git
  */
-export function checkChanged({ base, coverage, git, log = console.log, repoRoot = root }) {
+export function changeSince(base, git) {
   const mergeBase = git(['merge-base', base, 'HEAD']).trim();
   const diff = git(['diff', '--unified=0', '--no-color', '--no-ext-diff', '--diff-filter=AMR', mergeBase]);
   // a hidden folder's untracked files are a running test's fixtures (src/.lint-fixture-*), not changes
   const untracked = git(['ls-files', '--others', '--exclude-standard'])
     .split('\n')
     .filter((f) => f && !inHiddenFolder(f));
+  return { diff, untracked };
+}
+
+/**
+ * Check a coverage report against `change`, by default what changed since `base` (changeSince). Logs the files
+ * in scope, the covered/total counts and any uncovered locations; returns the exit code.
+ */
+export function checkChanged({ base, coverage, git, change = changeSince(base, git), log = console.log, repoRoot = root }) {
   const config = JSON.parse(readFileSync(path.join(repoRoot, '.c8rc.json'), 'utf8'));
   const js = measuredBy(config, repoRoot);
   // the Rust core's sources are measured too, from the lcov scripts/rust-coverage.mjs merges into `coverage`
   const measured = (/** @type {string} */ abs) => isCoreSource(path.relative(repoRoot, abs).split(path.sep).join('/')) || js(abs);
-  const report = diffCoverage({ diff, untracked, coverage, measured, repoRoot });
+  const report = diffCoverage({ ...change, coverage, measured, repoRoot });
   log(`Changed sources since ${base}: ${report.files.length ? report.files.join(', ') : 'none'}`);
   for (const [metric, [covered, total]] of Object.entries(report.totals)) log(`Changed ${metric}: ${covered}/${total} (100% required)`);
   if (!report.failures.length) return 0;

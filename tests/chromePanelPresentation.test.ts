@@ -99,6 +99,10 @@ test('the compact header menu routes settings and tasks, and dismisses only on o
   assert.equal(f.$('header-menu').hidden, false);
   window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(f.$('header-menu').hidden, true);
+  assert.equal(window.document.activeElement, f.$('more'), 'focus is back on the button that opened it');
+  f.$('app').focus();
+  window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(window.document.activeElement, f.$('app'), 'an Escape with no menu open moves nothing');
   f.$('more').click();
   f.$('more-settings').click();
   assert.equal(settings, 1);

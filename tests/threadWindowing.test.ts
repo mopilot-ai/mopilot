@@ -314,6 +314,18 @@ test('while an older page goes in, the view does not also hold its place: the pa
     await settle(() => load);
     // the page's own restoration, by the two turns' height, and nothing more
     assert.equal(scroller.scrollTop, 350);
+
+    // after a jump to a spot in a message, a page that goes in above leads back to that spot, not to the message's start
+    chat([...older, ...turns(5)], { olderCursor: 'c0' });
+    await flush();
+    await settle(() => navProps.onNavigate(navProps.items[4].id, true, 40));
+    assert.equal(scroller.scrollTop, 400 - 16 + 40);
+    const next = navProps.onLoadOlder();
+    await settle(() => chat([turn('o0', [user('ou0', 'Oldest'), reply('or0', 'c')]), ...older, ...turns(5)], { olderCursor: null }));
+    await settle(() => release());
+    await flush();
+    await settle(() => next);
+    assert.equal(scroller.scrollTop, 500 - 16 + 40);
     await v.unmount();
   } finally {
     window.HTMLElement.prototype.getBoundingClientRect = plain;

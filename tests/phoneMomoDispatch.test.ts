@@ -27,7 +27,7 @@ const base = (extra: Record<string, any> = {}, methods: string[] = NEW) => ({
   'momo.brain.get': () => ({ brain: null }),
   'momo.routines.list': () => ({ proposals: [], routines: [] }),
   'momo.sources.status': () => ({ calendar: true, reminders: true }),
-  'momo.chat.follow': () => ({ ...snapshotOf([], [NUDGE, { role: 'assistant', text: 'Morning, Du.' }]), itemsShape: 'rows' }),
+  'momo.chat.follow': () => ({ ...snapshotOf([], [NUDGE, { role: 'assistant', text: 'Morning, Jo.' }]), itemsShape: 'rows' }),
   'momo.chat.unfollow': () => ({}),
   'momo.state.get': () => ({ name: 'MoMo', color: 'orange', status: 'online', needsYou: 0 }),
   'momo.loops.act': () => ({ loop: {} }),
@@ -131,7 +131,7 @@ test('a reminder shows what to remember and why, and Snooze, Dismiss and Done an
     const m = momoRuntime(base());
     const view = await mountMomo(m);
     assert.match(view.text(), /Car registration“Renew it before Friday”Due in 3 days/);
-    assert.match(view.text(), /Morning, Du\./);
+    assert.match(view.text(), /Morning, Jo\./);
     assert.match(view.text(), /1 needs you/);
     const follows = m.count('momo.chat.follow');
     await click(button);

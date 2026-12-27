@@ -87,7 +87,6 @@ const run = (over: Record<string, unknown> = {}) => ({
   type: 'run',
   key: 'r1',
   steps: [row({ key: 's1', state: 'done' }), row({ key: 's2', state: 'running' })],
-  summary: 'Ran 2 commands',
   running: true,
   ...over,
 });
@@ -100,7 +99,6 @@ test('I: two blocks are the same when they say the same, whether or not they are
   assert.equal(sameBlock({ type: 'row', row: row() }, { type: 'row', row: row({ text: 'hi there' }) }), false, 'more words');
   assert.equal(sameBlock({ type: 'row', row: row() }, { type: 'row', row: row({ extra: 1 }) }), false, 'another set of fields');
   assert.equal(sameBlock(run() as any, run() as any), true);
-  assert.equal(sameBlock(run() as any, run({ summary: 'Ran 3 commands' }) as any), false);
   assert.equal(sameBlock(run() as any, run({ running: false }) as any), false);
   assert.equal(sameBlock(run() as any, run({ key: 'r2' }) as any), false);
   assert.equal(sameBlock(run() as any, run({ steps: [row({ key: 's1', state: 'done' })] }) as any), false, 'a step fewer');

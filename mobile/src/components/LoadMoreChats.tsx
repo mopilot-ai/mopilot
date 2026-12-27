@@ -1,6 +1,8 @@
-// The button under the recent-chats list that reads the next page; it says so while the page is on its way.
-import { Button } from './ui';
+// The row under the chats that reads the next page; it says so while the page is on its way.
+import { useTranslation } from '../ui/i18n';
+import { FoldRow } from './HomeSections';
 
 export function LoadMoreChats({ loading, disabled, onPress }: { loading: boolean; disabled: boolean; onPress: () => void }) {
-  return <Button secondary title={loading ? 'Loading…' : 'Load more chats'} disabled={loading || disabled} onPress={onPress} />;
+  const { t } = useTranslation();
+  return <FoldRow label={loading ? t('homeList.loading') : t('homeList.loadMore')} disabled={loading || disabled} onPress={onPress} />;
 }

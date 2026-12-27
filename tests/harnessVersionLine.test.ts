@@ -30,7 +30,10 @@ installNativeStub({
   },
   harnessRuns: { stop: async (id: string) => calls.push(['stop', id]) },
 });
+let prefs: any = {};
 stubStore({
+  useStore: Object.assign((sel: any) => sel({ prefs }), { getState: () => ({ prefs }) }),
+  setPrefs: (patch: object) => (prefs = { ...prefs, ...patch }),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
   toastFailure: (message: string) => (error: Error) => calls.push(['recheck-error', message, error.message]),
 });
@@ -419,4 +422,26 @@ test('an older main that names no installer still reads as installed manually', 
   assert.match(v.host.querySelector('.hver-version')!.textContent!, / · Installed manually$/);
   assert.match(v.host.querySelector('.hver-version')!.getAttribute('title')!, /^Up to date · Installed manually\n/);
   await v.unmount();
+});
+
+test("the picker's note is said once per version: the opening that shows it, and no later one", async () => {
+  prefs = {};
+  await set([info()]);
+  const open = () => render(h(UpdateAvailable, { kind: 'claude' }));
+  const first = await open();
+  assert.equal(first.host.textContent, 'Update available: 2.1.302');
+  assert.deepEqual(prefs.agentUpdateSeen, { claude: '2.1.302' });
+  await first.unmount();
+  const second = await open();
+  assert.equal(second.host.textContent, '');
+  await second.unmount();
+  await set([info({ latest: '2.2.0' })]);
+  const third = await open();
+  assert.equal(third.host.textContent, 'Update available: 2.2.0');
+  await third.unmount();
+  prefs = { agentUpdates: { claude: 'off' } };
+  const off = await open();
+  assert.equal(off.host.textContent, '');
+  assert.equal(prefs.agentUpdateSeen, undefined);
+  await off.unmount();
 });

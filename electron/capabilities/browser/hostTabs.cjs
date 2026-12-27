@@ -157,13 +157,13 @@ class HostTabs extends HostEvents {
   adoptPopup(opener, wc, { asTab = false } = {}) {
     const parent = tabOf(this, opener);
     if (!parent || tabOf(this, wc)) return null;
-    const root = parent.kind === 'popup' ? parent.root : parent;
     const tab = addTab(this, parent.chatId, {
       id: `tab_${crypto.randomBytes(3).toString('hex')}`,
       wc,
       owner: parent.owner,
-      ...(asTab ? {} : { kind: 'popup', root }),
+      ...(asTab ? {} : { kind: 'popup', root: parent.root ?? parent }),
       created: parent.created,
+      opener: parent,
     });
     setSelected(this, chatState(this, parent.chatId), tab);
     this.change(parent.chatId, `tab_opened ${tab.id} (popup from ${parent.id}; it is now the current tab)`);
@@ -199,15 +199,15 @@ class HostTabs extends HostEvents {
   /**
    * Opens a tab for the chat in the browser pane: a view main owns (o.spawn), which works with no
    * window open and is shown in a window's pane when there is one, or with views off a pane <webview>
-   * a window opens, resolving when its page attaches. `history`: a duplicate's, the view's first; `after`: its source's key.
+   * a window opens, resolving when its page attaches. `history`: a duplicate's, the view's first; `after`, `from`: its source's key and page.
    * @this {BrowserTabs}
    */
-  async create(chatId, { focus = false, history = null, after = undefined } = {}) {
+  async create(chatId, { focus = false, history = null, after = undefined, from = null } = {}) {
     if (this.list(chatId).length >= MAX_TABS)
       throw new ToolError(`This chat already has ${MAX_TABS} tabs. Close one with browser_tabs_close first.`, 'limit');
     const tabKey = `tab_${crypto.randomBytes(3).toString('hex')}`;
     const owner = this.current(chatId)?.owner || null;
-    const spawned = this.o.spawn?.(chatId, history) ?? null;
+    const spawned = this.o.spawn?.(chatId, history, from) ?? null;
     if (spawned) {
       const tab = this.attach(chatId, tabKey, spawned, null);
       tab.created = tab.openedByAgent = true;

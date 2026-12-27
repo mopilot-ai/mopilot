@@ -16,6 +16,8 @@ export interface CodeHostKind {
   user: CodeHostField | null;
   token: CodeHostField;
   help: string;
+  /** the host's own page where a token is made; `{host}` stands for the host typed */
+  link: string;
 }
 
 /** A connected account: never its token, only the token's last four characters. */

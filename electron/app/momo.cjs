@@ -357,7 +357,12 @@ function openMomo({
     accounts: {
       codex: () => live.accounts,
       claude: live.claudeTurns,
-      claudeLogins: () => (live.identity?.instances('claude') ?? []).filter((i) => i.kind !== 'sageKey').map((i) => i.account),
+      // a login the user paused from automatic picks comes last: MoMo's default brain takes the first
+      claudeLogins: () =>
+        (live.identity?.instances('claude') ?? [])
+          .filter((i) => i.kind !== 'sageKey')
+          .sort((x, y) => Number(!!x.paused) - Number(!!y.paused))
+          .map((i) => i.account),
       laneOf: (/** @type {string} */ harness, /** @type {string} */ account) =>
         (live.identity?.instances(harness) ?? []).find((i) => i.account === account)?.billing ?? null,
     },

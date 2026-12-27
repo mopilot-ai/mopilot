@@ -40,7 +40,7 @@ installNativeStub({
     gh: async (dir: string, args: string[]) => (calls.push(['gh', dir, args.slice(0, 3).join(' ')]), gh(args)),
     info: async (dir: string) => (calls.push(['gitInfo', dir]), typeof gitInfo === 'function' ? gitInfo() : gitInfo),
     run: async (dir: string, args: string[]) => (
-      calls.push(['gitRun', dir, args[0]]), typeof gitLog === 'function' ? gitLog() : { stdout: gitLog }
+      calls.push(['gitRun', dir, args[0]]), typeof gitLog === 'function' ? gitLog() : { ok: true, stdout: gitLog }
     ),
   },
 });
@@ -160,17 +160,17 @@ test('a failed search shows its first line, and refresh from the menu searches a
   const v = await render(h(ReviewNav));
   await click(v.host.querySelector('[aria-label="Code review options"]'));
   await click(byText(v.host, 'Refresh'));
-  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh: not logged in');
+  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh: not logged in Retry');
   gh = () => ({ ok: false, stderr: '' });
   await click(v.host.querySelector('[aria-label="Code review options"]'));
   await click(byText(v.host, 'Refresh'));
-  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh failed');
+  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh failed Retry');
   gh = () => {
     throw 'raw';
   };
   await click(v.host.querySelector('[aria-label="Code review options"]'));
   await click(byText(v.host, 'Refresh'));
-  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'raw');
+  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'raw Retry');
   await v.unmount();
 });
 
@@ -178,7 +178,7 @@ test('a pasted PR link or number opens that PR; anything else does nothing; a lo
   gh = ghBy({
     'search prs': () => ok([pr(5)]),
     'pr view 7 --repo acme/web': () => ok({ number: 7, title: 'Linked', url: 'https://github.com/acme/web/pull/7', updatedAt: '' }),
-    'pr view 9 --json': () => ok({ number: 9, title: 'By number', url: 'u9', updatedAt: '' }),
+    'pr view 9 --json': () => ok({ number: 9, title: 'By number', url: 'https://github.com/o/app/pull/9', updatedAt: '' }),
     'pr view 9 --repo': () => ok({ body: '' }),
     'pr view 404': () => ({ ok: false, stderr: 'not found' }),
     'pr view 405': () => {
@@ -295,9 +295,7 @@ test('a PR: overview with info and comments, files and checks tabs load once, an
 
   calls.length = 0;
   let views = 0;
-  gh = ghBy({
-    'pr view 4': () => (++views === 1 ? { ok: false, stderr: 'boom' } : ok({ body: 'Loaded', comments: [], changedFiles: 1 })),
-  });
+  gh = ghBy({ 'pr view 4': () => (++views === 1 ? { ok: false, stderr: 'boom' } : ok({ body: 'Loaded', comments: [], changedFiles: 1 })) });
   await click(byText(v.host, 'PR 4', '.review-pr-row'));
   // a failed read says so with a way to try again, instead of a spinner that never stops
   assert.equal(v.host.querySelector('.pr-load-failed span')!.textContent, "Couldn't load the pull request: boom");
@@ -428,23 +426,26 @@ test('review with the harness: prefers a local checkout of the repo, and toasts 
   assert.doesNotMatch(v.host.querySelector('.pr-actions')!.textContent!, /Codex|Claude/);
   calls.length = 0;
   await click(byText(v.host, 'Review in a new chat'));
-  assert.deepEqual(calls.slice(0, 2), [
-    ['startChat', '/src/APP', 'p2'],
+  assert.deepEqual(calls.filter((c) => c[0] !== 'gitRun').slice(0, 3), [
+    ['startChat', '/src/APP', 'p2'], // only its name says it is the repository
+    ['toast', "No project's Git remote is o/app. The chat started in APP."],
     ['navigate', { name: 'thread', id: 'chat-1' }],
   ]);
-  assert.equal(calls[2][0], 'send');
   assert.match(
-    calls[2][2],
+    calls.find((c) => c[0] === 'send')![2] as string,
     /^Review pull request https:\/\/github\.com\/o\/app\/pull\/8 \(#8 in o\/app\)\. Use `gh pr view 8 --repo o\/app`/,
   );
   await act(async () => store.setState({ savedProjects: [], harness: 'claude' }));
   failChat = new Error('no harness');
   calls.length = 0;
   await click(byText(v.host, 'Review in a new chat'));
-  assert.deepEqual(calls, [
-    ['startChat', '/repo/app', null],
-    ['toast', 'no harness', 'error'],
-  ]);
+  assert.deepEqual(
+    calls.filter((c) => c[0] !== 'gitRun'),
+    [
+      ['startChat', '/repo/app', null],
+      ['toast', 'no harness', 'error'],
+    ],
+  );
   failChat = 'plain';
   calls.length = 0;
   await click(byText(v.host, 'Review in a new chat'));
@@ -522,14 +523,13 @@ test('local review: main wins, no git info leaves no branches, and a commit not 
   assert.equal(v.host.querySelector('select')!.options.length, 0);
   calls.length = 0;
   await click(byText(v.host, 'Start review'));
-  assert.deepEqual(calls, [['startReview', null, { type: 'commit', sha: '', title: null }]]);
+  assert.deepEqual(calls, [], 'there is no commit to review (pageReviewFaults.test.ts has the words)');
   await v.unmount();
-
   gitInfo = { branches: ['trunk'] };
   v = await render(h(ReviewPage));
   await flush();
   await click(byText(v.host, 'Against a base branch'));
-  assert.equal(v.host.querySelector('select')!.value, 'trunk', 'the select shows the first branch; the state stays main');
+  assert.equal(v.host.querySelector('select')!.value, 'trunk', 'with no main or master, the first branch is picked');
   await v.unmount();
 
   gitInfo = null;

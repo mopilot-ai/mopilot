@@ -75,7 +75,7 @@ test("the form starts with the phone's own name, which the person may change", a
   await openCodeEntry();
   assert.doesNotMatch(view.host.textContent!, /Camera preview/, 'the camera stops for the form');
   assert.equal(document.querySelector('input[placeholder="Phone name"]'), null, 'the name is behind Advanced');
-  assert.match(view.host.textContent!, /Paste the code you copied from MoPilot on your computer\./);
+  assert.match(view.host.textContent!, /open Connect your phone and press Copy code\. Paste it here\./);
   await inputText('Paste pairing code', 'pasted code');
   await click('Connect');
   await click('Advanced');
@@ -134,16 +134,16 @@ test('a camera only Settings can turn on says so, opens Settings, and starts whe
   g.__phoneCamera = async () => ({ granted: false, canAskAgain: false, status: 'denied' });
   const view = await mount(async () => {});
   await flush();
-  assert.match(view.host.textContent!, /Camera access is off\. Turn it on in Settings, or paste a copied code\./);
+  assert.match(view.host.textContent!, /Camera is off.*Allow the camera in Settings, or paste the code instead\./);
   await click('Open Settings');
   assert.equal(g.__phoneOpenedSettings, true);
   // back with it still off: nothing changes
   await act(async () => g.__phoneForeground());
-  assert.match(view.host.textContent!, /Camera access is off/);
+  assert.match(view.host.textContent!, /Camera is off/);
   g.__phoneCamera = async () => ({ granted: true, canAskAgain: true, status: 'granted' });
   await act(async () => g.__phoneForeground());
   assert.match(view.host.textContent!, /Camera preview/);
-  assert.doesNotMatch(view.host.textContent!, /Camera access is off/);
+  assert.doesNotMatch(view.host.textContent!, /Camera is off/);
   assert.equal(g.__phoneForeground, undefined, 'it stops watching once the camera runs');
   await view.unmount();
 });

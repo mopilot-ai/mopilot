@@ -28,9 +28,15 @@ export const pairingDialog = () => dialog;
 export const isConnectPhoneOpen = () => dialog !== 'closed';
 export const usePairingDialog = () => useSyncExternalStore(subscribe, pairingDialog);
 
-/** Who sees an entry: the gate main answers with, so an uninvited account sees none and lifting the gate needs nothing else. */
+/** Who sees an entry: what main answers with. Signed out still has one (its dialog signs in, then shows the code); switched off has none. */
 export const entryOf = (state: RemoteSettingsState | null) =>
-  state?.visible ? { available: true, paired: state.devices.filter((device) => !device.retired).length } : { available: false, paired: 0 };
+  state?.visible
+    ? {
+        available: true,
+        signedIn: state.signedIn,
+        paired: state.devices.filter((device) => !device.retired).length,
+      }
+    : { available: false, signedIn: false, paired: 0 };
 
 /** Read when it mounts, when the window comes back and when the dialog opens or closes: an invite that changes meanwhile shows the next time someone looks. */
 export function usePhoneEntry() {
@@ -52,7 +58,12 @@ export function usePhoneEntry() {
       off();
     };
   }, []);
-  return entryOf(state);
+  // `off`: main has said there are no phones here at all, which is not the same as no answer yet
+  return {
+    ...entryOf(state),
+    answered: state !== null,
+    off: state?.visible === false,
+  };
 }
 
 export function phoneBannerDismissed() {

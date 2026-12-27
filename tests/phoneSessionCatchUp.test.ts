@@ -18,6 +18,7 @@ function rig(ahead: number, onPause?: (box: { pair: any }) => void) {
   const box = { pair: { tx: { ctr: 0, chain: toHex(chain) }, rx: { ctr: 0, chain: toHex(chain) } } as any };
   const got: any[] = [];
   const phases: string[] = [];
+  const holes: string[] = [];
   const pauses = { n: 0 };
   const open = (): ReturnType<typeof createPhoneSession> =>
     createPhoneSession({
@@ -31,6 +32,7 @@ function rig(ahead: number, onPause?: (box: { pair: any }) => void) {
       onMessage: (m: any) => got.push(m),
       catchUpSkip: SMALL,
       onCatchUp: (phase: string) => phases.push(phase),
+      onHole: () => holes.push(got.at(-1).id),
       pause: async () => {
         pauses.n++;
         onPause?.(box);
@@ -39,8 +41,30 @@ function rig(ahead: number, onPause?: (box: { pair: any }) => void) {
   const mac = crypto.createSender({ pair: PAIR, dir: 'm2p', chain });
   for (let i = 0; i < ahead; i++) mac.seal(utf8('{}'));
   const frame = (id: string) => toWire(mac.seal(utf8(JSON.stringify({ id, t: 1, kind: 'event' }))));
-  return { box, got, phases, pauses, open, frame, mac };
+  return { box, got, phases, holes, pauses, open, frame, mac };
 }
+
+test('a hole in the counters is told once, after the message that showed it; the walk of a large one tells of itself', async () => {
+  const r = rig(0);
+  const session = r.open();
+  await session.receive(r.frame('first'));
+  const second = r.frame('second');
+  await session.receive(second);
+  await session.receive(second).catch(() => undefined);
+  assert.deepEqual(r.holes, []);
+  r.frame('lost');
+  await session.receive(r.frame('after the hole'));
+  await session.receive(r.frame('next'));
+  assert.deepEqual(r.holes, ['after the hole']);
+  // one that cannot be read shows the hole before it all the same
+  r.frame('lost');
+  await session.receive(toWire(r.mac.seal(utf8('no message'))));
+  assert.deepEqual(r.holes, ['after the hole', 'next']);
+
+  const far = rig(MAX_SKIP + 500);
+  await far.open().receive(far.frame('a'));
+  assert.deepEqual([far.holes, far.phases], [[], ['start', 'done']]);
+});
 
 test('a Mac more than the usual walk ahead is caught up with: the frame opens, the counters move, the next frame is in order', async () => {
   const r = rig(MAX_SKIP + 500);

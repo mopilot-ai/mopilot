@@ -1,4 +1,5 @@
 // Share/Copy Markdown (src/session/transcript.ts): every item kind.
+import { withSelections } from '../shared/selections.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { transcriptMarkdown } from '../src/session/transcript.ts';
@@ -98,4 +99,10 @@ test('output and diffs that contain fences stay inside their own code block', as
     ],
   );
   assert.match(md, /\n## Assistant\n\nafter\n$/);
+});
+
+test('lines quoted from a file are in the exported chat, fenced', () => {
+  const text = withSelections('why', [{ quote: { path: '/r/a.md', startLine: 2, endLine: 3 }, text: '```\nx' }]);
+  const out = transcriptMarkdown('T', [{ items: [{ type: 'userMessage', content: [{ type: 'text', text }] }] }] as any);
+  assert.match(out, /Quoted from `\/r\/a\.md` lines 2-3\n\n````\n```\nx\n````\n\nwhy/);
 });

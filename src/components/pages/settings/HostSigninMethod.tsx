@@ -5,6 +5,7 @@ import { Modal } from '../../ui/Modal';
 import { toast } from '../../../store/core';
 import { native } from '../../../lib/native';
 import type { HostOrgAccessView } from '../../../lib/native/host';
+import { isEnter } from '../../../lib/focus';
 import { userError } from '../../../../shared/userError.mjs';
 import { ApiKeyFields, saveKeys, useApiKeys } from './HostApiKeys';
 import { OrgFields, orgChanged, orgDraft, orgState, saveOrg, useOrgAccess } from './HostOrgAccess';
@@ -112,13 +113,27 @@ function SigninSheet({ keys, org, onClose }: { keys: Keys; org: Org; onClose: ()
   );
   return (
     <Modal title="How machines sign in" onClose={onClose}>
-      <div className="machine-sheet">
+      {/* Enter in a key or organization field does what the sheet's main button does */}
+      <div
+        className="machine-sheet"
+        onKeyDown={(e) => isEnter(e) && e.target instanceof HTMLInputElement && !busy && !primary.disabled && primary.go()}
+      >
         <p className="machine-sheet-lede">{LEDE}</p>
         <div role="radiogroup" aria-label="How machines sign in" className="signin-choices">
-          {option('each', 'Sign in once per machine from its row.', null)}
+          {option(
+            'each',
+            // picking it with something saved forgets that on Done: said before the press
+            choice === 'each' && methodOf(hints, view) !== 'each'
+              ? 'Done removes what is saved here. Then sign in on each machine’s row.'
+              : 'Sign in once per machine from its row.',
+            null,
+          )}
           {option(
             'keys',
-            'Kept on this Mac, lent to a machine only while a chat runs.',
+            // the organization sign-in saved here is forgotten on Done too
+            choice === 'keys' && view?.configured
+              ? 'Done removes the organization sign-in saved here. Keys are lent to a machine only while a chat runs.'
+              : 'Kept on this Mac, lent to a machine only while a chat runs.',
             <ApiKeyFields
               hints={hints}
               typed={typed}

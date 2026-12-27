@@ -1,4 +1,4 @@
-// Expo config plugin: removes what Expo's default plugins and the dev client add that a store build must not carry (local-network access, dev URL schemes, unused background modes), and turns off iOS's automatic limited-photo-access alert.
+// Expo config plugin: removes what Expo's default plugins and the dev client add that a store build must not carry (local-network access, dev URL schemes, unused background modes).
 const { withAndroidManifest, withInfoPlist } = require('@expo/config-plugins');
 
 const isDevScheme = (/** @type {unknown} */ scheme) => typeof scheme === 'string' && scheme.startsWith('exp+');
@@ -8,12 +8,6 @@ function dropBackgroundModes(plist) {
   const modes = (Array.isArray(plist.UIBackgroundModes) ? plist.UIBackgroundModes : []).filter((m) => m !== 'fetch' && m !== 'audio');
   if (modes.length) plist.UIBackgroundModes = modes;
   else delete plist.UIBackgroundModes;
-  return plist;
-}
-
-/** The strip of recent photos has its own "Select more photos" control, so iOS does not also ask about limited access (with a "Would Like to Access Your Photos" alert) each time the strip reads the library. */
-function quietLimitedPhotoAlert(plist) {
-  plist.PHPhotoLibraryPreventAutomaticLimitedAccessAlert = true;
   return plist;
 }
 
@@ -46,33 +40,24 @@ function dropAndroidDevScheme(manifest) {
   return manifest;
 }
 
-/** expo-media-library asks for legacy storage access, which the system pickers and the iOS-only photo strip never need. */
-function dropLegacyStorage(manifest) {
-  const app = manifest.manifest.application?.[0];
-  if (app?.$) delete app.$['android:requestLegacyExternalStorage'];
-  return manifest;
-}
-
 /**
  * @param {import('@expo/config-plugins').ExportedConfig} config
  * @param {{ development: boolean }} profile a development build keeps the dev client's access
  */
 function withReleaseHardening(config, profile) {
   config = withInfoPlist(config, (c) => {
-    c.modResults = quietLimitedPhotoAlert(dropBackgroundModes(c.modResults));
+    c.modResults = dropBackgroundModes(c.modResults);
     if (!profile.development) c.modResults = dropDevAccess(c.modResults);
     return c;
   });
   if (profile.development) return config;
   return withAndroidManifest(config, (c) => {
-    c.modResults = dropLegacyStorage(dropAndroidDevScheme(c.modResults));
+    c.modResults = dropAndroidDevScheme(c.modResults);
     return c;
   });
 }
 
 module.exports = withReleaseHardening;
 module.exports.dropBackgroundModes = dropBackgroundModes;
-module.exports.quietLimitedPhotoAlert = quietLimitedPhotoAlert;
 module.exports.dropDevAccess = dropDevAccess;
 module.exports.dropAndroidDevScheme = dropAndroidDevScheme;
-module.exports.dropLegacyStorage = dropLegacyStorage;

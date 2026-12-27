@@ -60,6 +60,7 @@ a:hover {
   font-size: var(--fs-chat);
   font-weight: 430;
   line-height: 1.5;
+  /* text shown to be read (a file, a diff, a command's output) turns it on again in its own rule: tests/readableText.test.ts */
   user-select: none;
   overflow: hidden;
 }

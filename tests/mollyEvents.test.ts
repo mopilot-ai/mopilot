@@ -335,3 +335,21 @@ test('bot_on_event makes an automation for a watched event, refuses others and p
   assert.deepEqual(call('bot_event_list', {}), { refused: 'not_bot' });
   w.done();
 });
+
+test('words from outside never wake a bot at Full access: its automation waits for the owner to lower it', async () => {
+  const w = world({
+    github: {
+      read: async () => ({
+        events: [],
+        notices: [{ id: 'n9', source: 'github', event: 'ci_failed', title: 'CI failed', url: null }],
+        cursor: {},
+      }),
+    },
+  });
+  const molly = w.service.state().bots[0];
+  w.service.setSettings(molly.id, { events: [{ id: 'a1', source: 'github', event: 'ci_failed', prompt: 'Look at CI' }] });
+  w.service.updateBot(molly.id, { permission: 'full-access' });
+  await w.intake.poll();
+  assert.equal(w.sent.length, 0, 'nothing woke it');
+  w.done();
+});

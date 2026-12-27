@@ -52,7 +52,7 @@ const permission = (requestId: string, extra: any = {}) => ({
   ...extra,
 });
 const lastAttention = (w: any) => w.states.at(-1)?.attention;
-const by = { fingerprint: 'ab12', name: 'Du phone', kind: 'phone' };
+const by = { fingerprint: 'ab12', name: 'Jo phone', kind: 'phone' };
 
 test('the default clock is 10 and 30 minutes', () => {
   assert.deepEqual(approvalTimes(), { remindMs: 10 * MIN, pauseMs: 30 * MIN });
@@ -196,7 +196,7 @@ test('A1/A2: the first answer wins in either order; a late answer never reopens 
   assert.deepEqual([first.by, first.optionKind], [by, 'allow']);
   // a second answer while the first is being applied, and after it
   const refusal = (fn: () => unknown) =>
-    assert.throws(fn, (e: any) => e.code === 'card_answered' && e.details.by.name === 'Du phone' && e.details.at === 1_000);
+    assert.throws(fn, (e: any) => e.code === 'card_answered' && e.details.by.name === 'Jo phone' && e.details.at === 1_000);
   refusal(() => w.engine.claim({ chatId: 'c1', requestId: 'r1', optionId: 'deny' }));
   w.engine.answered('c1', 'r1', first);
   refusal(() => w.engine.claim({ chatId: 'c1', requestId: 'r1', optionId: 'deny' }));
@@ -478,7 +478,7 @@ test('host.pending names the cards that stopped waiting and who answered each, s
   assert.deepEqual(
     closed.map((c: any) => [c.requestId, c.by?.name ?? null, c.at ?? null]),
     [
-      ['r1', 'Du phone', 1_000],
+      ['r1', 'Jo phone', 1_000],
       ['r2', null, null],
     ],
   );

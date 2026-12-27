@@ -156,7 +156,10 @@ async function confirmIfIrreversible(ctl, c, action, args, verbs) {
     {},
     null,
   );
-  if (irr) await ctl.confirm(c, action, irr);
+  if (!irr) return;
+  // a script takes the app, a Shortcut runs in none
+  if (action === 'script') await ctl.confirmInTurn(c, action, irr, ctl.windowIdOf(c, args));
+  else await ctl.confirm(c, action, irr);
 }
 
 /** What a failed run said, as one sentence without its trailing period. */
@@ -197,7 +200,7 @@ async function appScript(ctl, c, args) {
       await ctl.waitForUser(c);
     }
     // (taking the app checks that the call may still act: Stop, Esc, its turn)
-    ctl.lock(c.chatId, c.app, ctl.windowIdOf(c, args) ?? 0);
+    await ctl.lockInTurn(c.chatId, c.app, ctl.windowIdOf(c, args) ?? 0);
     const r = await cancellable(ctl, c, 'app.script', ctl.base(c, { language, source, timeoutMs: ms }), ms + PROMPT_MS);
     const record = P.actionRecord('script', r?.ok ? 'confirmed' : 'failed', 'script', {
       app: c.app.name,

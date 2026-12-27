@@ -6,6 +6,7 @@ import { App } from './App';
 import { Mini } from './components/mini/Mini';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { QuitDialog } from './components/dialogs/QuitDialog';
+import { PrivacyMask } from './components/PrivacyMask';
 // the dev-only window hooks (automation's window.__codex, reload on a hot update), before anything reads the store
 import './store/devHooks';
 import { boot } from './store/boot';
@@ -47,6 +48,7 @@ export function start() {
     createRoot(document.getElementById('root')!).render(
       <ErrorBoundary>
         <Mini />
+        <PrivacyMask />
       </ErrorBoundary>,
     );
   } else {
@@ -73,6 +75,7 @@ export function start() {
         <ErrorBoundary label="the quit dialog">
           <QuitDialog />
         </ErrorBoundary>
+        <PrivacyMask />
       </>,
     );
   }

@@ -1,5 +1,6 @@
 // Chat actions: goals, rename, archive, delete, fork, side chats, review, tasks and shell commands. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
 
+import { noteForkedSecrets } from './secretFork';
 import type { AppState } from './state';
 import { parkChatPane, chatTabsFor } from './chatPanes';
 import { retireChatFromView } from './splitView';
@@ -173,7 +174,7 @@ async function runArchive(threadId: string) {
  * An unarchived chat that ran in a managed worktree auto-delete removed: recreate it from its kept
  * branch (and run the project's setup script again), so the chat doesn't reopen on a missing folder.
  */
-async function restoreWorktree(threadId: string, cwd: string | undefined) {
+export async function restoreWorktree(threadId: string, cwd: string | undefined) {
   if (!cwd) return;
   const { prefs, home, worktreeOf } = get();
   // a request that failed is reported like a restore that failed
@@ -313,14 +314,16 @@ export async function forkThread(chatId: string, turnId?: string) {
   // refused, never taken as a fork of the whole chat while the button said "from here"
   if (turnId !== undefined && !forkPointHere(chatId, turnId)) return void toast(MESSAGE_GONE);
   // a chat that switched harness forks every segment, so the fork is the whole conversation (#1941); a basic chat's
-  // segments on one harness are its own restarts and rewinds, which its harness's branch covers
+  // segments on one harness are its own restarts and rewinds, which its harness's branch covers. A moved chat's fork is a
+  // moved chat too, which only that path makes, also when the chat has one segment (itself forked from before the move)
   const segs = get().segments[chatId] ?? [];
-  const switched = segs.length > 1 && !(chatBasicHarness(chatId) && segs.every((g) => g.harness === segs[0].harness));
+  const switched =
+    (segs.length > 1 || !!get().chatMoved[chatId]) && !(chatBasicHarness(chatId) && segs.every((g) => g.harness === segs[0].harness));
   return forkWithWorkspace(chatId, () =>
     switched
       ? runtime().forkSwitchedChat(chatId, turnId, renameThread)
       : (viaSemantic(chatId, 'fork', turnId ?? '') as Promise<string | undefined>),
-  );
+  ).then((forkId) => noteForkedSecrets(chatId, forkId));
 }
 
 /** Open a temporary side chat alongside the parent chat. */

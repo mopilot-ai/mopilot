@@ -1,0 +1,76 @@
+/* An MCP App's card under its tool row: the server's page, full width, and the host's questions below it. */
+.card {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 8px;
+  border-radius: var(--card-radius);
+  overflow: hidden;
+  font-size: var(--fs-small);
+}
+.card[data-border] {
+  border: 1px solid var(--hairline-strong);
+  background: var(--card-bg);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px;
+  color: var(--gray-ink);
+}
+.frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+}
+.note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--gray-ink);
+}
+.room {
+  box-sizing: border-box;
+  padding: 8px 10px;
+  color: var(--gray-ink);
+}
+.bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px;
+  border-top: 1px solid var(--hairline);
+}
+.words {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.detail {
+  max-height: 120px;
+  overflow: auto;
+  color: var(--gray-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.actions button[aria-disabled='true'] {
+  opacity: 0.5;
+}

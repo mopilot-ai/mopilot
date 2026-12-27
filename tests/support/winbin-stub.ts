@@ -13,5 +13,7 @@ export function winbinStub(wrap: (impl: (...a: any[]) => any) => any = (impl) =>
       if (child) child.stopped = true;
     }),
     endGroup: wrap(() => false),
+    appLeaves: wrap(() => undefined),
+    appLeaving: wrap(() => false),
   };
 }

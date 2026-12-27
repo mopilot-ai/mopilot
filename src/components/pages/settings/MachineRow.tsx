@@ -1,7 +1,9 @@
 // One machine in Settings › My machines: its glyph, name and one status line (src/lib/machineStatus.ts), at most one button when the person must act, and a ⋯ menu (Sign in to another agent, Install an agent…, Open terminal, Keep running after restart on a Mac added over SSH, Rename, Remove).
+import { useMachineWarning } from '../../../lib/lowResources';
 import { useState } from 'react';
 import { Ellipsis, Monitor } from '../../ui/icons';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor } from '../../ui/Popover';
+import { MachineMuteItem } from '../../sidebar/MuteMenuItem';
 import { Modal } from '../../ui/Modal';
 import { toast } from '../../../store/core';
 import { native } from '../../../lib/native';
@@ -13,9 +15,8 @@ import type { HostChatIndex } from '../../../lib/native/hostChats';
 import { INSTALLING, type HostInstallView } from '../../../lib/hostInstall';
 import { RUNNING, startSignin, type HostSigninView } from '../../../lib/hostSignin';
 import { openSshTerminal } from './Connections';
-import { ActionButton, CheckButton, SigninRunning, currentSignin, type InstallAgent } from './MachineAgentActions';
-import { UpdateButton } from '../../host/UpdateButton';
-import { ReinstallButton } from '../../host/ReinstallButton';
+import { ActionButton, SigninRunning, currentSignin, type InstallAgent } from './MachineAgentActions';
+import { MachineLineActions } from './MachineLineActions';
 import { KEEP_RUNNING, KeepRunningSheet } from './KeepRunningSheet';
 import { RemoveSheet } from './RemoveSheet';
 import { MachineDetails } from './MachineDetails';
@@ -23,7 +24,6 @@ import { CloudMachineSheet } from './CloudMachineSection';
 import { cloudOn } from '../../../lib/hostCloud';
 import { GIT_HOST, GIT_SIGNIN_HINT, gitSignInRowNote, type GitSignIn } from '../../../lib/hostGitSignIn';
 import { userError } from '../../../../shared/userError.mjs';
-import { copyText } from '../../../session/clipboard';
 import { useMachinePageFlag } from '../../../lib/machinePageData';
 import { MachinePage } from './MachinePage';
 import { InstallByHand } from '../../host/InstallByHand';
@@ -133,6 +133,7 @@ export function MachineRow({
   // a turn runs there, whoever started it: only a current list says so (a kept one of a machine gone away does not)
   const busy = online && (chats?.state === 'ready' || chats?.state === 'partial') && chats.rows.some((r) => r.state === 'running');
   const running = signin && RUNNING.has(signin.view.state) ? signin : null;
+  const low = useMachineWarning(online ? machine.id : null);
   // the agents still signed out besides the one the row's action is for: each gets its own menu item
   const otherSignins = online
     ? signinAgents(machine.agents).filter((a) => needsSignin(a) && a !== line.action?.agent && a !== running?.agent)
@@ -167,6 +168,12 @@ export function MachineRow({
             <span className="machine-status">{line.text}</span>
           </div>
         </Tooltip>
+        {low && (
+          <div className="machine-sub">
+            <span className="machine-dot warn" aria-hidden="true" />
+            <span className="machine-status">{low}</span>
+          </div>
+        )}
         {online && gitSignIn === 'no' && (
           <Tooltip label={GIT_SIGNIN_HINT} placement="top">
             <div className="machine-sub machine-git">
@@ -182,23 +189,7 @@ export function MachineRow({
         ) : (
           line.action && <ActionButton machine={machine} action={line.action} onInstall={onInstall} />
         )}
-        {line.copy && (
-          <button
-            className="btn-pill soft small"
-            onClick={() => copyText(line.copy!.text, 'Copied')}
-            aria-label={`${line.copy.label} for ${machine.name}`}
-          >
-            {line.copy.label}
-          </button>
-        )}
-        {line.update && <UpdateButton machine={machine} label={line.update.label} />}
-        {line.reinstall && <ReinstallButton machine={machine} label={line.reinstall.label} by={line.reinstall.by} />}
-        {line.check && <CheckButton machine={machine} label={line.check.label} />}
-        {line.remove && (
-          <button className="btn-pill soft small" onClick={() => setSheet('remove')} aria-label={`${line.remove.label} ${machine.name}`}>
-            {line.remove.label}
-          </button>
-        )}
+        <MachineLineActions machine={machine} line={line} onRemove={() => setSheet('remove')} />
         <button ref={menu.ref} className="icon-btn" onClick={menu.toggle} aria-label={`More for ${machine.name}`}>
           <Ellipsis size={16} />
         </button>
@@ -206,6 +197,7 @@ export function MachineRow({
       <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom-end" width={210}>
         <MenuItem onSelect={() => setSheet('details')}>Details</MenuItem>
         <MenuItem onSelect={() => setSheet('rename')}>Rename</MenuItem>
+        <MachineMuteItem machineId={machine.id} name={machine.name} />
         {otherSignins.map((a) => (
           <MenuItem key={a.id} onSelect={() => void startSignin(machine.id, a.id).catch(fail)}>
             Sign in to {a.label}
@@ -226,7 +218,7 @@ export function MachineRow({
           Remove
         </MenuItem>
       </Menu>
-      {sheet === 'page' && <MachinePage machine={machine} now={now} onClose={() => setSheet(null)} />}
+      {sheet === 'page' && <MachinePage machine={machine} now={now} onClose={() => setSheet(null)} onRemove={() => setSheet('remove')} />}
       {sheet === 'details' && <MachineDetails machine={machine} now={now} onClose={() => setSheet(null)} />}
       {sheet === 'remove' && <RemoveSheet machine={machine} onClose={() => setSheet(null)} />}
       {sheet === 'cloud' && <CloudMachineSheet machine={machine} onClose={() => setSheet(null)} />}

@@ -69,6 +69,7 @@ export function makeHub(
     durable?: boolean;
     limits?: object;
     sleep?: (ms: number) => Promise<void>;
+    offlinePushMs?: number;
   } = {},
 ) {
   const clock = o.clock ?? makeClock();
@@ -79,16 +80,36 @@ export function makeHub(
   const identities = new Map<string, any>();
   const verifier = { verify: async (token: string) => identities.get(token) ?? null };
   const logs: any[] = [];
+  /** A clock for the held machineOffline push: nothing runs until `fire()`. */
+  const timers = {
+    pending: [] as { fn: () => unknown; ms: number; cleared: boolean; unref: () => void }[],
+    set(fn: () => unknown, ms: number) {
+      const t = { fn, ms, cleared: false, unref() {} };
+      timers.pending.push(t);
+      return t;
+    },
+    clear(t: { cleared: boolean }) {
+      t.cleared = true;
+    },
+    live: () => timers.pending.filter((t) => !t.cleared),
+    /** Runs every timer that was not cleared, once. */
+    async fire() {
+      const due = timers.live();
+      timers.pending.length = 0;
+      await Promise.all(due.map((t) => t.fn()));
+    },
+  };
   const hub = new Hub({
     store,
     push,
     verifier,
-    config: { mailbox: o.mailbox ?? MAILBOX, pairJoinMs: 180_000, limits: o.limits },
+    config: { mailbox: o.mailbox ?? MAILBOX, pairJoinMs: 180_000, limits: o.limits, offlinePushMs: o.offlinePushMs },
     now: clock.now,
     sleep: o.sleep,
     log: (e, d) => logs.push([e, d]),
     durable: o.durable ? new DurableStore((fn: any) => db.transaction(fn)) : undefined,
   });
+  hub.hold.timers = timers;
   const ident = (userId: string, deviceId: string, kind: 'desktop' | 'phone', expMs = clock.t + 900_000) => ({
     userId,
     deviceId,
@@ -128,7 +149,7 @@ export function makeHub(
   const lane = (userId: string, deviceId: string, kind: 'desktop' | 'phone' = 'phone') => open(laneOf(ident(userId, deviceId, kind)));
   /** A fake Host on its credential's identity. */
   const host = (hostId: string, userId = 'u1') => open({ userId, deviceId: hostId, kind: 'host', expMs: Number.MAX_SAFE_INTEGER });
-  return { hub, store, push, pushed, clock, join, lane, host, identities, logs, verifier, send };
+  return { hub, store, push, pushed, clock, timers, join, lane, host, identities, logs, verifier, send };
 }
 
 /** Drain starting, current and retiring owners, including tracked work their queues create. */

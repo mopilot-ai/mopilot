@@ -4,7 +4,7 @@ import { test, expect } from './fixtures/app';
 import { controlsAreSeparate } from '../support/layoutBounds';
 
 // needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+test.skip(process.platform !== 'darwin', 'on Linux a control it measures is not there, #6574');
 
 test.use({
   harnesses: 'none',

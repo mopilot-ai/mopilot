@@ -42,6 +42,9 @@ export function rig(
     beforeIdentity?: () => Promise<void> | undefined;
     removeStored?: (machineId: string) => Promise<boolean | undefined>;
     timers?: any;
+    requestMs?: number;
+    checkMs?: number;
+    holds?: (machineId: string) => boolean;
   } = {},
 ) {
   const root = prim.randomBytes(32);
@@ -112,15 +115,17 @@ export function rig(
         if (o.revokeFails && m.t === 'host.revoke') throw new Error('relay down');
         requests.push(m);
       },
-      send: async (f: any) => void toHost.push(f),
+      // a Host that is not on the relay: the relay says so of every frame it has nobody to pass on to
+      send: async (f: any) => void (gone.value ? queueMicrotask(() => phones.absent(f.pair)) : toHost.push(f)),
       close: () => void (connected = false),
-      // a Host that is not on the relay cannot be opened a session to: the phone's frames find no peer, as an unconnected lane does
-      connected: () => connected && !gone.value,
+      connected: () => connected,
     };
     lanes.push(l);
     return l;
   };
   const macCalls: any[] = [];
+  /** What the phone said the lane is used for, each time it changed. */
+  const uses: { sessions: number; owed: number; watchers: number }[] = [];
   phones = createPhoneHosts({
     prim,
     vault: {
@@ -169,6 +174,10 @@ export function rig(
     onEvent: (machineId: string, line: any) => void events.push([machineId, line]),
     onSessionEnd: (machineId: string) => void ended.push(machineId),
     ...(o.timers ? { timers: o.timers } : {}),
+    use: (u) => void uses.push(u),
+    requestMs: o.requestMs,
+    checkMs: o.checkMs,
+    holds: o.holds,
   });
   const pump = () => {
     while (toHost.length || toApp.length) {
@@ -197,6 +206,7 @@ export function rig(
     settle,
     requests,
     macCalls,
+    uses,
     changes,
     stored: () => stored,
     replaceStoredHost: () => {
@@ -205,6 +215,8 @@ export function rig(
     waitingFrames: () => toApp.length,
     host,
     connected: () => connected,
+    /** The lane's own socket is lost. */
+    cutLane: () => void (connected = false),
     pump,
   };
 }

@@ -7,15 +7,29 @@ const { ownerOf } = require('../platform/segmentOwner.cjs');
 const { isOwnChatMeta, isBotMeta, botOfMeta } = require('../../shared/molly/chat.mjs');
 const { pluginDelivery } = require('../plugins/service.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { momoMcpSources } = require('./momoMcpSources.cjs');
+const { openMcpApps } = require('../mcpApps/wiring.cjs');
+const { addHook } = require('../session/hookChain.cjs');
+
+/** The harness kind of a chat, or null when it can't be read (a server withheld from some agent is then not offered). */
+function agentKind(/** @type {any} */ live, /** @type {string} */ chatId) {
+  try {
+    return live.controller.ref(chatId).kind;
+  } catch (error) {
+    noteIgnored("read a chat's harness for the gateway's agent switches", error);
+    return null;
+  }
+}
 
 /**
  * @param {{ live: any, userData: string, safeStorage: any, broadcastAll: (channel: string, ...args: any[]) => void,
- *   quitSignal: AbortSignal, prefs?: () => Record<string, any>, projectOf: (chatId: string) => Promise<string | null> }} o
- *   prefs: the user's settings (a Codex chat's default permission); projectOf: the chat's folder (session/chatProject.cjs)
+ *   quitSignal: AbortSignal, prefs?: () => Record<string, any>, projectOf: (chatId: string) => Promise<string | null>,
+ *   sources?: import('../gateway/importer.cjs').Sources }} o
+ *   sources: the configs Import reads (Claude Code's and Codex's, by default); prefs: the user's settings (a Codex chat's default permission); projectOf: the chat's folder (session/chatProject.cjs)
  * @returns {InstanceType<typeof Gateway>}
  */
-function openGateway({ live, userData, safeStorage, broadcastAll, quitSignal, prefs = () => ({}), projectOf }) {
-  const gateway = new Gateway({ dir: gatewayDir(userData), safeStorage });
+function openGateway({ live, userData, safeStorage, broadcastAll, quitSignal, prefs = () => ({}), projectOf, sources = momoMcpSources() }) {
+  const gateway = new Gateway({ dir: gatewayDir(userData), safeStorage, sources });
   const settings = createSessionSettings({ live, prefs });
   const policy = new GatewayPolicy({
     // a rule "Always allow" writes goes through the gateway, so every window hears it
@@ -52,8 +66,10 @@ function openGateway({ live, userData, safeStorage, broadcastAll, quitSignal, pr
       registry: live.capabilities,
       owner: (ctx) => ownerOf(live.chats?.records, ctx),
       // MoMo's chats keep to MoMo's own tools (electron/momo/contract/toolIsolation.cjs); a bot's chats get only the servers its owner chose for it
+      // and a server the user switched off, or withheld from this chat's agent (Settings › Connectors › MCP servers), is offered to none
       visible: (chatId, server) => {
         const meta = live.chats?.records.get(chatId)?.meta;
+        if (!gateway.offeredTo(server, agentKind(live, chatId))) return false;
         return isBotMeta(meta) ? live.molly?.botUsesServer?.(botOfMeta(meta), server) === true : !isOwnChatMeta(meta);
       },
       policy,
@@ -65,7 +81,20 @@ function openGateway({ live, userData, safeStorage, broadcastAll, quitSignal, pr
       },
     });
     quitSignal.addEventListener('abort', () => offer.close(), { once: true });
+    gateway.offer = offer;
   }
+  gateway.policy = policy;
+  // MCP Apps cards: open before the servers connect, so what the client declares to them says so
+  live.mcpApps = openMcpApps({
+    live,
+    userData,
+    broadcastAll,
+    gateway,
+    addHook,
+    projectOf,
+    // a basic harness's own plan mode is in the chat's plan flag, not in what its permission says
+    permission: (chatId) => (live.controller?.state.get(chatId)?.plan ? 'plan' : (settings.settingsOf(chatId)?.permission ?? null)),
+  });
   quitSignal.addEventListener('abort', () => gateway.close(), { once: true });
   gateway.sync().catch((error) => noteIgnored("start the gateway's servers", error));
   return gateway;

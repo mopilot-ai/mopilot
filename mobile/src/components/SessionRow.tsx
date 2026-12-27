@@ -156,7 +156,7 @@ export function NestedGuide({ children }: { children: ReactNode }) {
       <View
         accessibilityElementsHidden
         importantForAccessibility="no"
-        style={{ position: 'absolute', left: 35, top: 0, bottom: 14, width: 1.5, borderRadius: 1, backgroundColor: theme.line }}
+        style={{ position: 'absolute', left: 35, top: 0, bottom: 14, width: 1.5, borderRadius: 1, backgroundColor: theme.fill2 }}
       />
       {children}
     </View>

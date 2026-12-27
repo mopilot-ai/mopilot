@@ -35,23 +35,44 @@ function matchOf(record) {
   };
 }
 
+/** How the query is read: as typed (smart case), or for code navigation a case-sensitive word or pattern. */
+function matching(word, regex) {
+  if (!word && !regex) return ['--fixed-strings', '--smart-case'];
+  const args = ['--case-sensitive'];
+  if (word) args.push('--word-regexp');
+  if (!regex) args.push('--fixed-strings');
+  return args;
+}
+
+/** Only files of `extensions` (letters and digits), minified ones left out. */
+function typed(extensions) {
+  const names = (Array.isArray(extensions) ? extensions : []).filter((e) => /^[A-Za-z0-9]+$/.test(e));
+  if (!names.length) return [];
+  return ['--type-add', `nav:*.{${names.join(',')}}`, '--type', 'nav', '--glob', '!*.min.*'];
+}
+
 /**
  * The lines under `cwd` holding `query` (literal; case-insensitive unless it has a capital, as ripgrep's smart case
  * reads it), at most `limit`, with whether more were left out. A query of whitespace finds nothing. A failure to run
  * ripgrep rejects, so the pane shows it with Retry rather than "No results".
  * `signal` ends it early (a newer search from the same window), rejecting with why.
+ * Code navigation (src/lib/codeNav.ts) asks for a whole `word` (case-sensitive) or a `regex`, in files of `extensions`
+ * only: those are named as a ripgrep type, never a positive `--glob`, which would bring back files .gitignore leaves out.
  * @param {string} cwd
  * @param {string} query
- * @param {{ limit?: number, timeoutMs?: number, bin?: string, signal?: AbortSignal }} [opts]
+ * @param {{ limit?: number, timeoutMs?: number, bin?: string, signal?: AbortSignal, word?: boolean, regex?: boolean,
+ *   extensions?: string[] }} [opts]
  * @returns {Promise<TextSearch>}
  */
-async function searchText(cwd, query, { limit = DEFAULT_LIMIT, timeoutMs = TIMEOUT_MS, bin, signal } = {}) {
+async function searchText(cwd, query, opts = {}) {
+  const { limit = DEFAULT_LIMIT, timeoutMs = TIMEOUT_MS, bin, signal, word, regex } = opts;
   if (!cwd || !path.isAbsolute(cwd) || !query.trim() || !(await isDirectory(cwd))) return { matches: [], truncated: false };
   const rg = bin ?? require('./search.cjs').rgPath();
   return new Promise((resolve, reject) => {
     const winArgs = process.platform === 'win32' ? ['--path-separator', '/'] : [];
     // a minified file's one huge line is sent cut short; node_modules is left out even where no .gitignore names it
-    const args = ['--json', '--fixed-strings', '--smart-case', '--hidden', '--glob', '!.git', '--glob', '!node_modules'];
+    const args = ['--json', ...matching(word, regex), '--hidden', '--glob', '!.git', '--glob', '!node_modules'];
+    args.push(...typed(opts.extensions));
     args.push('--max-count', String(PER_FILE), '--max-columns', String(MAX_COLUMNS), '--max-columns-preview');
     const proc = childProcess.spawn(rg, [...args, '--no-messages', ...winArgs, '--', query, '.'], {
       cwd,

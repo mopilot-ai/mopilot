@@ -87,7 +87,7 @@ const mount = async (runtime: any) => {
   return host;
 };
 
-test('Load earlier messages adds the page above the snapshot, asks again from the oldest row, and says when the chat starts', async () => {
+test('Load earlier messages adds the page above the snapshot, asks again from the oldest row, and offers nothing once the chat starts', async () => {
   const { runtime, calls } = rig([
     {
       chatId: 'c',
@@ -101,7 +101,6 @@ test('Load earlier messages adds the page above the snapshot, asks again from th
   ]);
   const host = await mount(runtime);
   assert.match(host.textContent!, /Load earlier messages/);
-  assert.doesNotMatch(host.textContent!, /start of the chat/);
   await click('Load earlier messages');
   assert.deepEqual(calls.at(-1), ['chat.read', { chatId: 'c', before: 'r10', limit: 40 }]);
   const text = host.textContent!;
@@ -111,11 +110,10 @@ test('Load earlier messages adds the page above the snapshot, asks again from th
   await click('Load earlier messages');
   assert.deepEqual(calls.at(-1), ['chat.read', { chatId: 'c', before: 'r8', limit: 40 }], 'the page before the oldest row now shown');
   assert.ok(host.textContent!.indexOf('first answer') < host.textContent!.indexOf('older question'));
-  assert.match(host.textContent!, /This is the start of the chat\./);
-  assert.doesNotMatch(host.textContent!, /Load earlier messages/);
+  assert.doesNotMatch(host.textContent!, /earlier messages/, 'the chat starts here: nothing is offered above it');
 });
 
-test('a failed page says why, keeps what is shown and can be asked for again; a chat that changed asks for a refresh', async () => {
+test('a page that fails says so, keeps what is shown and can be asked for again', async () => {
   const { runtime } = rig([
     new Error('Your computer is offline.'),
     new Error('This chat changed. Refresh it to read earlier messages.'),
@@ -123,13 +121,13 @@ test('a failed page says why, keeps what is shown and can be asked for again; a 
   ]);
   const host = await mount(runtime);
   await click('Load earlier messages');
-  assert.match(host.textContent!, /Your computer is offline/);
+  assert.match(host.textContent!, /Couldn’t load earlier messages/);
   assert.match(host.textContent!, /newest answer/);
-  await click('Load earlier messages');
-  assert.match(host.textContent!, /Refresh it to read earlier messages/);
-  await click('Load earlier messages');
+  await click('Couldn’t load earlier messages. Retry');
+  assert.match(host.textContent!, /Couldn’t load earlier messages/);
+  await click('Couldn’t load earlier messages. Retry');
   assert.match(host.textContent!, /recovered/);
-  assert.doesNotMatch(host.textContent!, /Refresh it to read earlier messages/);
+  assert.doesNotMatch(host.textContent!, /Couldn’t load/);
 });
 
 test('a chat that changed reads itself again by itself: the older rows it covers are forgotten, and a snapshot without row ids offers no paging', async () => {
@@ -269,7 +267,7 @@ test('a gesture that ends in a failed page does not ask again by itself, and a c
   await act(async () => events().onScrollBeginDrag());
   await scrollTo(20);
   await flush();
-  assert.match(host.textContent!, /Your computer is offline/);
+  assert.match(host.textContent!, /Couldn’t load earlier messages/);
   await act(async () => events().onScrollBeginDrag());
   await scrollTo(10);
   assert.equal(reads(calls), 1, 'the person decides when to retry');
@@ -334,7 +332,8 @@ test("pages asked ahead with no finger stop after a few in a row, so a list that
 
 test('a page ahead also mounts the rows the phone holds but has not mounted, once the reader is within three screens of the top', async () => {
   const { runtime, calls } = rig([]);
-  const many = Array.from({ length: 200 }, (_, i) => ({ id: `h${String(i).padStart(3, '0')}`, role: 'user', text: `held ${i}` }));
+  // more than the first screen and a half holds, fewer than two pages
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: `h${String(i).padStart(3, '0')}`, role: 'user', text: `held ${i}` }));
   const base = runtime.request;
   runtime.request = async (method: string, p: any) =>
     method === 'chat.follow'
@@ -356,7 +355,8 @@ test('rows paged in above hold their place: they neither fade in nor glide, and 
   await click('Load earlier messages');
   assert.match(host.textContent!, /older one/);
   assert.equal(host.querySelectorAll('[data-layout]').length, 0, 'the render that adds the page moves every row by a jump: no glide');
-  assert.equal(host.querySelectorAll('[data-entering]').length, 0, 'and the page does not fade in under the reader');
+  const older = [...host.querySelectorAll('span')].find((n) => n.textContent === 'older one')!;
+  assert.equal(older.closest('[data-entering]'), null, 'and the page does not fade in under the reader');
 });
 
 test("earlier steps that join a run at the head change the run's own key: the first row is still under it, so the page holds all the same", async () => {

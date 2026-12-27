@@ -8,6 +8,8 @@ export interface AlwaysOnPrefs {
   preventSleep: boolean;
   /** the first pairing has put these on once: a later one leaves what the person chose */
   offered: boolean;
+  /** "Prevent sleep": with a paired phone (`preventSleep`, the default), while agents work, or always */
+  awake: 'phone' | 'working' | 'always';
 }
 
 export interface AlwaysOnState {

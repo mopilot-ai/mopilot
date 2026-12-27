@@ -7,6 +7,18 @@ const { AccountAutoPlan, loginChanged } = require('./autoPlan.cjs');
 
 // These methods keep no state of their own: accounts, pins and the pool's settings belong to Accounts.
 class AccountRouting extends AccountAutoPlan {
+  /** The names and pauses the user gave logins; set once main has them (app/identity.cjs). @type {InstanceType<typeof import('../accountMeta.cjs').AccountMeta> | null} */
+  meta = null;
+  /** The usage history kept for each login; set once main has it (app/identity.cjs). @type {InstanceType<typeof import('../usageHistory.cjs').UsageHistory> | null} */
+  history = null;
+  /** The user paused this account from automatic switching: it keeps its chats and takes no others. @this {Accounts} */
+  isPaused(a) {
+    return !!this.meta?.paused('codex', a.id);
+  }
+  /** What a sentence calls this account: the name the user gave it, else its email. @this {Accounts} */
+  labelOf(a) {
+    return (a && (this.meta?.get('codex', a.id)?.name ?? a.email)) || null;
+  }
   /** A ChatGPT login that is signed in and not out of usage. @this {Accounts} */
   healthy(a) {
     return !!a && a.status === 'ok' && (a.kind || 'chatgpt') === 'chatgpt' && !this.limited(a);
@@ -20,7 +32,12 @@ class AccountRouting extends AccountAutoPlan {
   servesNewChat() {
     if (this.active()?.status === 'ok') return true;
     const subs = this.subscriptions();
-    return !!this.relay && subs.length >= 2 && (this.state.autoSwitch || this.state.pool === 'spread') && subs.some((a) => this.healthy(a));
+    return (
+      !!this.relay &&
+      subs.length >= 2 &&
+      (this.state.autoSwitch || this.state.pool === 'spread') &&
+      subs.some((a) => this.healthy(a) && !this.isPaused(a))
+    );
   }
   /** Account load for spreading new chats: usage plus a nudge per chat already placed there. @this {Accounts} */
   load(a) {
@@ -41,6 +58,7 @@ class AccountRouting extends AccountAutoPlan {
     if (tried.size && !this.state.autoSwitch) return undefined;
     // a temporary chat keeps the account it started on, even out of usage: its history can't move
     if (pinned && this.ephemeral.has(session)) return tried.has(pinned.id) ? undefined : pinned;
+    // a paused account keeps the chats on it (ok) and takes no others (the pool)
     const ok = (a) => this.healthy(a) && !tried.has(a.id);
     const act = this.mainAccount();
     // "Stop" keeps a chat on its account and the app on the active one, out or not; only a new chat in a spread pool is placed
@@ -51,7 +69,7 @@ class AccountRouting extends AccountAutoPlan {
       this.usageRefresh.used(stay.id);
       return stay;
     }
-    const pool = this.state.accounts.filter(ok);
+    const pool = this.state.accounts.filter((a) => ok(a) && !this.isPaused(a));
     let a;
     if (this.state.pool === 'spread' && session && !pinned)
       a = pool.sort((x, y) => this.load(x) - this.load(y) || Number(y === act) - Number(x === act))[0];
@@ -64,13 +82,19 @@ class AccountRouting extends AccountAutoPlan {
     // a chat the user put on an account leaves it only when that account can't serve it
     if (session && pinned && pinned !== a && this.state.chatPins?.[session]) delete this.state.chatPins[session];
     if (pinned && pinned !== a)
-      this.notice({ kind: 'moved', threadId: session, from: pinned.email, to: a.email, reason: this.unavailableReason(pinned) });
+      this.notice({
+        kind: 'moved',
+        threadId: session,
+        from: this.labelOf(pinned),
+        to: this.labelOf(a),
+        reason: this.unavailableReason(pinned),
+      });
     if (this.state.pool !== 'spread' && a !== act && !this.planMain()) {
       // One account at a time: the account taking over becomes the active one everywhere.
-      const from = act?.email ?? null;
+      const from = this.labelOf(act);
       // switchTo restores the previous active account on failure; the chat is still served by `a`
       this.switchTo(a.id).then(
-        () => this.notice({ kind: 'switched', reason: 'limit', from, to: a.email }),
+        () => this.notice({ kind: 'switched', reason: 'limit', from, to: this.labelOf(a) }),
         (error) => noteIgnored('make the Codex account serving a chat the active one', error),
       );
     }

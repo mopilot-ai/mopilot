@@ -7,6 +7,7 @@ import { fakeStore, popoverExports, render, click, byText, maybeText } from './s
 import { mockSource, shellPanels, stubStore } from './support/stubs.ts';
 import { tabMenuStoreExports } from './support/titleBarTabMenu.ts';
 import { installNativeStub } from './support/ports/native.ts';
+import { chatLink } from '../shared/deepLink.mjs';
 
 type Chats = { owners: Map<string, string>; status: 'unknown' | 'ready' | 'failed'; answered: boolean };
 const UUID = '7a1c0e52-3f0b-4f43-9d54-0d1f7f0e9a11';
@@ -54,6 +55,8 @@ const initial = (route: string) => ({
   chatConfig: {},
 });
 const store = fakeStore<any>(initial(MACHINE_CHAT));
+/** what archiveThread rejects with, when set */
+let archiveFails: Error | null = null;
 stubStore({
   useStore: store.useStore,
   setState: store.setState,
@@ -63,12 +66,15 @@ stubStore({
   goBack: log('goBack'),
   goForward: log('goForward'),
   threadTitle: (t: any) => t.title,
-  archiveThread: log('archive'),
+  archiveThread: async (...a: unknown[]) => {
+    log('archive')(...a);
+    if (archiveFails) throw archiveFails;
+  },
   forkThread: async () => null,
   openSideChat: log('sideChat'),
   compactThread: log('compact'),
   toast: log('toast'),
-  toastFailure: () => () => undefined,
+  toastFailure: (what: string) => (error: Error) => calls.push(['toast', `${what}: ${error.message}`]),
   openChanges: log('openChanges'),
   openPaneTab: log('openPaneTab'),
   ...tabMenuStoreExports(log),
@@ -109,7 +115,7 @@ const open = async (route: string) => {
   await click(view.host.querySelector('button[aria-label="Chat actions"]'));
   return { ...view, menu: view.host.querySelector('[role=menu]') as HTMLElement };
 };
-const COPY = ['Copy as Markdown', 'Copy chat ID', 'Copy resume command', 'Copy working directory'];
+const COPY = ['Copy as Markdown', 'Copy link', 'Copy chat ID', 'Copy resume command', 'Copy working directory'];
 
 beforeEach(() => {
   chats = { owners: new Map(), status: 'ready', answered: true };
@@ -122,15 +128,17 @@ test('a chat on a machine has the same Copy items, and the machine-bound ones na
   const copy = menu.querySelector('[data-submenu="Copy"]') as HTMLElement;
   assert.deepEqual(
     COPY.map((label) => maybeText(copy, label) !== null),
-    [true, true, true, true],
+    [true, true, true, true, true],
   );
   // the real session uuid and the machine's own path, with the machine said where the command or path is good
   assert.equal(byText(copy, 'Copy resume command').querySelector('.menu-hint')?.textContent, 'On Studio');
   assert.equal(byText(copy, 'Copy working directory').querySelector('.menu-hint')?.textContent, 'On Studio');
   assert.equal(byText(copy, 'Copy chat ID').querySelector('.menu-hint'), null);
   calls.length = 0;
-  for (const label of ['Copy chat ID', 'Copy resume command', 'Copy working directory']) await click(byText(copy, label));
+  for (const label of ['Copy link', 'Copy chat ID', 'Copy resume command', 'Copy working directory']) await click(byText(copy, label));
   assert.deepEqual(calls, [
+    ['clipboard', chatLink(MACHINE_CHAT)],
+    ['toast', 'Copied chat link'],
     ['clipboard', UUID],
     ['toast', 'Copied chat ID'],
     ['clipboard', `claude --resume ${UUID}`],
@@ -215,4 +223,22 @@ test('Open in on this Mac lists the apps and no greyed folder item', async () =>
   assert.ok(maybeText(submenu, 'Cursor'));
   assert.equal(maybeText(submenu, 'Open folder'), null);
   await unmount();
+});
+
+test("the chat menu's Archive says why it failed, and Open changes opens the changes", async () => {
+  const { menu, unmount } = await open(MACHINE_CHAT);
+  const row = (label: string) => [...menu.querySelectorAll('[role=menuitem]')].find((i) => i.textContent?.startsWith(label));
+  archiveFails = new Error('disk full');
+  try {
+    await click(row('Open changes')!);
+    await click(row('Archive')!);
+    await act(async () => {});
+    assert.deepEqual(
+      calls.filter(([name]) => ['openChanges', 'archive', 'toast'].includes(name)),
+      [['openChanges'], ['archive', MACHINE_CHAT], ['toast', "Couldn't archive the chat: disk full"]],
+    );
+  } finally {
+    archiveFails = null;
+    await unmount();
+  }
 });

@@ -5,6 +5,8 @@ import {
   EventEmitter,
   path,
   DevPreviews,
+  endsWithProcess,
+  processEnds,
   portOf,
   tmp,
   sleep,
@@ -172,8 +174,9 @@ export function registerServers() {
     assert.equal(b.status, 'stopped');
   });
 
-  test('killNow (the process exits): servers still running and stopped ones not gone yet are killed at once', async (t) => {
-    const p = new DevPreviews({ pollMs: 1000, killMs: 60_000 });
+  test('the process ends: servers still running, stopped ones not gone yet and one started too late are killed at once', async (t) => {
+    t.after(() => processEnds(false));
+    const p = new DevPreviews({ pollMs: 1000, killMs: 60_000, endsWithApp: endsWithProcess });
     t.after(() => p.stopAll());
     const STUBBORN = 'process.on("SIGTERM", () => {}); console.log("x"); setInterval(() => {}, 1000)';
     const stopped = p.start('c', { run: [NODE, '-e', STUBBORN], display: 'stopped', cwd: tmp });
@@ -184,11 +187,12 @@ export function registerServers() {
     p.stop('c', stopped.id);
     await sleep(100);
     assert.equal(stopped.exited, false, 'it ignores SIGTERM, and SIGKILL is a minute away');
-    assert.ok(p.dying.has(stopped));
-    p.killNow();
+    processEnds();
     await until(() => stopped.exited && running.exited);
     assert.deepEqual([stopped.signal, running.signal], ['SIGKILL', 'SIGKILL']);
-    assert.equal(p.dying.size, 0);
+    const late = p.start('c', { run: [NODE, '-e', STUBBORN], display: 'late', cwd: tmp });
+    await until(() => late.exited);
+    assert.equal(late.signal, 'SIGKILL');
     assert.equal(attached.live, true, 'nothing to kill for a server MoPilot did not start');
   });
 
@@ -212,6 +216,20 @@ export function registerServers() {
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(spawned, [['cmd.exe', ['/c', 'x'], false]], 'nothing is started to stop it');
     assert.deepEqual(kills, [77]);
+  });
+
+  test('the process ends on Windows: a server still there is ended with its tree right then, by nothing that waits', (t) => {
+    t.after(() => processEnds(false));
+    const ended: any[] = [];
+    const p = new DevPreviews({
+      platform: 'win32',
+      endsWithApp: endsWithProcess,
+      spawn: () => Object.assign(new EventEmitter(), { pid: 77 }),
+      spawnSync: ((...a: any[]) => ended.push(a.slice(0, 2))) as any,
+    });
+    p.start('c', { run: ['cmd.exe', '/c', 'x'], display: 'x', cwd: tmp });
+    processEnds();
+    assert.deepEqual(ended, [['taskkill', ['/pid', '77', '/T', '/F']]]);
   });
 
   test('start on Windows: a configuration names npm or a path without .cmd, and the shim runs (spawn finds neither)', () => {

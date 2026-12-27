@@ -1,17 +1,18 @@
 // The gateway's connections to its managed servers (#2999 C2): one MCP client per server, started with the server's credential (auth.cjs) read here in main, its tools listed (tools.cjs) and listed again on each list_changed. Each server has a generation, moved on by a stop (a removal, a new credential, a restart): a start, listing or call begun under an older one never publishes its tools or returns its answer, and two listings at once keep only the newest one's answer. A vault or server list that can't be opened is the `locked` state, never "no credential"; a server that takes a credential and has none is `needs_credentials`.
 const { EventEmitter } = require('node:events');
-const { ToolListChangedNotificationSchema } = require('@modelcontextprotocol/sdk/types.js');
 const { noteIgnored } = require('../ignored.cjs');
-const { prefixUnits } = require('../../shared/textPrefix.mjs');
 const { connectServer } = require('./client.cjs');
 const { requestAuth, NeedsCredentialError } = require('./auth.cjs');
 const { gatewayTools } = require('./tools.cjs');
+const { failureOf } = require('./failure.cjs');
 
 /**
  * @typedef {import('./servers.cjs').ManagedServer} ManagedServer
  * @typedef {import('./tools.cjs').GatewayTool} GatewayTool
  * @typedef {{ listTools(): Promise<{ tools: any[] }>, callTool(p: { name: string, arguments?: Record<string, unknown> }, schema?: any, o?: { signal?: AbortSignal, timeout?: number, maxTotalTimeout?: number, resetTimeoutOnProgress?: boolean, onprogress?: (p: unknown) => void }): Promise<any>,
- *   setNotificationHandler(schema: unknown, fn: () => void): void, close(): Promise<void>, onclose?: (() => void) | undefined }} McpClient
+ *   readResource(p: { uri: string }): Promise<{ contents?: unknown }>,
+ *   setNotificationHandler(schema: unknown, fn: () => void): void, close(): Promise<void>, onclose?: (() => void) | undefined,
+ *   lastLine?: () => string }} McpClient
  * @typedef {'starting' | 'ready' | 'failed' | 'needs_credentials' | 'locked'} Status
  * @typedef {{ epoch: number, server: ManagedServer, client: McpClient | null, status: Status, error: string | null, tools: GatewayTool[], listing: number, applied: number }} Running
  *   listing: the newest listing's number; applied: the number of the listing whose answer the tools are
@@ -45,16 +46,12 @@ const keepAlive = () => {
   // the notice itself needs no handling
 };
 
-/** A failure as it may be shown: never the server's own words, only its kind. */
-const failureOf = (/** @type {unknown} */ e) =>
-  `it didn't start (${prefixUnits(String(/** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.name ?? 'error'), 32)})`;
-
 class Upstreams extends EventEmitter {
   /**
    * @param {{ servers: Pick<InstanceType<typeof import('./servers.cjs').ManagedServers>, 'list' | 'get'>,
    *   credentials: Pick<InstanceType<typeof import('./credentials.cjs').CredentialVault>, 'get'>,
    *   tokens?: Pick<InstanceType<typeof import('./oauthTokens.cjs').OAuthTokens>, 'fetchFor'> | null,
-   *   connect?: (launch: ManagedServer['launch'], o: { clientName: string, auth: import('./auth.cjs').RequestAuth }) => Promise<McpClient> }} o
+   *   connect?: (launch: ManagedServer['launch'], o: { clientName: string, auth: import('./auth.cjs').RequestAuth, keepStderr?: boolean }) => Promise<McpClient> }} o
    */
   constructor({ servers, credentials, tokens = null, connect = connectServer }) {
     super();
@@ -121,7 +118,7 @@ class Upstreams extends EventEmitter {
       return settle('locked', lockedText(error));
     }
     try {
-      const client = await this.connect(server.launch, { clientName: 'mopilot-gateway', auth });
+      const client = await this.connect(server.launch, { clientName: 'mopilot-gateway', auth, keepStderr: true });
       if (this.epoch(key) !== epoch) {
         await client.close().catch((e) => noteIgnored('close a gateway MCP client', e));
         throw new StaleError();
@@ -134,16 +131,21 @@ class Upstreams extends EventEmitter {
         r.client = null;
         r.tools = [];
         r.status = 'failed';
-        r.error = 'it stopped';
+        const line = client.lastLine?.() ?? '';
+        r.error = line ? `Stopped: ${line}` : 'It stopped';
         this.emit('tools', key);
         this.emit('changed');
       };
+      // the SDK is loaded by now: connecting loaded it (gateway/client.cjs)
+      const { ToolListChangedNotificationSchema } = require('@modelcontextprotocol/sdk/types.js');
       client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
         // a stale listing (a stop came first) is expected; any other failure is noted by its kind, never the server's words
         this.#list(key, epoch).catch((e) =>
-          noteIgnored(`list the gateway server ${server.name}'s tools again`, Object.assign(new Error(failureOf(e)), { code: e?.code }), [
-            'stale',
-          ]),
+          noteIgnored(
+            `list the gateway server ${server.name}'s tools again`,
+            Object.assign(new Error(failureOf(e, server.launch)), { code: e?.code }),
+            ['stale'],
+          ),
         );
       });
       await this.#list(key, epoch);
@@ -151,7 +153,10 @@ class Upstreams extends EventEmitter {
     } catch (error) {
       // a stop came first (its client was closed under this one): stale, whatever broke
       if (this.epoch(key) !== epoch) throw new StaleError();
-      return settle('failed', failureOf(error));
+      // a server that ended while it was being listed: what it last said
+      const line = r.client?.lastLine?.() ?? '';
+      if (line && error && typeof error === 'object' && !(/** @type {any} */ (error).lastLine)) /** @type {any} */ (error).lastLine = line;
+      return settle('failed', failureOf(error, server.launch));
     }
   }
 
@@ -185,7 +190,7 @@ class Upstreams extends EventEmitter {
     }
     await Promise.all(
       servers
-        .filter((s) => !['ready', 'starting'].includes(this.running.get(s.key)?.status ?? ''))
+        .filter((s) => s.enabled !== false && !['ready', 'starting'].includes(this.running.get(s.key)?.status ?? ''))
         .map((s) =>
           // start rejects only as stale: a newer start or stop decides
           this.start(s).catch((error) => noteIgnored(`start the gateway server ${s.name}`, error, ['stale'])),
@@ -196,6 +201,15 @@ class Upstreams extends EventEmitter {
   /** A running server's state, or null. */
   get(/** @type {string} */ key) {
     return this.running.get(key) ?? null;
+  }
+
+  /** One resource of the server's, from the generation asked for (a card's page or its data). */
+  async read(/** @type {string} */ key, /** @type {number} */ epoch, /** @type {string} */ uri) {
+    const r = this.running.get(key);
+    if (!r?.client || this.epoch(key) !== epoch) throw new StaleError();
+    const answer = await r.client.readResource({ uri });
+    if (this.epoch(key) !== epoch) throw new StaleError();
+    return answer?.contents;
   }
 
   /**
@@ -225,4 +239,4 @@ class Upstreams extends EventEmitter {
   }
 }
 
-module.exports = { Upstreams, StaleError, failureOf, lockedText, lockedOf };
+module.exports = { Upstreams, StaleError, lockedText, lockedOf };

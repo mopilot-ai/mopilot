@@ -3,6 +3,7 @@
 // https handler serving the artifact page); the chat opens the page with show_pane.
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
+import { captureExternal } from './fixtures/externalUrls';
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
@@ -91,4 +92,31 @@ test('Cmd + and Cmd - zoom the Artifact pane page, and Cmd 0 fits it again', asy
   await expect.poll(() => zoomOf(harness)).toBeCloseTo(fit, 2);
   // the window's own zoom never moved: the keys went to the page
   expect(await windowZoom(harness)).toBe(windowBefore);
+});
+
+test('the Artifact pane header: Reload loads the page again, Copy link and Open in browser take its address', async ({ page, harness }) => {
+  await expect(home(page)).toBeVisible();
+  await fakeClaude(harness);
+  await composer(page).fill(`CUCALL show_pane ${JSON.stringify({ pane: 'artifact', url: ARTIFACT })}`);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const pane = page.locator('.artifact-pane');
+  await expect.poll(() => zoomOf(harness)).not.toBeNull();
+  const inPage = (script: string) =>
+    harness.app.evaluate(
+      ({ webContents }, [url, script]) =>
+        webContents
+          .getAllWebContents()
+          .find((w) => w.getURL() === url)!
+          .executeJavaScript(script),
+      [ARTIFACT, script],
+    );
+  await expect.poll(() => inPage('document.readyState')).toBe('complete');
+  await inPage('window.kept = 1');
+  await pane.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect.poll(() => inPage('typeof window.kept')).toBe('undefined');
+  await pane.getByRole('button', { name: 'Copy link', exact: true }).click();
+  await expect.poll(() => harness.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(ARTIFACT);
+  const opened = await captureExternal(harness);
+  await pane.getByRole('button', { name: 'Open in browser', exact: true }).click();
+  await expect.poll(opened).toContain(ARTIFACT);
 });

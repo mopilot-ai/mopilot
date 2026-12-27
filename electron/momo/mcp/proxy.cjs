@@ -1,7 +1,6 @@
 // Coding-side MCP servers inside MoMo (#2999 C0): for each server the user allowed (allowlist.cjs), the gateway's client (gateway/client.cjs) lists its tools and re-offers each one that is on as momo_mcp_<server>_<tool> (names.cjs) in the capability registry, so it reaches MoMo's chats on every harness and no other chat. Every call is decided by the trust layer (a read runs; anything the server doesn't call read-only is a change, which asks on the approval card) and audited, and its answer comes back as quoted data. What a server says about itself (its descriptions, its read-only claims) is its word: descriptions are quoted and cut short (gateway/sanitize.cjs), and a claim only picks a tool's default. Each server has a generation, moved on by a removal, a restart or Reset MoMo: a listing or a call begun under an older one never registers tools or returns its answer.
 const { EventEmitter } = require('node:events');
 const { ToolError } = require('../../capabilities/contract/registry.cjs');
-const { ToolListChangedNotificationSchema } = require('@modelcontextprotocol/sdk/types.js');
 const { noteIgnored } = require('../../ignored.cjs');
 const { momoListed } = require('../contract/toolIsolation.cjs');
 const { connectServer } = require('../../gateway/client.cjs');
@@ -107,6 +106,8 @@ class McpProxy extends EventEmitter {
         throw new Error('stale');
       }
       r.client = client;
+      // the SDK is loaded by now: connecting loaded it (gateway/client.cjs)
+      const { ToolListChangedNotificationSchema } = require('@modelcontextprotocol/sdk/types.js');
       client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
         this.#list(key, epoch).catch((e) => noteIgnored(`list ${entry.name}'s tools again`, new Error(failureOf(e))));
       });

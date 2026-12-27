@@ -43,4 +43,19 @@ async function readUpdateFeed(o) {
   return update && o.skip && update.name === o.skip && !update.rollback ? null : update;
 }
 
-module.exports = { readUpdateFeed };
+/**
+ * The sign-in header a restricted channel's feed needs: the server shows beta and dogfood only to staff accounts.
+ * @param {(() => Promise<string | null>) | undefined} readToken
+ * @param {string} channel
+ * @returns {Promise<Record<string, string>>}
+ */
+async function feedAuth(readToken, channel) {
+  if (channel === 'stable') return {};
+  // signed out (null) asks without the header; a token that can't be read fails the check, which shows the reason
+  const token = await readToken?.().catch((error) => {
+    throw new Error(`Could not check the ${channel} channel: your MoPilot sign-in could not be read (${messageOf(error)})`);
+  });
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+module.exports = { feedAuth, readUpdateFeed };

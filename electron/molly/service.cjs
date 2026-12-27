@@ -2,21 +2,32 @@
 
 const { botBlock } = require('../../shared/molly/context.mjs');
 const { isBotMeta, botOfMeta, botRoleOf, botItemOf } = require('../../shared/molly/chat.mjs');
-const { cleanName, cleanPurpose, slugOf, starterSoul } = require('../../shared/molly/soul.mjs');
-const { savedHarnessKind } = require('../../shared/defaultHarness.mjs');
-const { cleanLine } = require('../../shared/molly/items.mjs');
-const { ensureHome, botFolder } = require('./home.cjs');
+const { starterSoul } = require('../../shared/molly/soul.mjs');
 const { createBotHomes } = require('./homeRestore.cjs');
-const { templateOf } = require('../../shared/molly/templates.mjs');
+const { createBotRecords } = require('./botRecords.cjs');
 const { createBotChats } = require('./chats.cjs');
 const { holdReason, chatPermission } = require('../session/peerHold.cjs');
+const { createHolder } = require('./holdOpen.cjs');
 const { createBotMemory } = require('./memory.cjs');
 const { pageView } = require('./view.cjs');
 const { createRhythms } = require('./rhythms.cjs');
 const { createItemOps } = require('./itemOps.cjs');
 const { createHanded } = require('./handed.cjs');
 const { botSettings } = require('../../shared/molly/settings.mjs');
-const { FIRST, ensureFirstBot } = require('./firstBot.cjs');
+const { FIRST, ensureFirstBot, firstIsDue } = require('./firstBot.cjs');
+const { createHomeMove } = require('./homeMove.cjs');
+const { createAgentPick } = require('./agentPick.cjs');
+const { clearAgentProblem } = require('./undelivered.cjs');
+const { createWaitOps } = require('./waitOps.cjs');
+const { createSuggestionOps } = require('./suggestionOps.cjs');
+const { itemInThread } = require('./scope.cjs');
+const { createDueWaits } = require('./dueWaits.cjs');
+const { damagedWords } = require('./damaged.cjs');
+const { checkLink } = require('./linkCheck.cjs');
+const { createCutOff } = require('./cutOff.cjs');
+const { createTurnsNow } = require('./turnsNow.cjs');
+const { createOwnerSays } = require('./ownerSays.cjs');
+const { workerParts } = require('./workers.cjs');
 
 /** How often due waits are looked at. */
 const TICK_MS = 30_000;
@@ -42,6 +53,13 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
  * @param {(url: string, cwd: string) => Promise<any>} [o.readPr] reads a pull request (GitHub, through gh)
  * @param {(chatId: string, scheduled: object) => void} [o.markUnattended] marks a background run's chat as nobody's
  * @param {(kind: string) => boolean} [o.confinesRequests] whether a request chat on a harness kind is kept apart
+ * @param {(chatId: string) => Promise<unknown>} [o.stopChat] the app's own stop for a running chat
+ * @param {(chatId: string, to: { harness: string, model: string | null, effort: string | null }) => Promise<unknown>} [o.moveHome] records the harness a chat's next message moves it to (the app's own in-place switch)
+ * @param {(kind: string) => string} [o.agentName] an agent as the app names it
+ * @param {() => Promise<string>} [o.pickAgent] the agent a bot nobody named one for gets now
+ * @param {(kind: string) => Promise<boolean>} [o.agentRuns] whether an agent can run here now
+ * @param {(chatId: string) => boolean} [o.running] whether a chat of this Mac is in a turn
+ * @param {() => boolean} [o.ending] whether the app is quitting: what stops then was cut off
  */
 function createMolly({
   enabled,
@@ -63,14 +81,32 @@ function createMolly({
   },
   markUnattended = () => undefined,
   confinesRequests,
+  moveHome = undefined,
+  stopChat = undefined,
+  agentName = undefined,
+  pickAgent,
+  agentRuns,
+  running = undefined,
+  ending = () => false,
 }) {
   /** @type {any} */
   let store = null;
   /** @type {Error | null} */
   let error = null;
-  let ticking = false;
+  /** @type {any} */
+  let memory = null;
+  const turns = createTurnsNow({ store: () => store, running: (id) => (running ?? botChats.working)(id), ending });
+  const holder = createHolder({
+    enabled,
+    close: () => {
+      if (store) turns.leave(store);
+      store?.close();
+      store = null;
+      memory = null;
+    },
+  });
   const homes = createBotHomes({ fsOps, root, store: () => store, onError, chats, bots: (id) => sync()?.bots.get(id) ?? null });
-  const { folderOf, addTemplateSkills } = homes;
+  const { folderOf } = homes;
   const botChats = createBotChats({
     chats,
     chatStarter,
@@ -81,14 +117,30 @@ function createMolly({
     send,
     changed: (id) => broadcast('chats:changed', { id, chat: chats.get(id) }),
     confines: confinesRequests,
+    settleAgent: (bot) => agentPick.settle(bot),
   });
-  /** @type {any} */
-  let memory = null;
-  const getMemory = () => (memory ??= createBotMemory({ store, fsOps, folderOf }));
+  const homeMove = createHomeMove({ need: () => need(), requireBot: (id) => requireBot(id), botChats, moveHome, agentName, broadcast });
+  const getMemory = () => (memory ??= createBotMemory({ store, fsOps, folderOf, now }));
   const makeId = () => (newId ? newId() : require('node:crypto').randomUUID());
+  const { createBot, updateBot, removeBot } = createBotRecords({
+    need: () => need(),
+    requireBot: (id) => requireBot(id),
+    botChats,
+    homes,
+    fsOps,
+    root,
+    prefs,
+    newId: makeId,
+    now,
+    stopChat,
+    broadcast,
+    onError,
+  });
+  const agentPick = createAgentPick({ need: () => need(), update: updateBot, pickAgent, agentRuns, onError });
   const rhythms = createRhythms({
     need: () => need(),
     sync: () => sync(),
+    hold: holder.hold,
     enabled,
     requireBot: (id) => requireBot(id),
     botChats,
@@ -106,13 +158,10 @@ function createMolly({
   /** Opens or closes the store to follow the flag; a damaged store stays reported until acknowledged. */
   function sync() {
     if (!enabled()) {
-      if (store) {
-        store.close();
-        store = null;
-        memory = null;
-      }
+      if (store) holder.release();
       return null;
     }
+    holder.keep();
     if (store) return store;
     if (error?.name === 'StoreDamagedError' || error?.name === 'StoreNewerError') return null;
     try {
@@ -128,8 +177,10 @@ function createMolly({
 
   function need() {
     const s = sync();
-    if (!s)
-      throw failure(error ? (error.name === 'StoreNewerError' ? 'newer' : 'damaged') : 'off', error ? error.message : 'Bots are off.');
+    if (!s) {
+      const code = error ? (error.name === 'StoreNewerError' ? 'newer' : 'damaged') : 'off';
+      throw failure(code, code === 'off' ? 'Bots are off.' : damagedWords(code));
+    }
     return s;
   }
 
@@ -139,79 +190,11 @@ function createMolly({
     return bot;
   }
 
-  /** A slug no other bot's folder uses. */
-  function freeSlug(name) {
-    const base = slugOf(name);
-    const taken = new Set(
-      need()
-        .bots.list()
-        .map((b) => b.slug),
-    );
-    if (!taken.has(base)) return base;
-    let i = 2;
-    while (taken.has(`${base}-${i}`)) i += 1;
-    return `${base}-${i}`;
-  }
-
-  /** @param {{ name?: string, purpose?: string, harness?: string | null, model?: string | null, effort?: string | null, permission?: string | null, template?: string | null }} [input] a template (shared/molly/templates.mjs) fills the name and purpose left out and brings its skills */
-  function createBot(
-    { name, purpose = '', harness = null, model = null, effort = null, permission = null, template = null } = /** @type {any} */ ({}),
-  ) {
-    const s = need();
-    const from = template ? templateOf(template) : null;
-    if (template && !from) throw failure('bad_template', 'No such template.');
-    const clean = cleanName(name || from?.name);
-    if (from && !purpose) purpose = from.line;
-    const chosen = harness || savedHarnessKind(prefs());
-    if (typeof chosen !== 'string' || !chosen || chosen === 'auto') throw failure('bad_harness', 'Pick the harness this bot runs on.');
-    const slug = freeSlug(clean);
-    ensureHome({ fsOps, root, slug, name: clean, id: 'pending' });
-    const bot = s.bots.create({
-      id: newId ? newId() : require('node:crypto').randomUUID(),
-      name: clean,
-      slug,
-      purpose: cleanPurpose(purpose),
-      harness: chosen,
-      model: model || null,
-      effort: effort || null,
-      permission: permission || prefs()?.permission || 'default',
-    });
-    if (!from) {
-      broadcast('molly:changed');
-      return bot;
-    }
-    addTemplateSkills(from.id, folderOf(bot));
-    const saved = s.bots.setSettings(bot.id, { template: from.id });
-    broadcast('molly:changed');
-    return saved;
-  }
-
   /** @type {string | undefined} the harness last picked for the first bot (makeFirst): a later try uses it, never the default */
   let firstHarness;
   /** The first bot for this person, made once, on an open store (firstBot.cjs). @param {string} [harness] */
-  const ensureFirst = (s, harness = firstHarness) => ensureFirstBot(s, { createBot, prefs, onError }, harness);
-
-  /** @param {Record<string, any>} [patch] */
-  function updateBot(id, patch = {}) {
-    const s = need();
-    requireBot(id);
-    const next = { ...patch };
-    if (typeof next.name === 'string') next.name = cleanName(next.name);
-    if (typeof next.purpose === 'string') next.purpose = cleanPurpose(next.purpose);
-    if ('permission' in next && !['read-only', 'default', 'auto-review', 'full-access'].includes(next.permission))
-      throw failure('bad_permission', 'Unknown permission mode.');
-    const bot = s.bots.update(id, next);
-    broadcast('molly:changed');
-    return bot;
-  }
-
-  function removeBot(id) {
-    const s = need();
-    const bot = requireBot(id);
-    s.bots.remove(id);
-    broadcast('molly:changed');
-    return { ...bot, home: botFolder(root, bot.slug) };
-  }
+  const ensureFirst = (s, harness = firstHarness) =>
+    ensureFirstBot(s, { createBot: (input) => agentPick.note(createBot(input)), prefs, onError }, harness);
 
   function botOfChat(chatId) {
     const meta = chats.records?.get(chatId)?.meta;
@@ -260,6 +243,49 @@ function createMolly({
     onError,
   });
 
+  const cutOff = createCutOff({
+    need: () => need(),
+    sync: () => sync(),
+    enabled,
+    botChats,
+    updateItem,
+    lastRunning: (s) => turns.take(s),
+    broadcast,
+    onError,
+  });
+  const recoverCutOff = () => void holder.hold(async () => cutOff.recover()).catch(onError);
+  const parts = workerParts({ enabled, chats, linkItem, homeOf: folderOf, requireBot, setSettings, fsOps });
+  const ownerSays = createOwnerSays({
+    words: parts.noteWords,
+    need: () => need(),
+    requireBot: (id) => requireBot(id),
+    botChats,
+    addItem,
+    updateItem,
+    isCutOff: cutOff.isCutOff,
+    broadcast,
+  });
+  const suggestions = createSuggestionOps({
+    need: () => need(),
+    requireBot: (id) => requireBot(id),
+    addItem,
+    begin: ownerSays.begin,
+    broadcast,
+    newId: makeId,
+  });
+
+  /** Merges a change into one bot's settings, every value checked against its range. */
+  function setSettings(botId, patch = {}) {
+    const s = need();
+    const bot = requireBot(botId);
+    const merged = { ...bot.settings };
+    for (const [key, value] of Object.entries(patch))
+      merged[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...(merged[key] ?? {}), ...value } : value;
+    const saved = s.bots.setSettings(botId, botSettings(merged));
+    broadcast('molly:changed');
+    return saved;
+  }
+
   const permissionOf = (chatId) =>
     chatPermission({ config: chats.records?.get(chatId)?.meta?.config, prefs: prefs(), session: controller?.state?.get?.(chatId) });
 
@@ -273,39 +299,26 @@ function createMolly({
     return holdReason(permissionOf(from), home ? permissionOf(home) : requireBot(botId).permission);
   }
 
-  /** One tick of the due waits; a wait's chat missing cancels it rather than losing the promise. */
-  async function tick() {
-    if (ticking || !enabled()) return;
-    const s = sync();
-    if (!s) return;
-    ticking = true;
-    try {
-      for (const wait of s.waits.due()) {
-        const bot = s.bots.get(wait.botId);
-        if (!bot || !botChats.isUsable(wait.chatId)) {
-          s.waits.settle(wait.id, 'canceled');
-          continue;
-        }
-        try {
-          await botChats.tell(wait.chatId, wait.prompt, wait.kind === 'repeat' ? `Scheduled: ${wait.ref}` : 'A wait is due');
-          if (wait.kind === 'repeat') s.waits.reschedule(wait.id, rhythms.nextRepeat(wait));
-          else s.waits.settle(wait.id, 'fired');
-          broadcast('molly:changed');
-        } catch {
-          const after = s.waits.attempted(wait.id);
-          if (after && after.attempts >= 3) s.waits.settle(wait.id, 'canceled');
-        }
-      }
-    } finally {
-      ticking = false;
-    }
-  }
+  const dueWaits = createDueWaits({ enabled, sync, botChats, rhythms, broadcast, now });
+  const tick = () => dueWaits.tick();
+  const waitOps = createWaitOps({
+    need: () => need(),
+    requireBot: (id) => requireBot(id),
+    botChats,
+    homeHolds,
+    newId: makeId,
+    now,
+    deliver: () => void holder.hold(tick).catch(onError),
+    broadcast,
+  });
 
   function start() {
-    const timer = setInterval(() => void tick().catch(onError), TICK_MS);
+    const timer = setInterval(() => void holder.hold(tick).catch(onError), TICK_MS);
     timer.unref?.();
+    // workers the last quit cut off are put under Needs you, once, as the app opens
+    queueMicrotask(recoverCutOff);
     const stopRhythms = rhythms.start();
-    const handedTimer = setInterval(() => void handed.check().catch(onError), TICK_MS);
+    const handedTimer = setInterval(() => void holder.hold(handed.check).catch(onError), TICK_MS);
     handedTimer.unref?.();
     return () => {
       clearInterval(timer);
@@ -316,7 +329,7 @@ function createMolly({
 
   return {
     /** What a feature composed beside the service (requests from outside, groups) builds on; never reaches a window. */
-    internals: Object.freeze({ need: () => need(), sync: () => sync(), requireBot: (id) => requireBot(id), botChats, newId: makeId }),
+    internals: Object.freeze({ need, sync, hold: holder.hold, requireBot, botChats, newId: makeId }),
     sync,
     start,
     tick,
@@ -333,8 +346,11 @@ function createMolly({
       error = null;
     },
     createBot,
-    /** Whether the first bot is still to be made: bots are on, the store is open and holds none. */
-    needsFirst: () => sync()?.bots.list().length === 0,
+    /** Whether the first bot is still to be made: bots are on, the store is open, holds none and never held one. */
+    needsFirst: () => {
+      const s = sync();
+      return !!s && firstIsDue(s);
+    },
     /** Makes the first bot on `harness`, unless one was made meanwhile. @param {string} harness */
     makeFirst(harness) {
       firstHarness = harness;
@@ -342,6 +358,8 @@ function createMolly({
       if (s) ensureFirst(s, harness);
     },
     updateBot,
+    /** After a bot's agent changed: its Home Chat moves at its next message, or the page says why it cannot. */
+    followHarness: (botId) => homeMove.follow(botId),
     removeBot,
     list: () => need().bots.list(),
     bot: (id) => need().bots.get(id),
@@ -365,12 +383,51 @@ function createMolly({
     updateItem,
     closeItem,
     linkItem,
+    /** Throws when what an agent wants to link to an item is not real (linkCheck.cjs). */
+    checkLink: (botId, kind, ref) => checkLink({ kind, ref: String(ref ?? '').trim(), botId, chats, waits: need().waits }),
+    itemInThread: (chatId, item) => itemInThread(need(), chatId, item),
+    /** What the owner says on an item, and an item they open by hand: the bot is told in its Home Chat (ownerSays.cjs). */
+    ownerSays: (botId, number, text) => ownerSays.say(botId, number, text),
+    ownerOpens: (botId, input) => ownerSays.open(botId, input),
+    /** Sends the workers of a cut-off item on in their own chats. */
+    continueItem: (botId, number) => cutOff.resume(botId, number),
     itemEvents: (botId, number) => {
       const item = need().items.get(botId, number);
       return item ? need().items.events(item.uid, 40) : [];
     },
     // memory
     memoryFacts: (botId) => getMemory().facts(requireBot(botId)),
+    /** Remembers one fact for a bot (the app writes the line), recorded in History. */
+    rememberMemory: (botId, fact) => {
+      const out = getMemory().add(requireBot(botId), fact);
+      if (out.added) broadcast('molly:changed');
+      return out;
+    },
+    /**
+     * A chat's turn changed, or what it waits on its owner for: what runs is remembered, so a quit can say which workers it cut
+     * off, a room says what its member is doing, and the pages say which of a bot's chats needs its owner.
+     */
+    turnChanged: (chatId) => {
+      turns.turn(chatId);
+      const bot = store && enabled() ? botOfChat(chatId) : null;
+      if (!bot) return;
+      const needs = botChats.needsChanged(chatId);
+      if (needs || botRoleOf(chats.records.get(chatId).meta) === 'group') broadcast('molly:changed');
+    },
+    /** Workers the last quit cut off go under Needs you: as the app opens, and when Bots are turned on later. */
+    recoverCutOff,
+    /**
+     * A turn of a bot chat ended: pages read again when the bot edited its files, its Home Chat has switched agent, or its
+     * agent finished a turn after it was signed out or out of usage.
+     */
+    turnEnded: (chatId, { completed = false } = {}) => {
+      const bot = botOfChat(chatId);
+      const s = bot ? sync() : null;
+      const found = s?.bots.get(bot);
+      if (!found) return;
+      const well = completed && homeMove.runsOn(chatId, found) && clearAgentProblem(s, found.id);
+      if ([homeMove.settle(found), getMemory().refresh(found), well].includes(true)) broadcast('molly:changed');
+    },
     forgetMemory: (botId, fact) => {
       const out = getMemory().forget(requireBot(botId), fact);
       broadcast('molly:changed');
@@ -390,29 +447,7 @@ function createMolly({
       return out;
     },
     // suggestions
-    suggest: (botId, text) => {
-      const s = need();
-      requireBot(botId);
-      const clean = cleanLine(text, 240);
-      if (!clean) throw failure('bad_suggestion', 'A suggestion needs words.');
-      const row = s.suggestions.add({ id: newId ? newId() : require('node:crypto').randomUUID(), botId, text: clean });
-      if (row) broadcast('molly:changed');
-      return row;
-    },
-    dismissSuggestion: (botId, id) => {
-      const row = need().suggestions.dismiss(botId, id);
-      broadcast('molly:changed');
-      return row;
-    },
-    startSuggestion: (botId, id) => {
-      const s = need();
-      const suggestion = s.suggestions.list(botId, { includeDismissed: true }).find((x) => x.id === id);
-      if (!suggestion) throw failure('not_found', 'No such suggestion.');
-      const item = addItem(botId, { title: suggestion.text, doneMeans: null, source: 'suggestion' });
-      s.suggestions.start(botId, id, item.number);
-      broadcast('molly:changed');
-      return item;
-    },
+    ...suggestions,
     waits: (botId) => need().waits.list(botId),
     // background rhythms: pull-request waits, schedules, look around and tidy-up
     watchPr: (botId, chatId, input) => rhythms.watchPr(botId, chatId, input),
@@ -427,52 +462,17 @@ function createMolly({
     roleOfChat: (chatId) => botRoleOf(chats.records?.get(chatId)?.meta),
     /** Whether a bot's chats may use one MCP gateway server: only while bots are on and its owner chose that server for it. */
     botUsesServer: (botId, server) => !!sync() && botSettings(store.bots.get(botId)?.settings).tools.includes(server),
-    /** Merges a change into one bot's settings, every value checked against its range. */
-    setSettings: (botId, patch = {}) => {
-      const s = need();
-      const bot = requireBot(botId);
-      const merged = { ...bot.settings };
-      for (const [key, value] of Object.entries(patch))
-        merged[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...(merged[key] ?? {}), ...value } : value;
-      const saved = s.bots.setSettings(botId, botSettings(merged));
-      broadcast('molly:changed');
-      return saved;
-    },
+    setSettings,
+    ...parts,
     homeHolds,
-    addWait: (botId, { when, prompt, from = null }) => {
-      const s = need();
-      requireBot(botId);
-      const home = botChats.current(botId, 'home');
-      if (!home) throw failure('no_chat', "Open the bot's Home Chat first.");
-      // a reminder set in a chat stricter than the Home Chat comes back to that chat instead
-      const chatId = from && homeHolds(botId, from) ? from : home;
-      const { parseWhen } = require('../../shared/molly/waits.mjs');
-      const row = s.waits.add({
-        id: newId ? newId() : require('node:crypto').randomUUID(),
-        botId,
-        chatId,
-        kind: 'time',
-        prompt: String(prompt ?? '').trim() || 'The wait you set is due.',
-        dueAt: parseWhen(when, now()),
-      });
-      broadcast('molly:changed');
-      return row;
-    },
-    cancelWait: (botId, id) => {
-      const s = need();
-      const wait = s.waits.get(id);
-      if (!wait || wait.botId !== botId) throw failure('not_found', 'No such wait.');
-      const row = s.waits.cancel(id);
-      broadcast('molly:changed');
-      return row;
-    },
+    ...waitOps,
     /** The whole page: every bot with what it keeps. */
     state() {
       if (!enabled()) return { ok: false, error: { code: 'off', message: 'Bots are off.' } };
       const s = sync();
       if (!s) {
         const code = error?.name === 'StoreNewerError' ? 'newer' : 'damaged';
-        return { ok: false, error: { code, message: error?.message ?? 'The bots database could not be opened.' } };
+        return { ok: false, error: { code, message: damagedWords(code) } };
       }
       ensureFirst(s);
       const mem = getMemory();
@@ -487,6 +487,8 @@ function createMolly({
           memory: mem,
           waits: s.waits,
           suggestions: s.suggestions,
+          homeMoveOf: homeMove.view,
+          cutOffOf: cutOff.isCutOff,
         }),
       };
     },

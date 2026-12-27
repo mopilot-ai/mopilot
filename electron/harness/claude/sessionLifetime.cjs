@@ -37,6 +37,8 @@ function createSessionLifetime(state, { hold = winbin.holdWindowsTree, endHeld =
     watch(s, pid) {
       s.tree?.stop();
       s.tree = watchTree(pid);
+      // whose commands these are (app/chatServersWiring.cjs)
+      s.tree.owner = s.key;
       if (platform !== 'win32') return;
       release(s);
       s.held = { pid, job: hold(pid) };

@@ -63,20 +63,36 @@ export const OPTIONS = {
   accounts: [],
 };
 
+/** The turns each chat has begun. @type {Map<string, number>} */
+const begun = new Map();
+/**
+ * The id of a chat's turn now: every turn has its own, as a real computer's has, or the feed takes its events for those of a turn that already ended.
+ * @param {string} chatId @param {boolean} [begins] the next turn begins
+ */
+function turnIdOf(chatId, begins = false) {
+  const n = (begun.get(chatId) ?? 0) + (begins ? 1 : 0);
+  begun.set(chatId, n);
+  return n < 2 ? 't' : `t${n}`;
+}
+
 /** The raw Codex events the controller would hand the item feed (the same shapes tests/mobileStackChat.test.ts feeds it). */
 export const codex = {
   turn: (/** @type {string} */ id, /** @type {string} */ method, /** @type {string} */ status, /** @type {string} */ error = '') => ({
     method,
-    params: { threadId: id, turn: { id: 't', status, ...(error && { error: { message: error } }) } },
+    params: { threadId: id, turn: { id: turnIdOf(id, method === 'turn/started'), status, ...(error && { error: { message: error } }) } },
   }),
   message: (/** @type {string} */ id, /** @type {string} */ method, /** @type {string} */ itemId, /** @type {string} */ text) => ({
     method,
     params: {
       threadId: id,
-      turnId: 't',
+      turnId: turnIdOf(id),
       item: { type: 'agentMessage', id: itemId, text, phase: null, memoryCitation: null, delivery: null },
     },
   }),
+  /** The id the feed gives a reply's item (its `rowId`), which is how a phone knows a saved row and a live item are one reply. */
+  replyId: (/** @type {string} */ id, /** @type {string} */ itemId) => JSON.stringify([id, turnIdOf(id), 'agentMessage', itemId]),
+  /** The same for what the person typed. */
+  userId: (/** @type {string} */ id, /** @type {string} */ itemId) => JSON.stringify([id, turnIdOf(id), 'userMessage', itemId]),
   /** What the person typed, as the controller streams it into the item feed when a send is accepted. */
   user: (
     /** @type {string} */ id,
@@ -88,7 +104,7 @@ export const codex = {
     method: 'item/completed',
     params: {
       threadId: id,
-      turnId: 't',
+      turnId: turnIdOf(id),
       // a message with pictures carries a part for each, as the Mac's item does, so the phone counts them and does not show the message twice
       item: {
         type: 'userMessage',
@@ -101,7 +117,7 @@ export const codex = {
   }),
   delta: (/** @type {string} */ id, /** @type {string} */ itemId, /** @type {string} */ delta) => ({
     method: 'item/agentMessage/delta',
-    params: { threadId: id, turnId: 't', itemId, delta },
+    params: { threadId: id, turnId: turnIdOf(id), itemId, delta },
   }),
   command: (
     /** @type {string} */ id,
@@ -113,7 +129,7 @@ export const codex = {
     method: status === 'inProgress' ? 'item/started' : 'item/completed',
     params: {
       threadId: id,
-      turnId: 't',
+      turnId: turnIdOf(id),
       item: {
         type: 'commandExecution',
         id: itemId,
@@ -198,6 +214,7 @@ export const SEEDS = [
   {
     id: 'dev-seed-login',
     title: 'Fix the discount rounding in checkout',
+    last: 'Rounded once, after the sum.',
     harness: 'codex',
     ago: 8 * 60_000,
     rows: [
@@ -232,6 +249,7 @@ export const SEEDS = [
   {
     id: 'dev-seed-pictures',
     title: '[test] Pictures',
+    last: 'Three pictures to zoom into.',
     harness: 'codex',
     ago: 6 * 3_600_000,
     rows: [
@@ -244,6 +262,7 @@ export const SEEDS = [
   {
     id: 'dev-seed-waiting',
     title: 'Clean up the generated files',
+    ask: 'Which folder should I keep?',
     harness: 'codex',
     ago: 60_000,
     waiting: { title: 'Run this command?', detail: 'rm -rf dist coverage' },
@@ -300,6 +319,7 @@ export const SEEDS = [
   {
     id: 'dev-seed-authored',
     title: 'Messages MoPilot wrote',
+    last: 'Done. 14 files, all tests pass',
     harness: 'codex',
     ago: 2 * 60_000,
     rows: [

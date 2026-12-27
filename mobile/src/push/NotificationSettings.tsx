@@ -141,10 +141,7 @@ export function NotificationSettings({
         }}
       />
       {test && <Text style={styles.muted}>{TEST_LINE[test]}</Text>}
-      <Text style={styles.muted}>
-        Notifications say only "{PUSH_TITLES.needsYou}". Your words never leave your devices. Allow and Deny from a notification ask for
-        Face ID or your passcode.
-      </Text>
+      <Text style={styles.muted}>Notifications say only "{PUSH_TITLES.needsYou}". Your words never leave your devices.</Text>
     </Card>
   );
 }

@@ -18,7 +18,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SET_QUOTA, PROCESS_TERMINATE,
 };
 
 /// Every process in one snapshot, with its parent; its group is itself.
@@ -207,6 +208,22 @@ pub fn started(pid: i32) -> Option<u64> {
     start
 }
 
+/// The file `pid` runs, by the kernel: the name it has now, when it was renamed since. An error for a process this user can't
+/// open (gone, or another user's).
+pub fn executable(pid: i32) -> io::Result<String> {
+    // SAFETY: OpenProcess takes any id and returns null when the process can't be opened
+    let process = handle_or_error(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) })?;
+    // the longest path Windows has
+    let mut path = vec![0u16; 32_768];
+    let mut length = path.len() as u32;
+    // SAFETY: the handle is open, and `length` is the buffer's; the call sets it to what it wrote
+    let named = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) } != 0;
+    let error = io::Error::last_os_error();
+    // SAFETY: the handle was opened above and is closed once, after the error is read
+    unsafe { CloseHandle(process) };
+    named.then(|| String::from_utf16_lossy(&path[..length as usize])).ok_or(error)
+}
+
 /// End what is held for `pid`: the pids it ended, or None when nothing is held for it. The whole job ends at once, and goes,
 /// when `pid` goes too (`with_root`, a kill) or is gone already. While it still runs (ending on its own), what it started
 /// ends and it is left to finish, as POSIX ends only what a harness started: its job stays held, limits and all, so what it
@@ -312,6 +329,36 @@ mod tests {
         // this process opens and started in time, but no job: the join fails with the OS's error
         assert!(assign(ptr::null_mut(), own, u64::MAX).is_err());
         assert!(held(-7).is_empty());
+    }
+
+    #[test]
+    fn the_file_a_process_runs_is_the_kernel_s_and_one_that_is_gone_has_none() {
+        let me = std::env::current_exe().expect("this test").to_string_lossy().to_lowercase();
+        assert_eq!(executable(std::process::id() as i32).expect("a file").to_lowercase(), me);
+        assert!(executable(-7).is_err());
+    }
+
+    #[test]
+    fn a_program_renamed_while_it_runs_is_the_file_it_is_now() {
+        // so one that puts somebody else's program in its own place isn't taken for that one
+        let dir = std::env::temp_dir().join(format!("proc-renamed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let (before, after) = (dir.join("before.exe"), dir.join("after.exe"));
+        std::fs::copy(r"C:\Windows\System32\cmd.exe", &before).expect("a copy");
+        // cmd waits for what it is told next as long as its stdin is open
+        let mut child = std::process::Command::new(&before)
+            .arg("/d")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("it starts");
+        std::fs::rename(&before, &after).expect("a running program can be renamed");
+        std::fs::copy(r"C:\Windows\System32\hostname.exe", &before).expect("another in its place");
+        let runs = executable(child.id() as i32).expect("a file").to_lowercase();
+        child.kill().ok();
+        child.wait().ok();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(runs.ends_with(r"\after.exe"), "{runs}");
     }
 
     #[test]

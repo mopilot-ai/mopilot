@@ -54,6 +54,8 @@ export type ChatRowInputs = {
   linked?: SideSessionChild | undefined;
   /** this chat's ended turn left a wrap-up question or browser sign-in hand-off */
   asks?: boolean;
+  /** the chat's usage limit applies now: its turn's end is no failure */
+  limited?: boolean;
 };
 
 const ASKS = new Set(ASK_METHODS);
@@ -79,7 +81,7 @@ function rowAttention({ thread, session, requests, runtime, elsewhere, asks }: C
 }
 
 function rowState(
-  { thread, session, runtime: given, adapterTasks, elsewhere, unread, linked }: ChatRowInputs,
+  { thread, session, runtime: given, adapterTasks, elsewhere, unread, linked, limited }: ChatRowInputs,
   attention: ReturnType<typeof rowAttention>['state'],
 ): ChatRowState {
   // Once main has a session, its current approvals supersede native list snapshots.
@@ -89,12 +91,13 @@ function rowState(
   const error = session.rev
     ? session.turn === 'crashed'
     : !running && (thread.status?.type === 'systemError' || runtime?.error || runtime?.failed);
-  if (error) return 'error';
+  // a turn that ended on the usage limit is told by the Limited mark, not as a failure
+  if (error && !limited) return 'error';
   // an ACP harness still working after its prompt answered (opencode's woken session) is working too
   if (running || session.lateWork || runningTaskCount(thread.id, session, adapterTasks) > 0) return 'working';
   if (elsewhere?.running || session.runningElsewhere) return 'elsewhereRunning';
   const how = linked?.lastReport?.how;
-  if (how === 'failed' || how === 'lost') return 'failed';
+  if (!limited && (how === 'failed' || how === 'lost')) return 'failed';
   if (unread) return 'unread';
   if (how === 'finished') return 'done';
   return elsewhere ? 'elsewhere' : 'idle';

@@ -192,7 +192,8 @@ export function loadConfig(env) {
     // frames stay stored until the receiver acks them; DURABLE_MAILBOX=0 returns to delete-after-send
     durable: env.DURABLE_MAILBOX !== '0',
     pairJoinMs: int(env.PAIR_JOIN_SECONDS, 180, 'PAIR_JOIN_SECONDS') * 1000,
-    pingMs: int(env.PING_SECONDS, 30, 'PING_SECONDS') * 1000,
+    pingMs: int(env.PING_SECONDS, 10, 'PING_SECONDS') * 1000,
+    offlinePushMs: int(env.OFFLINE_PUSH_SECONDS, 120, 'OFFLINE_PUSH_SECONDS') * 1000,
     sweepMs: int(env.SWEEP_SECONDS, 300, 'SWEEP_SECONDS') * 1000,
     push: Object.freeze(
       /** @type {{ mode: string, proxyUrl: string, proxyToken: string, timeoutMs: number, breakerFailures: number, breakerCooldownMs: number, maxInFlight: number, apns?: ApnsKeys | null, apnsSets?: ApnsKeys[], fcm?: FcmKey | null }} */ ({

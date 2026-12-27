@@ -287,3 +287,31 @@ test('deleting a group says so with Undo; Undo puts the group back with the chan
   assert.deepEqual(undos, []);
   await r.unmount();
 });
+
+test('the delete dialog’s Archive instead offers Undo like the menu’s archive, and a refused one offers none', async () => {
+  reset();
+  const r = await page();
+  const archiveInstead = async () => {
+    await click(button(r.host, 'More for the Kitchen channel'));
+    await click(item(r.host, 'Delete'));
+    await click(button(r.host, 'Archive instead'));
+    await settle();
+  };
+  answers.archive = () => ({ ok: false, error: 'locked' });
+  await archiveInstead();
+  assert.equal(undos.length, 0);
+  assert.ok(text(r.host).includes('locked'));
+  await click(button(r.host, 'Cancel'));
+  delete answers.archive;
+  await archiveInstead();
+  assert.deepEqual(
+    undos.map((u) => u.text),
+    ['Archived #Kitchen'],
+  );
+  await undo();
+  assert.deepEqual(
+    calls.filter((c) => c[0] === 'restore'),
+    [['restore', A]],
+  );
+  await r.unmount();
+});

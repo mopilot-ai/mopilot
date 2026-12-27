@@ -86,7 +86,7 @@ test('the scheduler lists both, runs each on its own side, and the ledger is the
     ['brief-1', 'momo.r1'],
   );
   assert.equal(await w.o.run(coding), 'chat-brief-1');
-  assert.deepEqual(w.seen.runs, [['brief-1', { unattended: true }]]);
+  assert.deepEqual(w.seen.runs, [['brief-1', { unattended: true, gate: true }]]);
   assert.equal(await w.o.run(momo), 'momo-momo.r1');
   assert.deepEqual(w.told, [['run', 'momo.r1']]);
   assert.deepEqual(await w.o.validate(coding), coding);
@@ -94,6 +94,27 @@ test('the scheduler lists both, runs each on its own side, and the ledger is the
   w.setStored(null);
   await assert.rejects(w.o.validate(coding), /Scheduled task "brief-1" no longer exists/);
   assert.equal(w.live.runLedger, w.seen.ledgers[0]);
+});
+
+test('notices: the same failure in a row is told once; a start, a skip (the scheduler’s or a machine’s adopted one) or another reason tells the next', async (t) => {
+  const w = load(t);
+  await w.o.list();
+  const fail = (error: string) => w.o.notify(null, coding, { error });
+  fail('took over 60 seconds');
+  fail('took over 60 seconds');
+  assert.equal(w.notices.length, 1, 'the second is the same failure');
+  w.o.skipped(coding, 5, 'gate-exit:1');
+  fail('took over 60 seconds');
+  assert.equal(w.notices.length, 2, 'a skip ends the streak');
+  w.o.notify(null, coding, { skipped: true });
+  assert.equal(w.notices.length, 2, 'a skip adopted from a machine tells no one');
+  fail('took over 60 seconds');
+  assert.equal(w.notices.length, 3, 'and ends it too');
+  fail('the command wasn’t found');
+  assert.equal(w.notices.length, 4, 'another reason');
+  w.o.notify('chat', coding, {});
+  fail('the command wasn’t found');
+  assert.equal(w.notices.length, 6, 'a start tells itself, and the next failure again');
 });
 
 test('notices: the user’s tasks as before; MoMo’s routines never through the app’s scheduled-task notification', async (t) => {

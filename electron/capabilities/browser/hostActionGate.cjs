@@ -24,7 +24,8 @@ function createActionGate({ tabs, grants, pageGate, checkPage, refused, chromeRo
     // key nobody read would ask each time on a high-risk site, whatever the user allowed there
     const intent = needsIntent(action) || action.kind === 'key' ? await tabs.intent(tab, action.target || {}) : null;
     checkPage(tab, 'write', ctx);
-    const route = refused || chromeRoute?.(ctx.chatId) ? 'chrome' : 'pane'; // the user's Chrome: no pane hand-off or sign-in
+    // MoPilot's own Chrome tools hand the tab over where it is; another way into the user's Chrome has no pane hand-off or sign-in
+    const route = refused ? 'own' : chromeRoute?.(ctx.chatId) ? 'chrome' : 'pane';
     if (intent?.secret && typesText(action))
       throw new ToolError(
         `${intent.name ? `"${oneLine(intent.name, 80)}"` : 'This field'} is a password field: agents never type passwords. ${SIGN_IN[route]}`,

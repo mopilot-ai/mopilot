@@ -75,6 +75,18 @@ test('closing dismisses it for good', async () => {
   await act(() => root.unmount());
 });
 
+test('closed while the next chat still asks, it stays closed whatever the answer', async () => {
+  shown = true;
+  const { host, root } = await mount('t5');
+  shown = null as any;
+  await act(async () => root.render(createElement(ClaudeInChromeNote, { threadId: 't6' })));
+  await act(() => (host.querySelector('[aria-label="Dismiss"]') as HTMLElement).click());
+  await act(async () => answer(true));
+  assert.equal(host.innerHTML, '');
+  assert.deepEqual(calls.splice(0), [['ask', 't5'], ['ask', 't6'], ['dismiss']]);
+  await act(() => root.unmount());
+});
+
 test('with nothing serving Claude, Use Your Chrome switches the browser once main has, then opens its settings', async () => {
   shown = true;
   const { host, root } = await mount('t2');

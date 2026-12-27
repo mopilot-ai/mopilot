@@ -152,6 +152,13 @@ test('signing in again re-verifies a known account in place and says when it was
   await flush(12);
   assert.deepEqual(notices().at(-1), { kind: 'signedIn', email: 'b@example.com', added: false, mismatch: null });
   assert.equal(a.applied, 'default');
+  // a login the user named is called by that name, the one asked for instead of it too
+  a.meta = { paused: () => false, get: (_h: string, id: string) => ({ b: { name: 'Work' }, c: { name: 'Side' } })[id] ?? null };
+  await a.startLogin('c');
+  chatgptAuth(staging(), 'b@example.com', 'acct-b');
+  complete({ success: true });
+  await flush(12);
+  assert.deepEqual(notices().at(-1), { kind: 'signedIn', email: 'Work', added: false, mismatch: 'Side' });
 });
 
 test('a new login becomes active when the current one expired, is the one, or there is none', async (t) => {
