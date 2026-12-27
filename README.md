@@ -206,6 +206,7 @@ npm run test:related -- --direct <changed-files>
 npm run test:coverage -- --changed --related
 npm run lint
 npm run typecheck
+npm run typecheck:changes
 npm run module-map -- --check
 ```
 

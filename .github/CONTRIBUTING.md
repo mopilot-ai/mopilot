@@ -57,6 +57,7 @@ Before you push, format your files and run the static checks CI runs:
 npm run format -- <changed-files>
 npm run lint
 npm run typecheck
+npm run typecheck:changes
 npm run module-map -- --check
 npm run i18n:check
 ```
