@@ -1,8 +1,11 @@
 // Keeps the Needs-you review going from chat to chat: the waiting chats in the order the list shows them, the one open now, and what follows it.
+import { useCallback } from 'react';
 import type { MobileRuntime } from '../contracts';
+import { useMacLink } from '../macLink';
 import { harnessChip } from '../presentation/chatChips';
 import type { ChatListItem } from './ChatRow';
 import { ReviewSheet } from './ReviewSheet';
+import { rowTitle } from '../presentation/homeRows';
 
 export function ReviewHost({
   runtime,
@@ -29,15 +32,22 @@ export function ReviewHost({
   const at = waiting.findIndex((chat) => chat.id === id);
   const chat = chats.find((item) => item.id === id);
   const following = at >= 0 ? waiting[at + 1] : undefined;
+  const followingId = following?.id;
+  // the same function while the next chat is the same, so the sheet's auto-advance timer is not restarted by every render of the list
+  const next = useCallback(() => {
+    if (followingId) go(followingId);
+  }, [followingId, go]);
+  // where the chat runs: its project and the computer (the agent stands in when the chat has no project)
+  const computer = useMacLink().name;
   return (
     <ReviewSheet
       key={id}
       runtime={runtime}
       chatId={id}
-      title={chat?.title || 'Untitled chat'}
-      subtitle={[harnessChip(chat?.harness), chat?.project].filter(Boolean).join(' · ') || undefined}
+      title={rowTitle(chat ?? {})}
+      subtitle={[chat?.project || harnessChip(chat?.harness), computer].filter(Boolean).join(' · ')}
       position={at >= 0 && waiting.length > 1 ? `${at + 1} of ${waiting.length}` : undefined}
-      next={following ? () => go(following.id) : undefined}
+      next={followingId ? next : undefined}
       openChat={() => {
         go(null);
         openChat(id);

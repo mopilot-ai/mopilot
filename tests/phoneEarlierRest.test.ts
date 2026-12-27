@@ -98,7 +98,6 @@ test('flick after flick at the top asks for the page before the last one that ar
     text.indexOf('chain page 4') < text.indexOf('chain page 5') && text.indexOf('chain page 8') < text.indexOf('newest question'),
     'in order',
   );
-  assert.match(text, /This is the start of the chat\./);
 });
 
 test('the spinner stays while a page waits for the reader’s finger to lift, and goes when it joins', async () => {

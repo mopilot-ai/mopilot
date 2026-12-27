@@ -11,7 +11,6 @@ import { pickScope } from './fixtures/approvalScope';
 import { standaloneNewChat } from './fixtures/sidebar';
 import { sizeViewport } from './fixtures/window';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 // real focus behaviour: the default background mode makes focus() and show() no-ops (electron/app/backgroundMode.cjs)
 test.use({ harnesses: 'codex', env: { SAGE_E2E_BACKGROUND: '0' } });
 

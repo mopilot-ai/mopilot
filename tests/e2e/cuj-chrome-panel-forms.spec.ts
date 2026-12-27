@@ -2,9 +2,6 @@
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({ harnesses: 'claude' });
 test.describe.configure({ timeout: 240_000 });
 test('chrome-panel-forms on Claude Code: MCP form and multi-select question answer in the native panel', async ({

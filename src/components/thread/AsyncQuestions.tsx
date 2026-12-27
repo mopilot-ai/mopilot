@@ -9,6 +9,7 @@ import { sendAsyncAnswers } from '../../lib/asyncQuestions';
 import { errorText } from '../../lib/ignored';
 import { QuestionCard } from './QuestionCard';
 import { AnsweredQuestions } from './AnsweredQuestions';
+import { plainQuestion } from '../../lib/questionText';
 
 type Props = {
   questions: AsyncUserInputQuestion[];
@@ -43,7 +44,11 @@ function AsyncQuestionState({ questions, threadId, readOnly, submittedAnswers, d
     const values = Object.fromEntries(questions.map((_, i) => [i, result.answers[String(i)].answers.join(', ')]));
     try {
       // Steer the current turn, or start the next one if it has ended; failures leave the card's draft intact.
-      await sendAsyncAnswers(questions, values, (text) => chatProxy.send(threadId, text, [], { human: true }, 'steer'));
+      // typed by the person: only what they wrote themselves, never a question's title or an option's words
+      const typed = questions
+        .flatMap((q, i) => result.answers[String(i)].answers.filter((answer) => !q.options?.includes(answer)))
+        .join('\n');
+      await sendAsyncAnswers(questions, values, (text) => chatProxy.send(threadId, text, [], { human: true, typed }, 'steer'));
       setSent(values);
     } catch (e) {
       setError(`Couldn't send: ${errorText(e)}`);
@@ -57,7 +62,11 @@ function AsyncQuestionState({ questions, threadId, readOnly, submittedAnswers, d
       <AnsweredQuestions
         answers={questions.map((q, i) => {
           const none = unanswered(answers[i]) ?? (answers[i] === 'Skipped' ? 'skipped' : null);
-          return { question: q.title, answer: none ? null : answers[i], ...(none === 'dismissed' ? { dismissed: true } : {}) };
+          return {
+            question: q.title,
+            answer: none ? null : q.options?.includes(answers[i]) ? plainQuestion(answers[i]) : answers[i],
+            ...(none === 'dismissed' ? { dismissed: true } : {}),
+          };
         })}
       />
     );

@@ -1,49 +1,12 @@
 // The runtime and the phone's own paths to its Hosts (X3, X4): they are opened with the vault, asked at launch (once signed in) and on every return to the front, and given the host-chat flag the app hands over.
 import assert from 'node:assert/strict';
-import { TEST_RELAY } from './support/phone/testRelay.ts';
 import { mock, test } from 'node:test';
-import { withRelay } from './support/phoneAuthFake.ts';
 import { deferred } from './support/async-scenarios.ts';
-const runtimeModulePath = '../mobile/src/runtime.ts';
 
-let returnToFront: ((awayMs: number) => void) | null = null;
 let probes = 0;
+const lane: string[] = [];
 let restoreDirect = async () => {};
 let retireDirect = async () => {};
-let restored: { user: { id: string } } | null = { user: { id: 'user' } };
-mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
-mock.module('../mobile/src/platform/lifecycle.ts', {
-  namedExports: { onForeground: (fn: (awayMs: number) => void) => ((returnToFront = fn), () => {}) },
-});
-mock.module('../mobile/src/platform/auth.ts', { namedExports: { authorize: async () => ({}), refresh: async () => ({}) } });
-mock.module('../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => ({}) } });
-mock.module('../shared/remote/phoneVault.mjs', {
-  namedExports: {
-    createPhoneVault: () => ({
-      pairs: async () => [],
-      getPending: async () => null,
-      claimCleanup: async () => null,
-      getLastPair: async () => null,
-      setLastPair: async () => undefined,
-      getOutbox: async () => null,
-      setOutbox: async () => undefined,
-    }),
-  },
-});
-mock.module('../shared/remote/phoneAuth.mjs', {
-  namedExports: {
-    createPhoneAuth: () =>
-      withRelay({
-        restore: async () => restored,
-        token: async () => 'token',
-        expiresAt: () => Date.now() + 900000,
-        signOut: async () => {},
-      }),
-  },
-});
-mock.module('../shared/remote/phonePairing.mjs', {
-  namedExports: { createPhonePairing: () => ({ status: () => 'idle', cancel: () => {} }) },
-});
 // the phone's own paths are checked in their own tests; here only that the runtime opens and asks them (#4604)
 mock.module('../mobile/src/remote/directHosts.ts', {
   namedExports: {
@@ -55,30 +18,50 @@ mock.module('../mobile/src/remote/directHosts.ts', {
       },
       afterSignOut: () => retireDirect(),
       probe: () => void probes++,
+      returned: (awayMs: number) => void lane.push(`returned ${awayMs}`),
+      left: () => void lane.push('left'),
+      network: (net: string) => void lane.push(`network ${net}`),
     }),
   },
 });
-const { createMobileRuntime } = await import(runtimeModulePath);
+const rigPath = './support/phone/runtime-rig.ts';
+const runtimePath = '../mobile/src/runtime.ts';
+const { rig, TEST_RELAY } = await import(rigPath);
+const { createMobileRuntime } = await import(runtimePath);
 
 test('the phone asks its enrolled machines when its paths open and every time it returns to the front', async () => {
+  rig.reset();
   probes = 0;
-  const runtime = createMobileRuntime(TEST_RELAY);
-  const off = runtime.subscribe(() => {});
+  const runtime = rig.create();
   await runtime.start();
   assert.equal(probes, 1, 'at launch, so a machine reads right before its page is opened');
-  returnToFront!(30_000);
+  rig.foreground(30_000);
   assert.equal(probes, 2, 'and when the app comes back');
-  off();
+  rig.foreground(0);
+  assert.equal(probes, 3, 'whatever the time away');
   // with no sign-in to restore a probe would read every machine as away: it waits for one
   probes = 0;
-  restored = null;
-  const signedOut = createMobileRuntime(TEST_RELAY);
+  rig.state.signedIn = false;
+  const signedOut = rig.create();
   await signedOut.start();
   assert.equal(probes, 0);
-  restored = { user: { id: 'user' } };
+});
+
+test('the Host lane hears of the app leaving, coming back and the network changing, and the probe follows the return', async () => {
+  rig.reset();
+  const runtime = rig.create();
+  await runtime.start();
+  lane.length = 0;
+  probes = 0;
+  rig.background();
+  rig.network('cellular');
+  rig.foreground(12_000);
+  assert.deepEqual(lane, ['left', 'network cellular', 'returned 12000']);
+  assert.equal(probes, 1);
 });
 
 test('the phone’s own paths exist once the vault is open, and not before', async () => {
+  rig.reset();
   const runtime = createMobileRuntime(TEST_RELAY);
   assert.equal(runtime.direct, null);
   await runtime.start();
@@ -86,6 +69,7 @@ test('the phone’s own paths exist once the vault is open, and not before', asy
 });
 
 test('the signed-in snapshot waits for local Host records, and sign-out waits for the old connections to retire', async () => {
+  rig.reset();
   const reading = deferred<void>();
   const read = deferred<void>();
   const retiring = deferred<void>();
@@ -93,7 +77,7 @@ test('the signed-in snapshot waits for local Host records, and sign-out waits fo
   restoreDirect = () => (reading.resolve(), read.promise);
   retireDirect = () => (retiring.resolve(), retired.promise);
   try {
-    const runtime = createMobileRuntime(TEST_RELAY);
+    const runtime = rig.create();
     const start = runtime.start();
     await reading.promise;
     assert.equal(runtime.snapshot().user, null, 'do not render signed-in onboarding before local Host records are available');
@@ -113,6 +97,7 @@ test('the signed-in snapshot waits for local Host records, and sign-out waits fo
 });
 
 test('the host-chat flag the app hands the runtime is loaded with the vault and given to the phone’s own paths', async () => {
+  rig.reset();
   const log: string[] = [];
   const flag = {
     load: async () => void log.push('load'),

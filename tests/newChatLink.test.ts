@@ -150,6 +150,7 @@ const fakeWindow = (staleAfterProject = false) => {
   const deps: NewChatLinkDeps = {
     createProject: async (p) => (log.push(['createProject', p]), (stale = staleAfterProject), p === '/nope' ? null : 'p1'),
     clearProject: () => log.push(['clearProject']),
+    noProject: () => log.push(['noProject']),
     setProject: (id) => log.push(['setProject', id]),
     home: (cwd) => log.push(['home', cwd]),
     draft: (t) => log.push(['draft', t]),
@@ -170,7 +171,8 @@ test('the window reads only well-formed commands', () => {
 test('a text link opens an outside-project new chat with the draft', async () => {
   const { log, deps } = fakeWindow();
   await openNewChatLink({ folder: null, text: 'hi' }, deps);
-  assert.deepEqual(log, [['clearProject'], ['home', undefined], ['draft', 'hi']]);
+  // a chat without a project: where Settings starts those
+  assert.deepEqual(log, [['noProject'], ['home', undefined], ['draft', 'hi']]);
 });
 
 test('a folder link makes the project, opens its new chat and drafts the text when there is some', async () => {

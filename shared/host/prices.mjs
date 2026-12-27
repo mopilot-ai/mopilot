@@ -4,14 +4,19 @@
 
 /**
  * Shipped list prices, one model id each: the web gateway's seeded rates (web/db/migrations 0002, 0004, 0005 and 0010,
- * read from Anthropic, OpenAI and DeepSeek on 2026-10-09/10) plus older models chats still name. A model not listed
+ * read from Anthropic, OpenAI and DeepSeek on 2026-10-09/10) plus older models chats still name; claude-opus-5-6,
+ * claude-sonnet-5-6, claude-fable-5-2, gpt-6.2-sol and the two astra rows of 6.2 and 6.3 are read on 2026-12-26 from
+ * platform.claude.com/docs/en/about-claude/pricing and developers.openai.com/api/docs/pricing. Base rates here too: their
+ * fast modes and OpenAI's rates for prompts over 272,000 tokens are not applied. A model not listed
  * here is unpriced until the owner policy adds it; a newer version never takes an older version's price. These are base
  * rates: the web's long-context tiers and 1-hour cache writes are not applied, so such requests are estimated low.
  * @type {Readonly<Record<string, Price>>}
  */
 export const LIST_PRICES = Object.freeze({
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
   'claude-fable-5-1': { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
   'claude-fable-5': { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+  'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
@@ -20,6 +25,7 @@ export const LIST_PRICES = Object.freeze({
   'claude-opus-4-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-1': { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
   'claude-opus-4': { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   'claude-sonnet-4-6': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
@@ -27,6 +33,9 @@ export const LIST_PRICES = Object.freeze({
   'claude-sonnet-4': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-haiku-4-5': { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+  'gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+  'gpt-6.2-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'gpt-6.1-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'gpt-6-astra': { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
   'gpt-6-sol': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
@@ -54,7 +63,10 @@ const ALIASES = Object.freeze({
 
 const MAX_PRICE = 10_000;
 const MAX_MODELS = 200;
-const num = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_PRICE;
+/** Whether `v` is a rate a price may hold. @param {unknown} v */
+export const isPrice = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_PRICE;
+/** Whether `model` can be a key of a price table. @param {string} model */
+export const isPriceKey = (model) => /^[\w.:/-]{1,100}$/.test(model);
 
 /**
  * An owner's price table, checked whole: model ids, or the start of ids, to prices, each price at least `input` and `output`.
@@ -68,10 +80,10 @@ export function parsePrices(raw, bad) {
   const out = {};
   for (const [model, p] of entries) {
     const v = /** @type {any} */ (p);
-    if (!/^[\w.:/-]{1,100}$/.test(model) || !v || typeof v !== 'object') throw bad('A price needs a model and its rates.');
-    if (!num(v.input) || !num(v.output)) throw bad(`Give ${model} an input and an output price.`);
+    if (!isPriceKey(model) || !v || typeof v !== 'object') throw bad('A price needs a model and its rates.');
+    if (!isPrice(v.input) || !isPrice(v.output)) throw bad(`Give ${model} an input and an output price.`);
     for (const k of /** @type {const} */ (['cacheRead', 'cacheWrite']))
-      if (v[k] !== undefined && !num(v[k])) throw bad(`${model} has a price this Host cannot read.`);
+      if (v[k] !== undefined && !isPrice(v[k])) throw bad(`${model} has a price this Host cannot read.`);
     out[model] = {
       input: v.input,
       output: v.output,
@@ -91,7 +103,7 @@ const BEDROCK = /^(?:[a-z]+\.)?anthropic\.(.+?)(?:-v\d+(?::\d+)?)?$/;
 const MAX_ID = 200;
 
 /** The ids a model may be priced under, its own first: as named, without a provider's wrapping, then the model a dated snapshot is of. @param {string} model */
-function idsOf(model) {
+export function idsOf(model) {
   let id = model.replace(/\[[^[\]]*\]$/, ''); // Claude Code's `[1m]` context tag
   id = id.replace(/@(\d{8})$/, '-$1'); // Vertex: `claude-opus-4-5@20251101`
   id = BEDROCK.exec(id)?.[1] ?? id.replace(/^[\w.-]+\//, ''); // Bedrock, or a router's `anthropic/…`

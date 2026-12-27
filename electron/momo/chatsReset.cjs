@@ -50,7 +50,8 @@ async function deleteEach(live, chats, clear) {
           .catch((error) => noteIgnored("stop a MoMo chat's turn for Reset", error));
         await live.chatDeletion.delete(id);
       }
-      // no restart reads it as MoMo's again
+      // no restart reads it as MoMo's again, and its usage stays out of the tables by chat without the record
+      live.ledger?.store.keepOwnChat(id);
       live.chats?.forgetDeleted(id);
     } catch (error) {
       left++;

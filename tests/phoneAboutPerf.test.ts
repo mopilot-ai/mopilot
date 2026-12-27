@@ -1,20 +1,17 @@
 // Settings › About's performance log shows the last picked videos and picks as plain lines of numbers and fixed words, readable on the screen itself (#5638): no name, no path, no new way out.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
+import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 
 const screenPath = '../mobile/src/screens/AboutPerf';
 const logPath = '../mobile/src/perfLog';
 const linesPath = '../mobile/src/presentation/perfLines';
-const flagPath = '../mobile/src/presentation/recycledList';
 const { AboutPerf } = await import(screenPath);
 const { perf } = await import(logPath);
 const { videoLine, pickLine, uploadLine } = await import(linesPath);
-const { setRecycledList } = await import(flagPath);
 
 afterEach(() => {
   perf.end();
-  setRecycledList(false);
 });
 
 const MB = 1024 * 1024;
@@ -116,20 +113,16 @@ test('while recording, About lists the newest uploads, numbered, with numbers an
   await on.done();
 });
 
-test('without the developer switches there is no Recycled list row', async () => {
-  const { host, done } = await show();
-  assert.doesNotMatch(host.textContent!, /Recycled list/);
-  await done();
-});
-
-test('the Recycled list switch reads Off at the start and flips the flag on tap', async () => {
-  const { host, done } = await show(true);
-  assert.match(host.textContent!, /Recycled list[\s\S]*Off/);
-  await click('Recycled list');
-  await flush();
-  assert.match(host.textContent!, /Recycled list[\s\S]*On/);
-  await click('Recycled list');
-  await flush();
-  assert.match(host.textContent!, /Recycled list[\s\S]*Off/);
-  await done();
+test('a development build can turn the native replies on and off from here; a store build has no such row', async () => {
+  const store = await show();
+  assert.doesNotMatch(store.host.textContent!, /Native replies/);
+  await store.done();
+  const own = await show(true);
+  const row = () => [...own.host.querySelectorAll('button')].find((b) => /Native replies/.test(b.textContent!))!;
+  assert.match(row().textContent!, /Off/);
+  await act(async () => row().click());
+  assert.match(row().textContent!, /On/);
+  await act(async () => row().click());
+  assert.match(row().textContent!, /Off/);
+  await own.done();
 });

@@ -36,6 +36,10 @@ export const api = {
   createDraft: async (): Promise<PrDraft> => ({ status: 'refused', reason: 'unused', text: 'unused' }),
   create: async (): Promise<PrCreateResult> => ({ status: 'refused', reason: 'unused', text: 'unused' }),
   merge: async (): Promise<PrMergeResult> => ({ status: 'refused', reason: 'unused', text: 'unused' }),
+  // the finish button has its own suite (tests/finishButtonUI.test.ts)
+  finishState: async () => null,
+  finishStep: async () => ({ ok: false as const, text: 'unused' }),
+  finishWrite: async () => null,
   snapshot: async (_id: string): Promise<PrMonitorState | null> => fx.stored,
   configure: async (id: string, patch: any) => {
     calls.push([id, patch]);

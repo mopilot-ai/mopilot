@@ -154,7 +154,7 @@ class IabBackend {
         token: turns ? turns.issue(this.ctx.chatId, this.threadId) : null,
         current: turns ? (token) => turns.current(token) : null,
       },
-      () => fn.call(this, p),
+      () => (turns && method !== 'turnEnded' ? turns.afterLetGo(this.ctx.chatId, () => fn.call(this, p)) : fn.call(this, p)),
     );
   }
 

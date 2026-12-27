@@ -13,15 +13,15 @@ export function ColorSwatches({
   disabled?: boolean;
 }) {
   return (
-    <div className="conn-swatches" role="radiogroup" aria-label="Colour">
+    <div className="conn-swatches" role="radiogroup" aria-label="Color">
       {[null, ...CONNECTION_COLORS].map((c) => (
         <button
           key={c ?? 'none'}
           type="button"
           role="radio"
           aria-checked={value === c}
-          aria-label={c ? name(c) : 'No colour'}
-          title={c ? name(c) : 'No colour'}
+          aria-label={c ? name(c) : 'No color'}
+          title={c ? name(c) : 'No color'}
           disabled={disabled}
           className={`conn-swatch ${c ? `conn-color-${c}` : 'none'} ${value === c ? 'on' : ''}`}
           onClick={() => onChange(c)}

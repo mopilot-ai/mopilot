@@ -8,7 +8,7 @@ import { stubPanels } from './support/side-pane-panels.ts';
 
 const store = fakeStore({ paneTabs: [], paneActive: null, paneFull: false, agentTabs: {}, segments: {} });
 const calls: unknown[][] = [];
-const exits: Record<string, () => void> = {};
+const exits: Record<string, (code?: number) => void> = {};
 let term: any = null;
 const { createElement: h, act } = await import('react');
 /** A stub panel: an element carrying its props (functions left out; all of them kept in `shownProps`). */
@@ -31,7 +31,7 @@ mock.module('../src/components/panels/files/RemoteFiles.tsx', {
 mock.module('../src/components/panels/TerminalPanel.tsx', {
   namedExports: {
     TermView: (p: any) => {
-      exits[p.tab.id] = () => p.onExit(0);
+      exits[p.tab.id] = (code = 0) => p.onExit(code, p.tab.keep === 'any' || (p.tab.keep === 'failed' && code !== 0));
       term = p;
       return h('section', {
         'data-stub': 'term',
@@ -43,15 +43,11 @@ mock.module('../src/components/panels/TerminalPanel.tsx', {
   },
 });
 mock.module('../src/session/harness/claude.ts', {
-  namedExports: {
-    recheckClaude: async () => {
-      calls.push(['recheckClaude']);
-    },
-  },
+  namedExports: { recheckClaude: async () => void calls.push(['recheckClaude']) },
 });
 const { SidePane } = await import('../src/components/panels/SidePane.tsx');
-// The pane springs its width with element.animate (usePaneSpring, tested in paneSpring.test.ts). happy-dom's
-// Animation rejects `finished` unhandled when cancelled, where browsers mark that rejection handled: an inert stand-in.
+const { setDocked } = await import('../src/lib/docked.ts');
+// The pane springs its width with element.animate (usePaneSpring, tested in paneSpring.test.ts). happy-dom's Animation rejects `finished` unhandled when cancelled, where browsers mark that rejection handled: an inert stand-in.
 (globalThis as any).HTMLElement.prototype.animate = () => ({ cancel: () => undefined });
 
 const observers: { cb: () => void; disconnected: boolean }[] = [];
@@ -107,6 +103,7 @@ test('an empty pane opens Changes, unless it is closing', async () => {
 });
 
 test('each tab kind renders its panel; only the active tool tabs mount, browsers and chats stay mounted', async () => {
+  const login = { cwd: '/tmp', title: 'claude auth login', command: ['claude', 'auth', 'login'], input: 'x', signIn: true };
   store.set({
     paneActive: 'c',
     paneTabs: [
@@ -120,15 +117,7 @@ test('each tab kind renders its panel; only the active tool tabs mount, browsers
       { id: 'ch2', kind: 'chat', threadId: 'side2' },
       { id: 'ch3', kind: 'chat' },
       { id: 'b', kind: 'browser' },
-      {
-        id: 't',
-        kind: 'terminal',
-        cwd: '/tmp',
-        title: 'claude auth login',
-        command: ['claude', 'auth', 'login'],
-        input: 'x',
-        signIn: true,
-      },
+      { id: 't', kind: 'terminal', ...login },
       { id: 't2', kind: 'terminal' },
     ],
   });
@@ -147,7 +136,7 @@ test('each tab kind renders its panel; only the active tool tabs mount, browsers
     [...r.host.querySelectorAll('[data-stub="term"]')].map((e) => JSON.parse(e.getAttribute('data-props')!)),
     [
       {
-        tab: { id: 't', cwd: '/tmp', title: 'claude auth login', command: ['claude', 'auth', 'login'], input: 'x', signIn: true },
+        tab: { id: 't', ...login, keep: 'failed' },
         visible: false,
         // a tab of one pane: that pane is the focused one (TerminalSplit.tsx)
         focused: true,
@@ -162,9 +151,9 @@ test('each tab kind renders its panel; only the active tool tabs mount, browsers
   await act(async () => store.set({ paneActive: 'f' }));
   assert.equal(stubs(r.host)[0], 'files');
   await act(async () => store.set({ paneActive: 'p' }));
-  assert.deepEqual(props(r.host, 'file'), { path: '/repo/a.ts', line: 3, cwd: '/repo' });
+  assert.deepEqual(props(r.host, 'file'), { chatId: 't1', path: '/repo/a.ts', line: 3, cwd: '/repo' });
   await act(async () => store.set({ paneTabs: [{ id: 'p', kind: 'file', path: '/x/b.ts', cwd: '/x' }] }));
-  assert.deepEqual(props(r.host, 'file'), { path: '/x/b.ts', cwd: '/x' });
+  assert.deepEqual(props(r.host, 'file'), { chatId: 't1', path: '/x/b.ts', cwd: '/x' });
 });
 
 test("the Background tasks tab shows its chat's tasks, only in that chat's view and only in front", async () => {
@@ -200,21 +189,21 @@ test("the Background tasks tab shows its chat's tasks, only in that chat's view 
   await r.unmount();
 });
 
-test('a finished terminal tab closes itself, and finishing a Claude sign-in rechecks Claude', async () => {
+test('a finished terminal tab closes itself, a command that failed or was run to be read keeps it, and a Claude sign-in rechecks Claude', async () => {
+  const tab = (id: string, extra: object) => ({ id, kind: 'terminal', ...extra });
+  const [ssh, action] = [{ command: ['ssh', 'box'] }, { command: ['/bin/sh', '-c', 'npm test'], keepOutput: true }];
   store.set({
     paneActive: 'a',
-    paneTabs: [
-      { id: 'a', kind: 'terminal', title: 'claude auth login' },
-      { id: 'b', kind: 'terminal', title: 'zsh' },
-    ],
+    paneTabs: [tab('a', { title: 'claude auth login' }), tab('b', { title: 'zsh' }), tab('c', ssh), tab('d', ssh), tab('e', action)],
   });
   await render(h(SidePane, { cwd: '/repo', threadId: null }));
   await act(async () => exits.a());
-  await act(async () => exits.b());
-  assert.deepEqual(store.calls, [
-    ['closePaneTab', 'a'],
-    ['closePaneTab', 'b'],
-  ]);
+  // a shell the person left closes whatever its last command answered; an SSH host that refused stays to be read
+  await act(async () => (exits.b(1), exits.c(255), exits.d(0)));
+  // a project's action was run for what it prints: it stays also when it ended well
+  await act(async () => exits.e(0));
+  const closed = ['a', 'b', 'd'].map((id) => ['closePaneTab', id]);
+  assert.deepEqual(store.calls, closed);
   assert.deepEqual(calls, [['recheckClaude']]);
 });
 
@@ -405,6 +394,7 @@ test('SidePane: every kind of tab renders only in front where it should, and a t
   assert.deepEqual(panels(), ['FilesPanel', 'SkillPanel', 'ThreadView', 'TermView', 'TermView']);
   await act(async () => fixture.update({ paneActive: 'file' }));
   assert.deepEqual(JSON.parse(host.querySelector('[data-panel="FilePreview"]')!.getAttribute('data-props')!), {
+    chatId: 'chat-a',
     path: '/repo/a.ts',
     line: 3,
     cwd: '/repo',
@@ -426,14 +416,11 @@ test('SidePane: every kind of tab renders only in front where it should, and a t
     input: undefined,
     signIn: undefined,
     env: { KIMI_X: '1' },
+    keep: undefined,
   });
-  // a terminal that exits closes its tab; "claude auth login" rechecks Claude
+  // a terminal that exits closes its tab
   fixture.term.onExit();
   assert.deepEqual(fixture.calls.at(-1), ['closePaneTab', 'term2']);
-  await act(async () => fixture.update({ paneTabs: [{ id: 'login', kind: 'terminal', title: 'claude auth login' }], paneActive: 'login' }));
-  fixture.term.onExit();
-  assert.deepEqual(fixture.calls.at(-1), ['closePaneTab', 'login']);
-  assert.deepEqual(calls.at(-1), ['recheckClaude']);
 });
 
 test('SidePane: width, resizing, full view with its composer, and the tab strip width', async () => {
@@ -479,6 +466,19 @@ test('SidePane: width, resizing, full view with its composer, and the tab strip 
   assert.ok(observers.every((o) => o.disconnected));
 });
 
+test('a terminal hidden while the window is docked stays in front, so it does not take the keyboard as the window comes back', async () => {
+  store.set({ paneActive: 't', paneFull: false, paneTabs: [{ id: 't', kind: 'terminal' }] });
+  const pane = (hidden: boolean) => h(SidePane, { cwd: '/repo', threadId: 't1', hidden });
+  for (const closed of [false, true]) {
+    const r = await render(pane(closed));
+    await act(async () => setDocked(true));
+    await r.rerender(pane(true));
+    assert.equal(term!.visible, !closed);
+    await act(async () => setDocked(false));
+    await r.unmount();
+  }
+});
+
 test("an artifact tab stays mounted, shown in front, with the browser's claude.ai sign-in (unknown until main reports it)", async () => {
   store.set({
     paneActive: 'a',
@@ -488,10 +488,8 @@ test("an artifact tab stays mounted, shown in front, with the browser's claude.a
     ],
   });
   let r = await render(h(SidePane, { cwd: '/repo', threadId: 't1' }));
-  assert.deepEqual(
-    [props(r.host, 'artifact').shown, props(r.host, 'artifact').signedIn, props(r.host, 'artifact').tab.id],
-    [true, null, 'a'],
-  );
+  const { shown, signedIn, tab } = props(r.host, 'artifact');
+  assert.deepEqual([shown, signedIn, tab.id], [true, null, 'a']);
   await r.unmount();
   store.set({ paneActive: 'c', claudeSite: { signedIn: true, seq: 2 } });
   r = await render(h(SidePane, { cwd: '/repo', threadId: 't1' }));

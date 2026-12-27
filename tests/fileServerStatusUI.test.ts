@@ -118,8 +118,7 @@ test('each state’s words', () => {
 });
 
 test('with its server running the file says so, and go to definition opens the other file beside the chat', async () => {
-  const { lspServer, editorView, getState } = await import('./support/files-ui-kit.ts');
-  const { jumpToDefinition } = await import('@codemirror/lsp-client');
+  const { lspServer, editorView, getState, key } = await import('./support/files-ui-kit.ts');
   const { resetLanguageServers } = await import('../src/components/panels/files/editor/editorLsp.ts');
   resetLanguageServers();
   trustServer('/repo', 'typescript');
@@ -128,7 +127,7 @@ test('with its server running the file says so, and go to definition opens the o
   const r = await preview();
   await waitFor(async () => (await settle(act), r.host.querySelector('.file-server-ready')), 'the server ready');
   assert.equal(one(r.host, '.file-server-text').textContent, 'TypeScript language server');
-  await act(async () => void jumpToDefinition(editorView(r.host)!));
+  key(editorView(r.host)!.contentDOM, { key: 'F12', code: 'F12', keyCode: 123 });
   await waitFor(
     async () => (await settle(act), getState().paneTabs.some((t: any) => t.path === '/repo/b.ts')),
     'the definition’s file opened',

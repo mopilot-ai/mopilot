@@ -114,9 +114,19 @@ export function splitTurn(items: ThreadItem[], running: boolean) {
     // after it don't count: a chat's saved notes come back behind the reply of the turn they followed, and a
     // hook that failed after the reply (a Stop hook) reports its line there.
     let end = rest.length - 1;
-    while (end >= 0 && AFTER_REPLY.has((rest[end] as ThreadItem | StatusNoteItem).type)) end--;
+    // Nor does a compaction after it: a chat read back holds its compaction in the turn whose reply it followed.
+    while (
+      end >= 0 &&
+      (AFTER_REPLY.has((rest[end] as ThreadItem | StatusNoteItem).type) || (!running && rest[end].type === 'contextCompaction'))
+    )
+      end--;
     const last = rest[end] as ThreadItem | undefined;
     if (last?.type === 'agentMessage' && !hasAsyncQuestions(last) && (!running || (!last.phase && last.text?.trim()))) final = last;
   }
-  return { users, work: rest.filter((x) => x !== final), final };
+  // compactions that only followed the answer are drawn under it, never folded away with its work
+  const tail = !running && final ? rest.slice(rest.indexOf(final) + 1) : [];
+  const onlyAfter = tail.every((x) => x.type === 'contextCompaction' || AFTER_REPLY.has((x as ThreadItem | StatusNoteItem).type));
+  const after: ThreadItem[] = onlyAfter ? tail.filter((x) => x.type === 'contextCompaction') : [];
+  const work = rest.filter((x) => x !== final && !after.includes(x));
+  return after.length ? { users, work, final, after } : { users, work, final };
 }

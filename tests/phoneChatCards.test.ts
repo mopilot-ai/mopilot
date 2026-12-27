@@ -102,7 +102,11 @@ test('an approval shows the exact command, Deny and Allow once, and the card’s
   const v = await mount(t.node);
   assert.match(v.host.textContent!, /Run this command\?/);
   assert.match(v.host.textContent!, /npm test -- auth/);
+  // nothing wider is offered before the command was laid out; then a plain card's one wider allow is a link and the rest wait behind More options
   assert.deepEqual(buttons(v.host), ['Deny', 'Allow once', 'More options']);
+  const box = [...v.host.querySelectorAll('span')].find((x) => (x as any).__onTextLayout)!;
+  await act(async () => (box as any).__onTextLayout({ nativeEvent: { lines: [{}] } }));
+  assert.deepEqual(buttons(v.host), ['Deny', 'Allow once', 'Allow for this session', 'More options']);
   assert.doesNotMatch(v.host.textContent!, /Always deny/);
   await click('More options');
   assert.deepEqual(buttons(v.host), ['Deny', 'Allow once', 'Allow for this session', 'Always deny', 'Deny with comment']);
@@ -135,7 +139,7 @@ test('a refused answer leaves the card answerable and Deny with comment does not
   await click('More options');
   await click('Deny with comment');
   assert.match(v.host.textContent!, /Allow this from your Mac\./);
-  assert.equal((v.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat');
+  assert.equal((v.host.querySelector('input') as HTMLInputElement).placeholder, 'Message');
   assert.ok(buttons(v.host).includes('Allow once'));
   await v.done();
 });
@@ -164,7 +168,7 @@ test('while the Mac is away the buttons are off and the card says to answer once
   const v = await mount(
     createElement(MacLinkProvider, { state }, createElement(ApprovalCard, { card: RUN, comment: () => {}, answer: async () => true })),
   );
-  assert.match(v.host.textContent!, /Your computer is offline\. Answer here once it reconnects, or on the computer\./);
+  assert.match(v.host.textContent!, /No connection to your computer\. Answer here once it is back, or on the computer\./);
   const allow = [...v.host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Allow once')!;
   assert.equal(allow.getAttribute('aria-disabled'), 'true');
   await v.done();
@@ -218,8 +222,8 @@ test('a card with only allows has no Deny and no More options; one with only a r
 
 test('an approval answered on the Mac says so, naming the question when there is no command', async () => {
   const v = await mount(createElement(ResolvedApproval, { card: { id: 1, rev: 1, title: 'Open the port?' }, by: 'mac' }));
-  assert.match(v.host.textContent!, /✓Answered on your MacOpen the port\?/);
-  assert.equal(v.host.querySelector('[aria-label]')!.getAttribute('aria-label'), 'Answered on your Mac: Open the port?');
+  assert.match(v.host.textContent!, /✓Answered on your computerOpen the port\?/);
+  assert.equal(v.host.querySelector('[aria-label]')!.getAttribute('aria-label'), 'Answered on your computer: Open the port?');
   await v.done();
 });
 
@@ -252,7 +256,7 @@ test('two taps before the card redraws send one answer; Deny answers with the ca
   await bare.done();
 });
 
-test('the bar names a sub-session’s parent, else the agent and project', async () => {
+test('the bar names a sub-chat’s parent, else the agent and project', async () => {
   const trailPath = '../mobile/src/useChatTrail';
   const { chatHeading } = await import(trailPath);
   const chats = [
@@ -260,7 +264,7 @@ test('the bar names a sub-session’s parent, else the agent and project', async
     { id: 'c', title: 'Child', parentId: 'p' },
     { id: 'x', title: 'Other' },
   ];
-  assert.deepEqual(chatHeading(chats, 'c'), { title: 'Child', subtitle: 'Sub-session of Untitled chat' });
+  assert.deepEqual(chatHeading(chats, 'c'), { title: 'Child', subtitle: 'Sub-chat of New chat' });
   assert.deepEqual(chatHeading(chats, 'p'), { title: undefined, subtitle: 'Claude Code · app' });
   assert.deepEqual(chatHeading(chats, 'x'), { title: 'Other', subtitle: undefined });
   assert.deepEqual(chatHeading(chats, null), { title: undefined, subtitle: undefined });

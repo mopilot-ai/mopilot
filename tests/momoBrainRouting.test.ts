@@ -9,9 +9,9 @@ test('setting the brain: refused when it names no harness or can’t be saved; w
   const w = world({ prefs: { momo: { feed: true } } });
   await assert.rejects(w.svc.setBrain({ harness: 'gemini' }), { code: 'invalid_brain' });
   await assert.rejects(w.svc.setBrain(null), { code: 'invalid_brain' });
-  const r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', modelLabel: 'Opus', extra: 1 });
+  const r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: 'Opus', extra: 1 });
   assert.deepEqual(r, {
-    brain: { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: 'Opus', effort: null },
+    brain: { harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: 'Opus', effort: null },
     chatId: null,
     applied: 'saved',
     warning: null,
@@ -25,7 +25,7 @@ test('setting the brain: refused when it names no harness or can’t be saved; w
   // the chat made later starts on it
   w.failPatch = false;
   const { chatId } = await w.svc.ensureMainChat();
-  assert.deepEqual(w.claude.own.get(chatId), { model: 'opus', effort: null, account: 'du@work' });
+  assert.deepEqual(w.claude.own.get(chatId), { model: 'opus', effort: null, account: 'jo@work' });
 });
 
 test('same harness: a new account or model applies now, and a switch chosen for an earlier brain is dropped', async () => {
@@ -33,25 +33,25 @@ test('same harness: a new account or model applies now, and a switch chosen for 
   const { chatId } = await w.svc.ensureMainChat();
   w.state.patch(chatId, { pendingSwitch: { harness: 'codex', model: 'gpt-5', modelLabel: 'gpt-5', mode: 'auto' } });
   w.claude.own.set(chatId, { model: 'opus', effort: 'high', account: null });
-  const r = await w.svc.setBrain({ harness: 'claude', account: 'du@home', model: 'sonnet' });
+  const r = await w.svc.setBrain({ harness: 'claude', account: 'jo@home', model: 'sonnet' });
   assert.equal(r.applied, 'now');
   assert.equal(r.chatId, chatId);
   assert.equal(w.state.get(chatId).pendingSwitch, null);
-  assert.deepEqual(w.claude.own.get(chatId), { model: 'sonnet', effort: 'high', account: 'du@home' });
-  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'du@home', pinned: true });
+  assert.deepEqual(w.claude.own.get(chatId), { model: 'sonnet', effort: 'high', account: 'jo@home' });
+  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'jo@home', pinned: true });
 });
 
 test('Codex to Claude Code: a switch in place that the next message settles, on the brain’s account and model', async () => {
   const w = world();
   const { chatId } = await w.svc.ensureMainChat();
-  const r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'sonnet', modelLabel: 'Sonnet' });
+  const r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'sonnet', modelLabel: 'Sonnet' });
   assert.deepEqual(r, { brain: r.brain, chatId, applied: 'nextMessage', warning: null });
   assert.deepEqual(w.state.get(chatId).pendingSwitch, {
     harness: 'claude',
     model: 'sonnet',
     modelLabel: 'Sonnet',
     mode: 'auto',
-    account: 'du@work',
+    account: 'jo@work',
     goal: null,
   });
   // no model picked: the harness's default, by its id where no label is given
@@ -66,7 +66,7 @@ test('Codex to Claude Code: a switch in place that the next message settles, on 
   });
   // no model known at all: the switch isn't recorded, and the user is asked for one
   w.prefs = { ...w.prefs, claudeSelection: undefined };
-  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'du@home' }), {
+  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'jo@home' }), {
     code: 'no_model',
     message: 'Pick a model for MoMo on Claude Code.',
   });
@@ -120,10 +120,10 @@ test('to or from ACP: keep the main chat, refuse while working and retain waitin
   assert.equal(w.chats.records.get(chatId).meta.momo, 'main');
   switched(w, chatId, 'acp:opencode', 'native-acp');
   w.state.patch(chatId, { turn: 'idle', queue: [], pendingSwitch: null });
-  const back = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus' });
+  const back = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus' });
   assert.equal(back.applied, 'nextMessage');
   assert.equal(back.chatId, chatId);
-  assert.equal(w.state.get(chatId).pendingSwitch.account, 'du@work');
+  assert.equal(w.state.get(chatId).pendingSwitch.account, 'jo@work');
 });
 
 test('a switch with no selected first-tier model leaves the brain and chat unchanged', async () => {
@@ -213,20 +213,20 @@ test('a main chat whose brain was cleared from prefs stays as it is', async () =
 });
 
 test('while a turn runs only the model may change: no account re-pin, no switch while one settles', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   // a turn running (the controller marks it so before a pending switch settles, SwitchRunner.perform)
   w.state.patch(chatId, { turn: 'running' });
-  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'du@home', model: 'opus' }), { code: 'busy' });
+  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'jo@home', model: 'opus' }), { code: 'busy' });
   await assert.rejects(w.svc.setBrain({ harness: 'codex', model: 'gpt-5' }), { code: 'busy' });
-  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'du@work', pinned: true });
+  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'jo@work', pinned: true });
   assert.equal(w.state.get(chatId).pendingSwitch, null);
-  assert.equal(w.svc.getBrain().account, 'du@work');
+  assert.equal(w.svc.getBrain().account, 'jo@work');
   // the model alone applies to the next turn, and the login isn't pinned again mid-turn
   const pins: any[] = [];
   const patch = w.chats.patchMeta.bind(w.chats);
   w.chats.patchMeta = (id: string, p: any) => (p.account && pins.push(p.account), patch(id, p));
-  const r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'sonnet' });
+  const r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'sonnet' });
   assert.equal(r.applied, 'now');
   assert.equal(w.claude.own.get(chatId).model, 'sonnet');
   assert.deepEqual(pins, []);
@@ -237,36 +237,36 @@ test('while a turn runs only the model may change: no account re-pin, no switch 
 });
 
 test('reopening MoMo keeps the login the chat’s own menu picked; its model stays the brain’s (#2304)', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   const told = w.changes.length;
   // the user picked another login in the chat's own menu; a window pushed a stale model
-  w.claude.setOwn(chatId, { model: 'haiku', effort: null, account: 'du@home' });
-  w.chats.patchMeta(chatId, { account: { id: 'du@home', pinned: true } });
+  w.claude.setOwn(chatId, { model: 'haiku', effort: null, account: 'jo@home' });
+  w.chats.patchMeta(chatId, { account: { id: 'jo@home', pinned: true } });
   assert.deepEqual(await w.svc.ensureMainChat(), { chatId, warning: null });
-  assert.equal(w.claude.own.get(chatId).account, 'du@home');
-  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'du@home', pinned: true });
+  assert.equal(w.claude.own.get(chatId).account, 'jo@home');
+  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'jo@home', pinned: true });
   // the model its turns run on is the brain's, in its file: nothing to change, nobody told
   assert.equal(w.chats.records.get(chatId).meta.momoModel, 'opus');
   assert.equal(w.changes.length, told);
 });
 
 test('the brain’s account must be signed in there and stay in its billing lane', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work' } } } } });
   await w.svc.ensureMainChat();
   await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'nobody' }), {
     code: 'unknown_account',
     message: "That account isn't signed in on Claude Code.",
   });
-  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'du@api' }), { code: 'other_lane' });
-  assert.equal(w.svc.getBrain().account, 'du@work');
+  await assert.rejects(w.svc.setBrain({ harness: 'claude', account: 'jo@api' }), { code: 'other_lane' });
+  assert.equal(w.svc.getBrain().account, 'jo@work');
   // another subscription is fine, and so is any account on another harness (its lane starts there)
-  assert.equal((await w.svc.setBrain({ harness: 'claude', account: 'du@home' })).applied, 'now');
+  assert.equal((await w.svc.setBrain({ harness: 'claude', account: 'jo@home' })).applied, 'now');
   assert.equal((await w.svc.setBrain({ harness: 'codex', account: 'cx-work', model: 'gpt-5' })).applied, 'nextMessage');
   // the brain's own harness had no account named: any lane
   const n = world({ prefs: { momo: { brain: { main: { harness: 'claude' } } } } });
   await n.svc.ensureMainChat();
-  assert.equal((await n.svc.setBrain({ harness: 'claude', account: 'du@api' })).applied, 'now');
+  assert.equal((await n.svc.setBrain({ harness: 'claude', account: 'jo@api' })).applied, 'now');
 });
 
 test('a brain change while a switch settles is refused, and the chat and the brain agree once it lands', async () => {

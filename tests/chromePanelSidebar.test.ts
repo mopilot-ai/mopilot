@@ -16,15 +16,17 @@ const CHATS = [
 const NOW = new Date(2026, 9, 22, 9, 0);
 
 /** The panel, connected, with MoPilot's chats, projects and scheduled tasks; requests are kept. */
-async function sidebar(o: { fail?: string[]; archived?: any[] } = {}) {
+async function sidebar(o: { fail?: string[]; archived?: any[]; chats?: any[]; wait?: (params: any) => Promise<void> | undefined } = {}) {
   const pins: any[] = [];
   const p = panelPage({
     reply: (m: any) => {
       if (m.type !== 'panel') return { status: 'connected' };
       if (o.fail?.includes(m.method)) return { status: 'connected', error: `No ${m.method} now.` };
       if (m.method === 'harnesses') return { status: 'connected', result: { harnesses: [{ id: 'claude', label: 'Claude Code' }] } };
-      if (m.method === 'recent')
-        return { status: 'connected', result: { chats: m.params.archived ? (o.archived ?? []) : CHATS.map((c) => ({ ...c })) } };
+      if (m.method === 'recent') {
+        const chats = m.params.archived ? (o.archived ?? []) : (o.chats ?? CHATS).map((c) => ({ ...c }));
+        return Promise.resolve(o.wait?.(m.params)).then(() => ({ status: 'connected', result: { chats } }));
+      }
       if (m.method === 'projects')
         return {
           status: 'connected',
@@ -235,7 +237,80 @@ test('archived chats, by project; each chat’s ⋯ pins or unpins it in MoPilot
   p.els['side-settings'].listeners.click();
   await tick();
   await tick();
+  // said in the list, which covers the composer and its banner; with the list closed, in that banner
+  assert.deepEqual([p.els['side-error'].textContent, p.els['side-error'].hidden], ['No options page.', false]);
+  assert.notEqual(p.els.error.textContent, 'No options page.');
+  p.els['side-close'].listeners.click();
+  assert.equal(p.els['side-error'].hidden, true);
+  p.els['side-settings'].listeners.click();
+  await tick();
+  await tick();
   assert.equal(p.els.error.textContent, 'No options page.');
+});
+
+test('one ⋯ menu shows at a time: another chat’s, a choice in it, Escape, a press elsewhere and a list drawn anew close it', async () => {
+  const { p, rows } = await sidebar();
+  // hidden until opened, as in sidepanel.html
+  for (const id of ['model-menu', 'perm-menu', 'plus-menu']) p.g.document.getElementById(id).hidden = true;
+  for (const id of ['model-menu', 'perm-menu', 'plus-menu', 'model', 'perm', 'plus']) p.els[id].contains = () => false;
+  p.els.side.listeners.click();
+  await tick();
+  await tick();
+  const [first, second] = rows().slice(0, 2);
+  const press = (row: any) => {
+    row.children[1].listeners.click();
+    const menu = row.children.at(-1);
+    row.children[1].contains = (t: any) => t === row.children[1];
+    menu.contains = (t: any) => t === menu;
+    return menu;
+  };
+  const { keydown, pointerdown } = p.g.document.listeners;
+  const one = press(first);
+  assert.deepEqual([one.removed, first.children[1].attrs['aria-expanded']], [false, 'true']);
+  // the last row that shows has no room under it
+  assert.deepEqual(one.scrolls, [{ block: 'nearest' }]);
+  const two = press(second);
+  assert.deepEqual([one.removed, first.children[1].attrs['aria-expanded'], two.removed], [true, 'false', false]);
+  // a press in the menu or on its own ⋯ is theirs
+  pointerdown({ target: two });
+  pointerdown({ target: second.children[1] });
+  assert.equal(two.removed, false);
+  pointerdown({ target: {} });
+  assert.equal(two.removed, true);
+  const three = press(first);
+  keydown({ key: 'Escape' });
+  assert.deepEqual([three.removed, first.children[1].focused], [true, 1]);
+  const four = press(first);
+  four.children[1].listeners.click();
+  assert.equal(four.removed, true, 'Open in MoPilot was picked');
+  assert.equal(first.children[1].focused, 2, 'the focus goes back to its ⋯, as with Escape');
+  const five = press(first);
+  p.els.search.listeners.input({ target: { value: 'hotel' } });
+  assert.equal(five.removed, true);
+  const six = press(rows()[0]);
+  p.els['side-close'].listeners.click();
+  assert.equal(six.removed, true);
+});
+
+test('Archived, then Active at once: the list is the one picked last, whichever answer comes last', async () => {
+  let release: () => void = () => undefined;
+  const slow = new Promise<void>((r) => (release = r));
+  const { p, rows } = await sidebar({
+    archived: [{ id: 'z', title: 'Old trip', state: 'idle' }],
+    wait: (params) => (params.archived ? slow : undefined),
+  });
+  p.els.side.listeners.click();
+  await tick();
+  await tick();
+  for (const value of ['archived', 'active']) p.els['recents-filter'].listeners.change({ target: { value } });
+  await tick();
+  await tick();
+  const active = ['Expense form', 'New chat', 'Hotel in Osaka'];
+  assert.deepEqual(rows().map(title), active);
+  release();
+  await tick();
+  await tick();
+  assert.deepEqual(rows().map(title), active);
 });
 
 test('a list MoPilot can’t give says why in its place; a pin it refuses says why too; empty lists say so', async () => {
@@ -256,12 +331,30 @@ test('a list MoPilot can’t give says why in its place; a pin it refuses says w
   row.children[2].children[0].listeners.click();
   await tick();
   await tick();
-  assert.equal(ok.p.els.error.textContent, 'No pin now.');
+  assert.deepEqual([ok.p.els['side-error'].textContent, ok.p.els['side-error'].hidden], ['No pin now.', false]);
+  // until the next press in the list
+  ok.p.els.sidebar.listeners.click();
+  assert.equal(ok.p.els['side-error'].hidden, true);
+  // refused once the list is closed: with the panel's other errors, where it is seen
+  row.children[2].children[0].listeners.click();
+  ok.p.els['side-close'].listeners.click();
+  await tick();
+  await tick();
+  assert.deepEqual([ok.p.els['side-error'].hidden, ok.p.els.error.textContent], [true, 'No pin now.']);
+  ok.p.els.side.listeners.click();
+  await tick();
+  await tick();
   // the archive empty, and lists MoPilot gives nothing for
   ok.p.els['recents-filter'].listeners.change({ target: { value: 'archived' } });
   await tick();
   await tick();
   assert.equal(ok.p.els.recents.children[0].textContent, 'No archived chats.');
+  // every chat pinned: they are there, above
+  const pinned = await sidebar({ chats: CHATS.slice(0, 1) });
+  pinned.p.els.side.listeners.click();
+  await tick();
+  await tick();
+  assert.equal(pinned.rows()[0].textContent, 'No other chats.');
   const bare = panelPage({ reply: (m: any) => ({ status: 'connected', result: m.method === 'harnesses' ? { harnesses: [] } : {} }) });
   await startSidePanel(bare.g).ready;
   await tick();

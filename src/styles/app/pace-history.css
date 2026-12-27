@@ -1,0 +1,82 @@
+/* The pace tick on a plan window's bar and the usage history chart: the same marks in both themes. */
+.pace-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: var(--text);
+  opacity: 0.55;
+}
+.pace-word {
+  color: var(--orange);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+.usage-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 0;
+  /* in line with the meters above it, past the avatar and its gap */
+  margin-left: 40px;
+}
+.usage-history > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.usage-history > summary:hover {
+  color: var(--text);
+}
+.usage-history > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.usage-history[open] > summary {
+  margin-bottom: 6px;
+}
+.usage-history-range {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.usage-history-range button {
+  font-size: var(--fs-micro);
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--text-2);
+}
+.usage-history-range button[aria-pressed='true'] {
+  background: rgba(var(--ink), 0.08);
+  color: var(--text);
+}
+.usage-history-strip {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+.usage-history-label {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.usage-history-strip .estimated-cost-days {
+  height: 32px;
+}
+.acct-name-input {
+  min-width: 0;
+  width: min(100%, 300px);
+  font: inherit;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--ink), 0.2);
+  background: transparent;
+  color: var(--text);
+}
+.acct-name-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

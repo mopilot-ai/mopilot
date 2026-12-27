@@ -6,6 +6,7 @@
 import { isHarnessKind } from './defaultHarness.mjs';
 import { ownTable } from './ownTable.mjs';
 import { hasTrigger } from './trigger.mjs';
+import { gateOf } from './scheduleGate.mjs';
 
 /** An unencoded task-directory key cannot select a parent or contain a path separator. */
 export const isTaskFolderId = (id) => typeof id === 'string' && !!id && !/[\\/]|^\.\.?$/.test(id);
@@ -31,9 +32,10 @@ const NATIVE_APP = ownTable({ codex: 'codex-app', claude: 'claude-desktop' });
 
 /**
  * The native app that also runs a task on this Mac, or null: a task on a machine runs only there, and a task with a
- * trigger only in MoPilot (the Codex app and Claude Desktop don't know triggers, and would run it as a plain schedule).
+ * trigger only in MoPilot (the Codex app and Claude Desktop don't know triggers, and would run it as a plain schedule), nor one with an
+ * "Only run if" command (they don't know it either, and would run it ungated).
  */
-export const nativeAppOf = (a) => (machineOf(a) || hasTrigger(a) ? null : (NATIVE_APP[runWithOf(a)] ?? null));
+export const nativeAppOf = (a) => (machineOf(a) || hasTrigger(a) || gateOf(a) ? null : (NATIVE_APP[runWithOf(a)] ?? null));
 
 /** Where a task's file lives: with the Codex app when it runs it ('codex'), else in MoPilot's folder ('mopilot'). */
 export const storeHomeOf = (a) => (nativeAppOf(a) === 'codex-app' ? 'codex' : 'mopilot');

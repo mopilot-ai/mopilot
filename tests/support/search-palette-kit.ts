@@ -4,7 +4,7 @@ import './dom.ts';
 import { createElement, act, Profiler } from 'react';
 import { fakeStore, render, flush } from './shell-chrome-kit.ts';
 import { installNativeStub } from './ports/native.ts';
-import { stubStore } from './stubs.ts';
+import { mockSource, stubStore } from './stubs.ts';
 
 export const thread = (id: string, title: string, extra: any = {}) => ({ id, title, updatedAt: 1, ...extra });
 export const THREADS: Record<string, any> = {
@@ -21,7 +21,9 @@ const initial = () => ({
   threadOrder: ['a', 'missing', 'e', 's', 'b'],
   savedProjects: [{ id: 'p1', name: 'Proj One' }],
   claudeArchived: {},
-  route: null as any,
+  pinned: {},
+  runtime: {},
+  route: { name: 'home' } as any,
 });
 const defaults = () => ({
   remote: { codex: [], claude: [], sage: [] } as any,
@@ -33,6 +35,9 @@ const defaults = () => ({
   filesHeld: null as Promise<void> | null,
   folder: null as string | null,
   created: null as string | null,
+  /** why the open chat can't compact (the palette reads it once per chat), and whether that read fails */
+  compactWhy: null as string | null,
+  compactFails: false,
 });
 
 // The general UI suite reads file hits on resolution; ownership tests snapshot each request.
@@ -43,6 +48,7 @@ export async function searchPaletteKit({ dynamicCwd = true, captureFileHits = tr
   stubStore({
     useStore: store.useStore,
     setState: store.setState,
+    getState: store.getState,
     navigate: (route: any) => store.setState({ route }),
     threadTitle: (t: any) => t.title,
     projectForThread: (t: any, projects: any[]) => projects.find((p) => p.id === t.projectId),
@@ -55,6 +61,12 @@ export async function searchPaletteKit({ dynamicCwd = true, captureFileHits = tr
       return kit.byQuery[q] ?? kit.remote;
     },
     clearNewChatProject: (reuseRunOn: boolean) => calls.push(['clearProject', reuseRunOn]),
+  });
+  mockSource('src/session/compactReason.ts', {
+    compactReason: async () => {
+      if (kit.compactFails) throw new Error('caps unavailable');
+      return kit.compactWhy;
+    },
   });
   installNativeStub({
     search: {
@@ -70,7 +82,11 @@ export async function searchPaletteKit({ dynamicCwd = true, captureFileHits = tr
     dialog: { openFolder: async () => (calls.push(['openFolder']), kit.folder) },
   });
   mock.module('../../src/session/open.ts', {
-    namedExports: { openMessagePath: () => {}, openFile: (p: string) => calls.push(['openFile', p]) },
+    namedExports: {
+      openMessagePath: () => {},
+      openFile: (p: string) => calls.push(['openFile', p]),
+      showInFinder: (p: string) => calls.push(['showInFinder', p]),
+    },
   });
   mock.module('../../src/components/pages/Settings.tsx', {
     namedExports: {
@@ -81,11 +97,17 @@ export async function searchPaletteKit({ dynamicCwd = true, captureFileHits = tr
       ],
     },
   });
+  const { resetRecentSearches } = await import('../../src/lib/recentSearches.ts');
+  const { shortcutRunner } = await import('../../src/session/shortcutRunner.ts');
   const { SearchPalette } = await import('../../src/components/search/SearchPalette.tsx');
 
   const reset = () => {
     store.reset(initial());
     calls.length = 0;
+    // no searches carry over, and the actions the palette runs go through the window's shortcut dispatcher: recorded here
+    localStorage.clear();
+    resetRecentSearches();
+    shortcutRunner.current = (id: string) => void calls.push(['shortcut', id]);
     Object.assign(kit, defaults());
   };
   const open = (mode = 'all') => act(async () => store.setState({ searchOpen: true, searchMode: mode }));

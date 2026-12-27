@@ -1,6 +1,7 @@
 // Redacts secrets and personal identifiers from text before it is uploaded (desktop) and again
 // before it is stored (web). Patterns err on the side of redacting.
 'use strict';
+const { redactor } = require('./secretRedact.cjs');
 
 const R = (label) => `[REDACTED:${label}]`;
 
@@ -44,7 +45,8 @@ const RULES = [
  */
 function scrub(text, opts = {}) {
   if (typeof text !== 'string' || !text) return text;
-  let out = text;
+  // the values a person saved go first, whatever their shape (diagnostics, reports, logs)
+  let out = redactor.text(text);
   if (opts.home && opts.home.length > 1) out = out.split(opts.home).join('~');
   out = out.replace(/\/Users\/[^/\s"']+/g, '/Users/<user>').replace(/\/home\/[^/\s"']+/g, '/home/<user>');
   // Windows: C:\Users\name in any drive letter and case, and with JSON's or a debug print's doubled backslashes

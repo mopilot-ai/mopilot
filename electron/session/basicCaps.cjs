@@ -2,6 +2,7 @@
 // harness over ACP, whose session declares its modes, options and commands, and an agent's own CLI in a terminal, which
 // declares nothing MoPilot drives.
 const { acpBindings, terminalBindings } = require('../harness/bindings.cjs');
+const { acpPlanOffered } = require('../../shared/acpMode.mjs');
 
 /** The account lane of a harness MoPilot holds no account for (an agent's own CLI in a terminal signs itself in). */
 const NO_ACCOUNTS = { failover: 'none', perChat: false, usage: 'none' };
@@ -28,7 +29,8 @@ const BASIC_CAPS = {
       // a chat as it opens (c.opened): the catalog its harness's admission check saw stands in for the session
       acp: {
         ...(c.session?.acp ?? c.opened?.acp ?? {}),
-        plan: q?.plan ?? null,
+        // only a plan mode this session can be put in: /plan and the Plan switch are offered by it
+        plan: acpPlanOffered(c.session?.acp ?? c.opened?.acp, q?.plan) ? q.plan : null,
         agentModes: q?.agentModes ?? null,
         // its agent takes a message into the prompt that is running (opencode's _session/steering)
         steering: q?.steering === true,

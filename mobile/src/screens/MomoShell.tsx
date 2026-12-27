@@ -80,7 +80,7 @@ export function ShellPill({ tabs, tab, pick }: { tabs: ShellTab[]; tab: ShellTab
           flexDirection: 'row',
           backgroundColor: theme.surface,
           borderWidth: 1,
-          borderColor: theme.glassLine,
+          borderColor: theme.glassEdge,
         }}
       >
         <Animated.View

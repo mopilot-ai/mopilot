@@ -238,16 +238,20 @@ test('a lookup that fails is not remembered: the next one asks again', async () 
   assert.equal(calls(which).length, 2);
 });
 
-test('the IPC that report the binary wait for the lookup', async () => {
+test('app:info answers while the copies are still asked, and whoever needs the program shares that look', async () => {
   const h = await ready();
   installed(h, '/opt/homebrew/bin/codex');
   const asked = versionGate(h);
-  const info = h.invoke('app:info');
+  const info = await h.invoke('app:info');
+  assert.equal('codexBin' in info, false);
   await flush();
+  const started = h.invoke('codex:start');
+  const report = h.invoke('app:diagnostics');
+  await flush();
+  assert.equal(asked.length, 1);
   asked[0].answer('1.0.0');
-  assert.equal((await info).codexBin, '/opt/homebrew/bin/codex');
-  assert.deepEqual(await h.invoke('codex:start'), { bin: '/opt/homebrew/bin/codex', status: 'idle' });
-  assert.equal((await h.invoke('app:diagnostics')).diagnostics.harnesses.Codex, '/opt/homebrew/bin/codex');
+  assert.deepEqual(await started, { bin: '/opt/homebrew/bin/codex', status: 'idle' });
+  assert.equal((await report).diagnostics.harnesses.Codex, '/opt/homebrew/bin/codex');
 });
 
 const APP_CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
@@ -292,7 +296,11 @@ test('opt-in Codex selection picks a later PATH copy for the next process while 
   assert.equal((await h.invoke('codex:binaries')).current, stable);
   assert.equal((await h.invoke('codex:start')).bin, stable);
   fs.rmSync(stable);
-  assert.equal((await h.invoke('app:info')).codexBin, beta, 'new executable lookups ignore a removed running path');
+  assert.equal(
+    (await h.invoke('app:diagnostics')).diagnostics.harnesses.Codex,
+    beta,
+    'new executable lookups ignore a removed running path',
+  );
   fs.writeFileSync(stable, '', { mode: 0o755 });
   h.cp.exec = (p: string) => ({ stdout: p === stable ? 'codex-cli 0.169.0' : 'codex-cli 0.170.0-alpha.10' });
   server.status = 'idle';

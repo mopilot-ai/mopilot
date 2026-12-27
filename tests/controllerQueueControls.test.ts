@@ -2,6 +2,7 @@
 // nothing goes on its own, and resuming it. Data is made up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { guardSend } from '../electron/session/contract/inputGuard.cjs';
 import { setup, tick, codex } from './support/controller/fixture';
 
 const ACP = 'acp:qwen:session-1';
@@ -103,6 +104,87 @@ test("a machine's queue is the Host's: it is neither moved nor paused here", asy
   assert.equal(c.moveQueued(ACP, 'c', 'a'), false);
   assert.equal(c.setQueuePaused(ACP, true), false);
   assert.equal(s(ACP).queuePaused, false);
+});
+
+const img = (name: string) => ({ kind: 'image', path: `/tmp/${name}.png`, name });
+
+test('Send all joins the queue into one message in order, with every attachment, and sends that one', async () => {
+  const { c, s, execs } = await waiting();
+  const queue = s(ACP).queue;
+  queue[0].attachments = [img('one')];
+  queue[2].attachments = [img('three'), { kind: 'file', path: '/tmp/f.txt', name: 'f.txt' }];
+  const firstOrigin = queue[0].origin;
+  // this agent takes nothing mid-turn: the one message goes first in the queue and is the next turn
+  assert.deepEqual(await c.sendAllQueued(ACP, 7), { status: 'queued' });
+  assert.deepEqual(ids(s, ACP), ['a'], 'the three became one');
+  assert.equal(s(ACP).queue[0].text, 'a\n\nb\n\nc');
+  assert.equal(s(ACP).queue[0].origin, firstOrigin, 'the first one’s');
+  c.end(ACP);
+  await tick();
+  assert.equal(execs.length, 2, 'one send, not three');
+  assert.equal(execs[1].item.text, 'a\n\nb\n\nc');
+  assert.deepEqual(
+    execs[1].item.attachments.map((x: any) => x.name),
+    ['one', 'three', 'f.txt'],
+  );
+  assert.deepEqual(c.sendAllQueued(ACP, 7), { status: 'nothing' });
+});
+
+test('Send all leaves what cannot join where it was, and a plan row never joins a plain one', async () => {
+  const { c, s, execs } = await waiting();
+  c.send(ACP, { id: 'plan', text: 'plan it', opts: { plan: true } }, 1);
+  c.send(ACP, { id: 'peer', text: 'from elsewhere', opts: {}, peer: { messageId: 'm', sourceChatId: 'x' } }, 1);
+  c.send(ACP, { id: 'voice', text: 'spoken', attachments: [{ kind: 'audio', path: '/tmp/a.m4a', name: 'a' }], opts: {} }, 1);
+  assert.deepEqual(ids(s, ACP), ['a', 'b', 'c', 'plan', 'peer', 'voice']);
+  c.sendAllQueued(ACP, 1);
+  // the merged row waits for the running turn like any steer the agent cannot take
+  assert.deepEqual(ids(s, ACP), ['a', 'plan', 'peer', 'voice']);
+  assert.equal(s(ACP).queue[0].text, 'a\n\nb\n\nc');
+  assert.equal(execs.length, 1);
+});
+
+test('Send all moves a skill chip with its row, and leaves out a row that carries an owner check', async () => {
+  const { c, s } = await waiting();
+  const queue = s(ACP).queue;
+  queue[0].text = 'use $x';
+  queue[0].attachments = [{ kind: 'skill', path: '/s/x', name: 'x', textOffset: 4 }, img('p1')];
+  queue[1].text = 'then $y';
+  queue[1].attachments = [img('p2'), { kind: 'skill', path: '/s/y', name: 'y', textOffset: 5 }];
+  guardSend(queue[2], () => {});
+  await c.sendAllQueued(ACP, 1);
+  assert.deepEqual(ids(s, ACP), ['a', 'c'], 'the guarded row stays on its own');
+  const [row] = s(ACP).queue;
+  assert.equal(row.text, 'use $x\n\nthen $y');
+  assert.deepEqual(
+    row.attachments.map((x: any) => [x.name, x.textOffset]),
+    [
+      ['x', 4],
+      ['p1', undefined],
+      ['p2', undefined],
+      ['y', 13],
+    ],
+  );
+});
+
+test('Send all needs two joinable messages, and is refused for a machine queue', async () => {
+  const { c, s } = await waiting();
+  c.removeQueued(ACP, 'b');
+  c.removeQueued(ACP, 'c');
+  assert.deepEqual(c.sendAllQueued(ACP, 1), { status: 'nothing' });
+  assert.deepEqual(ids(s, ACP), ['a']);
+  c.send(ACP, { id: 'x', text: 'x', opts: {} }, 1);
+  c.remote.owns = () => true;
+  assert.deepEqual(c.sendAllQueued(ACP, 1), { status: 'nothing' });
+  assert.deepEqual(ids(s, ACP), ['a', 'x']);
+});
+
+test('Send all called twice at once joins once', async () => {
+  const { c, s } = await waiting();
+  const first = c.sendAllQueued(ACP, 1);
+  const second = c.sendAllQueued(ACP, 1);
+  assert.deepEqual(second, { status: 'nothing' });
+  await first;
+  assert.equal(s(ACP).queue.length, 1);
 });
 
 /** A Codex turn compacting, with one steer held until it finishes, and the queue paused. */

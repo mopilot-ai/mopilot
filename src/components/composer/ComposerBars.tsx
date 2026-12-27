@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useStore, setPrefs, set as setState } from '../../store/core';
+import { ProjectMark } from '../sidebar/ProjectMark';
 import { newChatFolderKey, newChatHostPick, newChatTarget } from '../../store/projects';
 import { newChatKind } from '../../store/chats';
 import { useChatPermission } from '../../session/useComposerHarness';
@@ -60,6 +61,8 @@ export function ContextBar() {
   const projectLabel =
     repositoryDraft?.name ??
     (hostPick ? (hostPick.path ? basename(hostPick.path) : 'Choose a folder') : (project?.name ?? 'Work in a project'));
+  // the mark goes only beside the saved project's own name, not a folder on a machine or a repository
+  const markedId = repositoryDraft || hostPick ? null : newChatTarget()?.projectId;
   const hostAccess = useHostAccess();
   const wtFolder = useDraftWorktreeFolder(cloudCap);
   // a machine's folder has no other chats of this Mac running in it and no workspaces of other tools: those two are for this Mac's folders
@@ -81,7 +84,7 @@ export function ContextBar() {
             onClick={proj.toggle}
             aria-label={project ? `Change project: ${project.name}` : 'Work in a project'}
           >
-            <Folder size={15} strokeWidth={1.7} />
+            <ProjectMark ids={[markedId]} name={projectLabel} fallback={<Folder size={15} strokeWidth={1.7} />} />
             <span>{projectLabel}</span>
           </button>
         </Tooltip>

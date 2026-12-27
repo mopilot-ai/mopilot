@@ -19,7 +19,7 @@ const { createForks } = require('./forks.cjs');
 const { createRename } = require('./rename.cjs');
 const { createUserTitle } = require('./userTitle.cjs');
 const { forkPoint } = require('./transcriptEdits.cjs');
-const { createLinkedClaudeFork } = require('./linkedFork.cjs');
+const { folderMoves } = require('./folderMoves.cjs');
 const { searchCaller } = require('../../platform/searchScans.cjs');
 const { paths } = require('../../platform/ports/paths.cjs');
 const { openExternal } = require('../../platform/ports/openExternal.cjs');
@@ -74,7 +74,12 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
   const cli = createCli(state, auth, o.preferHighestCli);
   const queries = createQueries(state, { auth, cli });
   // one schedule for every window and the identity layer: a login's /usage runs only when it is due
+  // what the user said about each login and the history kept for it, opened at first use (the data folder is known by then)
+  /** @type {{ meta: any, history: any } | null} */
+  let notesOf = null;
+  const notes = () => (notesOf ??= o.accountNotes?.(paths.userData()) ?? { meta: null, history: null });
   const usageSchedule = createUsageSchedule({
+    onReading: (login, windows, at) => notes().history?.record('claude', login, windows, at),
     read: (bin, account) => queries.usage(bin, account),
     measuredAt: (configId) => state.accts?.usageFetchedAt(configId) ?? null,
     onLeft: (...read) => state.onLoginLeft(...read),
@@ -96,7 +101,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
   state.beforeStart = governor.makeRoom;
   const { prewarm, prewarmTaken, prewarmDrop, warm } = createWarm(state, cliSessions, governor);
   const deleteSession = createDeleteSession(state, cliSessions, unrefTimer);
-  const forks = createForks(state, forkPoint, deleteSession, findTranscript);
+  const forks = createForks(state, forkPoint, deleteSession, findTranscript, (sessionId) => transcripts.messages(sessionId, true));
   const renameSession = createRename(
     () => state.sdk(),
     findTranscript,
@@ -157,8 +162,8 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     started: processStarts,
     retire: (key) => cliSessions.retire(key),
     keepAlive,
+    held: cliSessions.remote.holds,
   });
-
   /** Whether the live CLI on `key` runs Claude in Chrome; null when no process runs for it. */
   const nativeChromeOf = (key) => state.sessions.get(key)?.nativeChrome ?? null;
 
@@ -188,7 +193,6 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
 
   /** A CLI process is running for this session key. */
   const isLive = (key) => state.sessions.has(key);
-
   /** What the main-side turn code (electron/harness/claude/adapter.cjs) reads and asks of this module. */
   const turnApi = {
     isLive,
@@ -198,9 +202,11 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     control: (key, method, arg) => cliSessions.control(key, method, arg),
     notePermission: cliSessions.notePermission, // the chat's choice now, before its CLI takes it (fullAccessAsks.cjs)
     title: (...args) => queries.title(...args),
+    write: queries.write,
     rename: (sessionId, name) => renameSession(sessionId, name),
     /** The name the chat was given (not its CLI's own title, which getSessionInfo counts too), or null. */
     userTitle: createUserTitle(findTranscript),
+    info: transcripts.info,
     goalStatus: (sessionId) => goalStatus(sessionId),
     /** A live session's running background tasks or a future ScheduleWakeup, or null: what still owns the turn after its result. */
     backgroundWork: (key) => pendingWork(state.sessions.get(key)),
@@ -208,7 +214,6 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     sessionCwd: (sessionId) => findSessionCwd(sessionId),
     sessionSettings,
     findTranscript: (sessionId) => findTranscript(sessionId),
-    /** Whether a session has a transcript on disk, in any project folder. */
     hasTranscript: async (sessionId) => (await findTranscript(sessionId)) !== null,
     /** The logins ({active, accounts}); the active one is what a new chat runs on. */
     accounts: () => state.accts?.view() ?? { active: state.activeAccount(), accounts: [] },
@@ -291,9 +296,14 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
         usageSchedule.clear(id);
         state.onLoginWorks(id);
       },
-      forgotten: (id) => usageSchedule.forget(id),
+      forgotten: (id) => {
+        usageSchedule.forget(id);
+        // a removed login takes what was said about it and its readings with it
+        notes().meta?.forget('claude', id);
+        notes().history?.forget('claude', id);
+      },
     });
-    state.accts = accounts;
+    state.accts = Object.assign(accounts, notes());
     require('./resets.cjs').registerIpc(ipcMain, accounts);
     ipcMain.handle('claude:detect', (_e, override, force, verify, account) => cli.detect(override, force, verify, account ?? undefined));
     // sign the CLI's own login out right away (no terminal needed: it takes no input)
@@ -448,7 +458,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     listSessions: transcripts.listSessions,
     summarize: queries.summarize,
     turnApi,
-    forkLinkedSession: createLinkedClaudeFork({ sdk: () => state.sdk(), findTranscript, mark: state.markOwn }),
+    ...folderMoves(state, findTranscript, cliSessions),
     prewarm,
     prewarmTaken,
     prewarmDrop,

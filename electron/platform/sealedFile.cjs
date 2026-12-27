@@ -4,7 +4,9 @@
 // Without the OS key nothing is written; a sealed file that can't be opened throws rather than read as empty.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const { writePrivate } = require('./fsutil.cjs');
+const { mkdirPrivate } = require('./privateFiles.cjs');
 const { readSecret, writeSecret, canEncrypt } = require('./secretFile.cjs');
 
 /** @typedef {import('./secretFile.cjs').SafeStorage} SafeStorage */
@@ -64,8 +66,10 @@ class SealedFile {
     return Buffer.concat([decipher.update(sealed.subarray(MAGIC.length + IV, sealed.length - TAG)), decipher.final()]);
   }
 
-  /** Saves `bytes` sealed (atomic, 0600); throws SecretUnavailableError without the OS key, writing nothing. */
+  /** Saves `bytes` sealed (atomic, 0600), making the folder; throws SecretUnavailableError without the OS key, writing nothing. */
   write(/** @type {Buffer | Uint8Array} */ bytes) {
+    // the first save must not wait for whatever else keeps its files in that folder
+    if (this.available()) for (const file of [this.keyFile, this.file]) mkdirPrivate(path.dirname(file));
     const key = /** @type {Buffer} */ (this.#key(true));
     const iv = crypto.randomBytes(IV);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);

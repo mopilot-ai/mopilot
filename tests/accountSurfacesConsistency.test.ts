@@ -23,7 +23,7 @@ const el =
     createElement(tag, { 'data-account': dataAccount }, label, title, desc, description, shortcut && ` ${shortcut}`, children);
 
 autoMockStore('store', {
-  useStore: (f: any) => f(fx().state),
+  useStore: Object.assign((f: any) => f(fx().state), { getState: () => fx().state }),
   getState: () => fx().state,
   setState: nul,
 });

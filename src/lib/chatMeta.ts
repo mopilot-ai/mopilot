@@ -4,11 +4,12 @@
 import { recordValue, setRecordValue } from '../../shared/recordProperties.mjs';
 import { isJsonRecord } from '../../shared/jsonRecord.mjs';
 import { isMomoMeta, momoModelOf } from '../../shared/momoChat.mjs';
-import { isBotMeta, botOfMeta } from '../../shared/molly/chat.mjs';
+import { isBotMeta, botOfMeta, botRoleOf } from '../../shared/molly/chat.mjs';
 import type { FallbackRecord } from '../../shared/fallbackChain.mjs';
 import type { Segment } from '../../shared/model/harness';
 import type { TurnAutoRoute } from '../../shared/model/session';
 import type { AuthoredInput } from './authoredInput';
+import { limitOf, snoozeOf, type Snooze, type UsageLimit } from '../../shared/snooze.mjs';
 
 declare module '../../shared/model/window' {
   interface AppState {
@@ -16,7 +17,14 @@ declare module '../../shared/model/window' {
     chatFallback: Record<string, FallbackRecord>;
     /** chat id -> what Auto picked for each routed turn, by turn identity (chat meta autoRoutes, main-owned) */
     chatAutoRoutes: Record<string, Record<string, TurnAutoRoute>>;
+    /** chat id -> where a chat moved to another project works, and where its earlier turns ran (chat meta movedTo, main-owned) */
+    chatMoved: Record<string, MovedChat>;
   }
+}
+/** Where a moved chat works, and the folders its earlier turns ran in: each until when the chat left it (ms). */
+export interface MovedChat {
+  cwd: string;
+  ran: { cwd: string; until: number }[];
 }
 export interface ChatMeta {
   /** A linked session's initial task title, written by main before announcement; native titles take precedence. */
@@ -27,12 +35,15 @@ export interface ChatMeta {
   unread: boolean;
   projectId: string | null;
   worktreeOf: string | null;
+  /** the sidebar section the chat is filed in (lib/chatSections.ts) */
+  section?: string | null;
   account: ChatAccountRecord | null;
   config: unknown;
   goalHeld: unknown;
   notes: unknown[];
   /** Stable user-message navigation IDs, independent of whole-chat pins. */
   navigationBookmarks?: string[];
+  readingPlace?: { message: string; offset: number; last: string } | null;
   /** the chat this one was forked from (src/session/harness/forkSwitched.ts) */
   forkOf?: string | null;
   /** apps this chat may control (Allow in this chat): electron/capabilities/grants.cjs */
@@ -57,6 +68,12 @@ export interface ChatMeta {
   autoRoutes?: Record<string, TurnAutoRoute> | null;
   /** how each input main sent that no human wrote is shown, by its client id (electron/session/authoredInput.cjs) */
   authored?: Record<string, AuthoredInput> | null;
+  /** snoozed until a time, or back and not opened yet: main sets it (electron/session/chatSnooze.cjs) */
+  snooze?: Snooze | null;
+  /** the usage limit the last turn ended on: main sets it (electron/session/chatLimit.cjs) */
+  limited?: UsageLimit | null;
+  /** where a chat moved to another project works now: main sets it (electron/session/chatMove.cjs) */
+  movedTo?: { cwd: string; ran?: MovedChat['ran'] } | null;
 }
 export interface ChatView {
   /** set only when the chat spans several native sessions */
@@ -79,16 +96,24 @@ export interface ChatMaps {
   chatFallback?: Record<string, FallbackRecord>;
   /** Per-turn Auto routing decisions from main, never sent back by a window. */
   chatAutoRoutes?: Record<string, Record<string, TurnAutoRoute>>;
+  /** Snoozes and usage limits from main, never sent back by a window. */
+  chatSnooze?: Record<string, Snooze>;
+  chatLimited?: Record<string, UsageLimit>;
+  /** chats moved to another project: the folder each works in now, from main, never sent back by a window */
+  chatMoved?: Record<string, MovedChat>;
   pinned: Record<string, boolean>;
   unread: Record<string, boolean>;
   worktreeOf: Record<string, string>;
   /** chat id -> the saved project it was started in (meta.projectId): the link that survives a cwd no root matches */
   chatProject: Record<string, string>;
+  /** chat id -> the sidebar section it is filed in */
+  chatSection?: Record<string, string>;
   claudeArchived: Record<string, number>;
   claudeChats: Record<string, ChatAccountRecord>;
   chatNotes: Record<string, ChatNote[]>;
   chatConfig: Record<string, ChatConfig>;
   navigationBookmarks?: Record<string, string[]>;
+  readingPlaces?: Record<string, { message: string; offset: number; last: string }>;
   chatForkOf?: Record<string, string>;
   /** MoMo's chats (meta.momo, lib/momoChats.ts): main writes it, so it is never sent back as a change */
   momoChats?: Record<string, string>;
@@ -105,11 +130,13 @@ const MAP_KEYS = [
   'unread',
   'worktreeOf',
   'chatProject',
+  'chatSection',
   'claudeArchived',
   'claudeChats',
   'chatNotes',
   'chatConfig',
   'navigationBookmarks',
+  'readingPlaces',
   'chatForkOf',
 ] as const;
 /** store map -> meta key */
@@ -118,11 +145,13 @@ const META_OF = {
   unread: 'unread',
   worktreeOf: 'worktreeOf',
   chatProject: 'projectId',
+  chatSection: 'section',
   claudeArchived: 'archived',
   claudeChats: 'account',
   chatNotes: 'notes',
   chatConfig: 'config',
   navigationBookmarks: 'navigationBookmarks',
+  readingPlaces: 'readingPlace',
   chatForkOf: 'forkOf',
 } as const;
 
@@ -131,15 +160,20 @@ const empty = (): ChatMaps => ({
   chatRewoundAt: {},
   chatFallback: {},
   chatAutoRoutes: {},
+  chatSnooze: {},
+  chatLimited: {},
+  chatMoved: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
   chatProject: {},
+  chatSection: {},
   claudeArchived: {},
   claudeChats: {},
   chatNotes: {},
   chatConfig: {},
   navigationBookmarks: {},
+  readingPlaces: {},
   chatForkOf: {},
   momoChats: {},
   botChats: {},
@@ -147,6 +181,20 @@ const empty = (): ChatMaps => ({
   authoredInputs: {},
   segments: {},
 });
+
+let botsAreOn: () => boolean = () => true;
+/** Tells the maps whether Bots are on: while they are off, a bot's worker and side chats show as ordinary chats. */
+export function setBotsOn(on: () => boolean) {
+  botsAreOn = on;
+}
+/** Whether Bots are on in this window. */
+export const botsOn = (): boolean => botsAreOn();
+/** Whether a chat's meta hides it from every list now: a bot's chat, except a worker or side chat while Bots are off. */
+function hiddenBotChat(m: ChatMeta | undefined): boolean {
+  if (!isBotMeta(m)) return false;
+  const role = botRoleOf(m);
+  return botsAreOn() || (role !== 'worker' && role !== 'side');
+}
 
 /** Every per-chat map the meta fills: a window's maps are picked by this one list, so none is left out of an update. */
 export const CHAT_MAP_FIELDS = Object.freeze(Object.keys(empty()) as (keyof ChatMaps)[]);
@@ -192,18 +240,23 @@ function updateChatMaps(maps: ChatMaps, id: string, chat: ChatView | null, copy:
       ? m.autoRoutes
       : null,
   );
+  put('chatSnooze', snoozeOf(m?.snooze));
+  put('chatLimited', limitOf(m?.limited));
+  put('chatMoved', typeof m?.movedTo?.cwd === 'string' ? { cwd: m.movedTo.cwd, ran: m.movedTo.ran ?? [] } : null);
   put('pinned', m?.pinned);
   put('unread', m?.unread);
   put('worktreeOf', m?.worktreeOf);
   put('chatProject', m?.projectId);
+  put('chatSection', typeof m?.section === 'string' ? m.section : null);
   put('claudeArchived', typeof m?.archived === 'number' ? m.archived : null);
   put('claudeChats', m?.account);
   put('chatNotes', Array.isArray(m?.notes) && m.notes.length ? m.notes : null);
   put('chatConfig', m?.config && typeof m.config === 'object' ? m.config : null);
   put('navigationBookmarks', Array.isArray(m?.navigationBookmarks) && m.navigationBookmarks.length ? m.navigationBookmarks : null);
+  put('readingPlaces', typeof m?.readingPlace?.message === 'string' ? m.readingPlace : null);
   put('chatForkOf', typeof m?.forkOf === 'string' ? m.forkOf : null);
   put('momoChats', isMomoMeta(m) ? m!.momo : null);
-  put('botChats', isBotMeta(m) ? botOfMeta(m) : null);
+  put('botChats', hiddenBotChat(m) ? botOfMeta(m) : null);
   put('momoModels', momoModelOf(m));
   put('authoredInputs', m?.authored && typeof m.authored === 'object' && Object.keys(m.authored).length ? m.authored : null);
   put('segments', chat?.segments);

@@ -1,5 +1,5 @@
 // One skill's detail on the All harnesses tab: where it is on or off, its SKILL.md, and Try now.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';
 import { navigate } from '../../store/panes';
@@ -7,11 +7,21 @@ import { Markdown } from '../markdown/Markdown';
 import { FAMILIES, FAMILY_LABEL } from '../plugins/ReachStrip';
 import { MessageCirclePlus, Spinner, X } from '../ui/icons';
 import type { SkillRow } from './mergeSkills';
+import { imeComposing } from '../../lib/focus';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 export function SkillDetailDialog({ row, onClose }: { row: SkillRow; onClose: () => void }) {
   const file = FAMILIES.map((f) => row.copies[f]?.file).find(Boolean);
   const [body, setBody] = useState<string | null>(file ? null : '');
   const [error, setError] = useState<string | null>(null);
+  // the keyboard is the dialog's while it is open, so Enter can't send the message behind it
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
   useEffect(() => {
     if (!file) return;
     let live = true;
@@ -26,7 +36,7 @@ export function SkillDetailDialog({ row, onClose }: { row: SkillRow; onClose: ()
   }, [file]);
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="skill-detail" role="dialog" aria-labelledby="skill-detail-title">
+      <div ref={box} className="skill-detail" role="dialog" aria-modal="true" aria-labelledby="skill-detail-title" tabIndex={-1}>
         <div className="skill-detail-head">
           <span className="flex1" />
           <button className="icon-btn" onClick={onClose} aria-label="Close">
@@ -57,13 +67,7 @@ export function SkillDetailDialog({ row, onClose }: { row: SkillRow; onClose: ()
               setTimeout(
                 () =>
                   window.dispatchEvent(
-                    new CustomEvent('insert-skill', {
-                      detail: {
-                        name: row.codex?.name ?? row.key,
-                        path: file,
-                        displayName: row.title,
-                      },
-                    }),
+                    new CustomEvent('insert-skill', { detail: { name: row.codex?.name ?? row.key, path: file, displayName: row.title } }),
                   ),
                 150,
               );

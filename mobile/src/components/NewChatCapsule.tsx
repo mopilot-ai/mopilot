@@ -1,38 +1,48 @@
-// The "New chat…" capsule that floats above the tab bar on the Chats tab: a tap anywhere on it opens the new-chat sheet.
+// The new-chat capsule at the bottom of the Chats home (design-v2 6.1): 56 high, "Start a new chat" and an ink disc with the pencil; it is there from the first frame in every state and a tap anywhere on it opens the new chat.
 import { Text, View } from 'react-native';
+import { Glass } from '../ui/ds/Glass';
 import { Tap } from '../ui/ds/Tap';
+import { useTranslation } from '../ui/i18n';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
+import { Icon } from './Icon';
 
-export function NewChatCapsule({ open, disabled }: { open: () => void; disabled?: boolean }) {
+/** The capsule's height, and the disc inside it (the composer's measures, design gate G2). */
+export const CAPSULE_HEIGHT = 56;
+const DISC = 36;
+const DISC_INSET = 10;
+const TEXT_INSET = 24;
+/** How far its words grow with the text size: past this they no longer fit the narrowest phone. */
+const WORDS_SCALE_MAX = 2;
+
+export function NewChatCapsule({ open }: { open: () => void }) {
   const theme = useTheme();
-  const glyph = { ...typo.title2, color: theme.ink2 } as const;
+  const { t } = useTranslation();
   return (
-    <View pointerEvents="box-none" style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
-      <Tap
-        accessibilityRole="button"
-        accessibilityLabel="New chat"
-        accessibilityState={{ disabled: !!disabled }}
-        disabled={disabled}
-        onPress={open}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-          minHeight: 48,
-          paddingHorizontal: 14,
-          borderRadius: 24,
-          borderWidth: 1,
-          borderColor: theme.line,
-          backgroundColor: theme.surface,
-          opacity: disabled ? 0.5 : 1,
-        }}
-      >
-        <Text allowFontScaling={false} style={glyph}>
-          +
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={t('homeList.startNewChat')}
+      onPress={open}
+      feel="none"
+      style={{ height: CAPSULE_HEIGHT }}
+    >
+      <Glass shape="capsule" size={CAPSULE_HEIGHT} text style={{ paddingLeft: TEXT_INSET, paddingRight: DISC_INSET }}>
+        <Text numberOfLines={1} maxFontSizeMultiplier={WORDS_SCALE_MAX} style={{ flex: 1, ...typo.body, color: theme.ink3 }}>
+          {t('homeList.startNewChat')}
         </Text>
-        <Text style={{ flex: 1, ...typo.subhead, color: theme.ink3 }}>New chat…</Text>
-      </Tap>
-    </View>
+        <View
+          style={{
+            width: DISC,
+            height: DISC,
+            borderRadius: DISC / 2,
+            backgroundColor: theme.ink,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="pencil" glyph="✎" size={18} weight="medium" color={theme.bg} />
+        </View>
+      </Glass>
+    </Tap>
   );
 }

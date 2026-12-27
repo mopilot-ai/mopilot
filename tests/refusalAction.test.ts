@@ -128,7 +128,10 @@ test('"Use Read-only": the chat’s pick becomes the most the machine allows, th
   taken = true;
   sendResult = false;
   configs.length = sentAgain.length = 0;
-  await runRefusalAction(use(), queued());
+  // one the command line wrote goes out again with its mark, and comes back to the box without it
+  const marked = 'do it\n\n[Sent from the command line]';
+  await runRefusalAction(use(), { ...queued(), text: marked });
+  assert.equal(sentAgain[0][1], marked);
   assert.deepEqual(drafts, [['c1', { text: 'do it', attachments: [] }]]);
   assert.deepEqual(configs.at(-1), ['c1', { hostPermission: BEFORE }]);
   sendResult = undefined;

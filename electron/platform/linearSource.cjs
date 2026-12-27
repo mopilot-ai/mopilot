@@ -25,6 +25,17 @@ const NOT_CONNECTED = 'Connect Linear in Settings → Connectors first.';
  */
 function createLinear({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {unknown} */ (globalThis.fetch)) }) {
   const file = path.join(dir, 'linear-key');
+  /** Whose key it is, as Linear named them: not a secret. */
+  const accountFile = path.join(dir, 'linear-account');
+  /** That name; a key kept before the name was has none. */
+  const accountName = () => {
+    try {
+      return require('node:fs').readFileSync(accountFile, 'utf8') || null;
+    } catch (error) {
+      noteIgnored('read whose Linear key it is', error);
+      return null;
+    }
+  };
   /** The saved key, or null; one that can't be read (another machine's keychain) counts as none. */
   const key = () => {
     try {
@@ -144,10 +155,14 @@ function createLinear({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type
   };
 
   return {
-    /** Whether a key is saved, and its last four characters, which is all of it the window ever sees. */
+    /** Whether a key is saved, whose it is, and its last four characters, which is all of it the window ever sees. */
     status() {
       const k = key();
-      return { connected: !!k, last4: k ? k.slice(-4) : null };
+      return {
+        connected: !!k,
+        last4: k ? k.slice(-4) : null,
+        name: k ? accountName() : null,
+      };
     },
     /** Check `apiKey` with Linear, then keep it (encrypted); `{ ok, name }` (the account's), or why not. */
     async connect(/** @type {unknown} */ apiKey) {
@@ -166,7 +181,14 @@ function createLinear({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type
         console.warn(`[linear] the key couldn't be saved: ${String(error)}`);
         return { ok: false, error: 'MoPilot couldn’t keep the Linear key on this Mac (the system keychain is unavailable). Try again.' };
       }
-      return { ok: true, name: typeof r.data.viewer?.name === 'string' ? r.data.viewer.name : '' };
+      const name = typeof r.data.viewer?.name === 'string' ? r.data.viewer.name : '';
+      try {
+        require('node:fs').writeFileSync(accountFile, name);
+      } catch (error) {
+        // the key is kept and works: only the row goes without whose it is
+        noteIgnored('keep the Linear account name', error);
+      }
+      return { ok: true, name };
     },
     /**
      * One read-only query with the saved key, for a task's trigger (shared/triggers/linearEvents.mjs): its `data`, or
@@ -182,6 +204,7 @@ function createLinear({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type
     disconnect() {
       try {
         require('node:fs').rmSync(file, { force: true });
+        require('node:fs').rmSync(accountFile, { force: true });
       } catch (error) {
         noteIgnored('remove the saved Linear key', error);
       }

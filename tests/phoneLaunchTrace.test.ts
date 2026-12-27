@@ -164,6 +164,7 @@ async function about(dev = true) {
     ),
   );
   await flush();
+  await click('Swipe back'); // the pairing page, which opens by itself with no computer
   await click('Settings');
   await click('About');
   await flush();

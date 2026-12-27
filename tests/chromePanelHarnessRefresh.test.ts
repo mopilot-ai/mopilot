@@ -5,7 +5,7 @@ import { tick } from './support/extension-background/fixture.ts';
 import { el, panelPage } from './support/side-panel-page.ts';
 import { PanelMenus } from '../electron/chrome-extension/src/panelMenus.mjs';
 
-const { startSidePanel } = await import('../electron/chrome-extension/src/sidePanel.mjs');
+const { startSidePanel, HARNESS_AGAIN_MS } = await import('../electron/chrome-extension/src/sidePanel.mjs');
 
 const CLAUDE = { id: 'claude', label: 'Claude Code' };
 const CODEX = { id: 'codex', label: 'Codex' };
@@ -24,7 +24,7 @@ async function panel(answers: (any[] | Error | (() => Promise<any[]>))[]) {
         if (list instanceof Error) throw list;
         return { status: 'connected', result: { harnesses: list } };
       }
-      return { status: 'connected', result: {} };
+      return { status: 'connected', result: m.method === 'recent' ? { chats: [{ id: 'a', title: 'Old chat', state: 'idle' }] } : {} };
     },
   });
   await startSidePanel(p.g).ready;
@@ -85,6 +85,136 @@ test('an answer with none, or a failed ask, leaves the list as it was; the failu
   await failed.openMenu();
   assert.deepEqual(failed.offered(), ['claude', 'codex']);
   assert.match(failed.p.els.error.textContent, /busy/);
+});
+
+test('why there is no harness is said until there is one: Retry, New chat and the next read by itself ask again, one at a time', async () => {
+  const NONE = 'No harness can start a chat now. Check Settings in MoPilot.';
+  const t = await panel([new Error('MoPilot is busy'), [], [], [CLAUDE], [CLAUDE]]);
+  const said = () => t.p.els.error.textContent;
+  const press = async (button: any) => {
+    button.listeners.click();
+    await tick();
+    await tick();
+  };
+  const waiting = () => t.p.timers.timeouts.filter((x: any) => x.ms === HARNESS_AGAIN_MS).length;
+  assert.deepEqual([said(), waiting()], ['MoPilot is busy', 1]);
+  // New chat with nothing to start it on: asked now, and the read that was due by itself is this one
+  await press(t.p.els.new);
+  assert.deepEqual([t.asked.length, waiting()], [2, 0]);
+  assert.match(said(), new RegExp(NONE));
+  assert.doesNotMatch(said(), /busy/);
+  const retry = () => t.p.els.error.children[0].children.find((c: any) => c.className === 'banner-retry');
+  await press(retry());
+  assert.equal(t.asked.length, 3);
+  assert.match(said(), new RegExp(NONE));
+  await press(retry());
+  assert.deepEqual([t.offered(), said(), t.p.els.error.hidden], [['claude'], '', true]);
+  // with a harness to start on New chat asks nothing
+  await press(t.p.els.new);
+  assert.equal(t.asked.length, 4);
+  // read again by itself, with nothing pressed: what it said is over
+  const alone = await panel([new Error('MoPilot is busy'), [CLAUDE]]);
+  assert.equal(alone.p.els.error.textContent, 'MoPilot is busy');
+  alone.p.timers.timeouts.find((x: any) => x.ms === HARNESS_AGAIN_MS)!.f();
+  await tick();
+  await tick();
+  assert.deepEqual([alone.offered(), alone.p.els.error.textContent, alone.p.els.error.hidden], [['claude'], '', true]);
+});
+
+test('the + menu stays open while the list is read again by itself, whether that fails or works', async () => {
+  const t = await panel([new Error('MoPilot is busy'), new Error('MoPilot is busy'), [CLAUDE]]);
+  const again = async () => {
+    t.p.timers.timeouts.findLast((x: any) => x.ms === HARNESS_AGAIN_MS)!.f();
+    await tick();
+    await tick();
+  };
+  // hidden until opened, as in sidepanel.html
+  t.p.g.document.getElementById('plus-menu').hidden = true;
+  t.p.els.plus.listeners.click();
+  await again();
+  assert.deepEqual([t.asked.length, t.p.els['plus-menu'].hidden, t.p.els.error.textContent], [2, false, 'MoPilot is busy']);
+  await again();
+  assert.deepEqual([t.offered(), t.p.els['plus-menu'].hidden], [['claude'], false]);
+  // a press on the model button still closes it: one menu open at a time
+  await t.openMenu();
+  assert.equal(t.p.els['plus-menu'].hidden, true);
+});
+
+test('New chat with no harness ready has no model or permission buttons: those of the chat before would change that chat', async () => {
+  const t = await panel([[], [], [CLAUDE]]);
+  const { els } = t.p;
+  els.side.listeners.click();
+  await tick();
+  await tick();
+  els.recents.children[0].children[0].listeners.click();
+  await tick();
+  await tick();
+  assert.deepEqual([els.model.hidden, els.perm.hidden], [false, false], 'the chat opened has its own');
+  els.new.listeners.click();
+  await tick();
+  await tick();
+  assert.deepEqual([els.model.hidden, els.perm.hidden], [true, true]);
+  // one is ready: the next new chat's are there
+  els.error.children[0].children.find((c: any) => c.className === 'banner-retry').listeners.click();
+  await tick();
+  await tick();
+  assert.deepEqual([els.model.hidden, els.perm.hidden, t.offered()], [false, false, ['claude']]);
+});
+
+test('the model menu of an open chat finds a harness: the line that there is none goes, and an older answer does not bring it back', async () => {
+  for (const order of ['said first', 'answered last']) {
+    let late!: (l: any) => void;
+    const t = await panel([() => new Promise<any>((r) => (late = r)), [CLAUDE]]);
+    const { els } = t.p;
+    els.side.listeners.click();
+    await tick();
+    await tick();
+    els.recents.children[0].children[0].listeners.click();
+    await tick();
+    await tick();
+    const none = async () => {
+      late([]);
+      await tick();
+      await tick();
+    };
+    if (order === 'said first') {
+      await none();
+      assert.match(els.error.textContent, /No harness can start a chat now/);
+    }
+    await t.openMenu();
+    if (order === 'answered last') await none();
+    assert.deepEqual([t.offered(), els.error.textContent], [['claude'], ''], order);
+  }
+});
+
+test('two reads of the harnesses at once: an older answer never replaces a newer one', async () => {
+  for (const end of ['answer', 'failure']) {
+    let late!: (l: any) => void;
+    const t = await panel([() => new Promise<any>((r) => (late = r)), [CLAUDE]]);
+    t.p.els.new.listeners.click();
+    await tick();
+    await tick();
+    assert.deepEqual(t.offered(), ['claude']);
+    late(end === 'answer' ? [] : new Error('MoPilot is busy'));
+    await tick();
+    await tick();
+    assert.deepEqual([t.offered(), t.p.els.error.textContent], [['claude'], ''], end);
+    assert.equal(t.p.timers.timeouts.filter((x: any) => x.ms === HARNESS_AGAIN_MS).length, 0, end);
+  }
+  // the earlier one first: it is heard, until the later one answers
+  const answers: ((l: any) => void)[] = [];
+  const both = await panel([1, 2].map(() => () => new Promise<any>((r) => answers.push(r))));
+  both.p.els.new.listeners.click();
+  await tick();
+  answers[0](new Error('MoPilot is busy'));
+  await tick();
+  await tick();
+  assert.equal(both.p.els.error.textContent, 'MoPilot is busy');
+  answers[1]([CLAUDE]);
+  await tick();
+  await tick();
+  assert.deepEqual([both.offered(), both.p.els.error.textContent], [['claude'], '']);
+  assert.equal(both.p.timers.timeouts.filter((x: any) => x.ms === HARNESS_AGAIN_MS).length, 0, 'nothing left to ask by itself');
 });
 
 test('two asks in a row: the later answer wins, however the answers arrive', async () => {

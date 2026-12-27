@@ -9,8 +9,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.describe.configure({ timeout: 240_000 });
 
 const BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-acp-bin-'));

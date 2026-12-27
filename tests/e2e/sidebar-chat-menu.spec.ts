@@ -26,7 +26,7 @@ for (const fontSize of [14, 24]) {
       await expect(menu).toBeFocused();
       const initial = await menu.locator('.menu-label').allTextContents();
       expect(initial.length).toBeLessThanOrEqual(8);
-      expect(initial).toEqual(['Open in', 'Pin', 'Mark as unread', 'Rename', 'Fork', 'Archive', 'Delete']);
+      expect(initial).toEqual(['Open in', 'Pin', 'Mark as unread', 'Snooze', 'Rename', 'Fork', 'Archive', 'Delete']);
       await expect(menu.locator('.menu-shortcut')).toHaveText(['P', 'U', 'R', 'F', 'A', 'D']);
       await page.screenshot({ path: testInfo.outputPath(`sidebar-menu-font${fontSize}.png`) });
       await page.keyboard.press('Escape');

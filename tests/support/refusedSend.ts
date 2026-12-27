@@ -1,0 +1,2 @@
+// What the app's own controller answers when a harness does not take a message (ChatController.send awaited to its delivery): it never throws. The message stays in the chat's queue and the receipt says why, so a fake that throws instead would test a path the app does not have.
+export const refusedSend = (item: { id?: string }, error = 'Codex took too long to start') => ({ action: 'queued', id: item.id, error });

@@ -16,12 +16,12 @@ export const DEFS = [
   ),
   {
     key: 'shared.browser.turnTrace',
-    default: false,
+    default: true,
     owner: 'browser',
-    remove: '2027-02-28',
-    mode: 'toggle',
+    remove: '2027-06-30',
+    mode: 'kill',
     description:
-      "the opt-in turn trace (#3571 G5): the built-in browser's frames, actions, HAR and console per turn in the chat's folder, and Replay on the turn",
+      'the turn trace (#3571 G5), recorded only while the user has "Record turn replays" on: a browser turn\'s frames, actions, HAR and console in the chat\'s folder, and Replay on the turn',
   },
   kill('shared.browser.viewTabs', "the pane's tabs are main-owned WebContentsViews; off, the pane hosts <webview> guests as before"),
   kill(
@@ -62,6 +62,10 @@ export const DEFS = [
   kill(
     'shared.browser.chromePageTree',
     "chrome_navigate and a chrome_computer click also return the page's interactive elements (#1699 round trips), for every harness (BU A/B: Claude -19% calls, -42% chars; Codex 15/20 -> 19/20, median 25.5 -> 21.3 s, +25% chars)",
+  ),
+  kill(
+    'shared.browser.chromePageDiff',
+    'every chrome_* action (type, key, scroll, form input, drag, upload as well as navigate and click) also returns what it changed on the page, as the built-in browser does: a page diff, or the interactive tree for a page not read yet; replaces the tree after navigate and a click; off: as before',
   ),
   kill(
     'shared.browser.chromePageText',

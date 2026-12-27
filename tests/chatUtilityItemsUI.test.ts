@@ -44,6 +44,10 @@ mock.module('../src/lib/sideSessions.ts', {
     subscribeOrchestration: () => () => {},
   },
 });
+let blocked: string | null = null;
+mock.module('../src/session/chatMenuActions.ts', {
+  namedExports: { regenerateTitleBlocked: () => blocked, regenerateChatTitle: async (id: string) => void calls.push(['title', id]) },
+});
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
 const { ChatUtilityItems } = await import('../src/components/titleBar/ChatUtilityItems.tsx');
 
@@ -54,7 +58,7 @@ test('header utilities reveal a saved file and detach linked chats without optim
     children = {};
     const thread = { id } as Thread;
     const view = await render(h(ChatUtilityItems, { thread }));
-    assert.equal(view.host.textContent, '');
+    assert.doesNotMatch(view.host.textContent ?? '', /Reveal session file|Detach to top level/);
     children = { [id]: { parentId: 'parent' } };
     await view.rerender(h(ChatUtilityItems, { thread: { ...thread, path: '/saved/session.jsonl' } }));
     await click(byText(view.host, 'Reveal session file'));
@@ -72,4 +76,21 @@ test('header utilities reveal a saved file and detach linked chats without optim
     assert.equal(view.host.textContent?.includes('Detach to top level'), false);
     await view.unmount();
   }
+});
+
+test('Regenerate title asks for a new title, and is dimmed with the reason where the chat cannot have one', async () => {
+  calls.length = 0;
+  children = {};
+  const view = await render(h(ChatUtilityItems, { thread: { id: 'codex/chat' } as Thread }));
+  const item = () => byText(view.host, 'Regenerate title').closest('button')!;
+  await click(item());
+  assert.deepEqual(calls, [['title', 'codex/chat']]);
+  blocked = 'Not on a machine chat';
+  await view.rerender(h(ChatUtilityItems, { thread: { id: 'codex/chat', path: '/saved/session.jsonl' } as Thread }));
+  assert.equal(item().disabled, true);
+  assert.match(item().textContent ?? '', /Not on a machine chat/);
+  await view.rerender(h(ChatUtilityItems, { thread: { id: 'codex/chat' } as Thread }));
+  assert.equal(view.host.textContent, '', 'with nothing else to use the submenu is not there');
+  blocked = null;
+  await view.unmount();
 });

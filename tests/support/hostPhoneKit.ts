@@ -53,11 +53,17 @@ export async function startFakeHost(base: string) {
       fake: { label: 'Fake', bin: process.execPath, args: [AGENT], env: { FAKE_ACP_STATE: path.join(dir, 'agent-state') } },
     }),
   );
-  const child: ChildProcess = spawn(process.execPath, [HOST_BIN, 'serve', '--data-dir', dir], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+  let child!: ChildProcess;
+  let exited!: Promise<number | null>;
   let printed = '';
-  child.stdout!.on('data', (c) => (printed += c));
-  child.stderr!.on('data', (c) => (printed += c));
+  /** Starts the Host's process over its data folder. */
+  const serve = () => {
+    child = spawn(process.execPath, [HOST_BIN, 'serve', '--data-dir', dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    exited = new Promise((resolve) => child.on('exit', (exit) => resolve(exit)));
+    child.stdout!.on('data', (c) => (printed += c));
+    child.stderr!.on('data', (c) => (printed += c));
+  };
+  serve();
   const code = await waitFor(() => /Pairing code: (\S+)/.exec(printed)?.[1], 'the Host to print its pairing code', { timeoutMs: 20_000 });
   const paths = createPaths({ dataDir: dir, env: {} });
   const app = loadIdentity(path.join(base, `app-${path.basename(dir)}.json`), keySafe);
@@ -85,6 +91,8 @@ export async function startFakeHost(base: string) {
       child.kill('SIGTERM');
       await exited;
     },
+    /** A Host that was stopped runs again with all it knew, as after its machine restarted. */
+    restart: serve,
   };
 }
 

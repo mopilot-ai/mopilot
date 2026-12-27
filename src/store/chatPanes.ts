@@ -13,7 +13,14 @@ export type ChatPaneState = Pick<AppState, 'route' | 'paneTabs' | 'paneActive' |
  * tab is the window's: it stays open when the user switches sessions (as Claude Desktop's Files panel does), showing
  * the folder of the session in view.
  */
-const parkedWithChat = (tab: PaneTab) => ['chat', 'changes', 'tasks'].includes(tab.kind);
+export const parkedWithChat = (tab: PaneTab) => ['chat', 'changes', 'tasks'].includes(tab.kind);
+
+/** The tabs as `order` had them, when a person has arranged one; a tab opened since stays after them. */
+function inOrder(tabs: PaneTab[], order: string[] | undefined): PaneTab[] {
+  if (!order || !tabs.some((t) => t.pinned || t.arranged)) return tabs;
+  const at = (t: PaneTab) => order.indexOf(t.id) + 1 || order.length + 1;
+  return [...tabs].sort((a, b) => at(a) - at(b));
+}
 
 /**
  * The side pane follows the focused pane: when the window's view changes (a navigation, or focus moving between split
@@ -36,13 +43,15 @@ export function chatPaneForView(
     chatPanes[from] = {
       tabs: chats,
       active: s.paneActive,
+      // the strip's order, parked tabs among the window's: a person's order comes back with the chat
+      order: s.paneTabs.map((t) => t.id),
       open: s.diffPanel.open,
       full: s.paneFull,
       panel: s.diffPanel,
       summaryOpen: s.summaryOpen,
     };
   const saved = to ? chatPanes[to] : undefined;
-  const tabs = [...globals, ...(saved?.tabs ?? [])];
+  const tabs = inOrder([...globals, ...(saved?.tabs ?? [])], saved?.order);
   const chatsInView = viewChats(to, saved?.tabs ?? []);
   const visible = (t: PaneTab) => inView(t, chatsInView, chatOf);
   // Files open in front stays in front, open, in the session the user moves to (not on home, which has no session)

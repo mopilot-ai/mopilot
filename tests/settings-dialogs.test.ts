@@ -38,6 +38,7 @@ stubStore({
           .filter(([, h]) => h === 'claude')
           .map(([id]) => [id, [{ harness: 'claude', nativeId: `native:${id}` }]]),
       ),
+      threads: {},
       ...state,
     }),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
@@ -115,6 +116,8 @@ mock.module('../src/components/dialogs/BugReportDialog.tsx', {
   },
 });
 mock.module('../src/components/dialogs/ChromeAllowDialog.tsx', { namedExports: { ChromeAllowDialog: () => null } });
+mock.module('../src/components/dialogs/MoveChatDialog.tsx', { namedExports: { MoveChatDialog: () => null } });
+mock.module('../src/components/dialogs/CloneDialog.tsx', { namedExports: { CloneDialog: () => null } });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { Dialogs } = await import('../src/components/dialogs/Dialogs.tsx');
@@ -323,6 +326,21 @@ test('status names an unverified CLI login as such, never by the email another a
   await fire('open-status', 'cu');
   await flush();
   assert.equal(rows(host).Account, 'Claude Code login');
+  await unmount();
+  pool = { active: null, accounts: [] };
+});
+
+test('status names the CLI login by the name the user gave it', async () => {
+  harness.cu = 'claude';
+  status = { email: 'dz@x.com', usage: { windows: [{ label: '5h limit', usedPercent: 10 }] } };
+  const named = { ...acct('default', 'dz@x.com', 10), name: 'Work' };
+  pool = { active: named, accounts: [named] };
+  chatAccounts = {};
+  control = async () => null;
+  const { host, unmount } = await mount();
+  await fire('open-status', 'cn');
+  await flush();
+  assert.equal(rows(host).Account, 'Work');
   await unmount();
   pool = { active: null, accounts: [] };
 });

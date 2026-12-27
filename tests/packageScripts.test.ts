@@ -12,6 +12,7 @@ import { macOutput, pkg, tools } from './support/package-tools.ts';
 
 const { hostFiles } = createRequire(import.meta.url)('../electron/host/bundle.cjs');
 const pkgScript = await import('../scripts/package.mjs');
+const { downloadTo } = await import('../scripts/download.mjs');
 const { FUSES } = await import('../scripts/check-fuses.mjs');
 const { ENTITLEMENTS } = await import('../scripts/signing.mjs');
 const { desktop } = edition;
@@ -45,6 +46,7 @@ test('package: a macOS dev build is ad-hoc signed with nested helpers, fuses fli
     [o.name, o.appVersion, o.buildVersion, o.platform, o.arch, o.icon],
     [desktop.name, '1.2.0', '1.2.0', 'darwin', 'arm64', 'build/icon.icns'],
   );
+  assert.equal(o.download.downloader.download, downloadTo, 'Electron is asked for again when no server answers (#6682)');
   assert.equal(o.appBundleId, desktop.appId);
   assert.deepEqual(o.protocols, [{ name: desktop.name, schemes: [desktop.scheme] }]);
   // the Rust core's addon, built for the arch and shipped in Resources/core, where electron/platform/core.cjs looks

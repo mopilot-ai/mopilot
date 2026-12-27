@@ -216,6 +216,7 @@ test('"Fork chat from here": the SDK’s new session is marked in the shared fol
     sdk: async () => ({ forkSession: async () => forked, getSessionMessages: async () => [] }),
     sessions: new Map(),
     retiring: new Map(),
+    resumeAt: new Map(),
     markOwn,
   });
   const forksOf = (s: any) =>

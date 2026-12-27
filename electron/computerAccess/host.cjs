@@ -9,7 +9,7 @@ const { RemoteOwners } = require('./owners.cjs');
 const { HostConnection } = require('./hostConnection.cjs');
 const { PairingOffers } = require('./offer.cjs');
 const { CallWindow } = require('./callWindow.cjs');
-const { allowed, offered } = require('./allowlist.cjs');
+const { refusalOf, offered } = require('./allowlist.cjs');
 const { fingerprint } = require('./handshake.cjs');
 const { FRAME_MAX } = require('./frames.cjs');
 const { AccessListener } = require('./listener.cjs');
@@ -356,8 +356,8 @@ class ComputerAccessHost extends EventEmitter {
     const fresh = window.accept(m.callId, m.issuedAt);
     if (fresh !== 'ok') return refuse(fresh, `This call was refused as ${fresh}`);
     if (!isId(m.chat) || !isId(m.turn)) return refuse('malformed', 'A call must name its chat and turn');
-    if (!allowed(m.tool, device.scopes))
-      return refuse('not_allowed', `${String(m.tool).slice(0, 64)} is not something this device may use on this Mac`);
+    const notOffered = refusalOf(m.tool, device.scopes);
+    if (notOffered) return refuse('not_allowed', notOffered);
     const owner = this.owners.enter({
       deviceId: device.id,
       deviceName: device.name,
@@ -384,6 +384,14 @@ class ComputerAccessHost extends EventEmitter {
     }
     const res = await this.o.registry().invoke(owner.id, owner.id, m.tool, m.args ?? {}, {
       callId: crypto.createHash('sha256').update(`${device.id}\n${m.callId}`).digest('hex').slice(0, 32),
+      // what the call runs inside itself is held to the same list as the device stands now (the person may turn a scope
+      // off while a batch runs), and a refusal is in the access log by its own name
+      refuses: (step) => {
+        const why = refusalOf(step, this.#deviceOf(conn)?.scopes ?? {});
+        if (why)
+          this.o.log.add({ event: 'refused', device: device.id, deviceName: device.name, chat: m.chat, tool: step, code: 'not_allowed' });
+        return why;
+      },
     });
     const ms = this.now() - started;
     this.o.log.add({

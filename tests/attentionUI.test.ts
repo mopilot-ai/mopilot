@@ -86,6 +86,8 @@ test('the Activity view item counts the chats that need you, and Priority lists 
   await act(async () => m.told(next));
   assert.deepEqual(read('.priority-snippet').slice(0, 3), ['Wrote the report', 'Finished', 'Done on build-box']);
   assert.equal(read('.priority-title')[2], 'Untitled chat ');
+  await act(async () => m.told([item('a', 'handoff', { detail: 'Sign in to github.com' })]));
+  assert.equal(read('.priority-snippet')[0], 'Your turn · Sign in to github.com');
   await act(async () => m.told(Array.from({ length: 120 }, (_, i) => item(`n${i}`, 'finished'))));
   assert.equal((await openHeaderMenu(view)).querySelector('.activity-count')!.textContent, '99+');
   await act(async () => m.told([item('a', 'approval')]));

@@ -1,9 +1,16 @@
 // Making a bot: a name and what it is for, or one of the templates (copied from Orca's) that fills both and brings its skills; its first chat offers the template's schedules and event automations. The first bot is made the same way. With two bots or more it also starts the first group.
-import { useState } from 'react';
+import { ignoring } from '../../lib/ignored';
+import { useEffect, useState } from 'react';
 import { native } from '../../lib/native';
 import { navigate } from '../../store/panes';
 import { BOT_TEMPLATES } from '../../../shared/molly/templates.mjs';
+import { useEnabledHarnesses } from '../../lib/flags';
+import { useStore } from '../../store/core';
+import { admittedBasics } from '../../harness/launch';
+import { harnessKindLabel } from '../../harness/defaultHarness';
+import { Select } from '../pages/settings/Controls';
 import { mollyCall } from './useMolly';
+import { BotPermission } from './BotPermission';
 import s from './bots.module.css';
 
 export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?: boolean }) {
@@ -11,6 +18,26 @@ export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?:
   const [purpose, setPurpose] = useState(first ? 'Your coding work, delegated.' : '');
   const [template, setTemplate] = useState('');
   const [busy, setBusy] = useState(false);
+  // the agent and permission the bot starts with: main's pick for a new bot, until the person changes either
+  const [harness, setHarness] = useState<string | null>(null);
+  const [permission, setPermission] = useState('default');
+  const enabled = useEnabledHarnesses();
+  const basics = useStore((st) => st.basicHarnesses);
+  useEffect(() => {
+    let live = true;
+    native.molly
+      .newBotDefaults()
+      .then((d) => {
+        if (!live || !d) return;
+        setHarness(d.harness);
+        setPermission(d.permission);
+      })
+      .catch(ignoring('read what a new bot starts with'));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const kinds = [...new Set([...(harness ? [harness] : []), ...enabled, ...admittedBasics(basics ?? []).map((b) => `acp:${b.id}`)])];
   const picked = BOT_TEMPLATES.find((t) => t.id === template) ?? null;
   const create = async () => {
     setBusy(true);
@@ -22,6 +49,8 @@ export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?:
             ...(name.trim() ? { name: name.trim() } : {}),
             ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
             ...(template ? { template } : {}),
+            ...(harness ? { harness } : {}),
+            permission,
           }),
         'Could not create the bot',
       );
@@ -37,17 +66,17 @@ export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?:
     <div className={s.column}>
       <div className={s.card}>
         <h2 className={s.title}>{first ? 'Meet your first bot' : 'New bot'}</h2>
-        <p className={s.purpose}>A bot keeps your work in items, hands code work to workers, and remembers what it learns.</p>
+        <p className={s.purpose}>A bot keeps items, starts worker chats and remembers.</p>
         <div className={s.field}>
-          <label htmlFor="new-bot-template">Start from</label>
-          <select id="new-bot-template" className={s.select} value={template} onChange={(e) => setTemplate(e.target.value)}>
-            <option value="">Nothing: write it yourself</option>
-            {BOT_TEMPLATES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          <span className={s.meta}>Start from</span>
+          <div>
+            <Select
+              label="Start from"
+              value={template}
+              options={[{ value: '', label: 'Nothing: write it yourself' }, ...BOT_TEMPLATES.map((t) => ({ value: t.id, label: t.name }))]}
+              onChange={setTemplate}
+            />
+          </div>
         </div>
         {picked ? (
           <p className={s.meta}>
@@ -74,6 +103,20 @@ export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?:
             onChange={(e) => setPurpose(e.target.value)}
           />
         </div>
+        {harness ? (
+          <div className={s.field}>
+            <span className={s.meta}>Agent and permission</span>
+            <div className={s.actions}>
+              <Select
+                label="Agent"
+                value={harness}
+                options={kinds.map((value) => ({ value, label: harnessKindLabel(value as never) }))}
+                onChange={setHarness}
+              />
+              <BotPermission value={permission} harness={harness} onChange={setPermission} />
+            </div>
+          </div>
+        ) : null}
         <button
           type="button"
           className={`${s.button} ${s.primary}`}
@@ -86,7 +129,7 @@ export function NewBot({ first, canGroup = false }: { first: boolean; canGroup?:
       {canGroup ? (
         // the sidebar shows Groups only once one exists, so the first group starts here
         <div className={s.card}>
-          <p className={s.purpose}>Or put two or more of your bots in a group, where they talk and hand work to each other.</p>
+          <p className={s.purpose}>Or put two or more bots in a group.</p>
           <button type="button" className={s.button} onClick={() => navigate({ name: 'bots', groupId: 'all' })}>
             New group
           </button>

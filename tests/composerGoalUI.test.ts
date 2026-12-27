@@ -14,9 +14,8 @@ import { f, cap, box } from './support/composer-goal-fakes.ts';
 const React = await import('react');
 const { act, createElement } = React;
 const { createRoot } = await import('react-dom/client');
-// The real composer files run; every module they import from outside that set is mocked with the
-// names they import, taken from the fixture (or inert).
-
+// Real composer files run; what they import from outside is mocked from the fixture (or inert). The drop target has its own test.
+f.useComposerDrop = () => ({ dragOver: false, drop: {} });
 for (const [file, names] of importsToStub(realPaths.map((p) => new URL('../' + p, import.meta.url))))
   mock.module(file, { namedExports: Object.fromEntries([...names].map((name) => [name, f[name] ?? (() => null)])) });
 const { Composer } = await import('../src/components/composer/Composer.tsx');
@@ -146,7 +145,7 @@ for (const [harness, basic] of [
       await m.click('[aria-label="Send"]');
       if (basic || harness === 'claude') {
         // the harness's own /goal command is a message: the chat reference goes with it
-        assert.deepEqual(f.sent, [['main', '/goal /clear\nkeep working', f.refs, { human: true }]]);
+        assert.deepEqual(f.sent, [['main', '/goal /clear\nkeep working', f.refs, { human: true, typed: true }]]);
         assert.equal(m.host.querySelector('.goal-chip') === null, true);
       } else {
         // Codex's goal API takes the objective only: a goal with a chat reference isn't sent, rather than drop it
@@ -241,7 +240,7 @@ test('empty or whitespace goals cannot send attachments alone; clearing restores
     assert.equal(m.host.querySelector('[aria-label="Send"]') === null, true);
     await m.click('.goal-chip');
     await m.click('[aria-label="Send"]');
-    assert.deepEqual(f.sent, [['main', '   ', [file], { plan: false, human: true }]]);
+    assert.deepEqual(f.sent, [['main', '   ', [file], { plan: false, human: true, typed: true }]]);
   } finally {
     await m.close();
   }
@@ -272,7 +271,7 @@ test('goal adapters preserve literal objectives; a text-only goal refuses attach
     assert.deepEqual(composerGoalMessage(rpc, '  clear\n$&  ', []), {
       text: 'clear\n$&',
       attachments: [],
-      options: { goal: 'clear\n$&', human: true },
+      options: { goal: 'clear\n$&', human: true, typed: true },
     });
     // the goal API takes the objective only: attachments would be dropped silently, so the goal isn't sent
     assert.throws(() => composerGoalMessage(rpc, 'clear', [file]), /A goal is set from its text only/);
@@ -282,7 +281,7 @@ test('goal adapters preserve literal objectives; a text-only goal refuses attach
   assert.deepEqual(composerGoalMessage({ state: 'native', via: 'passthrough', template: '/goal {args}' } as any, '$&\nfinish', [file]), {
     text: '/goal $&\nfinish',
     attachments: [file],
-    options: { human: true },
+    options: { human: true, typed: true },
   });
   for (const c of [
     { state: 'absent', via: 'none' },
@@ -373,7 +372,7 @@ test('clearing Goal on ACP restores ordinary prompts and other slash commands', 
   try {
     await m.click('.goal-chip');
     await m.click('[aria-label="Send"]');
-    assert.deepEqual(f.sent, [['main', 'plain', [], { plan: false, human: true }]]);
+    assert.deepEqual(f.sent, [['main', 'plain', [], { plan: false, human: true, typed: true }]]);
     await m.input('/he');
     const help = m.host.querySelector<HTMLElement>('.slash-panel .add-panel-item')!;
     await act(async () => help.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as any));
@@ -415,14 +414,14 @@ test('a selected goal follows the current binding after a harness switch', async
     f.harness = 'claude';
     await m.render();
     await m.click('[aria-label="Send"]');
-    assert.deepEqual(f.sent, [['main', '/goal finish the task', [], { human: true }]]);
+    assert.deepEqual(f.sent, [['main', '/goal finish the task', [], { human: true, typed: true }]]);
     await m.input('finish again');
     await m.goal();
     f.cap = cap;
     f.harness = 'codex';
     await m.render();
     await m.click('[aria-label="Send"]');
-    assert.deepEqual(f.sent.at(-1), ['main', 'finish again', [], { goal: 'finish again', human: true }]);
+    assert.deepEqual(f.sent.at(-1), ['main', 'finish again', [], { goal: 'finish again', human: true, typed: true }]);
   } finally {
     await m.close();
   }
@@ -541,7 +540,7 @@ test('a browser page-annotation chip shows as its screenshot, sends as image plu
           { kind: 'image', path: '/tmp/annot.png', name: 'Annotations · shop.test', previewUrl: 'data:image/png;base64,QQ==' },
           { kind: 'selection', path: '', name: 'Annotations · shop.test', text: '[1] Region: too big' },
         ],
-        { plan: false, human: true },
+        { plan: false, human: true, typed: true },
       ],
     ]);
   } finally {
@@ -552,7 +551,7 @@ test('a browser page-annotation chip shows as its screenshot, sends as image plu
     await again.click('.attachment.image .attachment-remove');
     assert.equal(again.host.querySelector('.attachment.image'), null);
     await again.click('[aria-label="Send"]');
-    assert.deepEqual(f.sent, [['main', 'fix these', [], { plan: false, human: true }]]);
+    assert.deepEqual(f.sent, [['main', 'fix these', [], { plan: false, human: true, typed: true }]]);
   } finally {
     await again.close();
   }

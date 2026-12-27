@@ -1,7 +1,7 @@
 // Owns the remote-send queue projection and the sent inputs retained until a transcript turn has been applied.
 const { waitingFor } = require('./outbox.cjs');
 
-/** @param {{ outbox: any, state: () => any, ownerOf: (chatId: string) => { hostId: string, epoch: number }, rowOf: (hostId: string) => any, connected: (hostId: string) => boolean, signin: Set<string>, refused: Map<string, any>, describe: (chatId: string, entry: any) => { line: string, action: string | null, retry: boolean, mode?: string, named?: true, agent?: string, machine: string, hostId: string }, moved: Set<string>, moving: Map<string, string | null>, sideStart?: (chatId: string) => unknown, accepted?: (chatId: string) => void }} o */
+/** @param {{ outbox: any, state: () => any, ownerOf: (chatId: string) => { hostId: string, epoch: number }, rowOf: (hostId: string) => any, connected: (hostId: string) => boolean, signin: Set<string>, refused: Map<string, any>, describe: (chatId: string, entry: any) => { line: string, action: string | null, retry: boolean, mode?: string, named?: true, agent?: string, machine: string, hostId: string }, moved: Set<string>, moving: Map<string, string | null>, sideStart?: (chatId: string) => unknown, accepted?: (chatId: string, entry?: any) => void }} o */
 function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin, refused, describe, moved, moving, sideStart, accepted }) {
   /** @type {Map<string, { key: string, text: string, item: any, shown: boolean }[]>} */
   const sentLog = new Map();
@@ -212,7 +212,7 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
         if (!entry && at < 0) return;
         const settled = entry?.key ?? log?.[at]?.key;
         outbox.ack(chatId, [/** @type {string} */ (settled)]);
-        accepted?.(chatId);
+        accepted?.(chatId, entry);
         // a key or an empty-text start may settle an entry without matching the log's text: retire that row by its key too
         const removeAt = at >= 0 ? at : (log?.findIndex((m) => m.key === settled) ?? -1);
         if (log && removeAt >= 0)

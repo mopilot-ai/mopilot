@@ -37,8 +37,9 @@ const errorText = (/** @type {any} */ e) => String(e?.message ?? e);
  * @param {any} o.controller the ChatController: state, ref
  * @param {any} o.chats the ChatsStore: records, patchMeta
  * @param {{ catalogOf(id: string, kind?: string): Promise<{ id: string, label?: string, efforts: string[], resolved?: string }[]>,
- *   switchHarness(id: string, o: { harness: string }): Promise<unknown>,
- *   settingsOf(id: string): { model?: string | null, effort?: string | null } | null }} o.settings
+ *   routeHarness(id: string, o: { harness: string }): Promise<unknown>,
+ *   settingsOf(id: string): { model?: string | null, effort?: string | null } | null,
+ *   accessOf?(id: string): string | null }} o.settings routeHarness: records the move as Global Auto's (`auto: 'route'`); accessOf: the permission row the chat stands on (a move the send dropped is not asked for again while this is the same)
  * @param {() => Promise<{ route(input: any): Promise<any> } | null>} o.router the loaded router, or null where it can't run
  * @param {{ score(text: string, candidates: { kind: string, models: string[] }[], weight: number): any[] } | null} [o.scorer]
  * @param {{ kinds(): string[], fit(kind: string): Promise<boolean>, billing?(kind: string): string, paid?(): boolean } | null} [o.harnesses]
@@ -352,10 +353,16 @@ function createAutoRoute({
     const saved = config(chatId).autoRouteState ?? {};
     const turns = Number.isInteger(saved.turns) ? saved.turns : 0;
     const m = mem(chatId);
+    const access = settings.accessOf?.(chatId) ?? null;
+    // a move recorded for an earlier message that did not settle (a Stop, an Undo, a failed start) is no one's refusal
+    m.asked = null;
+    const stopped = (/** @type {string} */ kind) =>
+      kind !== current && m.refused && Object.hasOwn(m.refused, kind) && m.refused[kind] === access;
     const wait = deadline(globalTimeoutMs);
     const fit = (
       await Promise.all(
         [...new Set([current, ...harnesses.kinds()])].map(async (kind) => {
+          if (stopped(kind)) return null;
           // the chat's own harness is out only once it is known to be: a check that doesn't answer in time keeps it
           const ok = await wait.within(harnesses.fit(kind), kind === current, `check ${kind} for Global Auto`);
           if (!ok) return null;
@@ -382,29 +389,52 @@ function createAutoRoute({
     // a Stop while the harnesses were read: the chat stays where it is, and the turn counts for nothing
     if (stale()) return;
     m.lead = verdict.lead;
-    let switchedAt = saved.switchedAt ?? null;
     if (verdict.target) {
       try {
-        await settings.switchHarness(chatId, { harness: verdict.target });
+        await settings.routeHarness(chatId, { harness: verdict.target });
         // a Stop while the switch was checked: the switch it recorded is taken back
         if (stale()) {
           if (controller.state.get(chatId)?.pendingSwitch?.harness === verdict.target)
             controller.state.patch(chatId, { pendingSwitch: null });
           return;
         }
-        switchedAt = turns;
-        // the next harness starts its own ladder and history
-        Object.assign(m, { applied: null, down: null, failures: 0, lead: null });
+        // the chat has not moved yet: the send settles it (switchSettled), or drops it when the chat's access stops it
+        m.asked = { target: verdict.target, turns, access, reason: verdict.reason };
       } catch (error) {
+        // the chat's access stops the move (known before the switch): the message goes out where the chat is, and the router does not ask again
+        if (/** @type {any} */ (error)?.code === 'access_held') m.refused = { ...m.refused, [verdict.target]: access };
         noteIgnored('move a Global Auto chat to another harness', error);
       }
     }
-    const next = { ...config(chatId), autoRouteState: { turns: turns + 1, switchedAt } };
+    const next = { ...config(chatId), autoRouteState: { turns: turns + 1, switchedAt: saved.switchedAt ?? null } };
     if (saveMeta(chats, chatId, { config: next })) changed(chatId);
-    show(chatId, { mode: 'global', harness: verdict.target ?? current, reason: verdict.reason });
+    show(chatId, { mode: 'global', harness: current, reason: verdict.reason });
   }
 
-  return { beforeDispatch, dispatched, beforeStart, finished, forget: (/** @type {string} */ id) => memory.delete(id) };
+  /**
+   * The controller's onSwitchSettled: the move Global Auto asked for was settled by the send (`dropped: false`: the chat has moved) or dropped
+   * because the chat's access stops it. Only then does the chip name the new agent, the ladder start over and the move count; a drop is
+   * remembered against the chat's access, and nothing else is (a Stop, an Undo, a failed start or an account limit never are).
+   * @param {{ chatId: string, ps: { harness: string }, dropped: boolean }} done
+   */
+  function switchSettled({ chatId, ps, dropped }) {
+    const m = memory.get(chatId);
+    const asked = m?.asked;
+    if (!m || !asked || asked.target !== ps.harness) return;
+    m.asked = null;
+    if (dropped) {
+      m.refused = { ...m.refused, [asked.target]: asked.access };
+      return;
+    }
+    // the next harness starts its own ladder and history
+    Object.assign(m, { applied: null, down: null, failures: 0, lead: null });
+    const saved = config(chatId);
+    const next = { ...saved, autoRouteState: { ...saved.autoRouteState, switchedAt: asked.turns } };
+    if (saveMeta(chats, chatId, { config: next })) changed(chatId);
+    show(chatId, { mode: 'global', harness: asked.target, reason: asked.reason });
+  }
+
+  return { beforeDispatch, dispatched, beforeStart, switchSettled, finished, forget: (/** @type {string} */ id) => memory.delete(id) };
 }
 
 module.exports = { createAutoRoute, ROUTE_TIMEOUT_MS, GLOBAL_TIMEOUT_MS, MEMORY_CHATS, AUTO_ROUTES_KEPT };

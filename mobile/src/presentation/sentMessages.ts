@@ -14,11 +14,21 @@ export type Sent = {
   seen?: string[];
   heldBefore?: string[];
 };
-export type FirstMessage = Pick<Sent, 'text' | 'pictures' | 'id' | 'nativeId'> & { warning?: string };
+/** What a chat was started with. `id`: the start's own (on a machine the outbox's), by which its bubbles are one message and the page finds it. */
+export type FirstMessage = Pick<Sent, 'text' | 'pictures' | 'nativeId'> & { id: string; warning?: string };
 const same = (a: string, b: string) => a.trim() === b.trim();
 const sameInput = (a: { text: string; images?: number; pictures?: string[] }, b: { text: string; images?: number; pictures?: string[] }) =>
   same(a.text, b.text) && imageCount(a) === imageCount(b);
 const isUser = (r: RowLike) => r.role === 'user' || r.role === 'liveUser';
+/** A message in the phone's outbox, as far as the matching reads it. */
+export type Waiting = { id?: string; status?: string; attempted?: boolean; uncertain?: boolean };
+/** Whether a send never left the phone: nothing the computer has can be it, however alike the words ("continue", sent twice). One with an id of its own is found by that, never by its words. */
+const neverLeft = (queued: Waiting[]) => {
+  // one that was refused before it went out has not left either: its chat waits for it, so it must be seen
+  const still = (q: Waiting) => (q.status === 'queued' || q.status === 'failed') && !q.attempted && !q.uncertain;
+  const here = new Set(queued.flatMap((q) => (q.id && still(q) ? [q.id] : [])));
+  return (s: Sent) => !s.nativeId && s.id !== undefined && here.has(s.id);
+};
 /** Stable transcript keys in production; occurrence keys also support normalized rows without native ids. */
 function records(rows: RowLike[]) {
   const counts = new Map<string, number>();
@@ -35,10 +45,12 @@ function records(rows: RowLike[]) {
   });
 }
 /** One record belongs to one pending send, oldest first; earlier pages cannot satisfy a later tap. */
-function matched(sent: Sent[], rows: RowLike[]) {
+export function matched(sent: Sent[], rows: RowLike[], queued: Waiting[] = []) {
   const available = records(rows);
   const used = new Set<string>();
+  const here = neverLeft(queued);
   return sent.map((s) => {
+    if (here(s)) return undefined;
     const anchor = rows.findIndex((r) => r.key !== undefined && r.key === (s.recordAfter ?? s.after));
     const found = available.find(
       (r) =>
@@ -83,8 +95,8 @@ export function withSent(
   ];
 }
 /** The outbox or Mac queue owns its bubble while waiting; after ack this pending copy keeps it visible. */
-export function waitingForRecord(sent: Sent[], rows: RowLike[], queued: { text: string; id?: string; images?: number }[] = []): Sent[] {
-  const matches = matched(sent, rows);
+export function waitingForRecord(sent: Sent[], rows: RowLike[], queued: ({ text: string; images?: number } & Waiting)[] = []): Sent[] {
+  const matches = matched(sent, rows, queued);
   const open = sent.filter((_, i) => matches[i] === undefined);
   return open.filter((s, i) => {
     if (s.id && queued.some((q) => q.id === s.id || (s.remoteId !== undefined && q.id === s.remoteId))) return false;
@@ -93,8 +105,8 @@ export function waitingForRecord(sent: Sent[], rows: RowLike[], queued: { text: 
   });
 }
 /** Retire matched sends, recording consumed row keys in survivors so a later render cannot reuse them. */
-export function settled(sent: Sent[], rows: RowLike[]): Sent[] {
-  const matches = matched(sent, rows);
+export function settled(sent: Sent[], rows: RowLike[], queued: Waiting[] = []): Sent[] {
+  const matches = matched(sent, rows, queued);
   const consumed = matches.filter((key): key is string => key !== undefined);
   if (!consumed.length) return sent;
   return sent.flatMap((s, i) => {
@@ -104,17 +116,18 @@ export function settled(sent: Sent[], rows: RowLike[]): Sent[] {
   });
 }
 /** Hide an acknowledged record's queue bubble even when its send ack arrives later. */
-export function unrecordedQueue<T extends { id: string }>(queued: T[], sent: Sent[], rows: RowLike[]): T[] {
-  const matches = matched(sent, rows);
+export function unrecordedQueue<T extends Waiting & { id: string }>(queued: T[], sent: Sent[], rows: RowLike[]): T[] {
+  const matches = matched(sent, rows, queued);
   const recorded = new Set(sent.flatMap((s, i) => (matches[i] === undefined ? [] : [s.id, s.remoteId])));
   return queued.filter((q) => !recorded.has(q.id));
 }
 /** Match only remote queue entries that were absent at this send's tap; repeats never steal older entries. */
-export function linkHeld(sent: Sent[], held: { id: string; text: string; images?: number }[]): Sent[] {
+export function linkHeld(sent: Sent[], held: { id: string; text: string; images?: number }[], queued: Waiting[] = []): Sent[] {
   const used = new Set(sent.map((s) => s.remoteId));
+  const here = neverLeft(queued);
   let changed = false;
   const next = sent.map((s) => {
-    if (s.remoteId) return s;
+    if (s.remoteId || here(s)) return s;
     const match = held.find(
       (h) =>
         !used.has(h.id) && !s.heldBefore?.includes(h.id) && (s.nativeId ? h.id === s.nativeId : imageCount(s) === 0) && sameInput(h, s),
@@ -145,9 +158,14 @@ export function initialSent(
  * The sent list after a render: matched ids stay while the outbox or the Mac's queue still holds the send (its
  * acknowledgement may arrive later and must not draw a duplicate), and the same list comes back when nothing changed.
  */
-export function reconcileSent(old: Sent[], held: { id: string; text: string }[], rows: RowLike[], queued: { id: string }[]): Sent[] {
-  const bound = linkHeld(old, held);
-  const left = settled(bound, rows);
+export function reconcileSent(
+  old: Sent[],
+  held: { id: string; text: string }[],
+  rows: RowLike[],
+  queued: (Waiting & { id: string })[],
+): Sent[] {
+  const bound = linkHeld(old, held, queued);
+  const left = settled(bound, rows, queued);
   const retained = bound.filter(
     (s) =>
       !left.some((l) => l.id === s.id && l.text === s.text) && (queued.some((q) => q.id === s.id) || held.some((h) => h.id === s.remoteId)),

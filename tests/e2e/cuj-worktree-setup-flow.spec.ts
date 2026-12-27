@@ -98,6 +98,15 @@ test('an orca.yaml setup script is approved, runs in view, fails, retries and as
   await expect(page.getByRole('main').getByText('fake-codex: second', { exact: true })).toBeVisible();
   expect(worktreesOf(harness).some((w) => fs.existsSync(path.join(w, 'setup-changed.txt')))).toBe(false);
 
+  // a run that fails again: Dismiss closes its card
+  fs.writeFileSync(path.join(repo, 'orca.yaml'), yaml('exit 1'));
+  await sidebar(page).locator('.project-row', { hasText: 'demo' }).hover();
+  await sidebar(page).getByRole('button', { name: 'New chat in demo' }).click();
+  await send(page, 'third');
+  await dialog(page).getByRole('button', { name: 'Run once' }).click();
+  await failed.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(failed).toHaveCount(0);
+
   await page.locator('.sidebar-title').first().click();
   await settingsEntry(page).click();
   await page.locator('.side-row', { hasText: 'Git', hasNotText: 'GitHub' }).click();
@@ -131,5 +140,13 @@ test('a restored worktree whose setup script was never approved says so, and Rev
   await skipped.getByRole('button', { name: 'Review' }).click();
   await dialog(page).getByRole('button', { name: 'Run once' }).click();
   await expect.poll(() => fs.existsSync(path.join(worktree, 'setup-ran.txt'))).toBe(true);
+  await expect(skipped).toHaveCount(0);
+
+  // run once is not an approval: a worktree made again is skipped again, and Dismiss closes that card
+  deleteWorktree(repo, worktree);
+  await composer(page).fill('once more');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(skipped).toBeVisible();
+  await skipped.getByRole('button', { name: 'Dismiss' }).click();
   await expect(skipped).toHaveCount(0);
 });

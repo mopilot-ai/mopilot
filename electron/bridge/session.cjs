@@ -13,6 +13,7 @@ module.exports = {
   moveQueued: invoke('session:moveQueued', 3),
   pauseQueue: invoke('session:pauseQueue', 2),
   sendNow: invoke('session:sendNow', 2),
+  sendAllQueued: invoke('session:sendAllQueued', 1),
   claudeNew: invoke('session:claudeNew', 2),
   claudeOwn: invoke('session:claudeOwn', 2),
   claudeHandover: invoke('session:claudeHandover', 2),

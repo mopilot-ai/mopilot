@@ -6,6 +6,8 @@ declare module '../native' {
     updates: {
       state(): Promise<UpdateState>;
       check(): Promise<UpdateState>;
+      /** Download the update that waits for Wi-Fi or power. */
+      download(): Promise<UpdateState>;
       /** Restart to update through the exit gate; 'idle' waits until nothing would stop. */
       install(opts?: { when: 'now' | 'idle' }): Promise<boolean>;
       configure(opts: { auto: boolean; channel: 'stable' | 'beta' | 'dogfood' }): Promise<UpdateState>;

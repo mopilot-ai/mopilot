@@ -47,13 +47,11 @@ test('a machine that is not connected has no tabs yet; a connected one gets Remo
   const live: any = {
     connectedHostFor: (id: string) => (id === 'box' ? connected : null),
     capabilities: { onAbort: (fn: unknown) => (aborts.push(fn), () => undefined) },
-    controller: { ref: (id: string) => ({ kind: `kind-of-${id}` }) },
-    chats: { record: (id: string) => `record-of-${id}` },
   };
   const decoded: Buffer[] = [];
   const nativeImage = { createFromBuffer: (b: Buffer) => (decoded.push(b), 'image') };
-  const chatModel = (kind: string, record: unknown, prefs: unknown) => `${kind}|${record}|${prefs}`;
-  const make = remoteBrowserFactory({ live, nativeImage, chatModel, uiPrefs: () => 'prefs', hang: new PageHang() });
+  const modelOf = (id: string) => `model-of-${id}`;
+  const make = remoteBrowserFactory({ live, nativeImage, modelOf, hang: new PageHang() });
   assert.equal(make('box', { onChange: () => undefined }), null);
   assert.equal(make('other', { onChange: () => undefined }), null);
   connected = host;
@@ -68,13 +66,13 @@ test('a machine that is not connected has no tabs yet; a connected one gets Remo
   // M5: bytes the decoder should not see are refused before it
   assert.throws(() => tabs.o.images.fromBuffer(Buffer.from('x')), { code: 'capture_failed' });
   assert.equal(decoded.length, 1);
-  assert.equal(tabs.o.modelOf('c1'), 'kind-of-c1|record-of-c1|prefs');
+  assert.equal(tabs.o.modelOf('c1'), 'model-of-c1');
   // when the machine leaves, the tabs and their transport stop following its Host
   tabs.dispose();
   assert.deepEqual([host.eventFns.size, host.stateFns.size], [0, 0]);
   // an app with no Host services at all has none either
   assert.equal(
-    remoteBrowserFactory({ live: {}, nativeImage, chatModel, uiPrefs: () => 1, hang: new PageHang() })('box', {
+    remoteBrowserFactory({ live: {}, nativeImage, modelOf, hang: new PageHang() })('box', {
       onChange: () => undefined,
     }),
     null,
@@ -158,14 +156,11 @@ test("with the tabs of every Host: a chat on a machine that is not connected is 
     hostOwnership: { get: (chatId: string) => ({ hostId: chatId === 'remote' ? 'box' : 'local' }) },
     connectedHostFor: () => connected,
     capabilities: { onAbort: () => () => undefined },
-    controller: { ref: () => ({ kind: 'k' }) },
-    chats: { record: () => null },
   };
   live.remoteBrowserTabs = remoteBrowserFactory({
     live,
     nativeImage: { createFromBuffer: () => 'image' },
-    chatModel: () => null,
-    uiPrefs: () => ({}),
+    modelOf: () => null,
     hang: new PageHang(),
   });
   const local: any = { o: { onChange: () => undefined }, onTurnEnd: () => () => undefined };
@@ -189,14 +184,11 @@ test('the windows are told about a tab on a Host: the open and show commands go 
   const live: any = {
     connectedHostFor: () => fakeHost(),
     capabilities: { onAbort: () => () => undefined },
-    controller: { ref: () => ({ kind: 'k' }) },
-    chats: { record: () => null },
   };
   const make = remoteBrowserFactory({
     live,
     nativeImage: { createFromBuffer: () => 'image' },
-    chatModel: () => null,
-    uiPrefs: () => ({}),
+    modelOf: () => null,
     hang: new PageHang(),
     tell: (wc: unknown, command: string, arg: unknown) => (told.push([wc, command, arg]), true),
     windows: () => windows,

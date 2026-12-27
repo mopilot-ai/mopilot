@@ -159,7 +159,7 @@ test('a server with no protected-resource metadata: its origin names the authori
 
 test('sign-in refuses a server that isn’t managed or doesn’t use OAuth; one whose server left, or that was replaced, saves nothing; quitting cancels it', async () => {
   const w = await signedIn();
-  await assert.rejects(w.gateway.signIn('["http","nope"]', w.browser), /not managed/);
+  await assert.rejects(w.gateway.signIn('["http","nope"]', w.browser), /no longer in the list/);
   const other = await w.gateway.add({ name: 'b', launch: { type: 'http', url: 'https://b.example/', headers: {} }, auth: 'bearer' });
   await assert.rejects(w.gateway.signIn(other.key, w.browser), /doesn’t sign in with OAuth/);
   // the server's entry went (another MoPilot removed it) while the browser was open

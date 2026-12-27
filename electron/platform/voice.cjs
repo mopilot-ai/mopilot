@@ -146,12 +146,12 @@ function createDictation(o) {
      * ending (`current` throwing) aborts it too. An aborted request stops uploading and is not sent again.
      * @returns {Promise<{text?: string, error?: string}>}
      */
-    async transcribe({ engine, bytes, mime, language, current = () => undefined, signal = undefined }) {
+    async transcribe({ engine, bytes, mime, language, hints = [], current = () => undefined, signal = undefined }) {
       current();
       if (o.enabled?.() === false) return { error: DICTATION_OFF };
       const gone = untilGone(current, signal);
       try {
-        const res = await byEngine(normalizeEngine(engine), { bytes, mime, language, current, signal: gone.signal });
+        const res = await byEngine(normalizeEngine(engine), { bytes, mime, language, hints, current, signal: gone.signal });
         // stopped: a timeout to whoever still reads it (a throttled window's own timer can come late), never the abort's own words
         return gone.signal.aborted && res.error ? { error: SPEECH_TOO_LONG } : res;
       } finally {
@@ -164,9 +164,9 @@ function createDictation(o) {
    * The clip on one engine. Cloud requests take `signal`; this Mac's helper takes no cancel, but it is on this Mac
    * and bills nothing, and its own timeout ends it (computer.cjs).
    * @param {string} engine
-   * @param {{ bytes: Uint8Array, mime: string, language?: string, current: () => void, signal: AbortSignal }} c
+   * @param {{ bytes: Uint8Array, mime: string, language?: string, hints: string[], current: () => void, signal: AbortSignal }} c
    */
-  async function byEngine(engine, { bytes, mime, language, current, signal }) {
+  async function byEngine(engine, { bytes, mime, language, hints, current, signal }) {
     switch (engine) {
       case 'local': {
         if (process.platform !== 'darwin') return { error: 'Local dictation needs macOS' };
@@ -184,7 +184,7 @@ function createDictation(o) {
             return { error: SPEECH_ASKED };
           }
           current();
-          const r = await helper.speechTranscribe(Buffer.from(bytes).toString('base64'), language);
+          const r = await helper.speechTranscribe(Buffer.from(bytes).toString('base64'), language, hints);
           return transcriptionResult(r);
         } catch (e) {
           if (e?.reason === 'permission_denied')
@@ -209,7 +209,15 @@ function createDictation(o) {
           `${o.apiBase}/v1/audio/transcriptions`,
           { headers: { Authorization: `Bearer ${key}` }, signal },
           // once: the gateway bills each request, so a reply lost on the way back must not bill the clip twice
-          { attempts: 1, body: () => audioForm(bytes, mime, language, { model: CREDITS_MODEL }) },
+          {
+            attempts: 1,
+            body: () =>
+              audioForm(bytes, mime, language, {
+                model: CREDITS_MODEL,
+                // the vocabulary, as the model's own prompt field takes it; the ChatGPT endpoint has none
+                ...(hints.length ? { prompt: `Names and words that may be said: ${hints.join(', ')}` } : {}),
+              }),
+          },
         );
       }
       default: {

@@ -18,13 +18,14 @@ const ADAPTERS = {
       return r.codex.cwdOf(ref.id) ?? (await r.fromRollout(ref.id))?.cwd ?? null;
     },
     summarize: (r, _chatId, ref) => r.codex.summarize(ref.id, SUMMARY_PROMPT),
-    start: async (r, cwd, model, claim, chatId) => {
+    // `config.permission`: the chat's own, given by a move, which carries no row onto the thread afterwards
+    start: async (r, cwd, model, claim, chatId, _kind, config) => {
       const prefs = r.prefs();
       const isolated = r.isolated(chatId) ? { [ISOLATED_THREAD]: true } : {};
       // a chat in Auto runs its thread on the plan login; a kept-apart chat never does (harness/codex.cjs threadProvider)
       const auto = !r.isolated(chatId) && autoModeOf(r.chats?.record?.(chatId)?.meta?.config) ? { autoChat: true } : {};
       const started = await r.codex.startThread(
-        { ...isolated, ...auto, cwd, model, ...r.permissionParams(prefs.permission), serviceTier: prefs.serviceTier },
+        { ...isolated, ...auto, cwd, model, ...r.permissionParams(config?.permission ?? prefs.permission), serviceTier: prefs.serviceTier },
         { onThread: claim },
       );
       return { nativeId: started.thread.id, fresh: false };

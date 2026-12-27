@@ -7,7 +7,7 @@ import { stubStore } from './support/stubs.ts';
 const { createElement: h } = await import('react');
 const { create } = await import('zustand');
 const store = fakeStore<any>({ status: { codex: { state: 'missing' }, claude: { state: 'missing' } }, basicHarnesses: [], prefs: {} });
-stubStore({ useStore: store.useStore, navigate() {}, toast() {} });
+stubStore({ useStore: store.useStore, navigate() {}, toast() {}, toastFailure: () => () => {} });
 mock.module('../src/session/harness/select.ts', { namedExports: { harnessStatus: (id: string, s: any) => s.status[id] } });
 mock.module('../src/lib/platform.ts', { namedExports: { platform: 'linux' } });
 mock.module('../src/session/harness/harnessRuns.ts', {

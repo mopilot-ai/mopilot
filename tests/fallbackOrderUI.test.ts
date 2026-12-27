@@ -74,6 +74,18 @@ test('the order is off until switched on, and each place offers what the others 
   await view.unmount();
 });
 
+test('a login the user paused says so in the places offered, and can still be picked', async () => {
+  responses['orchestration.fallbackOptions'] = () => Promise.resolve([...CHOICES.slice(0, 2), { ...CHOICES[2], paused: true }]);
+  const view = await render(h(FallbackOrder));
+  await toggle(view.host, 'Fallback order');
+  await flush();
+  await click(row(view.host, 'First fallback').querySelector('.select-btn')!);
+  assert.deepEqual(options(row(view.host, 'First fallback')), ['None', 'Codex', 'Claude Code', 'Claude Code (Work)Paused']);
+  await pick(row(view.host, 'First fallback'), 'Claude Code (Work)Paused');
+  assert.deepEqual(lastPrefs(), { fallbackChain: [{ harness: 'claude', account: 'work' }] });
+  await view.unmount();
+});
+
 test('a saved step that is gone says so, and a list that fails to load is told', async () => {
   prefs({ fallbackOn: true, fallbackChain: [{ harness: 'acp:goose' }] });
   responses['orchestration.fallbackOptions'] = () => Promise.resolve(undefined);

@@ -24,7 +24,8 @@ export class PanelSidebar {
    * @param {{ document: any, request: (method: string, params?: object) => Promise<any>, onPick: (chat: any) => void,
    *           onNew: (project: { id: string, name: string } | null) => void, onOpen: (chatId: string | null, page?: string) => void,
    *           onSettings: () => void, onError: (text: string) => void }} o
-   *   request: one panel request to MoPilot (rejects with the line to show); onPick: a chat opens in the panel
+   *   request: one panel request to MoPilot (rejects with the line to show); onPick: a chat opens in the panel; onError:
+   *   the panel's own error line, for what fails once the list is closed
    */
   constructor(o) {
     this.o = o;
@@ -37,10 +38,15 @@ export class PanelSidebar {
     this.tasks = [];
     /** @type {{ id: string, name: string } | null} the project the list is filtered to */
     this.project = null;
+    /** @type {[menu: any, button: any] | null} the chat's ⋯ menu that is open, one at a time (panelMenuDismiss.mjs closes it) */
+    this.menu = null;
+    this.reads = 0;
     this.query = '';
     this.archived = false;
     this.grouped = false;
     const $ = (/** @type {string} */ id) => this.$(id);
+    // what failed is said until the next press
+    $('sidebar').addEventListener('click', () => this.say(''), true);
     $('side-close').addEventListener('click', () => this.close());
     $('side-new').addEventListener('click', () => {
       this.close();
@@ -78,12 +84,30 @@ export class PanelSidebar {
   }
 
   close() {
+    this.closeMenu();
+    this.say('');
     this.$('sidebar').hidden = true;
     this.$('side').setAttribute('aria-expanded', 'false');
   }
 
-  /** The chats, projects and tasks from MoPilot; one that fails says why in its own list. */
+  /** Says why something pressed in the list failed: in the list, which covers the panel's other errors, or with those once it is closed. */
+  say(/** @type {string} */ text) {
+    if (text && !this.shown) return this.o.onError(text);
+    this.$('side-error').textContent = text;
+    this.$('side-error').hidden = !text;
+  }
+
+  closeMenu() {
+    if (!this.menu) return;
+    const [menu, button] = this.menu;
+    this.menu = null;
+    menu.remove();
+    button.setAttribute('aria-expanded', 'false');
+  }
+
+  /** The chats, projects and tasks from MoPilot; one that fails says why in its own list. The last read is the one shown. */
   async load() {
+    const own = ++this.reads;
     const line = (/** @type {string} */ id, /** @type {string} */ text) => this.$(id).replaceChildren(this.none(text));
     line('recents', 'Loading…');
     const [chats, projects, tasks] = await Promise.allSettled([
@@ -91,6 +115,7 @@ export class PanelSidebar {
       this.o.request('projects'),
       this.o.request('scheduled'),
     ]);
+    if (own !== this.reads) return;
     this.chats = chats.status === 'fulfilled' ? (chats.value.chats ?? []) : [];
     this.projects = projects.status === 'fulfilled' ? (projects.value.projects ?? []) : [];
     this.tasks = tasks.status === 'fulfilled' ? (tasks.value.tasks ?? []) : [];
@@ -126,6 +151,7 @@ export class PanelSidebar {
 
   render() {
     const doc = this.doc;
+    this.closeMenu();
     // projects: each filters the chats; the one picked again, or All, clears it
     const projectRow = (/** @type {{ id: string, name: string } | null} */ p) => {
       const b = doc.createElement('button');
@@ -171,7 +197,15 @@ export class PanelSidebar {
     const rest = list.filter((c) => !pinned.includes(c));
     if (!rest.length) {
       this.$('recents').replaceChildren(
-        this.none(this.query.trim() ? 'No chats match.' : this.archived ? 'No archived chats.' : 'No chats yet.'),
+        this.none(
+          this.query.trim()
+            ? 'No chats match.'
+            : this.archived
+              ? 'No archived chats.'
+              : pinned.length
+                ? 'No other chats.'
+                : 'No chats yet.',
+        ),
       );
       return;
     }
@@ -224,15 +258,13 @@ export class PanelSidebar {
     more.className = 'row-more';
     more.textContent = '⋯';
     more.setAttribute('aria-label', `More options for ${String(c.title ?? 'New chat')}`);
-    /** @type {any} the open menu, while it shows */
-    let menu = null;
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
     more.addEventListener('click', () => {
-      if (menu) {
-        menu.remove();
-        menu = null;
-        return;
-      }
-      menu = doc.createElement('div');
+      const again = this.menu?.[1] === more;
+      this.closeMenu();
+      if (again) return;
+      const menu = doc.createElement('div');
       menu.className = 'row-menu';
       menu.setAttribute('role', 'menu');
       const item = (/** @type {string} */ label, /** @type {() => void} */ act) => {
@@ -240,7 +272,12 @@ export class PanelSidebar {
         i.type = 'button';
         i.setAttribute('role', 'menuitem');
         i.textContent = label;
-        i.addEventListener('click', act);
+        i.addEventListener('click', () => {
+          this.closeMenu();
+          // the menu had the focus, and goes
+          more.focus();
+          act();
+        });
         return i;
       };
       menu.append(
@@ -248,6 +285,10 @@ export class PanelSidebar {
         item('Open in MoPilot', () => this.o.onOpen(String(c.id))),
       );
       wrap.append(menu);
+      // the last row that shows has no room under it
+      menu.scrollIntoView({ block: 'nearest' });
+      more.setAttribute('aria-expanded', 'true');
+      this.menu = [menu, more];
     });
     wrap.append(b, more);
     return wrap;
@@ -259,7 +300,7 @@ export class PanelSidebar {
       await this.o.request('pin', { chatId: String(c.id), pinned });
       c.pinned = pinned;
     } catch (e) {
-      this.o.onError(String(/** @type {Error} */ (e).message));
+      this.say(String(/** @type {Error} */ (e).message));
     }
     this.render();
   }

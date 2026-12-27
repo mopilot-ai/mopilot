@@ -63,17 +63,26 @@ class AccountLimits extends AccountCliLogin {
         if (prevPin) this.pins.set(threadId, prevPin);
         else this.pins.delete(threadId);
       }
-      if (!this.exhaustedNoticeAt) {
-        this.exhaustedNoticeAt = Date.now();
-        setTimeout(() => (this.exhaustedNoticeAt = 0), 30 * 60_000);
-        this.notice({ kind: 'exhausted' });
-      }
+      this.noticeExhausted(served);
       return;
     }
     if (!this.state.autoSwitch) return;
     this.resumes.set(threadId, [...recent, Date.now()]);
-    this.notice({ kind: 'resume', threadId, from: served?.email ?? null, to: next.email });
+    this.notice({ kind: 'resume', threadId, from: this.labelOf(served), to: this.labelOf(next) });
     continueChat();
+  }
+
+  /**
+   * No login could take over from `from`, said once per half hour. `paused`: a login the user paused still has usage,
+   * so not all of them are out.
+   * @this {Accounts}
+   */
+  noticeExhausted(from) {
+    if (this.exhaustedNoticeAt) return;
+    this.exhaustedNoticeAt = Date.now();
+    setTimeout(() => (this.exhaustedNoticeAt = 0), 30 * 60_000);
+    const spare = this.state.accounts.some((a) => a !== from && this.isPaused(a) && this.healthy(a));
+    this.notice({ kind: 'exhausted', ...(spare ? { paused: true } : {}) });
   }
 
   /** @this {Accounts} */
@@ -265,6 +274,8 @@ class AccountLimits extends AccountCliLogin {
             )
               a.limits = limitInfo(snap);
             if (a.status !== 'ok' && a.status !== 'expired') this.setStatus(a, 'ok');
+            // this read worked: an earlier failure no longer describes the account
+            else if (a.error && a.status === 'ok') a.error = null;
             return { measuredAt: a.limits?.at };
           })
           .catch((e) => {

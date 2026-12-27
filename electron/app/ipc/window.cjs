@@ -1,6 +1,7 @@
 // IPC for windows and the desktop: context menus, dialogs, shell and clipboard, Quick Chat and voice hotkeys, app icons, window chrome.
 const { fs } = require('../../platform/ports/fs.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { copyFile } = require('../../platform/fileClipboard.cjs');
 const { createLinuxDesktop } = require('../linuxDesktop.cjs');
 const { appMenus } = require('../contextMenu.cjs');
 
@@ -100,6 +101,10 @@ function register(ipcMain, deps) {
     return run('open', ['-a', apps[target] || target, p]);
   });
   ipcMain.handle('clipboard:write', (_e, t) => clipboard.writeText(t));
+  ipcMain.handle('clipboard:writeFile', (_e, p) => copyFile(p, { clipboard, ClipboardItem: require('electron').ClipboardItem, run }));
+  // the composer's plain paste (⌘⇧V) reads the text itself, and the Edit menu's Paste and Match Style pastes elsewhere through here
+  ipcMain.handle('clipboard:readText', () => clipboard.readText());
+  ipcMain.handle('clipboard:pasteMatchStyle', (e) => e.sender.pasteAndMatchStyle());
   ipcMain.handle('window:open', (_e, hash) => {
     createWindow(hash);
   });

@@ -1,6 +1,7 @@
 // Phone-side pairing coordinator: QR validation, authenticated hello and reply, and commit through an injected secure store.
 import { createCrypto, sameBytes } from './crypto.mjs';
 import { decodeFrame, fromBase64, fromUtf8, toBase64, toHex, toWire, utf8 } from './envelope.mjs';
+import { sameRelay } from './relayAddress.mjs';
 
 /** @typedef {{ phoneId: string, x: { pk: Uint8Array, sk: Uint8Array }, ed: { pk: Uint8Array } }} PhoneIdentity */
 /**
@@ -14,7 +15,8 @@ import { decodeFrame, fromBase64, fromUtf8, toBase64, toHex, toWire, utf8 } from
  * @typedef {{ pairId: string, macId: string, relay: string, macPub: string, macEdPub: string, tx: { ctr: number, chain: string }, rx: { ctr: number, chain: string } }} PhonePair
  * The transport authenticates the same phone device identity before join and rejects errors; send resolves only on its
  * defined relay acknowledgement, not merely on a local socket write. This is not an end-to-end delivery guarantee.
- * @typedef {{ join: (relay: string, pair: string) => Promise<void>, send: (frame: object) => Promise<void> }} PairTransport
+ * `join` calls `asking` right before it asks the relay: until then nothing of the pairing is there, and an attempt that ends leaves nothing behind.
+ * @typedef {{ join: (relay: string, pair: string, asking: () => Promise<void>) => Promise<void>, send: (frame: object) => Promise<void> }} PairTransport
  * @typedef {{ phase: 'starting' | 'waiting' | 'committing', qr: ReturnType<typeof parseQr>, ready: Promise<{ error?: unknown }>, retire: () => void, retired?: boolean, receiving?: boolean, identity?: PhoneIdentity, eph?: { sk: Uint8Array, pk: Uint8Array }, pair?: string, owner?: string, key?: Uint8Array }} Attempt
  */
 
@@ -89,7 +91,7 @@ export function createPhonePairing(o) {
       if (current) throw new Error('pairing busy');
       // plain ws: is read only when the build's dev host (a local, development-build-only relay) is the relay it trusts; a QR cannot lower it
       const qr = parseQr(input, now(), o.plainRelay === true && new URL(o.relayUrl).protocol === 'ws:');
-      if (new URL(qr.relay).href !== new URL(o.relayUrl).href) throw new Error('untrusted relay');
+      if (!sameRelay(qr.relay, o.relayUrl)) throw new Error('untrusted relay');
       let ready = /** @type {() => void} */ (/** @type {unknown} */ (undefined));
       let failed = /** @type {(reason: unknown) => void} */ (/** @type {unknown} */ (undefined));
       /** @type {Promise<{ error?: unknown }>} */
@@ -144,17 +146,21 @@ export function createPhonePairing(o) {
         const owner = toHex(o.prim.randomBytes(16));
         if (!(await o.store.claimPending({ owner, pairId: pair, relay: qr.relay, phase: 'prepared' })))
           throw new Error('pair cleanup required');
-        if (a.retired) {
-          await o.store.clearPrepared(owner);
+        let asked = false;
+        const asking = async () => {
+          if (asked) return;
+          await o.store.markJoining(owner);
+          asked = true;
           owns(a);
-        }
-        owns(a);
-        await o.store.markJoining(owner);
-        owns(a);
+        };
         try {
-          await o.transport.join(qr.relay, pair);
+          owns(a);
+          await o.transport.join(qr.relay, pair, asking);
+          await asking();
         } catch (error) {
-          if (error instanceof Error && JOIN_REFUSED.test(error.message)) await o.store.clearRefused(owner);
+          // the relay was never asked (no network, a cancel): the same code can be used again
+          if (!asked) await o.store.clearPrepared(owner);
+          else if (error instanceof Error && JOIN_REFUSED.test(error.message)) await o.store.clearRefused(owner);
           throw error;
         }
         owns(a);

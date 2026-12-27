@@ -3,8 +3,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const LONG = 'Provider/A very long custom model name with additional release information';
 const acpConfig = (current: string) => [
   {

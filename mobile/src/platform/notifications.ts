@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import * as SecureStore from 'expo-secure-store';
 import { keychain } from '../bounded';
-import { CATEGORY_SPECS, OPEN_ACTION, replyDraft } from '../push/actions';
+import { categorySpecs, OPEN_ACTION, replyDraft } from '../push/actions';
 import { ALLOW_ACTION, ANSWER_ACTION, DENY_ACTION } from '../push/approvalAction';
 
 const APPROVAL_ACTIONS = new Set([ALLOW_ACTION, DENY_ACTION, ANSWER_ACTION]);
@@ -99,10 +99,10 @@ export async function setupChannels(lock: LockScreen = 'show', prune = true) {
   }
 }
 
-/** The Review/Open and Reply buttons of an iOS notification; every action opens the app, and a reply needs the device unlocked. */
+/** The Review/Open and Reply buttons of an iOS notification, which open the app (a reply needs the device unlocked), and Allow and Deny while something answers them. */
 export async function setupCategories() {
   if (Platform.OS !== 'ios') return;
-  for (const c of CATEGORY_SPECS) {
+  for (const c of categorySpecs(onApproval !== null)) {
     await Notifications.setNotificationCategoryAsync(
       c.id,
       c.actions.map((a) => ({
@@ -181,7 +181,7 @@ function seen(response: Notifications.NotificationResponse, launch: boolean) {
 }
 
 let onApproval: ((payload: PushPayload, action: string, notificationId: string) => void) | null = null;
-/** Where Allow, Deny and Answer go (P5); until it is set they do nothing, as a notification the phone cannot act on. */
+/** Where Allow, Deny and Answer go (P5). Set before `setupCategories`: a notification offers them only while they are answered. */
 export const setApprovalHandler = (fn: typeof onApproval) => {
   onApproval = fn;
 };

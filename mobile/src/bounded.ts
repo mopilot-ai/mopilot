@@ -1,4 +1,4 @@
-// A wait with an end: a native call that never settles (the keychain of a fresh iOS 27.0 simulator, #3644) fails after a bound instead of leaving the screen loading forever.
+// A wait with an end: a native call that never settles fails after a bound instead of leaving the screen loading forever. Expo modules share one native queue, so a keychain read can also wait behind another module's call (#3644: the notification permission read).
 
 /** How long a keychain read or write may take before it counts as failed; a healthy one answers in milliseconds. */
 export const KEYCHAIN_WAIT_MS = 15_000;

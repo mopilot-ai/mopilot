@@ -144,6 +144,7 @@ export function createRelayLinks({
     const relay = new RelayClient({
       url: () => enrollment.relayUrl,
       getToken: async () => `mh1.${enrollment.hostId}.${enrollment.secret}`,
+      fixedCredential: true,
       createSocket,
     });
     const session = createRelaySession({

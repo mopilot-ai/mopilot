@@ -17,6 +17,36 @@
       "path": "src/lib/native/speech.ts",
       "to": "src/store/types.ts",
       "reason": "Type-only, like the other src/lib/native/<ns>.ts declarations: the port's signatures name the store's attachment and the window's capability hint until those types move below R1."
+    },
+    {
+      "path": "src/lib/hiddenCharacterNotice.ts",
+      "to": "src/store/core.ts",
+      "reason": "Says how many hidden characters went through the window's toast; lib has no notifier of its own yet."
+    },
+    {
+      "path": "src/lib/plainPaste.ts",
+      "to": "src/store/core.ts",
+      "reason": "Says a pasted text is too long through the window's toast; lib has no notifier of its own yet."
+    },
+    {
+      "path": "src/lib/pastedTextFiles.ts",
+      "to": "src/store/types.ts",
+      "reason": "Type-only: the draft attachment the chip check reads, as the port declarations in src/lib/native do."
+    },
+    {
+      "path": "src/lib/native/fs.ts",
+      "to": "src/store/types.ts",
+      "reason": "Type-only, like the other src/lib/native/<ns>.ts declarations: the stash calls name the draft attachment."
+    },
+    {
+      "path": "src/lib/promptStash.ts",
+      "to": "src/store/types.ts",
+      "reason": "Type-only: the draft attachment a parked prompt holds."
+    },
+    {
+      "path": "src/lib/promptStash.ts",
+      "to": "src/store/draftSave.ts",
+      "reason": "A parked prompt is a draft: it is saved and read the way the store saves drafts, so the two never disagree."
     }
   ]
 }

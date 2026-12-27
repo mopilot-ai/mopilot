@@ -235,6 +235,7 @@ test('createTurnTraces: on only with the flag and the setting, saving under the 
     },
     browserGrants: { riskOf: () => ({ level: 'normal' }) },
     broadcastAll: (ch: string, p: any) => sent.push([ch, p]),
+    electron: {} as any,
   });
   assert.equal(local.traces, traces);
   assert.equal(traces.o.enabled(), true);

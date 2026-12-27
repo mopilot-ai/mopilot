@@ -172,7 +172,10 @@ test('codex settings rows show plan, status, limits and the right actions', asyn
   // the refresh button sits beside the OpenAI heading
   const refresh = await render(h(RefreshCodexButton));
   await click(refresh.host.querySelector('[title="Refresh usage"]')!);
-  assert.deepEqual(calls.at(-1), ['refreshAccountsUsage', 'now']);
+  assert.deepEqual(calls.slice(-2), [
+    ['refreshAccountsUsage', 'now'],
+    ['toast', 'Usage is up to date.'],
+  ]);
   ctl.refreshError = new Error("Error invoking remote method 'x': Error: offline");
   await click(refresh.host.querySelector('[title="Refresh usage"]')!);
   await flush();
@@ -198,6 +201,14 @@ test('codex settings rows show plan, status, limits and the right actions', asyn
   assert.ok(all.host.querySelector('[data-account="codex:a"]'));
   assert.ok(find(all.host, 'Add account'));
   await all.unmount();
+  ctl.refreshError = null as any;
+  // a read that failed is kept on its account: the press says so
+  accounts({ active: 'a', accounts: [codex({ id: 'a', error: 'offline' })] });
+  const again = await render(h(RefreshCodexButton));
+  await click(again.host.querySelector('[title="Refresh usage"]')!);
+  await flush();
+  assert.deepEqual(calls.at(-1), ['toast', "Couldn't read usage for every account."]);
+  await again.unmount();
 });
 
 test('a footer gets each harness its Add account button, and null for Codex with no account yet', async () => {
@@ -451,7 +462,8 @@ test("codex settings show the app-server's own login before the pool lists it, w
   const { host, unmount } = await render(h(AccountsSettings, { only: 'codex' }));
   const r = host.querySelector('[data-account="codex:default"]')!;
   assert.equal(text(r.querySelector('.acct-email')), 'own@x.com');
-  assert.equal(r.querySelector('[aria-label^="More for"]'), null);
+  // its menu still renames it
+  assert.ok(r.querySelector('[aria-label^="More for"]'));
   await unmount();
 });
 

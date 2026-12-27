@@ -23,6 +23,7 @@ import { StartingChatRows } from './StartingChatRows';
 const WORDS: Record<AttentionKind, string> = {
   approval: 'Needs your approval',
   question: 'Has a question',
+  handoff: 'Your turn',
   failed: 'Failed',
   finished: '',
 };
@@ -104,10 +105,10 @@ const PriorityCard = memo(function PriorityCard({ id, item }: { id: string; item
   );
   const kind = item?.kind ?? (asked ? 'approval' : 'finished');
   const word = WORDS[kind];
-  // a waiting card is its word alone; an ended turn adds what it said
+  // a waiting card is its word alone, a step handed to the person adds which; an ended turn adds what it said
   const said = item?.detail ?? '';
   const ended = reply || said || (item ? 'Finished' : '');
-  const detail = kind === 'failed' ? said : kind === 'finished' ? ended : '';
+  const detail = kind === 'failed' || kind === 'handoff' ? said : kind === 'finished' ? ended : '';
   return (
     <button
       ref={rowRef}

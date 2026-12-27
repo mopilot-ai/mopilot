@@ -3,7 +3,6 @@
 import type { DiffCommentRange } from '../diffComments.mjs';
 import type { HarnessId, HarnessKind, Selection } from './harness';
 import type { AnsweredQuestion, RequestBody, RequestMethod } from './requests';
-import type { ThreadGoal } from '../../src/protocol/v2/ThreadGoal';
 import type { ThreadItem } from '../../src/protocol/v2/ThreadItem';
 import type { ThreadTokenUsage } from '../../src/protocol/v2/ThreadTokenUsage';
 import type { TurnPlanStep } from '../../src/protocol/v2/TurnPlanStep';
@@ -21,6 +20,12 @@ export interface StatusNoteItem {
   kind: string;
   text: string;
   handoff?: string;
+  /** kind 'switch': what the handoff carried (shared/model/harness.d.ts HandoffReceipt) */
+  receipt?: import('./handoffReceipt').HandoffReceipt;
+  /** kind 'switch': the switch lowered Full access to this row; its words are in `text`, and the divider offers to raise the chat again */
+  lowered?: { from: 'full-access'; to: string };
+  /** kind 'switch' with `lowered`: the words of `text` before what was lowered, for the divider's first line */
+  head?: string;
   /** kind 'task': a background task that settled (or started) here, shown as a task event card instead of text */
   task?: TaskEvent;
   /** kind 'answers': the questions an agent asked and what was answered, shown as the answered-questions card */
@@ -171,6 +176,8 @@ export interface Attachment {
   /** Skill UI label; `name` remains the identifier sent to the harness. */
   displayName?: string;
   previewUrl?: string;
+  /** Size of a pasted-text file, for its chip. */
+  bytes?: number;
   mimeType?: string;
   durationMs?: number;
   /** Skill position in the composer's plain text. */
@@ -184,6 +191,8 @@ export interface Attachment {
   source?: { messageId: string; start: number; end: number; text?: string };
   /** A comment on diff lines (`annotation` is the comment, `text` the hunk), sent as a `# Diff comments:` entry. */
   diff?: DiffCommentRange;
+  /** Lines quoted from a file (`text` is them as they were seen); `id` names the chip in the draft. */
+  quote?: import('../fileQuotes.mjs').FileQuoteRange & { id?: string };
   /** Browser Annotate chip: the page its marked screenshot shows; `text` describes the marks (src/lib/pageAnnotations.ts). */
   pageUrl?: string;
 }
@@ -216,7 +225,16 @@ export interface BasicDefaults {
   config?: Record<string, unknown>;
 }
 
+/** chat id -> the message at the top when it was left, and the latest one it had then (Open chats where you left off) */
+export interface ReadingPlaces {
+  readingPlaces: Record<string, { message: string; offset: number; last: string }>;
+}
+
 export interface Prefs {
+  /** muted chats, projects and machines (shared/notifyMute.mjs) */
+  notifyMuted?: import('../notifyMute.d.mts').NotifyMuted;
+  /** the sound of each kind of notification, by 'needs', 'done' and 'failed' (electron/app/notifySounds.cjs); unset is the system's own */
+  notifySounds?: import('../notifySound.d.mts').NotifySounds;
   model: string | null;
   effort: string | null;
   permission: PermissionMode;
@@ -232,9 +250,16 @@ export interface Prefs {
   notifyQuietHours: { start: string; end: string } | null;
   showReasoning: boolean;
   wrapCode: boolean;
+  /** grey bars over mail, keys, names and the like, for screen sharing (shared/privateDetails.mjs) */
+  hidePrivateDetails: boolean;
   defaultTerminal: 'bottom' | 'right';
   fontSize: number;
   codeFontSize: number;
+  lineHeight: 'compact' | 'normal' | 'relaxed';
+  chatWidth: 'normal' | 'wide' | 'full';
+  /** Read aloud (session/readAloud.ts): its speed, and the system voice's id (null: the system's default) */
+  readAloudRate: number;
+  readAloudVoice: string | null;
   /** every app window's page zoom, in zoom levels (shared/zoom.mjs): View → Zoom In, Zoom Out, Actual Size */
   zoomLevel: number;
   /** the scheduler is off (Settings → General): on unless turned off, since a time runs once wherever it runs */
@@ -243,14 +268,22 @@ export interface Prefs {
   newTaskPrompt: 'ask' | 'here' | 'new';
   /** archive chats inactive this many days (shared/autoArchive.mjs); null: Never (Settings → General) */
   autoArchiveDays: number | null;
+  /** a chat opened again stands where it was left, when something new came since (view/useReadingPlace.ts) */
+  reopenWhereLeft: boolean;
   /** a code review's findings are applied without a click in every chat (shared/reviewAutoFix.mjs; Settings → General) */
   autoApplyReviewFixes: boolean;
+  /** compact a long Claude Code chat that sits idle shortly before its prompt cache expires (shared/cacheIdle.mjs; Settings → Claude Code → Advanced) */
+  compactIdleChats: boolean;
+  /** the chats whose idle-cache line (cold prompt cache on a long chat) the person dismissed: after three it is not shown again (src/lib/idleCacheHint.ts) */
+  idleCacheDismissedIn: string[];
   /** resume on the same harness after its quota resets; on by default (Settings → General) */
   autoContinueOnLimit: boolean;
   /** switch to another harness when quota runs out; off until explicitly enabled (Settings → General) */
   autoSwitchHarnessOnLimit: boolean;
   /** what an automatic harness choice may be billed on: subscriptions only (the default), or pay per use after them (shared/limitPolicy.mjs) */
   autoSwitchBilling: 'subscription' | 'subscriptionThenPaid';
+  /** Full access goes along when a chat switches by itself (usage limit, fallback order, Global Auto); off until the user turns it on (shared/limitPolicy.mjs, Settings → General) */
+  keepFullAccessOnAutoSwitch: boolean;
   /** a chat whose agent can't answer goes on along fallbackChain; off until switched on (Settings → General, flag shared.fallback.chain) */
   fallbackOn: boolean;
   /** the user's fallback order: up to three agents or logins (shared/fallbackChain.mjs) */
@@ -276,6 +309,10 @@ export interface Prefs {
   changesLastTurnOnly: boolean;
   /** Changes pane options: Show whitespace (off: whitespace-only edits read as unchanged lines); on unless turned off */
   changesWhitespace?: boolean;
+  /** the Changes pane leaves test files out */
+  changesHideTests?: boolean;
+  /** the Changes pane's last scope in each project (a commit is never kept) */
+  changesScopeByProject?: Record<string, string>;
   /** the side pane's file views wrap long lines (their Word wrap button) */
   filesWrap?: boolean;
   /** the side pane's file views show who last changed each line (their Blame button); off while word wrap is on */
@@ -283,6 +320,8 @@ export interface Prefs {
   /** the Files pane's tree beside the open file: on its left (the default) or right */
   filesTreeSide?: 'left' | 'right';
   worktreeRoot: string | null;
+  /** "Clean up worktrees by itself" (shared/worktreeRules.mjs), all off until turned on */
+  worktreeRules?: import('../worktreeRules.mjs').WorktreeRules;
   /** the new-chat Worktree switch's last setting: later new chats start with it (as in Claude's desktop app; off at first) */
   worktreeDefault: boolean;
   autoDeleteWorktrees: boolean;
@@ -293,6 +332,10 @@ export interface Prefs {
   pinnedProjects: string[];
   /** folders of Claude chats removed from Projects (their chats show in Recents), until added back */
   hiddenFolders: string[];
+  /** machines whose chats the sidebar hides, by machine id; this Mac is 'this-mac' (src/lib/machineFilter.ts) */
+  hiddenMachines?: string[];
+  /** a saved project's mark by its id: an emoji, a colour or both (src/lib/projectMarks.ts) */
+  projectMarks?: Record<string, { emoji?: string; color?: string }>;
   /** display names for those folder groups, by path (Claude has no project list to rename them in) */
   folderNames: Record<string, string>;
   /** the folder the last chat started on each machine ran in, by machine id: picking the machine for a new chat starts there again */
@@ -303,8 +346,12 @@ export interface Prefs {
   sshIdentities: Record<string, string>;
   /** the agent, model and effort the last chat started on each machine used, by machine id: a new chat there starts on them while the machine still offers them */
   hostPicks: Record<string, { agent: string; model?: string; effort?: string | null }>;
+  /** models starred in the model picker (src/harness/modelSearch.ts favoriteKey), shared by every chat */
+  modelFavorites: string[];
   /** the last machine chosen in Run on for a new chat, or null for this computer */
   lastNewChatHost: { id: string; name: string } | null;
+  /** Settings' choice of where new chats start: `local` is this computer; null follows the last Run on choice */
+  newChatMachine: { id: string; name: string } | null;
   /** realtime voice for voice mode */
   voice: string;
   /** the one-time confirmation for voice starting a Codex chat from another harness was answered */
@@ -317,7 +364,15 @@ export interface Prefs {
   interfaceLanguage: string;
   /** null until first use: people who already dictated keep ChatGPT, new users get this Mac (see currentDictationEngine) */
   dictationEngine: 'local' | 'chatgpt' | 'credits' | null;
+  /** words and names dictation writes as given (shared/dictationWords.mjs) */
+  dictationVocabulary: import('../dictationWords.mjs').VocabularyEntry[];
+  /** how long a silence ends a dictation, 0: never */
+  dictationSilenceMs: number;
+  /** the chat's own agent tidies the text of a dictation */
+  dictationCleanup: boolean;
   localUrlDestination: 'in-app' | 'default';
+  /** where a link to a site that is not on this Mac opens; absent: in the app */
+  webLinkDestination?: 'in-app' | 'default';
   browserFullUrl: boolean;
   /** record each turn's built-in browser steps (frames, actions, network, console) for Replay on the turn; main reads it (turnTraces.cjs) */
   browserTurnTrace: boolean;
@@ -416,33 +471,20 @@ export interface Prefs {
   /** download and stage updates in the background */
   autoUpdate: boolean;
   updateChannel: 'stable' | 'beta' | 'dogfood';
+  /** own upkeep: agent updates (unset: remind), the version the picker last noted, the suggested next message */
+  agentUpdates?: Record<string, 'auto' | 'off'>;
+  agentUpdateSeen?: Record<string, string | null>;
+  nextStepSuggestions?: 'all' | 'off';
   /** share usage data (analytics, crash reports, prompts) with MoPilot; null = legacy unset choice (defaults on) */
   shareUsageData: boolean | null;
   /** the local request log (electron/ledger): one line per model request, no content; off writes nothing */
   requestLog: boolean;
+  /** the person's own list prices, US dollars per million tokens by model id (src/lib/modelPrices.ts) */
+  modelPrices?: Record<string, { input: number; output: number; cacheRead?: number; cacheWrite?: number }>;
   /** the welcome page was finished with Continue; main settles it before any window boots (chats.cjs settleWelcome) */
   welcomeDone: boolean;
   /** the defaults the saved prefs were written under (see defaultsPatch) */
   prefsVersion: number;
 }
 
-/**
- * A chat's goal in the goal bar: Codex's ThreadGoal as the app-server reports it, or the snapshot
- * Sage keeps for a Claude Code goal (src/lib/claudeGoals.ts), which adds its round count and can
- * end "stopped" (the loop ended without the condition being met).
- */
-export type ChatGoalStatus = ThreadGoal['status'] | 'stopped';
-
-export type ChatGoal = Omit<ThreadGoal, 'status'> & {
-  status: ChatGoalStatus;
-  claude?: { iterations: number; lastReason: string | null; limit: number | null };
-  /** Codex: paused by MoPilot as it quit (main sets it, electron/harness/codex.cjs) */
-  pausedAtQuit?: boolean;
-  /**
-   * Why a stopped goal ended short, when the harness said: the check judged it impossible, or an error ended it
-   * (Claude Code, shared/claudeGoals.mjs). `detail` is the harness's own words.
-   */
-  stopReason?: GoalStopReason;
-};
-
-export type GoalStopReason = { kind: 'impossible' | 'error'; detail: string | null };
+export type { ChatGoal, ChatGoalStatus, GoalStopReason } from './chatGoal';

@@ -7,9 +7,6 @@ import { pickScope } from './fixtures/approvalScope';
 import type { ExtensionChrome } from './fixtures/extensionChrome';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const transcript = (page: Page) => page.getByRole('main');
 const card = (page: Page) => page.locator('.sage-approval');
 const agentBar = (page: Page) => page.locator('.browser-agent-bar');

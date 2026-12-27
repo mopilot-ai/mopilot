@@ -23,7 +23,9 @@ media.matches = false;
 (window as any).matchMedia = () => media;
 export const { createElement, act } = await import('react');
 export const { createRoot } = await import('react-dom/client');
-export const { ArrivalContext, Enter, Reveal, useArrived, useSmoothText } = await import('../../src/components/thread/arrival.tsx');
+export const { ArrivalContext, Enter, Reveal, useArrived, useSmoothText, useWrittenOut } = await import(
+  '../../src/components/thread/arrival.tsx'
+);
 export const { PACE } = await import('../../src/lib/textPacer.ts');
 const { useStore } = await import('../../src/store/core.ts');
 let visibility: 'visible' | 'hidden' = 'visible';

@@ -82,6 +82,19 @@ test('profile menu row: who it runs as, usage, the account switcher, adding, def
   await unmount();
 });
 
+test('profile menu row: a login the user paused says so beside its plan, and is still the one a click picks', async () => {
+  const a1 = acct(),
+    a2 = acct({ id: 'a2', email: 'two@x.com', paused: true });
+  ctl.harnessAccounts.codex = { active: a1, accounts: [a1, a2], multi: true };
+  const { host, unmount } = await render(h(HarnessAccountsMenu, { h: 'codex' }));
+  const items = [...host.querySelectorAll('.menu-item')];
+  assert.equal(text(items[0]), 'MEme@x.comPro · 70% left');
+  assert.equal(text(items[1]), 'TWtwo@x.comPro · Paused · 70% left');
+  await click(items[1]);
+  assert.equal(calls.filter((c) => c[0] === 'chooseAccount').at(-1)![1].id, 'a2');
+  await unmount();
+});
+
 test('profile menu row: "Default for new chats" follows a basic harness picked as the default, and moves it back (#1293)', async () => {
   const a = acct();
   ctl.harnessAccounts.codex = { active: a, accounts: [a], multi: true };

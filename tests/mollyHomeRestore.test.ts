@@ -43,7 +43,11 @@ function setup(fsOps: any = fs) {
     openStore: () => store,
     dir,
     root,
-    chats: { records, get: (id: string) => records.get(id) },
+    chats: {
+      records,
+      get: (id: string) => records.get(id),
+      patchMeta: (id: string, patch: object) => !!Object.assign(records.get(id).meta, patch),
+    },
     chatStarter: { startClaude: start },
     controller: { state: new Map() },
     send: async () => undefined,
@@ -95,7 +99,7 @@ test('a new chat and a SOUL.md save also rebuild the home; removing a bot does n
   service.updateSoul(bot.id, 'I am Molly.');
   assert.equal(fs.readFileSync(path.join(home, 'SOUL.md'), 'utf8'), 'I am Molly.\n');
   fs.rmSync(root, { recursive: true });
-  assert.equal(service.removeBot(bot.id).home, home);
+  assert.equal((await service.removeBot(bot.id)).home, home);
   assert.equal(fs.existsSync(home), false);
 });
 

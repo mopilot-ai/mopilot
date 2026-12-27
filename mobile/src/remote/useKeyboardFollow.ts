@@ -1,4 +1,4 @@
-// What the keyboard's announcements mean for the chat's JS side (#5686): the view is not moved here (the UI thread does that, frame by frame, see useChatLift); the clamp and the end-follow stay out of the lift's way until it is over, and the residual is settled.
+// What the keyboard's announcements mean for the chat's JS side (#5686): the view is not moved here (the UI thread does that, frame by frame, see useChatLift); the clamp and the end-follow stay out of the lift's way until it is over, and the residual is settled. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type MutableRefObject, useEffect, useRef } from 'react';
 import { Dimensions, Keyboard, Platform } from 'react-native';
 import { perf } from '../perfLog';

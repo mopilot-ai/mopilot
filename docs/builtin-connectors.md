@@ -1,7 +1,7 @@
 # Quick Actions and built-in connectors
 
-Two optional integrations, both off until the user turns them on in Settings → Connectors. Neither writes outside
-the app's own folders, or downloads anything, before that switch.
+Two optional integrations, both off until the user turns them on: Quick Actions in Settings → General, the connectors in
+Settings → Connectors. Neither writes outside the app's own folders, or downloads anything, before that switch.
 
 ## macOS Quick Actions
 
@@ -19,6 +19,8 @@ link, `electron/platform/openLinks.cjs` holds links that arrive before the app i
 `electron/platform/quickActionLinks.cjs` checks the paths exist and sends the window the `new-chat-link` command
 (`src/session/newChatLink.ts`). A link only prefills a new chat; it never sends one, and the chat runs on the default
 harness. The scheme is registered by the packager (`scripts/package.mjs`, `protocols`).
+
+`mopilot://chat/<id>` (the chat menu's Copy link; `parseChatLink`, `electron/platform/chatLinks.cjs`, `src/session/chatLink.ts`) shows that chat, or says no chat matches. It only navigates, so it needs no Quick Actions switch and never sends, drafts or runs anything.
 
 Only workflows carrying the `MoPilotQuickAction` marker are replaced or removed; a user's own workflow with the same name
 makes the install fail with a message. A workflow written for another copy of the app reads as stale until turned on again.

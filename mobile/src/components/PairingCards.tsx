@@ -1,55 +1,54 @@
-// What the home screen shows while a pairing is under way: the wait for the computer's Connect with the safety number a tap away, a pairing that is finishing, or one left unfinished.
-import { Text } from 'react-native';
+// What the home screen shows while a pairing is under way: a full page over it with the wait for the computer's Connect (the safety number a tap away), a pairing that is finishing, or one that failed, with Try again and Done.
+import { useEffect, useState } from 'react';
+import { Modal, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { MobileSnapshot } from '../contracts';
 import { useHardwareBack } from '../useHardwareBack';
-import { Button, Card, Heading, useStyles } from './ui';
-import { SafetyDetail } from './SafetyDetail';
-import { supportV2 } from '../ui/support/adapters';
 import { PairingConfirm } from '../ui/support/PairingConfirm';
+import { useTheme } from '../theme';
+import { plainError } from '../pairingLog';
 
-type Props = { state: MobileSnapshot; busy: boolean; cancel: () => void };
+/** How long the pairing sheet takes to close, and this page before that sheet can open again. */
+export const SHEET_GONE_MS = 500;
 
-/** The new pairing wait behind the phone v2 flag, else the cards below. */
-export const PairingCards = (props: Props) => (supportV2() ? <PairingStep {...props} /> : <ClassicPairingCards {...props} />);
+type Props = {
+  state: MobileSnapshot;
+  busy: boolean;
+  cancel: () => void;
+  /** Lets a failed attempt go and opens Add a computer. */
+  again: () => void;
+};
 
-function PairingStep({ state, busy, cancel }: Props) {
-  useHardwareBack(cancel, !!state.pendingPair && !state.pairingCommit && !state.pairCleanup);
+/** The pairing page, as a full-screen layer so it covers the home under it whatever the home's layout is. */
+export function PairingCards({ state, busy, cancel, again }: Props) {
+  const theme = useTheme();
+  const { top, bottom } = useSafeAreaInsets();
   const phase = state.pairingCommit
     ? 'finishing'
     : state.pendingPair && state.pairCleanup
-      ? 'unfinished'
+      ? 'failed'
       : state.pendingPair
         ? 'confirm'
         : null;
-  return phase ? <PairingConfirm vm={{ phase, safetyNumber: state.safetyNumber ?? null, busy }} onCancel={cancel} /> : null;
-}
-
-function ClassicPairingCards({ state, busy, cancel }: Props) {
-  const styles = useStyles();
-  // on the safety-number screen back is Cancel pairing, with no second question; a pairing that is finishing, or one left unfinished, has no such control
-  useHardwareBack(cancel, !!state.pendingPair && !state.pairingCommit && !state.pairCleanup);
-  if (state.pairingCommit)
-    return (
-      <Card>
-        <Heading>Finishing pairing…</Heading>
-        <Text style={styles.muted}>Please wait.</Text>
-      </Card>
-    );
-  if (!state.pendingPair) return null;
-  if (state.pairCleanup)
-    return (
-      <Card>
-        <Heading>Unfinished pairing</Heading>
-        <Text style={styles.muted}>Remove the unfinished pairing before pairing again.</Text>
-        <Button secondary title="Remove unfinished pairing" disabled={busy} onPress={cancel} />
-      </Card>
-    );
+  // the pairing sheet is closing as this page opens: the system drops a modal presented in the middle of that, so it waits for the sheet to be gone
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!phase) return setReady(false);
+    const timer = setTimeout(() => setReady(true), SHEET_GONE_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  // back is Cancel pairing on the safety-number page, with no second question, from the moment the pairing shows (the page itself waits for the sheet); on the page of one that failed it is Done; a pairing that is finishing has no such control
+  useHardwareBack(cancel, phase === 'confirm' || phase === 'failed');
+  if (!phase || !ready) return null;
   return (
-    <Card>
-      <Heading>Confirm on your computer</Heading>
-      <Text style={styles.text}>Click Connect in MoPilot on your computer.</Text>
-      {state.safetyNumber && <SafetyDetail number={state.safetyNumber} />}
-      <Button secondary quietDanger title="Cancel pairing" onPress={cancel} />
-    </Card>
+    <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={phase === 'finishing' ? undefined : cancel}>
+      <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: top, paddingBottom: bottom }}>
+        <PairingConfirm
+          vm={{ phase, safetyNumber: state.safetyNumber ?? null, busy, why: plainError(state.error) }}
+          onCancel={cancel}
+          onAgain={again}
+        />
+      </View>
+    </Modal>
   );
 }

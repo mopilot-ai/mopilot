@@ -5,9 +5,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');

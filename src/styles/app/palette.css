@@ -214,3 +214,32 @@
   overflow: hidden;
 }
 
+/* an action that can't run now: its reason shows as the row's text */
+.palette-item.off .palette-title,
+.palette-item.off .palette-icon {
+  opacity: 0.5;
+}
+/* a recent search's remove button, over the row's right edge */
+.palette-row {
+  position: relative;
+}
+.palette-remove {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--text-3);
+}
+.palette-row:hover .palette-remove,
+.palette-item.sel + .palette-remove {
+  display: grid;
+}
+.palette-remove:hover {
+  background: var(--menu-hover);
+  color: var(--text);
+}

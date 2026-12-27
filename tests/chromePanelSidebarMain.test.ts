@@ -159,7 +159,7 @@ test('main’s sidebar: saved projects, the app’s pin shown in its windows, ar
   // it keeps the new-chat model and effort as its own
   assert.deepEqual(calls.at(-3), ['patchMeta', chatId, { config: { model: null, effort: null } }]);
   assert.deepEqual(calls.at(-2), ['patchMeta', chatId, { projectId: 'p1' }]);
-  assert.deepEqual(calls.at(-1)[2].opts, { human: true });
+  assert.deepEqual(calls.at(-1)[2].opts, { human: true, typed: true });
   // on the model and effort picked in the panel
   const chosen = (await ask('start', { harness: 'claude', text: 'Find a ryokan', projectId: 'p1', model: 'sonnet', effort: 'low' })).result
     .chatId;
@@ -167,7 +167,7 @@ test('main’s sidebar: saved projects, the app’s pin shown in its windows, ar
   assert.deepEqual(calls.at(-1)[2], {
     text: 'Find a ryokan',
     attachments: [],
-    opts: { human: true, model: 'sonnet', effort: 'low' },
+    opts: { human: true, typed: true, model: 'sonnet', effort: 'low' },
     followUp: 'queue',
   });
   assert.equal((await ask('start', { harness: 'claude', text: 'hi', projectId: 'p9' })).error, "That project isn't in MoPilot.");

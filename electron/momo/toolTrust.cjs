@@ -5,7 +5,7 @@
 // a host the chat hasn't opened asks, which refuses while there is no card) and the audit log records its intent and
 // outcome; a read of a page or of the user's own history, bookmarks or clipboard is a private read, which taints the chat
 // like a source read; a screenshot of the screen sends nothing; MoMo's own tools check themselves (sources go through the
-// hub, sourceTrust.cjs). A tool with no class is refused.
+// hub, sourceTrust.cjs). A step of a batch is decided as that tool's own call. A tool with no class is refused.
 const { ToolError } = require('../capabilities/contract/registry.cjs');
 const { LEVELS, normHost } = require('./sentinelRules.cjs');
 const { PROXIED } = require('./mcp/names.cjs');
@@ -135,6 +135,7 @@ const CLASSES = Object.freeze({
     'browser_script',
     'browser_tabs_close',
     'chrome_browser_batch',
+    'chrome_browser_script',
     'chrome_computer',
     'chrome_file_upload',
     'chrome_form_input',
@@ -144,6 +145,7 @@ const CLASSES = Object.freeze({
     'chrome_perf_trace',
     'chrome_react',
     'chrome_record',
+    'chrome_request_signin',
     'chrome_page_tool',
     'chrome_tabs_close_mcp',
     'chrome_upload_image',
@@ -204,7 +206,14 @@ const SURFACES = Object.freeze({
 /** The classes that read private data and send nothing. */
 const PRIVATE_READS = new Set(['personal', 'page']);
 /** Acts that run a script, or steps that may be one: whatever page they run on, they can send anywhere. */
-const SCRIPTS = new Set(['browser_javascript_exec', 'browser_script', 'browser_batch', 'chrome_javascript_tool', 'chrome_browser_batch']);
+const SCRIPTS = new Set([
+  'browser_javascript_exec',
+  'browser_script',
+  'browser_batch',
+  'chrome_javascript_tool',
+  'chrome_browser_batch',
+  'chrome_browser_script',
+]);
 /** The destination of an act whose host can't be read from its arguments: the page or app it acts on, never allow-listed. */
 const ACTED_ON = Object.freeze({ browser: 'the page open in the browser', computer: 'the app in front on this Mac' });
 /** A navigation's `url` that is a step on the page's own history, not a host. */
@@ -248,9 +257,9 @@ function egressOf(
   if (cls !== 'navigate' || HISTORY_STEPS.has(url.toLowerCase())) return page;
   // a new tab with no address, or a blank page, opens nothing
   if (!url || url.toLowerCase() === 'about:blank') return hosts.length ? { hosts: [...new Set(hosts)] } : undefined;
-  // another scheme acts on the page; an http(s) address without `//` (`https:@evil.example/?d=`) names no host this can read,
-  // though the browser may still reach one: never allowed after a private read
-  if (scheme && !SCHEME_URL.test(url)) return anywhere;
+  // another scheme acts on the page; an http(s) address without `//` (`https:@evil.example/?d=`) and a host with a port still
+  // open a host in the browser, which the card names: never allowed after a private read either
+  if (scheme && !SCHEME_URL.test(url)) return normHost(url) ? { ...anywhere, hosts: [...new Set([...hosts, url])] } : anywhere;
   if (!scheme) hosts.push(url);
   return { hosts: [...new Set(hosts)] };
 }
@@ -306,7 +315,12 @@ function createMomoCallGate({ trust, sentinel, identity, pageOf = () => null }) 
     }
     return typeof url === 'string' && SCHEME_URL.test(url) ? normHost(url) : null;
   };
-  return async ({ chatId, tool, args, signal }, run) => {
+  /**
+   * @param {Pick<Parameters<import('../capabilities/contract/registry.cjs').ChatGate>[0], 'chatId' | 'tool' | 'args' | 'signal'>} call
+   * @param {Parameters<import('../capabilities/contract/registry.cjs').ChatGate>[1]} run
+   * @returns {Promise<any>}
+   */
+  const gate = async ({ chatId, tool, args, signal }, run) => {
     const cls = trustClassOf(tool);
     if (!cls) throw new ToolError(`${tool} has no trust check for MoMo, so it didn't run.`, 'unavailable');
     // MoMo's own tools check themselves; a screenshot of the screen or a tab list sends nothing and reads no page
@@ -315,6 +329,21 @@ function createMomoCallGate({ trust, sentinel, identity, pageOf = () => null }) 
     const source = PRIVATE_READS.has(cls) ? cls : surfaceOf(tool);
     // the host a navigation opens: its own address, when that names one
     const opens = cls === 'navigate' && egress && !egress.recipients ? normHost(String(args?.url ?? '').trim()) : null;
+    const tainted = () => sentinel.taintOf(chatId).length > 0;
+    // then a batch or a script asks the user below, and the yes covers acts on the page and opening the hosts its card names
+    const askedHere = tainted();
+    const named = new Set(egress?.hosts?.map(normHost));
+    /**
+     * A step of a batch is decided as that tool's own call: a private read taints the chat, a navigation opens its host, and an
+     * act after either is allowed or asks by them. Only what this call's own decision covers runs without one of its own.
+     * @type {import('../capabilities/contract/stepRules.cjs').OnStep}
+     */
+    const onStep = (step, stepArgs, runStep) => {
+      const does = trustClassOf(step);
+      const covered =
+        does === 'act' ? askedHere || !tainted() : does === 'navigate' && askedHere && named.has(normHost(String(stepArgs.url)) ?? '');
+      return covered ? runStep() : gate({ chatId, tool: step, args: stepArgs, signal }, runStep);
+    };
     /** @type {{ error: unknown } | null} the handler's own failure, passed on as it was */
     let failed = null;
     /** @type {unknown} what the handler returned, kept from the gate: its own `result` field is never read as an outcome */
@@ -333,7 +362,7 @@ function createMomoCallGate({ trust, sentinel, identity, pageOf = () => null }) 
       },
       async () => {
         try {
-          out = await run();
+          out = await run(onStep);
         } catch (error) {
           failed = { error };
           throw error;
@@ -348,10 +377,11 @@ function createMomoCallGate({ trust, sentinel, identity, pageOf = () => null }) 
     if (opens) {
       // where it landed: opened too while the chat read nothing private; after that a redirect elsewhere opens nothing
       const landed = await hostNow(chatId, tool, args);
-      sentinel.noteOpened(chatId, landed && !sentinel.taintOf(chatId).length ? [opens, landed] : [opens]);
+      sentinel.noteOpened(chatId, landed && !tainted() ? [opens, landed] : [opens]);
     }
     return out;
   };
+  return gate;
 }
 
-module.exports = { CLASSES, SURFACES, trustClassOf, egressOf, chatIdentity, createMomoCallGate };
+module.exports = { CLASSES, SCRIPTS, SURFACES, trustClassOf, egressOf, chatIdentity, createMomoCallGate };

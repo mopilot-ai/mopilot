@@ -3,6 +3,7 @@
 import { flushSync } from 'react-dom';
 import { annotationAttachment, selectionAttachment } from './annotations';
 import type { Attachment } from '../../shared/model/store';
+import { cleanIncomingText } from './hiddenCharacterNotice';
 
 interface ComposerSelection {
   threadId: string;
@@ -36,9 +37,14 @@ export function receiveComposerSelection(
 ) {
   const detail = (event as CustomEvent<ComposerSelection>).detail;
   if (detail.threadId !== threadId || detail.handled) return;
+  // quoted text is someone else's words: hidden characters never ride along into the draft
+  const given = detail.attachment;
+  const cleaned = given?.text === undefined ? undefined : cleanIncomingText(given.text);
+  // the same object when nothing hidden went, so a caller's identity check still holds
+  const quoted = given && cleaned !== given.text ? { ...given, text: cleaned } : given;
+  const text = quoted ? detail.text : cleanIncomingText(detail.text);
   const attachment =
-    detail.attachment ??
-    (detail.comment === undefined ? selectionAttachment(detail.text) : annotationAttachment(detail.text, undefined, detail.comment));
+    quoted ?? (detail.comment === undefined ? selectionAttachment(text) : annotationAttachment(text, undefined, detail.comment));
   let receipt: { committed: boolean; refused?: boolean };
   flushSync(() => {
     receipt = actions.appendSelection(attachment);
@@ -88,16 +94,39 @@ export function dispatchComposerQuote(target: EventTarget, threadId: string, wor
   return detail.handled;
 }
 
+/** `text` with a reference chip's token in it, `tail` characters from its end, and a space on each side. */
+export function withChip(text: string, token: string, tail = 0) {
+  const at = Math.max(0, text.length - tail);
+  const before = text.slice(0, at);
+  const after = text.slice(at);
+  return `${before}${!before || /\s$/.test(before) ? '' : ' '}${token}${/^\s/.test(after) ? '' : ' '}${after}`;
+}
+
+/** Put a reference chip in a chat's composer (null: the new chat's), where its caret is. False: no composer took it. */
+export function dispatchComposerChip(target: EventTarget, threadId: string | null, token: string): boolean {
+  const detail = { threadId, text: token, chip: true, handled: false };
+  target.dispatchEvent(new CustomEvent('composer-insert', { detail }));
+  return detail.handled;
+}
+
 /** Commit accepted chat-targeted input before acknowledgement, so unmount cannot discard queued React updates. */
 export function receiveComposerText(
   event: Event,
   threadId: string | null,
   main: boolean,
-  insert: (text: string, attachments: Attachment[], prepend: boolean, quote?: boolean) => { committed: boolean },
+  insert: (text: string, attachments: Attachment[], prepend: boolean, as?: 'quote' | 'chip') => { committed: boolean },
 ) {
   const detail = (event as CustomEvent).detail as
     | string
-    | { threadId: string; text: string; attachments?: Attachment[]; prepend?: boolean; quote?: boolean; handled?: boolean };
+    | {
+        threadId: string;
+        text: string;
+        attachments?: Attachment[];
+        prepend?: boolean;
+        quote?: boolean;
+        chip?: boolean;
+        handled?: boolean;
+      };
   // an untargeted insert (a starter prompt, a plugin's) goes to the focused pane's composer alone
   if (typeof detail === 'string') {
     if (main) insert(detail, [], false);
@@ -106,7 +135,8 @@ export function receiveComposerText(
   if (detail.threadId !== threadId) return;
   let receipt: { committed: boolean };
   flushSync(() => {
-    receipt = insert(detail.text, detail.attachments ?? [], !!detail.prepend, ...(detail.quote ? [true] : []));
+    const as = detail.quote ? 'quote' : detail.chip ? 'chip' : null;
+    receipt = insert(detail.text, detail.attachments ?? [], !!detail.prepend, ...(as ? ([as] as const) : []));
   });
   if (receipt!.committed) detail.handled = true;
 }

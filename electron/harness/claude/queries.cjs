@@ -299,7 +299,23 @@ function createQueries(state, { auth, cli }) {
     return (await helperReply(query({ prompt: titlePrompt(prompt), options }))) || null;
   }
 
-  return { probeInfo, probe, usage, extras, summarize, title };
+  /**
+   * Text for the user (a commit message, a pull request's words, a tidied dictation) written as the chat's own account by a one-shot,
+   * unpersisted CLI on the cheapest model with no tools. A MoMo chat gets none; a failed query throws.
+   */
+  async function write(prompt, cwd, binOverride, account, chatId, instructions) {
+    if (chatId && state.isolated?.(chatId)) return null;
+    const { query } = await state.sdk();
+    const bin = await cli.findBinary(binOverride);
+    if (!bin) return null;
+    const options = {
+      ...titleOptions(bin, cwd, account),
+      systemPrompt: instructions ?? 'You write git commit messages and pull request text. Reply with the text only.',
+    };
+    return (await helperReply(query({ prompt, options }))) || null;
+  }
+
+  return { probeInfo, probe, usage, extras, summarize, title, write };
 }
 
 module.exports = { createQueries, withGatewayModels, withRoutedModels };

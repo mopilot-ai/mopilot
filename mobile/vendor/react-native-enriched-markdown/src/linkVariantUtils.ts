@@ -1,0 +1,102 @@
+import type { LinkVariantStyle } from './types/MarkdownStyle';
+import { isDev } from './utils/isDev';
+
+type LinkPatternEntry<T> = [pattern: string, value: T];
+
+// Lookbehind assertions (?<=...) and (?<!...) are not supported by
+// NSRegularExpression on iOS. Warn early so the issue surfaces in JS tests
+// before it silently misfires on device.
+const UNSAFE_LOOKBEHIND_RE = /\(\?<[=!]/;
+
+function warnAboutUnsafePattern(owner: string, pattern: string): void {
+  if (UNSAFE_LOOKBEHIND_RE.test(pattern)) {
+    console.warn(
+      `${owner} pattern "${pattern}" contains a lookbehind assertion (?<= or ?<!). ` +
+        'Lookbehinds are not supported by NSRegularExpression on iOS and will never match. ' +
+        'Use a lookahead or restructure the pattern to avoid them.'
+    );
+  }
+}
+
+/**
+ * Orders URL patterns the way native tries them: longest first, so the most
+ * specific pattern wins. Patterns that are not valid regexes are dropped.
+ * `owner` names the prop in warnings.
+ */
+export function normalizeLinkPatternEntries<T>(
+  entries: Record<string, T> | undefined,
+  owner: string
+): LinkPatternEntry<T>[] {
+  return Object.entries(entries ?? {})
+    .sort(([a], [b]) => b.length - a.length)
+    .filter(([pattern]) => {
+      try {
+        RegExp(pattern);
+      } catch {
+        if (isDev) {
+          console.warn(
+            `${owner} pattern "${pattern}" is not a valid regex and will be ignored.`
+          );
+        }
+        return false;
+      }
+
+      if (isDev) {
+        warnAboutUnsafePattern(owner, pattern);
+      }
+      return true;
+    });
+}
+
+export function normalizeLinkVariantEntries(
+  linkVariants?: Record<string, LinkVariantStyle>
+): LinkPatternEntry<LinkVariantStyle>[] {
+  return normalizeLinkPatternEntries(
+    linkVariants,
+    '[MarkdownStyle] linkVariants'
+  );
+}
+
+/** Native pill geometry is finite and nonnegative before crossing codegen. */
+export function normalizeLinkPillStyle(style: LinkVariantStyle) {
+  const hasConfig = typeof style.pill === 'object' && style.pill !== null;
+  const config =
+    typeof style.pill === 'object' && style.pill !== null ? style.pill : {};
+  const dimension = (value: number | undefined, fallback: number) =>
+    value === undefined || !Number.isFinite(value)
+      ? fallback
+      : Math.max(0, value);
+  return {
+    enabled: style.pill === true || hasConfig,
+    borderColor: config.borderColor ?? 'transparent',
+    label: config.label ?? '',
+    iconUri: config.iconUri ?? '',
+    iconTintColor: config.iconTintColor,
+    borderRadius: dimension(config.borderRadius, 8),
+    paddingHorizontal: dimension(config.paddingHorizontal, 6),
+    paddingVertical: dimension(config.paddingVertical, 2),
+    lineHeight: dimension(config.lineHeight, 0),
+    borderWidth: dimension(config.borderWidth, 0),
+    maxWidth: dimension(config.maxWidth, 0),
+  };
+}
+
+/** A pill wins over an inline icon, so a variant never asks for both. */
+export function normalizeLinkInlineIcon(
+  style: LinkVariantStyle,
+  pattern: string
+) {
+  const pill =
+    style.pill === true ||
+    (typeof style.pill === 'object' && style.pill !== null);
+  if (isDev && pill && style.inlineIcon) {
+    console.warn(
+      `[MarkdownStyle] linkVariants pattern "${pattern}" sets both pill and inlineIcon; ` +
+        'pill takes precedence and inlineIcon is ignored.'
+    );
+  }
+  return {
+    iconUri: pill ? '' : (style.inlineIcon?.iconUri ?? ''),
+    iconTintColor: pill ? undefined : style.inlineIcon?.iconTintColor,
+  };
+}

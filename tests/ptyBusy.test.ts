@@ -13,6 +13,7 @@ const fakePty = {
       process: undefined,
       kill: () => p.exit?.({ exitCode: 0 }),
       onData: () => {},
+      write: () => {},
       onExit: (f: any) => (p.exit = f),
     };
     procs.push(p);
@@ -42,4 +43,28 @@ test('an idle shell is not busy; a command in it is; a login shell named -<shell
   }
   pty.kill('t1');
   assert.equal(pty.busy(), false, 'gone with the terminal');
+});
+
+test('the programs a chat left running are those in terminals where it typed the last command', async () => {
+  let shown: string | null = 'c1';
+  pty.observe({ shownChat: () => shown });
+  const handlers: Record<string, any> = {};
+  pty.register({ handle: (n: string, f: any) => (handlers[n] = f), on: (n: string, f: any) => (handlers[n] = f) });
+  const e = { sender: { id: 7, on() {}, once() {}, send() {}, isDestroyed: () => false } };
+  const typed = (id: string, chatId: string | null, fg: string) => {
+    handlers['platform:pty:spawn'](e, id, { cwd: '/' });
+    shown = chatId;
+    handlers['platform:pty:write'](e, id, 'run\r');
+    procs.at(-1).process = fg;
+  };
+  typed('a', 'c1', '/usr/local/bin/node');
+  typed('b', 'c1', 'node');
+  typed('c', 'c2', 'python');
+  typed('d', null, 'ruby');
+  typed('e', 'c1', '');
+  assert.deepEqual(pty.runningFor('c1'), ['node']);
+  assert.deepEqual(pty.runningFor('c2'), ['python']);
+  assert.deepEqual(pty.runningFor('c3'), []);
+  pty.killAll();
+  pty.observe({});
 });

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Dictation } from '../ui/Dictation';
+import { dictationFolder } from './dictationFolder';
 import { Trash2 } from '../ui/icons';
 
 /** Enter saves just this annotation; it never submits the main composer. */
@@ -12,7 +13,10 @@ export function AnnotationComment({
   onCancel,
   onChange,
   onDelete,
+  threadId = null,
 }: {
+  /** the chat the comment belongs to (null: a new one), whose project's own words dictation writes */
+  threadId?: string | null;
   initial?: string;
   /** A retained annotation can be edited by another surface, or consumed by the composer. */
   value?: string;
@@ -54,6 +58,7 @@ export function AnnotationComment({
         }}
       />
       <Dictation
+        projectFolder={() => dictationFolder(threadId)}
         onText={(text) => {
           const next = shown ? `${shown} ${text}` : text;
           setComment(next);

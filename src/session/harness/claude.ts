@@ -206,7 +206,7 @@ function onTurnStarted(e: Extract<ClaudeEvent, { kind: 'turnStarted' }>) {
     patchRuntime(threadId, () => ({ continueHere: true }));
   }
   const t = getState().threads[threadId];
-  touchChat(threadId, { text: e.text });
+  if (!e.silent) touchChat(threadId, { text: e.text });
   // main writes the title; until it arrives the chat is named after its first words
   if (!t?.name && !t?.ephemeral && nid === threadId) {
     const provisional = provisionalTitle(e.text);

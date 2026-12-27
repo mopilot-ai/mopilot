@@ -29,6 +29,7 @@ function rig(o: { file?: string } = {}) {
   ]);
   const seen = new Set<string>();
   const linked = new Set<string>();
+  const quiet = new Set<string>();
   const published: any[] = [];
   let now = 1000;
   const file = o.file ?? path.join(tmp(), 'attention.json');
@@ -37,6 +38,7 @@ function rig(o: { file?: string } = {}) {
     session: (id: string) => sessions.get(id) ?? null,
     chat: (id: string) => chats.get(id) ?? null,
     seen: (id: string) => seen.has(id),
+    quiet: (id: string) => quiet.has(id),
     isLinkedChild: (id: string) => linked.has(id),
     publish: (items: any[]) => published.push(items),
     now: () => ++now,
@@ -46,7 +48,7 @@ function rig(o: { file?: string } = {}) {
     feed.onSessionPatch({ chatId, patch: Object.fromEntries(keys.map((k) => [k, sessions.get(chatId)[k]])) });
   };
   const kinds = () => feed.list().map((i: any) => `${i.chatId}:${i.kind}`);
-  return { feed, sessions, chats, seen, linked, published, patch, kinds, file };
+  return { feed, sessions, chats, seen, linked, quiet, published, patch, kinds, file };
 }
 
 test('a session waits for a question, an approval, or nothing', () => {
@@ -69,10 +71,11 @@ test('waiting chats come before what happened while away, newest first, ties by 
     { chatId: 'b', kind: 'question', at: 1 },
     { chatId: 'a', kind: 'approval', at: 1 },
     { chatId: 'c', kind: 'failed', at: 10 },
+    { chatId: 'e', kind: 'handoff', at: 0 },
   ];
   assert.deepEqual(
     sortAttention(items).map((i) => i.chatId),
-    ['a', 'b', 'c', 'd'],
+    ['a', 'b', 'e', 'c', 'd'],
   );
 });
 
@@ -120,6 +123,35 @@ test('other notices, and a linked session’s finished turns, add nothing', () =
   r.feed.heard('scheduled', 'a');
   r.feed.heard('turn', 'b', {});
   assert.deepEqual(r.kinds(), []);
+});
+
+test('a compaction main started on its own supersedes no outcome the person has not seen; the next turn of theirs does', () => {
+  const r = rig();
+  r.feed.heard('turn', 'a', {});
+  assert.deepEqual(r.kinds(), ['a:finished']);
+  r.quiet.add('a');
+  r.patch('a', { turn: 'running' });
+  assert.deepEqual(r.kinds(), ['a:finished']);
+  r.patch('a', { turn: 'idle' });
+  r.quiet.delete('a');
+  r.patch('a', { turn: 'running' });
+  assert.deepEqual(r.kinds(), []);
+});
+
+test('a feed that is told nothing of quiet turns drops the outcome at new work', () => {
+  let turn = 'idle';
+  const feed = new AttentionFeed({
+    file: path.join(tmp(), 'attention.json'),
+    session: () => ({ turn, approvals: [], questions: [] }),
+    chat: () => ({ title: 'Alpha' }),
+    seen: () => false,
+    publish: () => undefined,
+  });
+  feed.heard('turn', 'a', {});
+  assert.equal(feed.list().length, 1);
+  turn = 'running';
+  feed.onSessionPatch({ chatId: 'a', patch: { turn } });
+  assert.equal(feed.list().length, 0);
 });
 
 test('a card outranks the outcome of the same chat; new work drops the outcome; a harness that quit is a failure', () => {
@@ -286,6 +318,31 @@ test('a terminal chat’s waiting agent is a card until it moves on; working aga
   r.feed.onTerminal({ chatId: 'b', status: 'done' });
   r.feed.onTerminal({ chatId: 'a', status: 'working' });
   assert.deepEqual(r.kinds(), []);
+});
+
+test('a step handed to the person is their turn after its turn ended, until it is done; a card of the same chat comes first', () => {
+  const r = rig();
+  r.feed.held('a', 'Sign in to github.com');
+  // the turn that handed it over ends unwatched: the chat waits, it did not just finish
+  r.feed.heard('turn', 'a', { body: 'Over to you.' });
+  const [entry] = r.feed.list();
+  assert.deepEqual([entry.kind, entry.detail, r.feed.list().length], ['handoff', 'Sign in to github.com', 1]);
+  // it waits as a card does: before what finished, and it cannot be cleared unread
+  r.feed.heard('turn', 'b', {});
+  r.feed.dismiss('a');
+  assert.deepEqual(r.kinds(), ['a:handoff', 'b:finished']);
+  // another step in the same chat changes its words, not since when it waits
+  r.feed.held('a', 'Finish the step on shop.example');
+  assert.deepEqual([r.feed.list()[0].detail, r.feed.list()[0].at], ['Finish the step on shop.example', entry.at]);
+  r.patch('a', { approvals: [{ id: 1, method: 'x' }] });
+  assert.equal(r.kinds()[0], 'a:approval');
+  r.patch('a', { approvals: [] });
+  assert.equal(r.kinds()[0], 'a:handoff');
+  r.feed.held('a', null);
+  assert.deepEqual(r.kinds(), ['b:finished']);
+  r.feed.held('a', 'Sign in to github.com');
+  r.feed.forget('a');
+  assert.deepEqual(r.kinds(), ['b:finished'], 'a deleted chat takes it along');
 });
 
 test('a notice that is not how a turn ended is skipped: a peer message, a late one under a newer turn, a child’s results', () => {

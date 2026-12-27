@@ -12,6 +12,7 @@ import { HARNESS_TRAITS, type HarnessFamily } from '../harness/family';
 import { signInAccountFor } from '../harness/accounts';
 import { recheckClaude, reloginClaudeAccount } from './harness/claude';
 import { basicAuthRecovery } from './harness/acp';
+import { navigate } from '../store/panes';
 import { openBugReport } from '../lib/bugReportEvent';
 import { isClaudeAuthError } from '../harness/types';
 import type { AppState } from '../store/state';
@@ -44,11 +45,22 @@ function claudeAuthRecovery(chatId: string, message: string | null | undefined):
   return { label: 'Sign in', signIn, recheck };
 }
 
+/** What Codex says when its login can't be refreshed. */
+const CODEX_LAPSED = /access token could not be refreshed|log out and sign in again/i;
+
+/**
+ * Codex: an expired login from the account list has the re-verify banner (AccountExpiredBanner); the app-server's own
+ * login has none, so its failed turn leads to Accounts.
+ */
+function codexAuthRecovery(_chatId: string, message: string | null | undefined): AuthRecovery | null {
+  if (!message || !CODEX_LAPSED.test(message) || getState().accounts?.active) return null;
+  return { label: 'Sign in', signIn: () => navigate({ name: 'settings', section: 'accounts' }) };
+}
+
 /** Each family's recovery for a failed turn's error. */
 const AUTH_RECOVERY: Record<HarnessFamily, (chatId: string, message: string | null | undefined) => AuthRecovery | null> = {
   claude: claudeAuthRecovery,
-  // a lapsed Codex sign-in is the re-verify banner's (AccountExpiredBanner), not a failed turn's
-  codex: () => null,
+  codex: codexAuthRecovery,
   acp: basicAuthRecovery,
   // a terminal agent signs in inside its own terminal
   terminal: () => null,

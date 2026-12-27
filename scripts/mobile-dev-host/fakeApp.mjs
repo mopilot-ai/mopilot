@@ -153,8 +153,7 @@ export function createFakeApp({
         }
         live(codex.message(chat.id, 'item/completed', itemId, sofar));
         check();
-        // the id the feed gives the item's `rowId`, which is how a phone knows a saved row and a live item are one reply
-        if (record) row(chat, 'assistant', text, JSON.stringify([chat.id, 't', 'agentMessage', itemId]));
+        if (record) row(chat, 'assistant', text, codex.replyId(chat.id, itemId));
       },
       /** Shows a command as running; finish it with `finish`. */
       start(/** @type {string} */ command) {
@@ -263,9 +262,17 @@ export function createFakeApp({
   const say = (/** @type {any} */ chat, /** @type {string} */ text, /** @type {{ images: string[], clientId?: string }} */ sent) => {
     const item = `u${++counter}`;
     row(chat, 'user', text, undefined, sent);
+    const saved = chat.rows.at(-1);
     pics.keep(chat.id, item, sent.images);
-    live(codex.user(chat.id, item, text, sent.images.length, sent.clientId));
-    enqueue(chat, defaultScript(openingLine(text, sent.images.length)));
+    const script = defaultScript(openingLine(text, sent.images.length));
+    // the first item of its own turn, as every agent sends it
+    enqueue(chat, (t) => {
+      // the saved row has the item's identity, so a phone that reads the chat while the turn runs does not show the message twice
+      saved.id = codex.userId(chat.id, item);
+      pics.keep(chat.id, saved.id, sent.images);
+      live(codex.user(chat.id, item, text, sent.images.length, sent.clientId));
+      return script(t);
+    });
   };
   /** The first queued message goes: its row, then its turn (ChatController.drain). */
   const drain = (/** @type {any} */ chat) => {
@@ -297,28 +304,19 @@ export function createFakeApp({
   };
 
   function add(
-    /** @type {{ id: string, title: string, harness: string, at: number, project?: string | null, projectId?: string | null, account?: string, accountDefault?: boolean, projectPath?: string, hidden?: boolean, unlisted?: boolean, parentId?: string, ended?: string }} */ c,
+    /** @type {{ id: string, title: string, harness: string, at: number, project?: string | null, projectId?: string | null, account?: string, accountDefault?: boolean, projectPath?: string, hidden?: boolean, unlisted?: boolean, parentId?: string, ended?: string, ask?: string, last?: string }} */ c,
   ) {
     const chat = { project: null, pinned: false, rows: [], tail: Promise.resolve(), epoch: 0, ...c };
     chats.set(chat.id, chat);
     return chat;
   }
   for (const seed of seeds) {
-    const chat = add({
-      id: seed.id,
-      title: seed.title,
-      harness: seed.harness,
-      at: now() - seed.ago,
-      project: seed.project,
-      projectPath: seed.projectPath,
-      account: seed.account,
-      parentId: seed.parentId,
-      ended: seed.ended,
-    });
-    for (const [role, text, extra] of /** @type {[string, string, { images?: string[], detail?: string }?][]} */ (seed.rows))
+    const { ago, rows: said, waiting, ...named } = seed;
+    const chat = add({ ...named, at: now() - ago });
+    for (const [role, text, extra] of /** @type {[string, string, { images?: string[], detail?: string }?][]} */ (said))
       row(chat, role, text, undefined, extra);
-    if (seed.waiting) {
-      raise(chat, seed.waiting);
+    if (waiting) {
+      raise(chat, waiting);
       // an old ask nothing is running behind: an answer or a Stop just closes it
       const old = { abort: new AbortController(), answer: () => (turns.delete(chat.id), clear(chat, 'idle')) };
       old.abort.signal.addEventListener('abort', () => old.answer());
@@ -348,8 +346,8 @@ export function createFakeApp({
     // the running tasks a Mac lists for a phone: this fake host has the flag off, so a phone shows no strip
     runningTasks: { on: () => false },
     surface: async (/** @type {string} */ chatId) => surfaces.of(chatId),
-    recent: async (/** @type {number} */ limit, /** @type {boolean} */ archived = false, /** @type {number} */ offset = 0) =>
-      recentRows(chats.values(), { limit, archived, offset }),
+    recent: async (/** @type {number} */ limit, /** @type {boolean} */ archived = false, /** @type {number} */ offset = 0, query = '') =>
+      recentRows(chats.values(), { limit, archived, offset, query }),
     turn: (/** @type {string} */ id) => (known(id) ? state.get(id)?.turn : undefined),
     projects: () => [{ id: 'dev-repo', name: 'dev-repo' }],
     scheduled: async () =>

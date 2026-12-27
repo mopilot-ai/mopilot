@@ -3,8 +3,8 @@
 import { useEffect } from 'react';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';
-import { toast } from '../../store/core';
-import { checkHarnessUpdates, updatableCount, useHarnessUpdates } from '../../harness/harnessUpdates';
+import { toast, useStore, toastFailure } from '../../store/core';
+import { checkHarnessUpdates, checkNow, updatableCount, useHarnessUpdates } from '../../harness/harnessUpdates';
 import { harnessInfo } from '../../harness/registry';
 import type { HarnessKind } from '../../harness/adapter';
 import { Download, Spinner } from '../ui/icons';
@@ -43,6 +43,7 @@ const run = (fn: () => Promise<unknown>, what: string) => void fn().catch((e) =>
 /** Above the list. */
 export function HarnessUpdatesBanner() {
   const s = useHarnessUpdates();
+  const modes = useStore((st) => st.prefs.agentUpdates);
   // the versions are read again whenever the page opens
   useEffect(() => {
     void checkHarnessUpdates();
@@ -63,10 +64,12 @@ export function HarnessUpdatesBanner() {
         )}
       </div>
     );
-  const n = updatableCount(s);
+  // "Off" agents are not reminded of; their own page still offers the update
+  const due = s.harnesses.filter((h) => h.updatable && modes?.[h.harness] !== 'off');
+  const n = updatableCount({ ...s, harnesses: due });
   const sum = all && all.results.length ? summary(all.results) : null;
   if (n < 2 && !sum) return null;
-  const names = s.harnesses.filter((h) => h.updatable).map((h) => labelOf(h.harness));
+  const names = due.map((h) => labelOf(h.harness));
   return (
     <div className="hupd-banner">
       {sum && n < 2 ? (
@@ -92,7 +95,12 @@ export function HarnessUpdatesFoot() {
   return (
     <div className="hupd-foot">
       {at ? <span>Last checked {ago(at)}</span> : null}
-      <button type="button" className="text-link" disabled={checking} onClick={() => void checkHarnessUpdates(true)}>
+      <button
+        type="button"
+        className="text-link"
+        disabled={checking}
+        onClick={() => void checkNow().then(toast, toastFailure("Couldn't check for updates"))}
+      >
         {checking ? <Spinner size={11} /> : null} Check for updates
       </button>
     </div>

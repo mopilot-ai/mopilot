@@ -315,6 +315,29 @@ test('open: a socket that can not be made retries; one that never says hello is 
   });
 });
 
+test('open: a socket that neither opens nor fails is given up, so a line that swallows the connection does not hold the computer for minutes', async () => {
+  await withTimers(async () => {
+    const { client, sockets } = rig();
+    client.start();
+    await tick();
+    mock.timers.tick(R.READY_TIMEOUT_MS - 1);
+    assert.deepEqual(sockets[0].closed, []);
+    mock.timers.tick(1);
+    assert.deepEqual([sockets[0].closed, client.state], [[R.CLOSE_STALE], 'backoff']);
+    mock.timers.tick(1000);
+    await tick();
+    assert.equal(sockets.length, 2, 'and the next one is made after the usual wait');
+    // one that opens late has the whole time again for the hello
+    mock.timers.tick(R.READY_TIMEOUT_MS - 1);
+    sockets[1].open();
+    mock.timers.tick(R.READY_TIMEOUT_MS - 1);
+    sockets[1].hello();
+    mock.timers.tick(1);
+    assert.deepEqual([sockets[1].closed, client.state], [[], 'open']);
+    client.stop();
+  });
+});
+
 test('open: a socket that throws when it is told to close does not stop the retry', async () => {
   await withTimers(async () => {
     const { client, sockets } = rig();

@@ -11,7 +11,15 @@ function FakeNative(props: any) {
   (g.__nativeRuns ??= []).push(props);
   return createElement('div', { 'data-native-run': props.runs.map((r: any) => r.t).join('') });
 }
-mock.module(require.resolve('expo'), { namedExports: { requireNativeView: () => FakeNative } });
+mock.module(require.resolve('expo'), {
+  namedExports: {
+    requireNativeView: () => FakeNative,
+    // the chat's own scroll surface is not in this build
+    requireNativeModule: () => {
+      throw new Error('no such module');
+    },
+  },
+});
 const nativePath = '../mobile/src/platform/selectableTextNative';
 const flagPath = '../mobile/src/platform/inPlaceSelection';
 const bubblePath = '../mobile/src/components/MessageBubble';
@@ -83,7 +91,7 @@ test('a run sizes itself to the height the view reports, opens a link as a link 
       ),
     );
     const first = () => g.__nativeRuns.filter((p: any) => p.runs[0].t === 'Hello ').at(-1);
-    assert.equal(first().style.height, 26, 'a line until the view says');
+    assert.equal(first().style.height, 24, 'a line until the view says');
     // Select Text stays an action of the native text for VoiceOver (the reply's React text had it), and is not a line of the menu
     assert.deepEqual(first().menuEntries, [
       { id: 'copyMessage', title: 'Copy message' },
@@ -320,6 +328,32 @@ test('a reply still streaming stays on the React blocks (with their word fade an
   }
 });
 
+test('a reply keeps its React blocks when it stops streaming: no view is mounted again, the native view waits beside them until it has measured', async () => {
+  setInPlaceSelection(true);
+  g.__nativeRuns = [];
+  try {
+    const text = 'Hello **world** again.\n\n> a quote\n\nAfter the quote.';
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(MessageBubble, { role: 'assistant', id: 'k', text, streaming: true })));
+    assert.equal(host.querySelectorAll('[data-native-run]').length, 0, 'no native view while it streams');
+    const words = [...host.querySelectorAll('span')].find((n) => n.textContent === 'Hello world again.')!;
+    const quote = [...host.querySelectorAll('span')].find((n) => n.textContent === 'a quote')!;
+    assert.ok(words && quote);
+    await act(async () => root.render(createElement(MessageBubble, { role: 'assistant', id: 'k', text, streaming: false })));
+    assert.equal(words.isConnected, true, 'the paragraph the reader watched is the same view');
+    assert.equal(quote.isConnected, true, 'so is the quote');
+    assert.ok(host.querySelectorAll('[data-native-run]').length >= 1, 'the native view is mounted beside them');
+    // measured: the swap is one commit, and only the run's words change hands
+    await act(async () => (g.__nativeRuns as any[]).at(-1).onContentSize({ nativeEvent: { height: 52, width: 370 } }));
+    assert.equal(quote.isConnected, true, 'the quote never changed hands');
+    await act(async () => root.unmount());
+  } finally {
+    setInPlaceSelection(false);
+  }
+});
+
 test('a height the native view reports before it has laid its text out (less than a line) is not taken: the run stays on the React text until it has measured', async () => {
   setInPlaceSelection(true);
   g.__nativeRuns = [];
@@ -329,7 +363,7 @@ test('a height the native view reports before it has laid its text out (less tha
     const shown = () => v.host.textContent;
     await act(async () => run().onContentSize({ nativeEvent: { height: 14, width: 370 } }));
     assert.ok(String(shown()).includes('Hello world'));
-    assert.equal(run().style.height, 26, 'still unmeasured: the line it was given');
+    assert.equal(run().style.height, 24, 'still unmeasured: the line it was given');
     await act(async () => run().onContentSize({ nativeEvent: { height: 52, width: 370 } }));
     assert.equal(run().style.height, 52, 'its real height once it has laid the text out');
     await v.done();

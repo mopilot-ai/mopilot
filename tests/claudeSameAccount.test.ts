@@ -58,7 +58,7 @@ test('the CLI login signed in again as an added account shows once, as the added
   names(m, 'x', 'u-dz');
   names(m, 'y', 'u-other', 'other@example.com');
   // the CLI login is another account: both listed
-  await readAs(m, 'u-meggie', 'meggie@example.com');
+  await readAs(m, 'u-morgan', 'morgan@example.com');
   assert.deepEqual(ids(m), ['default', 'x', 'y']);
   assert.deepEqual(m.view().same, {});
   // signed in again outside MoPilot as dz, which is already added
@@ -70,7 +70,7 @@ test('the CLI login signed in again as an added account shows once, as the added
   m.setActive('default');
   assert.equal(m.view().active, 'x');
   // signed in again as someone else: listed again by itself
-  await readAs(m, 'u-meggie', 'meggie@example.com');
+  await readAs(m, 'u-morgan', 'morgan@example.com');
   assert.deepEqual(ids(m), ['default', 'x', 'y']);
   assert.equal(m.view().active, 'default');
 });
@@ -169,4 +169,19 @@ test("the driver's instances list the account once, held back by a limit seen on
   const plain = claudeInstances(view, key, false, { get: () => undefined }, 2000);
   assert.equal(plain[0].limited, false);
   assert.equal(claudeInstances({ active: 'x', accounts: [dz()] }, key, false, marks, 2000)[0].limited, false);
+});
+
+test('a read of the CLI\u2019s own login as another account drops the notes of the last one', async () => {
+  const m = make({ active: 'default', accounts: [] });
+  const claimed: string[] = [];
+  const forgotten: string[] = [];
+  m.meta = { claim: (_h: string, _a: string, who: string) => claimed.push(who) > 1, paused: () => false, get: () => null };
+  m.history = { forget: (_h: string, account: string) => forgotten.push(account) };
+  await readAs(m, 'u-a');
+  assert.deepEqual(forgotten, []);
+  // a failed read is no other account
+  await readAs(m, null);
+  await readAs(m, 'u-b');
+  assert.equal(claimed.at(-1), 'u-b');
+  assert.deepEqual(forgotten, ['default']);
 });

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tabBuffers } from './support/tabBuffers.ts';
 
 const require = createRequire(import.meta.url);
 const { OriginGrants } = require('../electron/capabilities/browser/origins.cjs');
@@ -76,7 +77,7 @@ function grantsWith(browser: 'iab' | 'chrome', registry: any, anchor: string) {
 
 function iabTools(registry: any, anchor = 'full', segmentId = SEGMENTS.claude) {
   const { g, confirmed } = grantsWith('iab', registry, anchor);
-  const tab: any = { id: 't1', url: SITE, title: 'Shop', kind: 'tab', chatId: CHAT };
+  const tab: any = { ...tabBuffers(), id: 't1', url: SITE, title: 'Shop', kind: 'tab', chatId: CHAT };
   const st: any = { intent: null, clicks: 0, ran: 0, uploads: 0, went: [] as string[] };
   const tabs: any = {
     resolve: async () => tab,
@@ -109,6 +110,7 @@ function pluginBackend(registry: any) {
   const { g, confirmed } = grantsWith('iab', registry, 'full');
   const dbg: any = Object.assign(new EventEmitter(), { isAttached: () => true, sendCommand: async () => ({}) });
   const tab: any = {
+    ...tabBuffers(),
     id: 'tab_1',
     chatId: CHAT,
     kind: 'tab',

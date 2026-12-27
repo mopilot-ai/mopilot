@@ -88,29 +88,24 @@ for (const view of ['menu', 'details'] as const) {
           },
         });
         menus.refreshTray();
-        const labels = menu!.items.map((item) => (item.type === 'separator' ? 'separator' : item.label));
-        const phones = menu!.items[4].submenu!;
-        const details = phones.items.map((item) => (item.type === 'separator' ? 'separator' : item.label));
+        // Found by its name: the whole menu's items and order are checked by alwaysOnWiring.test.ts, which every pull request runs.
+        const phonesItem = () => menu!.items.find((item) => item.label.startsWith('Phones'))!;
+        const labels = (of: Electron.Menu) => of.items.map((item) => (item.type === 'separator' ? 'separator' : item.label));
+        const at = menu!.items.indexOf(phonesItem());
+        const group = labels(menu!).slice(at - 1, at + 2);
+        const details = labels(phonesItem().submenu!);
         online = '';
         alwaysOn.sync();
-        const offline = menu!.items[4].submenu!.items.map((item) => item.label);
+        const offline = labels(phonesItem().submenu!);
         online = '0';
         alwaysOn.sync();
-        (globalThis as any).__phoneTrayCheck = { menus, alwaysOn, menu: menu!, dir, window };
+        (globalThis as any).__phoneTrayCheck = { menus, alwaysOn, menu: menu!, phones: phonesItem().submenu!, dir, window };
         app.focus({ steal: true });
         window.show();
         window.focus();
-        return { labels, details, offline };
+        return { group, details, offline };
       }, root);
-      expect(result.labels).toEqual([
-        'Open MoPilot',
-        'New Chat',
-        'Open Quick Chat',
-        'separator',
-        'Phones · 1 connected',
-        'separator',
-        'Quit MoPilot',
-      ]);
+      expect(result.group).toEqual(['separator', 'Phones · 1 connected', 'separator']);
       expect(result.details).toEqual([
         '1 connected · 2 paired',
         'Personal phone — Connected',
@@ -120,8 +115,8 @@ for (const view of ['menu', 'details'] as const) {
       ]);
       expect(result.offline.slice(0, 3)).toEqual(['0 connected · 2 paired', 'Personal phone — Offline', 'Work phone — Offline']);
       await harness.app.evaluate(() => {
-        const { menu } = (globalThis as any).__phoneTrayCheck;
-        const item = menu.items[4].submenu.items.at(-1);
+        const { phones } = (globalThis as any).__phoneTrayCheck;
+        const item = phones.items.at(-1);
         item.click();
       });
       await expect(page.getByRole('heading', { name: 'Connections', exact: true })).toBeVisible();
@@ -132,7 +127,7 @@ for (const view of ['menu', 'details'] as const) {
           view === 'menu'
             ? state.menu
             : Menu.buildFromTemplate(
-                state.menu.items[4].submenu.items.map((item: Electron.MenuItem) => ({
+                state.phones.items.map((item: Electron.MenuItem) => ({
                   label: item.label,
                   type: item.type,
                   enabled: item.enabled,

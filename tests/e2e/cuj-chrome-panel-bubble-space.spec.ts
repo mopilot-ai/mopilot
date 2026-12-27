@@ -5,9 +5,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 let server: http.Server;
 let site = '';
 test.beforeAll(async () => {
@@ -44,30 +41,33 @@ test('chrome-panel-bubble-space on Claude Code: a message bubble has no blank ro
   await expect.poll(() => side.inPanel(`document.querySelectorAll('#rows .you').length`), { timeout: 60_000 }).toBeGreaterThan(0);
 
   // the blank space under the bubble's last content (its text, or the tab line a message from a page carries): the bubble's
-  // bottom edge less its padding, less where its last in-flow child ends; a positioned child (Copy) takes no room
+  // bottom edge less its padding, less where its last in-flow child ends; a positioned child (Copy) takes no room.
+  // The same above its first one, since how much of a line the letters fill is the font's
   const m = await side.inPanel(`(() => {
     const bubble = document.querySelector('#rows .you');
     const box = bubble.getBoundingClientRect();
     const style = getComputedStyle(bubble);
-    const bottom = (n) => {
-      if (n.nodeType === 3) {
-        const r = document.createRange();
-        r.selectNodeContents(n);
-        return r.getBoundingClientRect().bottom;
-      }
-      return n.getBoundingClientRect().bottom;
+    const rect = (n) => {
+      if (n.nodeType !== 3) return n.getBoundingClientRect();
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      return r.getBoundingClientRect();
     };
+    const bottom = (n) => rect(n).bottom;
     const flow = [...bubble.childNodes].filter((n) => n.nodeType === 3 || getComputedStyle(n).position !== 'absolute');
     const copy = bubble.querySelector('.message-copy');
     return {
       blank: box.bottom - parseFloat(style.paddingBottom) - Math.max(...flow.map(bottom)),
+      above: Math.min(...flow.map((n) => rect(n).top)) - parseFloat(style.paddingTop) - box.top,
       copyPosition: getComputedStyle(copy).position,
       copyBelowBubble: copy.getBoundingClientRect().top >= box.bottom - 1,
       kids: [...bubble.childNodes].map((n) => [n.nodeName, n.className ?? '', Math.round(bottom(n) - box.top), getComputedStyle(n.nodeType === 1 ? n : bubble).position]),
       height: box.height,
     };
   })()`);
-  expect(m.blank, JSON.stringify(m.kids)).toBeLessThanOrEqual(2);
+  // Chrome rounds the half of a line's spare height that goes above the letters down, so the halves differ by under 2px
+  expect(m.blank - m.above, JSON.stringify(m)).toBeLessThan(2);
+  expect(m.above, JSON.stringify(m)).toBeLessThan(4);
   expect(m.copyPosition).toBe('absolute');
   expect(m.copyBelowBubble).toBe(true);
   await side.screenshot(info.outputPath('bubble.png'));

@@ -21,7 +21,7 @@ test('a close an older Host sends without a reason, an answer from this device o
   assert.equal(closedLine({}, { now }), null);
   assert.equal(closedLine(null, { now }), null);
   assert.equal(closedLine({ reason: 'soon' }, { now }), null);
-  const by = { name: 'Du MacBook', fingerprint: 'self' };
+  const by = { name: 'Jo MacBook', fingerprint: 'self' };
   assert.equal(closedLine({ reason: 'answered', answeredBy: by, optionKind: 'allow' }, { selfKey: 'self', now }), null);
   assert.equal(closedLine({ reason: 'answered', optionKind: 'allow' }, { now }), null);
   assert.equal(closedLine({ reason: 'answered', answeredBy: { name: '' }, optionKind: 'allow' }, { now }), null);

@@ -13,6 +13,13 @@ final class SpeechStreamCoreTests: XCTestCase {
         XCTAssertEqual(decodePCMFrame(Data(count: maxSpeechFrameBytes).base64EncodedString())?.count, maxSpeechFrameBytes / 2)
     }
 
+    func testEveryRequestOfAStreamIsToldTheWordsToExpect() {
+        let request = speechStreamRequest(hints: ["useThreadStore"])
+        XCTAssertEqual(request.contextualStrings, ["useThreadStore"])
+        XCTAssertTrue(request.requiresOnDeviceRecognition)
+        XCTAssertTrue(request.shouldReportPartialResults)
+    }
+
     func testStreamTextKeepsFinishedRequestsAndTheCurrentGuess() {
         var t = SpeechStreamText()
         XCTAssertEqual(t.text, "")

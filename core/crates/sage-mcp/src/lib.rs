@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 mod bridge;
+pub mod chrome_host;
 #[cfg(test)]
 mod testkit;
 

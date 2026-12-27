@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { native } from '../../lib/native';
 import type { MomoOutput } from '../../lib/native/momoOutputs';
 import { relativeTime } from '../../lib/format';
+import { revealLabel } from '../../lib/platform';
 import { useMomoOutputs } from './useMomoOutputs';
 import styles from './momoPanel.module.css';
 
@@ -52,7 +53,7 @@ function OutputRow({ file, onError }: { file: MomoOutput; onError: (message: str
           {file.gone ? null : (
             <>
               <button type="button" role="menuitem" onClick={() => void item(native.momoOutputs.reveal(file.id))}>
-                Show in Finder
+                {revealLabel()}
               </button>
               <button type="button" role="menuitem" onClick={() => void item(native.momoOutputs.saveCopy(file.id))}>
                 Save a copy…

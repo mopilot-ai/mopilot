@@ -1,4 +1,4 @@
-// New session while the Mac is away (#4603): offered when the phone follows machine chats itself and reaches a machine whose Host has an agent ready; it opens that machine's New chat, or the list of machines when more than one is reachable.
+// Start a new chat while the Mac is away (#4603): offered when the phone follows machine chats itself and reaches a machine whose Host has an agent ready; it opens that machine's New chat, or the list of machines when more than one is reachable.
 import type { MobileRuntime } from '../contracts';
 import { useDirect } from './useDirect';
 

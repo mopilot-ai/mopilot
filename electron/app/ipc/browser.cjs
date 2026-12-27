@@ -2,12 +2,14 @@
 const path = require('node:path');
 const { registerPaneNavigation } = require('../../capabilities/browser/paneNavigation.cjs');
 const { assertCdpTarget } = require('../../capabilities/browser/cdp.cjs');
-const { registerViewIpc } = require('../../capabilities/browser/views.cjs');
+const { registerViewIpc } = require('../../capabilities/browser/viewIpc.cjs');
 const { savedWebPermissions } = require('../../capabilities/browser/webPermissions.cjs');
 const registerBrowserData = require('./browserData.cjs').register;
+const registerBrowserProfiles = require('./browserProfiles.cjs').register;
 const registerBrowserImport = require('./browserImport.cjs').register;
 const registerBrowserLogins = require('./browserLogins.cjs').register;
 const registerBrowserErrands = require('./browserErrands.cjs').register;
+const registerChromePick = require('./browserChromePick.cjs').register;
 const { touchIdConfirm } = require('../../capabilities/browser/userFill.cjs');
 const { traitsOf } = require('../../harness/family.cjs');
 const { openSiteForRoute } = require('../../capabilities/browser/openSite.cjs');
@@ -78,8 +80,12 @@ function register(ipcMain, deps) {
   // the shared profile and every chat's own storage
   registerBrowserData(ipcMain, { data: live.browserData, broadcastAll });
   registerBrowserErrands(ipcMain, { live, broadcastAll });
+  const profiles = () => live.browserProfiles;
+  registerBrowserProfiles(ipcMain, { wiring: profiles, live, webContents, BrowserWindow, storage: panelStorage });
+  registerChromePick(ipcMain, { live, app, BrowserWindow });
   registerBrowserLogins(ipcMain, {
     store: live.loginStore,
+    storeFor: (wc) => profiles().loginsFor(wc),
     assist: () => live.loginAssist,
     webContents,
     panelSessions,
@@ -144,9 +150,10 @@ function register(ipcMain, deps) {
     (_e, chatId, origin, level, browser) => grantsOf(browser)?.allowInChat(chatId, origin, level) ?? false,
   );
   // sites allowed the camera, microphone, location or notifications for good (webPermissions.cjs)
-  const webPermissionsFile = () => path.join(app.getPath('userData'), 'capabilities', 'browser-web-permissions.json');
-  ipcMain.handle('browser:webPermissions', () => savedWebPermissions(webPermissionsFile()).list());
-  ipcMain.handle('browser:forgetWebPermission', (_e, origin) => savedWebPermissions(webPermissionsFile()).forget(String(origin)));
+  const webPermissions = (profileId) =>
+    savedWebPermissions(profiles().permissionsFile(typeof profileId === 'string' ? profileId : undefined));
+  ipcMain.handle('browser:webPermissions', (_e, profileId) => webPermissions(profileId).list());
+  ipcMain.handle('browser:forgetWebPermission', (_e, origin, profileId) => webPermissions(profileId).forget(String(origin)));
   ipcMain.handle('browser:configure', async (_e, prefs) => {
     const next = {
       channel: prefs?.channel === 'chrome' ? 'chrome' : 'builtin',
@@ -221,7 +228,8 @@ function register(ipcMain, deps) {
           openExternal: (u) => shell.openExternal(u),
           openInChrome,
           vendorProfile: (controller, userData) => vendorChromeProfile(controller, { userData }),
-          profileDir: live.browserPrefs.profileDir,
+          // where MoPilot's extension is, so that the user signs in in the profile the agent goes on in (#6646)
+          profileDir: live.chromeRelay?.inProfile?.().profileDir ?? live.browserPrefs.profileDir,
         }),
       // the agent's browser_request_signin call still waiting on the page learns where to continue
       signinMoved: (chatId, note, wcId) => live.browserTabs?.signinMoved(chatId, note, wcId),

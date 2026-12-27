@@ -101,8 +101,8 @@ test('what MoMo learned: the newest first, one change taken back once, the past,
   await assert.rejects(momo.memory.undo('c2'), /can no longer be undone/);
   assert.equal((await momo.memory.changes()).changes[0].undone, 1_000_000);
   assert.deepEqual((await momo.memory.past()).facts, [{ id: 'x1', text: 'Release notes go out on Fridays' }]);
-  await momo.memory.writeAboutYou('Du prefers email.');
-  assert.equal((await momo.memory.docs()).aboutYou, 'Du prefers email.');
+  await momo.memory.writeAboutYou('Jo prefers email.');
+  assert.equal((await momo.memory.docs()).aboutYou, 'Jo prefers email.');
   assert.deepEqual(told, ['memory', 'memory', 'memory']);
 });
 

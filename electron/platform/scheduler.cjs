@@ -15,6 +15,7 @@ const { RRule } = require('rrule');
 const { withAsyncCleanup } = require('./fsutil.cjs');
 const { scheduleRules, scheduleTime, ATTENTION_MS, CATCH_UP_MS } = require('../../shared/schedule.mjs');
 const { runWithOf, canonicalTask } = require('../../shared/scheduleTask.mjs');
+const { gateOf } = require('../../shared/scheduleGate.mjs');
 
 const TICK_MS = 30_000;
 const rules = scheduleRules(RRule);
@@ -93,6 +94,8 @@ class Scheduler {
     this.timer = null;
     /** @type {Promise<unknown>} keeps ticks in order */
     this.chain = Promise.resolve();
+    /** task id -> the start of a run whose "Only run if" command is still deciding: it runs beside the other tasks, never holds a check, and a task has one at a time @type {Map<string, Promise<void>>} */
+    this.deciding = new Map();
     /** chat -> pending approval lifetime -> when this request was first seen waiting */
     this.waiting = new Map();
     /** tasks already logged as left to a native app whose store isn't recognized */
@@ -126,12 +129,12 @@ class Scheduler {
     this.timer = null;
   }
 
-  /** Check once; ticks never overlap. Resolves when this one is done. */
+  /** Check once; ticks never overlap. Resolves when this one is done, and when the runs it left deciding (an "Only run if" command under way) are. */
   tick() {
     const next = this.chain.then(() => this.check());
     // the chain only keeps ticks in order; the caller gets the failure through `next`
     this.chain = Promise.allSettled([next]);
-    return next;
+    return next.then(() => Promise.all([...this.deciding.values()])).then(() => undefined);
   }
 
   /**
@@ -224,7 +227,8 @@ class Scheduler {
     if (native?.running && entry) return;
     const harness = runWithOf(a);
     const missed = due < now - CATCH_UP_MS;
-    const previousRunning = missed ? false : await this.previousRunning(id);
+    // a command still deciding the task's earlier time is a run still going: the later time is skipped, never started beside it
+    const previousRunning = missed ? false : this.deciding.has(id) || (await this.previousRunning(id));
     // Native and ledger reads may have waited across an edit. Defer a changed snapshot to the next tick,
     // before even a skipped occurrence is claimed. A claim admits this snapshot; it is not a cross-process lock.
     if (this.validate && JSON.stringify(await this.validate(a)) !== JSON.stringify(a)) return;
@@ -269,6 +273,17 @@ class Scheduler {
         return;
       }
     }
+    // a task with an "Only run if" command waits for it (up to its limit) beside the other tasks: a command that hangs holds up no other task's check nor the clock
+    if (!gateOf(a)) return this.launch(a, id, due, catchUp, true);
+    const deciding = this.launch(a, id, due, catchUp, false).catch((e) =>
+      this.log(`scheduled task ${id} did not start: ${e?.message ?? e}`),
+    );
+    this.deciding.set(id, deciding);
+    void deciding.finally(() => this.deciding.delete(id));
+  }
+
+  /** The run of a claimed time, and what it ends as: started, skipped (the run declined) or failed (told, and thrown when `rethrow`). */
+  async launch(a, id, due, catchUp, rethrow) {
     let chatId;
     try {
       chatId = await this.run(a);
@@ -282,7 +297,8 @@ class Scheduler {
       await this.ledger.update(id, due, { status: 'failed', reason, ...(e?.chatId ? { chatId: e.chatId } : {}) });
       // nobody is watching an unattended run: its failure is told, not left in the run log
       this.notify(e?.chatId ?? null, a, { catchUp, error: reason });
-      throw e;
+      if (rethrow) throw e;
+      return;
     }
     // the run started: a ledger write that fails after it is not the run failing
     await this.ledger.update(id, due, { status: 'started', chatId });

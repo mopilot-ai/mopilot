@@ -1,6 +1,7 @@
 // The key button beside the address bar: when the page's site has logins saved in MoPilot (imported or saved from an agent's sign-in), pick one and main fills it into the page; the last entry hands the page to the user's own Chrome instead.
 import { ownTable } from '../../../shared/ownTable.mjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LOGINS_CHANGED } from '../../lib/browserView';
 import { native } from '../../lib/native';
 import { noteIgnored } from '../../lib/ignored';
 import { toast } from '../../store/core';
@@ -15,8 +16,7 @@ export const FILL_FAILED: Record<string, string> = ownTable({
   failed: "Couldn't fill the login on this page",
 });
 
-/** A window event: a login was saved from the "Save password?" bar. */
-export const LOGINS_CHANGED = 'browser-logins-changed';
+export { LOGINS_CHANGED };
 
 /**
  * @param url the page's address
@@ -27,16 +27,20 @@ export function BrowserLoginKey({ url, pageId, onChrome }: { url: string; pageId
   const menu = useAnchor<HTMLButtonElement>();
   const [logins, setLogins] = useState<{ id: string; username: string }[]>([]);
   const latest = useRef(0);
+  // the page's id is asked for when the list is read, not a reason to read it again
+  const page = useRef(pageId);
+  page.current = pageId;
   const load = useCallback(() => {
     const mine = ++latest.current;
     native.browser
-      .logins(url)
+      .logins(url, page.current() ?? undefined)
       .then((list) => latest.current === mine && setLogins(list))
       .catch((e) => noteIgnored("read the page's saved logins", e));
   }, [url]);
   useEffect(() => {
     load();
-    // an import, or a password saved from the page, may have brought logins for this site
+    // an import or a password saved from the page may have brought logins for this site; a page that just got its view
+    // says which profile they come from
     const offImport = native.browser.import.onProgress(load);
     window.addEventListener(LOGINS_CHANGED, load);
     return () => {

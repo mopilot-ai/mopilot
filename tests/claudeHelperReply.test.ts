@@ -70,6 +70,7 @@ test('a chat title at the spend limit throws, so the chat keeps its provisional 
   assert.equal(await ok.title('fix the login bug', '/tmp', null, undefined, 'c1'), 'Fix login bug');
   const empty = queriesAnswering({ type: 'result' });
   assert.equal(await empty.title('fix', '/tmp', null, undefined, 'c1'), null);
+  assert.equal(await empty.write('fix', '/tmp', null, undefined, 'c1'), null, 'no text is no commit message');
   const full = queriesAnswering(limited(), { type: 'result', subtype: 'success' });
   await assert.rejects(full.title('fix the login bug', '/tmp', null, undefined, 'c1'), { message: LIMIT });
 });

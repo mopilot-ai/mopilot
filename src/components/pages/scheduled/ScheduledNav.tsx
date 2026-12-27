@@ -11,7 +11,7 @@ import { native } from '../../../lib/native';
 import { useSched, reload, blank } from './state';
 
 export function ScheduledNav() {
-  const { list, selected, filter, query } = useSched();
+  const { list, selected, filter, query, failed } = useSched();
   const basics = useStore((s) => s.basicHarnesses);
   const filt = useAnchor();
   const [searching, setSearching] = useState(false);
@@ -70,8 +70,16 @@ export function ScheduledNav() {
               </button>
             </div>
           </div>
-          {!list && <div className="side-row empty-note recents">Loading…</div>}
-          {list && shown.length === 0 && <div className="side-row empty-note recents">No scheduled tasks</div>}
+          {!list && !failed && <div className="side-row empty-note recents">Loading…</div>}
+          {!list?.length && failed && (
+            <div className="side-row empty-note recents" role="alert">
+              Couldn’t load: {failed}{' '}
+              <button type="button" className="btn-pill" onClick={() => void reload()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {list && !failed && shown.length === 0 && <div className="side-row empty-note recents">No scheduled tasks</div>}
           {shown.map((a) => (
             <button
               key={a.id}

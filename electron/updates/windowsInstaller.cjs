@@ -3,11 +3,10 @@ const path = require('node:path');
 const { fs } = require('../platform/ports/fs.cjs');
 const { proc } = require('../platform/ports/proc.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { authenticode, POWERSHELL, PS_FLAGS } = require('../platform/authenticode.cjs');
 const { HEALTH_FILE, HELPER_WAIT_S, verifyPackage, helperStage, scratchFolders } = require('./desktopStage.cjs');
 const { desktop } = require('../../shared/edition.json');
 
-const POWERSHELL = 'powershell.exe';
-const PS_FLAGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
 /** How long the silent installer may run before the helper stops it and restores the copy. */
 const INSTALL_WAIT_S = 300;
 
@@ -81,40 +80,12 @@ if ($restored) {
 exit 1
 `;
 
-/** PowerShell's single-quoted literal of a path. */
-const quoted = (value) => `'${String(value).replaceAll("'", "''")}'`;
-
-/**
- * Each file's Authenticode status and signer subject, in order, read by PowerShell.
- * @param {string[]} files
- * @returns {Promise<{ status: string, subject: string }[]>}
- */
-function authenticode(files, run = proc.execFile) {
-  const script = files
-    .map((file) => `$s = Get-AuthenticodeSignature -LiteralPath ${quoted(file)}; "$($s.Status)|$($s.SignerCertificate.Subject)"`)
-    .join('; ');
-  return new Promise((resolve, reject) =>
-    run(POWERSHELL, [...PS_FLAGS, '-Command', script], { timeout: 60_000, windowsHide: true }, (error, out) => {
-      if (error) return reject(new Error(`Could not read the update's signature: ${error.message}`));
-      const lines = String(out).trim().split(/\r?\n/);
-      if (lines.length !== files.length || lines.some((line) => !line.includes('|')))
-        return reject(new Error("Could not read the update's signature."));
-      resolve(
-        lines.map((line) => {
-          const at = line.indexOf('|');
-          return { status: line.slice(0, at), subject: line.slice(at + 1).trim() };
-        }),
-      );
-    }),
-  );
-}
-
 /**
  * The installer must carry a valid Authenticode signature from the same signer as the running app (the certificate is
  * reissued, its subject stays): an unsigned build, or an installer signed by anyone else, is not run.
  */
 async function checkSigner(installer, exe, url, run = proc.execFile) {
-  const [setup, app] = await authenticode([installer, exe], run);
+  const [setup, app] = await authenticode([installer, exe], { run });
   if (app.status !== 'Valid' || !app.subject)
     // an unsigned build is offered the package instead (windows.cjs offerPackage)
     throw Object.assign(
@@ -180,4 +151,4 @@ function windowsInstaller(
   };
 }
 
-module.exports = { windowsInstaller, authenticode, checkSigner, HELPER };
+module.exports = { windowsInstaller, checkSigner, HELPER };

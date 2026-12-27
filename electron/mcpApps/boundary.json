@@ -1,0 +1,6 @@
+{
+  "layer": "L2",
+  "public": ["page.cjs", "wiring.cjs"],
+  "mayImport": ["L0", "L1", "L2"],
+  "allow": []
+}

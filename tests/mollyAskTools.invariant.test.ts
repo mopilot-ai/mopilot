@@ -21,6 +21,7 @@ const OWN = [
   'bot_item_comment',
   'bot_item_link',
   'bot_item_update',
+  'bot_memory_add',
   'bot_memory_forget',
   'bot_on_event',
   'bot_schedule',
@@ -30,11 +31,14 @@ const OWN = [
   'bot_wait_cancel',
   'bot_wait_create',
   'bot_watch_pr',
+  'bot_worker_start',
 ];
+/** A worker reads the items and writes on its own one: nothing else of the bot is its to change. */
+const WORKER = ['bot_item_comment', 'bot_item_link', 'bot_item_list', 'bot_item_show'];
 const OFFERED: Record<string, string[]> = {
   home: OWN,
   side: OWN,
-  worker: OWN,
+  worker: WORKER,
   group: [...OWN, 'group_post'],
   ask: [...ASK_TOOLS],
   look: [...READ, 'bot_suggest'],
@@ -125,5 +129,9 @@ test("the context of a chat answering someone outside leaves out the bot's priva
   assert.match(outside, /not shared in a conversation with someone outside/);
   assert.doesNotMatch(outside, /Write what you learned to MEMORY\.md/);
   assert.match(outside, /only bot_item_list, bot_item_show, bot_item_comment/);
-  for (const chatRole of ['home', 'side', 'worker', 'group']) assert.match(botBlock({ ...input, chatRole }), /Fjord/, chatRole);
+  for (const chatRole of ['home', 'side', 'group']) assert.match(botBlock({ ...input, chatRole }), /Fjord/, chatRole);
+  // a worker is given neither the memory nor SOUL.md of the bot that started it
+  const worker = botBlock({ ...input, chatRole: 'worker', itemNumber: 2, items: [{ number: 2, status: 'working', title: 'Fix login' }] });
+  assert.doesNotMatch(worker, /Fjord|Be kind/);
+  assert.match(worker, /Fix login/);
 });

@@ -46,7 +46,9 @@ function rig(
     enabled: o.enabled,
     helper: () => ({
       start: async () => ({}),
-      speechTranscribe: async (b64: string, language: string) => (calls.push({ b64, language }), { text: 'local text' }),
+      speechTranscribe: async (b64: string, language: string, hints: string[]) => (
+        calls.push({ b64, language, ...(hints.length ? { hints } : {}) }), { text: 'local text' }
+      ),
     }),
     fetch: async (url: string, init: any) => {
       fetched.push({ url, init });
@@ -118,4 +120,23 @@ test('local engine sends WAV to the helper as base64 and refuses anything else',
   assert.deepEqual(r.calls, [{ b64: Buffer.from([1, 2, 3]).toString('base64'), language: 'auto' }]);
   assert.match((await r.dictation.transcribe({ engine: 'local', bytes: new Uint8Array(1), mime: 'audio/webm' })).error, /WAV/);
   assert.equal(r.fetched.length, 0);
+});
+
+test('the vocabulary goes along as hints where an engine takes them: the gateway’s prompt and this Mac', async () => {
+  const r = rig();
+  const clip = { bytes: new Uint8Array([1]), mime: 'audio/wav', hints: ['MoPilot', 'useThreadStore'] };
+  await r.dictation.transcribe({ engine: 'credits', ...clip });
+  assert.equal(r.fetched[0].init.body.get('prompt'), 'Names and words that may be said: MoPilot, useThreadStore');
+  await r.dictation.transcribe({ engine: 'chatgpt', ...clip });
+  assert.equal(r.fetched[1].init.body.get('prompt'), null);
+  await r.dictation.transcribe({ engine: 'credits', ...clip, hints: undefined });
+  assert.equal(r.fetched[2].init.body.get('prompt'), null);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  try {
+    await r.dictation.transcribe({ engine: 'local', ...clip });
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
+  assert.deepEqual(r.calls[0].hints, clip.hints);
 });

@@ -1,4 +1,4 @@
-// Closes the composer's model, permission and + menus on Escape (focus goes back to the button that opened it) and on a press outside them, as Claude in Chrome's menus do (sidePanel.mjs, panelMenus.mjs, panelAttach.mjs).
+// Closes the composer's model, permission and + menus and a listed chat's ⋯ menu on Escape (focus goes back to the button that opened it) and on a press outside them, as Claude in Chrome's menus do (sidePanel.mjs, panelMenus.mjs, panelAttach.mjs, panelSidebar.mjs).
 
 /** Each menu with the button that opens it. */
 const MENUS = [
@@ -11,18 +11,21 @@ export class PanelMenuDismiss {
   /**
    * @param {object} o
    * @param {any} o.document
-   * @param {() => void} o.close closes every composer menu (PanelMenus.close)
+   * @param {() => void} o.close closes every menu (PanelMenus.close, PanelSidebar.closeMenu)
+   * @param {() => [menu: any, button: any] | null} [o.row] the chat list's ⋯ menu that is open, with its button
    */
   constructor(o) {
     this.o = o;
     const { document } = o;
     const $ = (/** @type {string} */ id) => document.getElementById(id);
-    /** The menu that is open, with its button (the composer shows one at a time). */
-    const open = () => MENUS.find(([menu]) => !$(menu).hidden);
+    const composer = () => MENUS.map(([menu, button]) => [$(menu), $(button)]);
+    /** The menu that is open, with its button (one shows at a time). */
+    const open = () => composer().find(([menu]) => !menu.hidden) ?? o.row?.();
     this.onPress = (/** @type {any} */ e) => {
-      if (!open()) return;
+      const was = open();
+      if (!was) return;
       // a press on a menu or on a menu's button is that menu's own: the button toggles it
-      if (MENUS.some(([menu, button]) => $(menu).contains(e.target) || $(button).contains(e.target))) return;
+      if ([...composer(), was].some((own) => own.some((el) => el.contains(e.target)))) return;
       o.close();
     };
     this.onKey = (/** @type {any} */ e) => {
@@ -31,7 +34,7 @@ export class PanelMenuDismiss {
       const was = open();
       if (!was) return;
       o.close();
-      $(was[1]).focus();
+      was[1].focus();
     };
     document.addEventListener('pointerdown', this.onPress);
     document.addEventListener('keydown', this.onKey);

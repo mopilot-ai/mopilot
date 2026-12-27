@@ -86,12 +86,12 @@ test('services hear each change; one that throws stops no other, and an unsubscr
   g.dispose();
 });
 
-test('signed out, nothing shows: the settings IPC says invisible and refuses every action', async () => {
+test('signed out, only the way to sign in shows: the settings IPC says signed out and refuses every action', async () => {
   const g = open();
   const handles = new Map<string, any>();
   const listeners = new Map<string, any>();
   const ipc: any = { handle: (c: string, f: any) => handles.set(c, f), on: (c: string, f: any) => listeners.set(c, f), removeHandler() {} };
-  register(ipc, { live: { mopilot: { creds: null }, remoteConsent: { enabled: () => true, set() {} } } });
+  register(ipc, { live: { mopilot: { creds: null, status: () => ({}) }, remoteConsent: { enabled: () => true, set() {} } } });
   const sender: any = new (require('node:events').EventEmitter)();
   sender.mainFrame = {};
   sender.isDestroyed = () => false;
@@ -100,7 +100,8 @@ test('signed out, nothing shows: the settings IPC says invisible and refuses eve
   const token = event.returnValue;
   const call = (k: string, ...a: unknown[]) => handles.get(`remoteSettings:${k}`)!(event, token, ...a);
   phone.updatePhoneAccess(signedOut);
-  assert.deepEqual(await call('state'), { visible: false });
+  const out = await call('state');
+  assert.deepEqual([out.visible, out.signedIn, out.enabled, out.devices], [true, false, false, []]);
   await assert.rejects(call('setEnabled', true), /unavailable/);
   assert.throws(() => call('begin'), /unavailable/);
   phone.updatePhoneAccess(invited);

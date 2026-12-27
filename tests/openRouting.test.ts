@@ -72,6 +72,7 @@ test('a page cited at a line is source, a Cmd-click opens the default app, a rem
   );
   assert.equal((calls[0][1] as any).line, 4);
   assert.equal(fileOpenRoute('/a/b.html'), 'browser');
+  for (const name of ['/a/b.rtf', '/a/b.odt', '/a/b.ods', '/a/b.epub', '/a/b.db']) assert.equal(fileOpenRoute(name), 'pane');
 });
 
 test('a page that needs its dev server opens as source in the file pane and says why, never as a dead page', async () => {

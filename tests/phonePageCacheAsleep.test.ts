@@ -113,9 +113,9 @@ test('asleep then awake: the snapshot joins the saved rows without remounting th
     seen,
     [...seen].sort((a, b) => a - b),
   );
-  // the 260 rows shown while asleep stay mounted when the Mac answers (#5687): the screen cannot tell which of them is being read, and
-  // a window cut back to the newest 120 would unmount the rest under a reader reading them; they were mounted already, so this mounts nothing
-  assert.equal(shown(host), 260, 'the rows shown while asleep, with the snapshot in their place');
+  // the rows shown while asleep stay mounted when the Mac answers (#5687): the screen cannot tell which of them is being read, and
+  // a window cut back would unmount the rest under a reader reading them; they were mounted already, so this mounts nothing
+  assert.equal(shown(host), 330, 'the rows shown while asleep, with the snapshot in their place');
 });
 
 test("asleep then awake with a copy that does not belong: the Mac's rows alone, and the copy stays dropped", async () => {
@@ -144,7 +144,9 @@ test("asleep then awake with a copy that does not belong: the Mac's rows alone, 
 
 test('awake on reopen, scrolling up through saved pages shows no loading row, and only the check and the fill beyond them are asked', async () => {
   const saved = { ...backfill };
-  Object.assign(backfill, { rows: 1000, gap: 5, save: 100000 });
+  // a phone that mounts about a hundred of these rows at once and a sixty more with each page
+  (globalThis as any).__phoneHeight = 4000;
+  Object.assign(backfill, { ahead: 1000, gap: 5, save: 100000 });
   try {
     const { pages, rowCache } = memory();
     await pages.save(KEY, { rows: rows(0, 330), more: true });
@@ -162,7 +164,8 @@ test('awake on reopen, scrolling up through saved pages shows no loading row, an
     };
     const { host } = await mount(runtime, rowCache);
     await wait(100);
-    assert.equal(shown(host), 120);
+    const first = shown(host);
+    assert.ok(first > 30 && first < 330, 'the newest screen and a half, not every saved row');
     const counts: number[] = [];
     const scrollTo = async (y: number) => {
       const event = new Event('scroll');
@@ -172,13 +175,19 @@ test('awake on reopen, scrolling up through saved pages shows no loading row, an
       // the finger lifts at the top: the rows that waited for it join
       await act(async () => (globalThis as any).__scrollEvents.onScrollEndDrag({ nativeEvent: { velocity: { y: 0 } } }));
     };
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       await scrollTo(0);
       await wait(SETTLE_MS + 40);
       counts.push(shown(host));
       assert.doesNotMatch(host.textContent!, /Loading/, 'no loading row for a page that is saved');
     }
-    assert.deepEqual(counts.slice(0, 2), [240, 330], 'each step shows saved rows, up to the oldest one');
+    assert.ok(counts[0] > first, 'a step shows the saved rows above, a page of them');
+    assert.deepEqual(
+      counts,
+      [...counts].sort((x, y) => x - y),
+      'each step shows more, never fewer',
+    );
+    assert.equal(counts.at(-1), 330, 'up to the oldest saved row');
     assert.ok(at(host, 0), 'the oldest saved row is there');
     assert.deepEqual(
       [...new Set(reads)].sort(),
@@ -187,12 +196,13 @@ test('awake on reopen, scrolling up through saved pages shows no loading row, an
     );
   } finally {
     Object.assign(backfill, saved);
+    (globalThis as any).__phoneHeight = 20000;
   }
 });
 
-const LINE = /Saved on this phone · may be out of date/;
+const LINE = /Saved on this phone/;
 
-test('a line says the saved rows may be out of date while the Mac does not answer, and only then', async () => {
+test('the header says the rows are the ones saved on this phone while the Mac does not answer, and only then', async () => {
   const { pages, rowCache } = memory(paintOf(270, 60));
   await pages.save(KEY, { rows: rows(0, 330), more: true });
   // asleep

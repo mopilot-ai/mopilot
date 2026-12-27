@@ -20,7 +20,11 @@ async function refreshUpdate(updater) {
     if (update.rollback) {
       if (update.name === staged.version && update.rollback.requestId === staged.rollback?.requestId) return updater.state;
     } else if (compareVersions(update.name, staged.version) <= 0) return updater.state;
-    if (!updater.manual) return updater.startDownload(context, update, headers), updater.state;
+    if (!updater.manual) {
+      // the ready update stays on offer; the newer one is taken up by a later check
+      if (!update.rollback && (await updater.o.waits?.())) return updater.state;
+      return live() ? (updater.startDownload(context, update, headers), updater.state) : updater.state;
+    }
     updater.set({ available: installerOffer(update), error: null, checkedAt: Date.now() });
   } finally {
     updater.refreshing = false;

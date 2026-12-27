@@ -10,6 +10,7 @@ const { ToolError } = require('../contract/registry.cjs');
 const { fromCron } = require('../../../shared/schedule.mjs');
 const { runWithOf } = require('../../../shared/scheduleTask.mjs');
 const { triggerOf, describeTrigger } = require('../../../shared/trigger.mjs');
+const { gateOf, gateProblem } = require('../../../shared/scheduleGate.mjs');
 const { isHarnessKind } = require('../../../shared/defaultHarness.mjs');
 const { prefixCodePoints } = require('../../../shared/textPrefix.mjs');
 const { namesHarness, namesModel, cheaperModel, namesEffort, userChoice } = require('../../session/userWords.cjs');
@@ -52,6 +53,8 @@ function summary(a, nextRun, describe = (r) => r) {
     onApproval: a.on_approval === 'skip' ? 'skip' : 'wait',
     // the event that also starts it (set in the Scheduled page)
     ...(trigger ? { trigger: describeTrigger(trigger) } : {}),
+    // the command that decides before each scheduled run, in full
+    ...(gateOf(a) ? { onlyRunIf: gateOf(a) } : {}),
   };
 }
 
@@ -65,6 +68,10 @@ function runSummary(r) {
     status: r.status ?? 'starting',
     ...(r.manual ? { manual: true } : {}),
     ...(r.reason ? { reason: prefixCodePoints(String(r.reason), 300) } : {}),
+    // runs folded into this row (the check skipped them in a row, or the same failure), and for a newest row the check skipped when the last run that started was
+    ...(r.count > 1 ? { count: r.count } : {}),
+    ...(r.lastStartedAt !== undefined ? { lastStartedAt: r.lastStartedAt === null ? null : new Date(r.lastStartedAt).toISOString() } : {}),
+    ...(r.atLeast ? { atLeast: true } : {}),
     ...(r.chatId ? { chatId: String(r.chatId) } : {}),
     ...(r.harness ? { harness: String(r.harness) } : {}),
     ...(r.by ? { by: String(r.by) } : {}),
@@ -87,6 +94,9 @@ function runSummary(r) {
  * @param [o.runs] (id, limit) => Promise<object[]>: a task's runs, newest first (MoPilot's ledger and the Codex app's)
  * @param [o.forget] (id) => Promise<void>: drop a deleted task's run history
  * @param [o.confirmDelete] (chatId, signal, task) => Promise<'allow' | 'deny' | 'unanswered' | 'unavailable'>: the answer on the delete card (none: unavailable)
+ * @param [o.anchorOf] (chatId) => 'readOnly' | 'ask' | 'auto' | 'full': the chat's permission anchor (what its own shell command would do); none: a command is never set
+ * @param [o.unwatched] (chatId, ctx) => Promise<string | null>: why no one is watching this chat (a scheduled run, a bot's request chat, MoMo's, a phone's), or null; none: a command is never set
+ * @param [o.confirmGate] (chatId, signal, card) => Promise<'allow' | 'deny' | 'unanswered' | 'unavailable'>: the answer on the card that shows an "Only run if" command in full (none: unavailable)
  */
 function registerScheduledTaskTools(registry, o) {
   const changed =
@@ -106,7 +116,7 @@ function registerScheduledTaskTools(registry, o) {
       handler: async (args, ctx) => {
         const chatId = o.owner(ctx);
         if (!chatId) throw new ToolError('The caller does not own this chat segment', 'no_owner');
-        return handler(args, chatId);
+        return handler(args, chatId, ctx);
       },
     });
   const find = async (id) => {
@@ -173,6 +183,65 @@ function registerScheduledTaskTools(registry, o) {
       description: 'Omit for the harness’s default. Same family as yours or cheaper; a pricier one only when the user named it',
     },
     effort: { type: 'string', description: 'Only an effort level the user named' },
+    only_run_if: {
+      type: 'string',
+      description:
+        'A shell command run in the folder just before each run nobody asked for (a scheduled time, an event), with no model: the run starts only when it exits 0 and is skipped otherwise. The user sees the whole command and its folder on the approval card, and again when a task that has one is moved to another folder; give one only when they asked for a condition. An empty string removes it',
+    },
+  };
+  /** The gate a call proposes: the command as given, or null for none; a command MoPilot can't run is refused. */
+  const gateOfCall = (v) => {
+    const problem = gateProblem(v === undefined ? undefined : String(v));
+    if (problem) throw new ToolError(problem, 'bad_gate');
+    return v === undefined ? undefined : String(v).trim();
+  };
+  /**
+   * A command that runs by itself, as the person, outside any sandbox, is set only as the chat could run it itself: a chat in a read-only or plan mode never sets one; where
+   * its own shell command asks (Ask, Approve for me, a sandboxed Codex chat) setting, changing or removing one asks on a card with the whole command; in Full access, where its shell
+   * command does not ask, it does not either. A run nobody watches (a scheduled run, a bot's request chat, MoMo's chat, a phone's request, a turn MoPilot started) never sets one.
+   * Nothing changes when the call leaves the command and the folder it runs in as they are: the folder is part of what the person allowed, so moving a task that has a command to another folder
+   * asks like a changed command does (a `./check.sh` approved in one folder is not the one in another).
+   * `before`/`next` are the command now and after the call, `task` the task as the call leaves it, `was` the folder it ran in until now ('' for none).
+   */
+  const settleGate = async (chatId, ctx, { before, next, task, was = task.cwds?.[0] || '' }) => {
+    const folder = task.cwds?.[0] || '';
+    const moved = !!before && next !== '' && folder !== was;
+    const change = next === before ? (moved ? 'folder' : null) : next === '' ? 'remove' : before ? 'change' : 'set';
+    if (!change) return;
+    const unwatched = o.unwatched ? await o.unwatched(chatId, ctx) : 'MoPilot could not tell who is watching';
+    if (unwatched !== null)
+      throw new ToolError(
+        `No one is watching this chat (${unwatched}), so it can’t set “Only run if”: the command runs by itself. Ask the user to set it in the Scheduled page.`,
+        'unattended',
+      );
+    const anchor = o.anchorOf?.(chatId);
+    if (anchor === undefined || anchor === 'readOnly')
+      throw new ToolError(
+        'This chat is in a read-only or plan mode, so it cannot run commands, and cannot set “Only run if” either. Ask the user to set it in the Scheduled page.',
+        'read_only',
+      );
+    // full access runs a shell command with no question, so a command that runs later asks no more
+    if (anchor === 'full') return;
+    const answer =
+      (await o.confirmGate?.(chatId, ctx.signal, {
+        change,
+        command: next,
+        previous: before,
+        taskName: String(task.name ?? '').slice(0, 60),
+        cwd: folder,
+        ...(moved ? { previousCwd: was } : {}),
+      })) ?? 'unavailable';
+    if (answer === 'unavailable')
+      throw new ToolError(
+        'No approval card could be shown, so “Only run if” was not set. Ask the user to set it in the Scheduled page.',
+        'unavailable',
+      );
+    if (answer === 'unanswered')
+      throw new ToolError(
+        'The approval card went away unanswered, so “Only run if” was not set. Ask again if the user still wants it.',
+        'unanswered',
+      );
+    if (answer !== 'allow') throw new ToolError('The user did not allow that “Only run if” command, so nothing was changed.', 'denied');
   };
   const addOwn = (name, description, properties, required, handler) =>
     registry.register({
@@ -207,7 +276,7 @@ function registerScheduledTaskTools(registry, o) {
       fields,
       ['prompt', 'schedule'],
       'act',
-      async (a, chatId) => {
+      async (a, chatId, ctx) => {
         const prompt = promptOf(a.prompt).trim();
         const chosen = userChoices(a, chatId, {
           harness: `it runs on ${o.harnessOf(chatId) ? "this chat's harness" : 'codex'}`,
@@ -215,10 +284,14 @@ function registerScheduledTaskTools(registry, o) {
           effort: "it runs on the harness's default effort",
         });
         const cwd = a.cwd === undefined ? await o.cwdOf(chatId) : String(a.cwd);
+        const gate = gateOfCall(a.only_run_if);
+        const name = String(a.name ?? '').trim() || prefixCodePoints(prompt.split('\n')[0], 60);
+        // before anything is saved: a refused command makes no task at all
+        await settleGate(chatId, ctx, { before: '', next: gate ?? '', task: { name, cwds: cwd ? [cwd] : [] } });
         const task = await o.store.save({
           version: 1,
           kind: 'cron',
-          name: String(a.name ?? '').trim() || prefixCodePoints(prompt.split('\n')[0], 60),
+          name,
           prompt,
           status: 'ACTIVE',
           rrule: ruleOf(a.schedule, valid),
@@ -227,6 +300,7 @@ function registerScheduledTaskTools(registry, o) {
           execution_environment: a.worktree ? 'worktree' : 'local',
           ...(chosen.model ? { model: chosen.model } : {}),
           ...(chosen.effort ? { reasoning_effort: chosen.effort } : {}),
+          ...(gate ? { precheck: gate } : {}),
           computer_control: false,
           on_approval: 'wait',
           created_by_chat: chatId,
@@ -241,7 +315,7 @@ function registerScheduledTaskTools(registry, o) {
       { id: string, ...fields, status: { type: 'string', enum: ['ACTIVE', 'PAUSED'] } },
       ['id'],
       'act',
-      async (a, chatId) => {
+      async (a, chatId, ctx) => {
         const chosen = userChoices(a, chatId, {
           harness: 'the task keeps its harness',
           model: 'the task keeps its model',
@@ -260,6 +334,18 @@ function registerScheduledTaskTools(registry, o) {
         if (chosen.harness && chosen.harness !== runWithOf((await o.store.get(String(a.id))) ?? {})) {
           if (!chosen.model) next.model = undefined;
           if (!chosen.effort) next.reasoning_effort = undefined;
+        }
+        // a new command, or a new folder for a task that has one: the person sees it on the card first
+        const was = a.only_run_if !== undefined || a.cwd !== undefined ? await find(a.id) : null;
+        if (was && (a.only_run_if !== undefined || gateOf(was))) {
+          const command = a.only_run_if === undefined ? gateOf(was) : gateOfCall(a.only_run_if);
+          await settleGate(chatId, ctx, {
+            before: gateOf(was),
+            next: command,
+            task: { ...was, ...(next.cwds ? { cwds: next.cwds } : {}) },
+            was: was.cwds?.[0] || '',
+          });
+          if (a.only_run_if !== undefined) next.precheck = command || undefined;
         }
         if (a.status !== undefined) next.status = a.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE';
         // computer control and approvals have no field here: what a run may do stays as the user set it

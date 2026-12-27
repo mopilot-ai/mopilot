@@ -11,6 +11,7 @@ import { Configuration, Hooks, ImportSection, Personalization } from './settings
 import { AccountCard, HarnessHeader } from '../Overview';
 import { PluginSettings } from './PluginSettings';
 import { HarnessTabs, ModelsAndBilling } from '../../pages/settings/HarnessPage';
+import { CodexRemoteControlGroup } from '../../pages/settings/RemoteControl';
 
 export function CodexPage({ tab }: { tab?: string }) {
   const [t, setT] = useState<HarnessTab>(isHarnessTab(tab) ? tab : HARNESS_TABS[0].id);
@@ -44,6 +45,7 @@ export function CodexPage({ tab }: { tab?: string }) {
           <CodexRuntime />
           {ok ? (
             <>
+              <CodexRemoteControlGroup />
               <Configuration part="cli" />
               <CloudSettings />
             </>

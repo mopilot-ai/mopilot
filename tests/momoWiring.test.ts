@@ -43,7 +43,7 @@ test('every service is made over <userData>/momo with its IPC and tools, and ref
 
 test('allowed: memory works, MoMo chats get their context, the trust layer starts, and access coming back starts it again', async () => {
   const w = world({ allowed: true });
-  assert.equal((await w.call('momoMemory:add', 'Du likes tea')).ok, true);
+  assert.equal((await w.call('momoMemory:add', 'Jo likes tea')).ok, true);
   assert.deepEqual(
     w.broadcasts.filter(([c]: any) => c === 'momoMemory:changed'),
     [['momoMemory:changed', undefined]],
@@ -51,12 +51,12 @@ test('allowed: memory works, MoMo chats get their context, the trust layer start
   const facts = (await w.call('momoMemory:list')).facts;
   assert.deepEqual(
     facts.map((f: any) => f.text),
-    ['Du likes tea'],
+    ['Jo likes tea'],
   );
   // a MoMo chat's turn carries the memory; any other chat none
   w.chats.commit({ id: 'mc', segments: [{ kind: 'claude', nativeId: 's1', start: 0, count: null }], meta: { momo: 'main' } });
   w.chats.commit({ id: 'cc', segments: [{ kind: 'claude', nativeId: 's2', start: 0, count: null }], meta: {} });
-  assert.match(momoContextFor('mc', { session: 's1', query: 'tea' }) ?? '', /Du likes tea/);
+  assert.match(momoContextFor('mc', { session: 's1', query: 'tea' }) ?? '', /Jo likes tea/);
   assert.equal(momoContextFor('cc', { session: 's2', query: 'tea' }), null);
   assert.equal(w.m.isMomoChat('mc'), true);
   await w.m.audit.idle();
@@ -106,8 +106,8 @@ test('sources: the folder dialog runs over the asking window, privacy panes open
 test('the main chat: made on the default brain with the first Claude login, its account lanes, kinds and changes told', async () => {
   const w = world({ allowed: true });
   const o = w.m.mainChat.o;
-  assert.deepEqual(o.accounts.claudeLogins(), ['du@work']);
-  assert.equal(o.accounts.laneOf('claude', 'du@work'), 'subscription');
+  assert.deepEqual(o.accounts.claudeLogins(), ['jo@work']);
+  assert.equal(o.accounts.laneOf('claude', 'jo@work'), 'subscription');
   assert.equal(o.accounts.laneOf('codex', 'nope'), null);
   assert.equal(o.accounts.codex(), null);
   assert.deepEqual(o.kinds(), ['claude', 'codex', 'acp:opencode']);
@@ -166,7 +166,7 @@ test('Ask MoMo: from Quick Chat only, sent to the main chat once the app window 
 
 test('Reset MoMo deletes every store the services keep, MoMo chats through the app’s own deletion', async () => {
   const w = world({ allowed: true });
-  await w.call('momoMemory:add', 'Du likes tea');
+  await w.call('momoMemory:add', 'Jo likes tea');
   const { value } = await w.call('momoChat:mainChat');
   await w.m.audit.idle();
   w.m.sentinel.clearChat = ((orig) => (id: string) => ((w.cleared = [...(w.cleared ?? []), id]), orig.call(w.m.sentinel, id)))(
@@ -208,10 +208,19 @@ test('a deleted chat that is not MoMo’s leaves the sentinel alone; the kinds w
   // a call names its chat only when that chat records the call's segment
   assert.equal(w.m.owner({ chatId: 'cc', segmentId: 'claude:s2' }), 'cc');
   assert.equal(w.m.owner({ chatId: 'cc', segmentId: 'claude:other' }), null);
+  // a login the user paused comes last: the default brain takes the first
+  w.live.identity = {
+    instances: () => [
+      { account: 'paused', kind: 'harnessAuth', paused: true },
+      { account: 'jo@work', kind: 'harnessAuth' },
+      { account: 'key', kind: 'sageKey' },
+    ],
+  };
+  assert.deepEqual(w.m.mainChat.o.accounts.claudeLogins(), ['jo@work', 'paused']);
   // no identity yet: no logins, no lanes
   w.live.identity = null;
   assert.deepEqual(w.m.mainChat.o.accounts.claudeLogins(), []);
-  assert.equal(w.m.mainChat.o.accounts.laneOf('claude', 'du@work'), null);
+  assert.equal(w.m.mainChat.o.accounts.laneOf('claude', 'jo@work'), null);
   await w.m.close();
   setMomoContextProvider(null);
 });

@@ -36,7 +36,7 @@ function useWidth() {
   return { ref, width };
 }
 
-export function FilesPanel({ cwd }: { cwd: string }) {
+export function FilesPanel({ cwd, chatId }: { cwd: string; chatId?: string | null }) {
   const ws = useFilesWorkspace(cwd);
   const side = useStore((s) => s.prefs.filesTreeSide ?? 'left');
   const { ref, width } = useWidth();
@@ -91,12 +91,14 @@ export function FilesPanel({ cwd }: { cwd: string }) {
           </div>
           {ws.active ? (
             <FilePreview
+              chatId={chatId}
               path={ws.active}
               cwd={cwd}
               line={ws.span.line}
               endLine={ws.span.endLine}
               seq={ws.seq}
               onReveal={() => revealInFileTree(cwd, ws.active!)}
+              onNavigate={(path) => openWorkspaceFile(cwd, path)}
               onGone={() => closeWorkspaceFile(cwd, ws.active!)}
             />
           ) : (

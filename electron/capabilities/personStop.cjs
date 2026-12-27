@@ -1,4 +1,4 @@
-// A person stopped computer use from the desktop (Esc, or the control pill's Stop): the chat holding the screen stops,
+// A person stopped computer use from the desktop (Esc, the control pill's Stop or the menu bar's): the chat holding the screen stops,
 // and so does every chat working in apps in the background, on any harness; each stopped turn reads "You stopped
 // after Ns", and MoPilot comes back to the front on the chat once its screen is given back (Claude Desktop's
 // computer use returns to its window after Esc; the Codex app says "You stopped after {time}").

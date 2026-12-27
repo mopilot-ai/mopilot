@@ -403,6 +403,7 @@ export function DevServerCard({ id, threadId, params }: { id: string; threadId: 
           <code>{terminal && !line ? params.cwd : params.command}</code>
         </p>
         {line && params.cwd ? <p className="sage-access-hint">in {params.cwd}</p> : null}
+        {params.asked === 'command line' ? <p className="sage-access-hint">Asked by the command line.</p> : null}
       </div>
       <div className="approval-foot">
         <button className="ap-btn deny" onClick={humanClick(deny)}>

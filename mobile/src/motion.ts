@@ -12,6 +12,8 @@ export const dur = Object.freeze({
   base: 200,
   /** a card or a non-native panel: Claude --cds-dur-sheet */
   sheet: 300,
+  /** the keyboard's own way up and down, near enough: what opens and closes with it */
+  keyboard: 350,
   /** a release spring settling: Claude --cds-dur-slow */
   slow: 450,
   /** how long a progress placeholder waits before it shows: Claude --placeholder-reveal-delay */
@@ -37,6 +39,9 @@ export const ease = Object.freeze({
   /** content leaving: Claude Desktop's exit curve */
   exit: [0.8, 0, 0.4, 1] as const,
 });
+
+/** A popover (plus menu, header menu) grows out of its control: 0.25 s from 0.9 to full size and opaque, and leaves in 0.15 s. Under Reduce Motion it only fades. */
+export const popover = Object.freeze({ inMs: 250, outMs: 150, from: 0.9 });
 
 /** A spring that arrives as fast as its stiffness allows without passing its target: damping 2 · √(stiffness · mass). */
 const critical = (stiffness: number, mass = 1) => ({ stiffness, damping: 2 * Math.sqrt(stiffness * mass), mass });

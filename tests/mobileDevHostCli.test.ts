@@ -9,6 +9,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { main, run, USAGE } from '../scripts/mobile-dev-host/cli.mjs';
 import { until } from './support/mobileStack.ts';
+import { NO_ELECTRON_DOWNLOAD } from './support/plainNode.ts';
 
 /** A host whose pairing and stop are recorded; `calls` holds the options main passed. */
 function rig(o: { devices?: any[]; pairFails?: boolean; pairFailsAlways?: boolean; startFails?: boolean } = {}) {
@@ -82,16 +83,16 @@ test('it advertises the LAN address, prints the QR and the paste-able code, and 
 });
 
 test('r makes a new code, s lists the phones, and Ctrl-D at a terminal stops the host', async () => {
-  const r = rig({ devices: [{ id: 'd1', name: 'Du’s iPhone' }] });
+  const r = rig({ devices: [{ id: 'd1', name: 'Jo’s iPhone' }] });
   (r.stdin as any).isTTY = true;
   const running = await main(['--port', '9000', '--dir', '/x', '--no-mirrors', '--fake-hosts'], r.io);
   assert.deepEqual([r.calls[0].dir, r.calls[0].port, r.calls[0].mirrors, r.calls[0].fakeHosts], ['/x', 9000, false, true]);
-  assert.match(r.text(), /paired {3}Du’s iPhone/);
+  assert.match(r.text(), /paired {3}Jo’s iPhone/);
   assert.match(r.text(), /scratch {2}\/x {2}\(node-pty unavailable/);
   r.stdin.write('r\n');
   await until(() => r.state.pairs === 2, 'a second pairing code');
   r.stdin.write('S\n');
-  await until(() => r.out.some((t) => t === 'paired: Du’s iPhone (d1)'), 'the status line');
+  await until(() => r.out.some((t) => t === 'paired: Jo’s iPhone (d1)'), 'the status line');
   r.stdin.end();
   await running!.done;
   assert.equal(r.state.stopped, 1);
@@ -197,7 +198,8 @@ test('run stops the host on a signal, and reports a failure as one line with exi
 });
 
 test('the script itself prints its usage', () => {
-  const out = execFileSync(process.execPath, [new URL('../scripts/mobile-dev-host.mjs', import.meta.url).pathname, '--help']).toString();
+  const script = new URL('../scripts/mobile-dev-host.mjs', import.meta.url).pathname;
+  const out = execFileSync(process.execPath, [script, '--help'], { env: { ...process.env, ...NO_ELECTRON_DOWNLOAD } }).toString();
   assert.match(out, /^Usage: node scripts\/mobile-dev-host\.mjs/);
 });
 

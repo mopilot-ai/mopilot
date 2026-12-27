@@ -12,7 +12,7 @@ import { world } from './support/momoAppWorld.ts';
 
 const require = createRequire(import.meta.url);
 const { Registry, ToolError } = require('../electron/capabilities/contract/registry.cjs');
-const { Sentinel } = require('../electron/momo/sentinel.cjs');
+const { Sentinel, destinationsOf } = require('../electron/momo/sentinel.cjs');
 const { createTrustGate } = require('../electron/momo/trustGate.cjs');
 const { CURRENT } = require('../electron/momo/audit.cjs');
 const { momoTool } = require('../electron/momo/contract/toolIsolation.cjs');
@@ -245,9 +245,12 @@ test('where each class sends data, and whose chat it is', () => {
   assert.deepEqual(egressOf('navigate', 'browser_navigate', { url: 'https://a.example/x?y=1' }), { hosts: ['https://a.example/x?y=1'] });
   assert.deepEqual(egressOf('navigate', 'sage_browser_navigate', { url: ' b.example/path ' }), { hosts: ['b.example/path'] });
   assert.equal(egressOf('navigate', 'browser_tabs_create', {}), undefined, 'a blank tab opens nothing');
-  // an http(s) address without `//` names no host here, though the browser may reach one: the page itself, never allowed (#3655 review)
-  for (const url of ['https:@evil.example/?d=secret', 'http:/x/y'])
-    assert.deepEqual(egressOf('navigate', 'browser_navigate', { url }), { hosts: [], recipients: ['the page open in the browser'] }, url);
+  // an http(s) address without `//` and a host with a port: never allowed (the page itself), and the card names the host the browser opens
+  for (const url of ['https:@evil.example/?d=secret', 'evil.example:8443/?d=secret']) {
+    const to = egressOf('navigate', 'browser_navigate', { url });
+    assert.deepEqual(to, { hosts: [url], recipients: ['the page open in the browser'] }, url);
+    assert.deepEqual(destinationsOf(to).hosts, ['evil.example'], url);
+  }
   assert.equal(egressOf('navigate', 'browser_navigate', { url: 'about:blank' }), undefined, 'nor does a blank page');
   // but a web address named elsewhere in its arguments is still a destination
   assert.deepEqual(egressOf('navigate', 'browser_tabs_create', { url: 'about:blank', from: 'https://x.example/' }), {
@@ -274,6 +277,8 @@ test('where each class sends data, and whose chat it is', () => {
   });
   assert.equal(trustClassOf('browser_navigate'), 'navigate');
   assert.equal(trustClassOf('browser_fetch'), null);
+  // no tool of MoMo's (toolIsolation.cjs), so a batch with it as a step is refused too
+  assert.deepEqual([momoTool('chrome_request_tab'), trustClassOf('chrome_request_tab')], [false, null]);
   // each tool is in one class only
   const all = Object.values(CLASSES).flat();
   assert.equal(new Set(all).size, all.length);

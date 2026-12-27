@@ -28,7 +28,7 @@ const DEVICE_PENDING: Record<string, string[]> = {
 const DEVICE_PENDING_AT_MOST = 3;
 
 /** What the Mac's actions do on the client alone (reducer state, not a request to the home). */
-const CLIENT_LOCAL = new Set(['setup.next', 'setup.open', 'setup.google', 'setup.notifications', 'home.useOtherAgent']);
+const CLIENT_LOCAL = new Set(['setup.next', 'setup.google', 'setup.notifications']);
 
 const mac = fs.readFileSync(path.join(import.meta.dirname, '..', 'src/components/momo/home/homeActions.ts'), 'utf8');
 const actionTypes = [...mac.matchAll(/type: '([A-Za-z.]+)'/g)].map((m) => m[1]!).filter((t, i, all) => all.indexOf(t) === i);

@@ -1,10 +1,13 @@
 // The rewind question (flag `chat.rewindKeepFiles`), asked where a rewind would restore files: the files named, then [Cancel] [Keep files] [Restore files].
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { answerRewind, usePendingRewind } from '../../store/rewindChoice';
 import { imeComposing } from '../../lib/focus';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 export function RewindDialog() {
   const q = usePendingRewind();
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box, !!q);
   useEffect(() => {
     if (!q) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && answerRewind('cancel');
@@ -15,7 +18,7 @@ export function RewindDialog() {
   const n = q.files.length + q.more;
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && answerRewind('cancel')}>
-      <div className="mk-dialog" role="dialog" aria-label="Rewind to this message?">
+      <div ref={box} className="mk-dialog" role="dialog" aria-modal="true" aria-label="Rewind to this message?" tabIndex={-1}>
         <div className="mk-title">Rewind to this message?</div>
         <div className="mk-sub">
           {n === 1 ? '1 file' : `${n} files`} changed since then:

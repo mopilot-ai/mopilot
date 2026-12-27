@@ -35,6 +35,7 @@ import {
   useTaskClock,
   type TaskNode,
 } from '../../lib/tasks';
+import { usePaneClosed } from '../../lib/paneClosed';
 
 /** A chat's tasks as the tab shows them: main's and the adapter's, without housekeeping and cleared finished ones. */
 export function useChatTasks(chatId: string): BackgroundTask[] {
@@ -242,7 +243,9 @@ function TaskOutput({ chatId, task, running }: { chatId: string; task: Backgroun
   const latest = useRef(task);
   latest.current = task;
   const source = task.source;
+  const closed = usePaneClosed();
   useEffect(() => {
+    if (closed) return;
     const read = taskOutputReader(chatId, source);
     if (!read) {
       setOut(null);
@@ -269,7 +272,7 @@ function TaskOutput({ chatId, task, running }: { chatId: string; task: Backgroun
       alive = false;
       clearTimeout(timer);
     };
-  }, [chatId, running, source]);
+  }, [chatId, running, source, closed]);
 
   const pre = useRef<HTMLPreElement>(null);
   const stick = useRef(new ScrollFollowing());

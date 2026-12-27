@@ -179,6 +179,15 @@ test('request_directory works the same on each harness and tells the model what 
   assert.deepEqual(t.shown, [extra]);
 });
 
+test('a card a command line call raises says the command line asked', async () => {
+  const { asCommandLine, ASKED_BY_CLI } = require('../electron/cli/origin.cjs');
+  const t = setup();
+  await asCommandLine(() => t.call('claude', 'request_directory', { path: extra }));
+  await t.call('codex', 'request_directory', { path: extra });
+  assert.deepEqual(t.asked[0][2].details.slice(-1), [ASKED_BY_CLI]);
+  assert.ok(!(t.asked[1][2].details ?? []).includes(ASKED_BY_CLI));
+});
+
 test('without an approval broker the card cannot be shown, so nothing is granted or opened', async () => {
   const t = setup({ broker: false });
   assert.match(await t.call('codex', 'request_directory', { path: extra }), /^ERROR denied/);

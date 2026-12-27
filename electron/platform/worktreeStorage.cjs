@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { noteIgnored } = require('../ignored.cjs');
 const { localChanges } = require('./worktreePrune.cjs');
+const { unlisted, lostRepositories } = require('./worktreeHidden.cjs');
 
 /** Entries counted per worktree before its size is reported as "at least"; a runaway tree can't stall the scan. */
 const MAX_ENTRIES = 400_000;
@@ -79,13 +80,17 @@ function createWorktreeStorage(d) {
   };
   /**
    * Whether removing a worktree would lose files: uncommitted changes, or ignored ones that aren't build output. One git
-   * can't read counts as having some.
+   * can't read counts as having some. `deep`, before a removal: also what git doesn't list, a repository inside with
+   * commits of its own among it, which takes seconds in a big checkout.
    */
-  const uncommitted = async (/** @type {{ path: string }} */ wt) => {
-    const s = await d.git(['status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], wt.path);
+  const uncommitted = async (/** @type {{ path: string }} */ wt, deep = true) => {
+    const s = await d.git(['status', '--porcelain', '-z', '--untracked-files=normal', '--ignored=matching'], wt.path);
     if (!s.ok) return true;
     const local = localChanges(s.stdout);
-    return !!(local.changed || local.ignored.length);
+    if (local.changed.length || local.ignored.length) return true;
+    if (!deep) return false;
+    const hidden = await unlisted(d.git, wt.path);
+    return !hidden || hidden.nested || !!hidden.changed.length || !!(await lostRepositories(d.git, wt.path, local.rebuilt)).length;
   };
 
   /** Every managed worktree with its size, whether it has uncommitted changes, and the chats working in it. */
@@ -94,7 +99,7 @@ function createWorktreeStorage(d) {
     const list = root ? d.list(root) : [];
     const used = await holders(list);
     const rows = await mapLimit(list, 4, async (wt) => {
-      const [size, dirty] = await Promise.all([sizeOf(wt.path), uncommitted(wt)]);
+      const [size, dirty] = await Promise.all([sizeOf(wt.path), uncommitted(wt, false)]);
       return { ...wt, bytes: size.bytes, truncated: size.truncated, uncommitted: dirty };
     });
     return rows.map((r, i) => ({ ...r, usedBy: used[i] }));

@@ -101,7 +101,7 @@ test('condensed turns summarize the request and reply, or say the agent continue
   assert.equal(condensed, 2);
   assert.match(text, /- Turn 1: continued on its own → did it/);
   assert.match(text, /- Turn 2: user asked "do it"\n/);
-  assert.match(text, /### Turn 3\nUser: x+\nAssistant: done/);
+  assert.match(text, /### Turn 3\nUser: x+\nThe user pointed at:\n- \[image\] attached, not kept in this record\nAssistant: done/);
 });
 
 test('the goal is set again as a command for Claude Code and as an option for Codex', () => {

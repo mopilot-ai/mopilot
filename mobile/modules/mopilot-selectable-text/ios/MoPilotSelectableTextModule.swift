@@ -14,9 +14,6 @@ public final class MoPilotSelectableTextModule: Module {
         view.runs = runs
       }
       // the app's own entries in the edit menu (empty: none)
-      Prop("serif") { (view: MoPilotSelectableTextView, serif: Bool) in
-        view.serif = serif
-      }
       Prop("menuEntries") { (view: MoPilotSelectableTextView, entries: [[String: String]]) in
         view.menuEntries = entries
       }

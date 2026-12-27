@@ -209,13 +209,13 @@ test('a remove for a chat on a later page, heard while paging, leaves it out; di
 test('rows that tie on time are told apart by id, whether the list is cut at the cap or an event pushes one out', async (t) => {
   useFakeClock(t, 0);
   const w = world({
-    pages: [[row(1, { updatedAt: 5, startedBy: 'Du' }), row(2, { updatedAt: 5 })], [row(3, { updatedAt: 5 })]],
+    pages: [[row(1, { updatedAt: 5, startedBy: 'Jo' }), row(2, { updatedAt: 5 })], [row(3, { updatedAt: 5 })]],
     maxRows: 2,
   });
   w.index.sync();
   await w.until('ready');
   assert.deepEqual(w.rows(), ['c1', 'c2'], 'the tie goes by id when the list is cut');
-  assert.equal(w.index.snapshot()[0].rows[0].startedBy, 'Du');
+  assert.equal(w.index.snapshot()[0].rows[0].startedBy, 'Jo');
   w.push(event(1, row(0, { updatedAt: 5 }), 'created'));
   assert.deepEqual(w.rows(), ['c0', 'c1'], 'and when an event pushes the last one out');
   w.push({ event: 'chats', op: 'sideways', seq: 2, generation: 'g1', chatId: 'c1' });

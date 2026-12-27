@@ -28,7 +28,16 @@ function hostCard(p, agent) {
   // a card for a chat that lives on a Host's machine says which machine it is for (an answer there is not one for this Mac)
   const remote = p.remote ? ` on ${p.remote.hostName || p.remote.host}` : p.machine ? ` on ${p.machine}` : '';
   const where = p.origin || p.app?.name || 'this app';
-  const detail = [p.risk?.label, p.risk?.explanation, p.summary, p.reason, p.command, p.cwd, p.remote ? `Acts${remote}` : '']
+  const detail = [
+    p.risk?.label,
+    p.risk?.explanation,
+    p.summary,
+    p.reason,
+    p.command,
+    p.cwd,
+    p.asked === 'command line' ? 'Asked by the command line.' : '',
+    p.remote ? `Acts${remote}` : '',
+  ]
     .filter(Boolean)
     .join('\n\n');
   const allow = (scope, extra = {}) => ({ decision: 'allow', ...(scope ? { scope } : {}), ...extra });
@@ -78,6 +87,29 @@ function hostCard(p, agent) {
       detail,
       choices: [choice('chat', p.kind === 'terminalTab' && p.command ? 'Allow once' : 'Allow in this chat'), deny],
       results: { chat: allow('chat'), deny: { decision: 'deny' } },
+    };
+  if (p.kind === 'scheduleGate')
+    return {
+      title:
+        p.change === 'remove'
+          ? `Allow ${agent} to remove the check from “${p.taskName}”${remote}?`
+          : p.change === 'change'
+            ? `Allow ${agent} to change the check of “${p.taskName}”${remote}?`
+            : p.change === 'folder'
+              ? `Allow ${agent} to run the check of “${p.taskName}” elsewhere${remote}?`
+              : `Allow ${agent} to run this before each run of “${p.taskName}”${remote}?`,
+      // the folder first, then the command whole: a surface that cuts a long detail (this panel, a phone) cuts the end of a command, never the folder it runs in
+      detail: [
+        p.change === 'remove'
+          ? ''
+          : `In ${p.cwd || 'your home folder'}${p.previousCwd === undefined ? '' : `, was in ${p.previousCwd || 'your home folder'}`}`,
+        p.change === 'remove' ? p.previous : p.command,
+        p.change === 'change' ? `Now: ${p.previous}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      choices: [choice('once', 'Allow'), deny],
+      results: { once: allow('once'), deny: { decision: 'deny' } },
     };
   if (p.kind === 'browserPermission')
     return {

@@ -56,7 +56,7 @@ test('A: a Retry the Host refused again shows its reason on the row once, and no
   );
   const { host } = await mount(view(s));
   assert.equal(count(host.textContent!, REASON), 1);
-  await click('Retry sending');
+  await click('Send this message again');
   await flush();
   assert.equal(count(host.textContent!, REASON), 1, 'told once, on the row');
 });
@@ -71,18 +71,18 @@ test('A: a line a failed Retry set goes when the next Retry works, and when its 
     return m === 'chat.queue.cancel' ? { removed: true } : undefined;
   });
   const { host } = await mount(view(s));
-  await click('Retry sending');
+  await click('Send this message again');
   await flush();
   assert.match(host.textContent!, /The Mac is busy\./);
   fails = false;
-  await click('Retry sending');
+  await click('Send this message again');
   await flush();
   assert.doesNotMatch(host.textContent!, /The Mac is busy\./, 'the next Retry that works takes it back');
   fails = true;
-  await click('Retry sending');
+  await click('Send this message again');
   await flush();
   assert.match(host.textContent!, /The Mac is busy\./);
-  await click('Cancel this message');
+  await click('Delete this message');
   await flush();
   assert.doesNotMatch(host.textContent!, /The Mac is busy\./, 'a Cancel that works takes it back too');
 });
@@ -162,6 +162,9 @@ test('A: Try again sends the last message once more, shows it as sent, and takes
   assert.deepEqual(calls, [['c', 'try that again', [], []], 'pin']);
   assert.equal(line, null, 'a send that goes takes back the line');
   assert.equal(sent.length, 1);
+  sent = [];
+  retryTurn({ ...base, text: '# Selected text: … that', words: 'that', runtime: { send: (...a: any[]) => (calls.push(a), 'send-10') } })();
+  assert.deepEqual([calls.at(-2)![1], sent[0].text], ['# Selected text: … that', 'that'], 'its bubble says the words alone');
   const refuse = (thrown: unknown) =>
     retryTurn({
       ...base,

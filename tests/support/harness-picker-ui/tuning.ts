@@ -50,7 +50,7 @@ export function registerTuning() {
     assert.deepEqual(defined(last('selection'))[2], { effort: 'high' });
     await fire(pop, new (window as any).KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     assert.deepEqual(defined(last('selection'))[2], { effort: 'low' });
-    await fire(pop, new (window as any).KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    await fire(pop, new (window as any).KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
     assert.equal(events.filter((e) => e[0] === 'selection').length, 4);
     // an effort the model doesn't list is no level of it: no thumb on any; a track without capture still works
     fx.sel = { ...fx.sel, effort: 'ultra' };

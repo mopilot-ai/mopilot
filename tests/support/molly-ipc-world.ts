@@ -12,7 +12,7 @@ const { register } = require('../../electron/app/ipc/molly.cjs');
 
 let seq = 0;
 export function world({
-  enabled = true,
+  enabled = true as boolean | (() => boolean),
   realStarter = false,
   realStore = false,
   omitRoot = false,
@@ -28,10 +28,15 @@ export function world({
   gatewayView = undefined as any,
   run = undefined as any,
   sessions = undefined as any,
+  orchestrator = undefined as any,
+  reveal = undefined as any,
+  /** makes the chats' controller (the app's own ChatController over these chats) instead of the fake that takes every message */
+  controllerOf = undefined as any,
+  now = undefined as any,
 } = {}) {
   const db = new DatabaseSync(':memory:');
   migrate(db);
-  const store = createStore({ db, now: () => 1, newId: () => `id-${++seq}` });
+  const store = createStore({ db, now: now ?? (() => 1), newId: () => `id-${++seq}` });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'molly-ipc-'));
   const records = new Map();
   const chats = {
@@ -62,20 +67,23 @@ export function world({
   const handlers = new Map<string, (...args: any[]) => unknown>();
   const broadcasts: any[] = [];
   const sent: any[] = [];
+  const statePatches: any[] = [];
   const started: any[] = [];
   const live: any = {
     chats,
     gateway: gatewayView ? { view: () => gatewayView } : undefined,
     capabilities,
     sessions,
+    orchestrator,
     codex: { startThread: async (o: any) => (started.push(['codex', o]), { thread: { id: `codex-real-${++seq}` } }) },
     claudeTurns: {
       registerSession: (...a: any[]) => started.push(['claude', ...a]),
       setOwn: (...a: any[]) => started.push(['own', ...a]),
     },
     acpTurns: { registerSession: (...a: any[]) => started.push(['acp', ...a]) },
-    controller: {
-      state: { get: () => ({ turn: 'idle', queue: [] }) },
+    controller: controllerOf?.(chats) ?? {
+      ref: (id: string) => ({ kind: records.get(id)?.segments.at(-1)?.kind ?? 'codex' }),
+      state: { get: () => ({ turn: 'idle', queue: [] }), patch: (id: string, patch: any) => statePatches.push([id, patch]) },
       send: (_id: string, item: any) => (sent.push(item), { action: 'started', id: item.id }),
     },
   };
@@ -86,6 +94,7 @@ export function world({
     broadcastAll: (channel: string, payload?: any) => broadcasts.push({ channel, payload }),
     announceRunChat: () => {},
     live,
+    shell: { showItemInFolder: reveal ?? (() => undefined) },
     // the Claude Code adapter takes the rule that keeps request chats apart
     claude: { alsoIsolate: () => undefined },
     run,
@@ -99,10 +108,10 @@ export function world({
       }),
   };
   const out = register(ipcMain, deps, {
-    ...(defaults ? {} : { enabled: () => enabled, fsOps: fs }),
+    ...(defaults ? {} : { enabled: () => (typeof enabled === 'function' ? enabled() : enabled), fsOps: fs }),
     ...(realStarter ? {} : { createStarter: () => starter }),
     ...(realStore ? {} : { store }),
-    ...(omitRoot ? {} : { root: dir }),
+    ...(omitRoot ? {} : { root: path.join(dir, 'bots') }),
     ...(sources ? { sources } : {}),
     ...(slackFetch
       ? {
@@ -120,7 +129,8 @@ export function world({
       : {}),
     ...(flags ? { flag: (k: string) => flags.includes(k) } : {}),
     ...(webhook ? { webhook } : {}),
+    ...(now ? { now } : {}),
     newId: () => `id-${++seq}`,
   });
-  return { store, handlers, broadcasts, sent, started, live, dir, ...out, chats };
+  return { store, handlers, broadcasts, sent, started, statePatches, live, dir, ...out, chats };
 }

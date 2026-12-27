@@ -254,7 +254,6 @@ test('a Deny is kept for its session and quiets every question for 30 seconds; o
       ['refused', null, 'not allowed'],
       ['not asked', '21:1021', 'just denied'],
       ['refused', null, 'just denied'],
-      ['refused', null, 'not allowed'],
       ['allowed', '21:1021'],
     ]);
   } finally {

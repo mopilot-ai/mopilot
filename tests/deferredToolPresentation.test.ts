@@ -107,7 +107,7 @@ test('every harness naming form projects all three states without changing nativ
       assert.equal(shown.status, status);
       assert.equal(shown.result, result);
       assert.equal(toolLine(input, state), label);
-      assert.equal(liveStep(input, 'fallback').text, label);
+      assert.equal(liveStep(input)?.text, label);
       assert.equal(controlStep(input)?.doing, 'Opening example.com');
       assert.equal(ownChromeTool(input)?.name, 'navigate');
       const steps = itemSteps(input as any);

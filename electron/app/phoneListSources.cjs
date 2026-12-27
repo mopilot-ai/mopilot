@@ -9,16 +9,26 @@ const WARM_WAIT_MS = 150;
 const COLD_WAIT_MS = 1_500;
 
 /**
+ * What serves a harness's kept list. A phone takes what is kept, or no list yet, and is told of the rest (`changed`).
+ * `waitMs` is for a caller that is told nothing later (the command line): it waits that long for the list as it was when
+ * it asked, or newer, and never gets an older one.
+ * @typedef {(archived: boolean, waitMs?: number) => Promise<any[]>} KeptList
+ *
+ * One read of a harness's list: `answer` is what it says itself, kept or not; `landed` settles once that is kept.
+ * @typedef {{ answer: Promise<any[] | Error>, landed: Promise<void> }} Read
+ */
+
+/**
  * @template {Record<string, (archived: boolean) => Promise<any[]>>} S
  * @param {S} sources each harness's own list (app/ipc/chatList.cjs chatSources)
  * @param {{ now?: () => number, freshMs?: number, hungMs?: number, warmMs?: number, coldMs?: number, warm?: boolean, changed?: () => void, generation?: () => number }} [o]
- * @returns {S}
+ * @returns {{ [K in keyof S]: KeptList }}
  */
 function createPhoneSources(sources, o = {}) {
   const now = o.now ?? Date.now;
   const generation = () => o.generation?.() ?? 0;
   const { freshMs = FRESH_MS, hungMs = HUNG_MS, warmMs = WARM_WAIT_MS, coldMs = COLD_WAIT_MS } = o;
-  /** @type {Map<string, { list?: any[], at: number, error?: Error, running?: Promise<void>, since: number, generation: number, runningGeneration: number }>} */
+  /** @type {Map<string, { list?: any[], at: number, error?: Error, running?: Read, since: number, generation: number, runningGeneration: number }>} */
   const kept = new Map();
 
   /** Waits for `p` at most `ms`: true when it ended first. @param {Promise<unknown>} p @param {number} ms */
@@ -50,15 +60,23 @@ function createPhoneSources(sources, o = {}) {
     const entry = kept.get(key) ?? { at: 0, since: 0, generation: -1, runningGeneration: -1 };
     const version = generation();
     kept.set(key, entry);
-    if (entry.runningGeneration === version && entry.running && now() - entry.since < hungMs) return entry.running;
+    if (entry.runningGeneration === version && entry.running && now() - entry.since < hungMs) return { entry, read: entry.running };
     entry.runningGeneration = version;
     entry.since = now();
-    const run = Promise.resolve()
+    const answer = Promise.resolve()
       .then(() => sources[family](archived))
-      .then(
-        (list) => {
+      .catch((error) => (error instanceof Error ? error : new Error(String(error))));
+    /** @type {Read} */
+    const read = {
+      answer,
+      landed: answer
+        .then((list) => {
           // a read that was let go and lands after a newer one began is not kept over it
-          if (entry.running !== run || generation() !== version) return;
+          if (entry.running !== read || generation() !== version) return;
+          if (list instanceof Error) {
+            entry.error = list;
+            return;
+          }
           const was = entry.list;
           entry.list = list;
           entry.generation = version;
@@ -66,32 +84,34 @@ function createPhoneSources(sources, o = {}) {
           entry.error = undefined;
           // a list that landed after its answer (the first read was too slow, or a refresh found more) is news to the phone's screen
           if (!was || keysOf(was) !== keysOf(list)) tell();
-        },
-        (error) => {
-          if (entry.running !== run || generation() !== version) return;
-          entry.error = error instanceof Error ? error : new Error(String(error));
-        },
-      )
-      .finally(() => {
-        if (entry.running === run) entry.running = undefined;
-      });
-    entry.running = run;
-    return run;
+        })
+        .finally(() => {
+          if (entry.running === read) entry.running = undefined;
+        }),
+    };
+    entry.running = read;
+    return { entry, read };
   }
 
-  const phone = /** @type {S} */ (
+  const phone = /** @type {{ [K in keyof S]: KeptList }} */ (
     Object.fromEntries(
       Object.keys(sources).map((family) => [
         family,
-        async (/** @type {boolean} */ archived) => {
-          const entry = kept.get(`${family}:${archived}`);
-          if (entry?.list && entry.generation === generation() && now() - entry.at < freshMs) return entry.list;
-          const run = refresh(family, archived);
-          const got = kept.get(`${family}:${archived}`);
+        async (/** @type {boolean} */ archived, /** @type {number | undefined} */ waitMs) => {
+          const last = kept.get(`${family}:${archived}`);
+          if (last?.list && last.generation === generation() && now() - last.at < freshMs) return last.list;
+          const { entry, read } = refresh(family, archived);
+          const late = () => new Error(`${family} list timed out`);
+          if (waitMs !== undefined) {
+            // the read's own answer: a chat that changes meanwhile retires it for phones, which are told and ask again
+            const said = (await ended(read.answer, waitMs)) ? await read.answer : late();
+            if (said instanceof Error) throw said;
+            return said;
+          }
           // out of date: what is kept now, unless the refresh is quick; nothing kept yet: the read, up to a longer deadline
-          await ended(run, got?.list ? warmMs : coldMs);
-          if (got?.list) return got.list;
-          throw got?.error ?? new Error(`${family} list timed out`);
+          await ended(read.landed, entry.list ? warmMs : coldMs);
+          if (entry.list) return entry.list;
+          throw entry.error ?? late();
         },
       ]),
     )
@@ -103,13 +123,13 @@ function createPhoneSources(sources, o = {}) {
 
 /**
  * Every harness's list, each an Error instead when it failed or is too slow: one harness failing leaves the others' chats.
- * @param {Record<string, (archived: boolean) => Promise<any[]>>} sources from createPhoneSources
- * @param {boolean} archived
+ * @param {Record<string, KeptList>} sources from createPhoneSources
+ * @param {boolean} archived @param {number} [waitMs]
  */
-async function readAll(sources, archived) {
+async function readAll(sources, archived, waitMs) {
   const families = Object.keys(sources);
   // the lists only ever reject with an Error
-  const lists = await Promise.all(families.map((f) => sources[f](archived).catch((/** @type {Error} */ e) => e)));
+  const lists = await Promise.all(families.map((f) => sources[f](archived, waitMs).catch((/** @type {Error} */ e) => e)));
   return Object.fromEntries(families.map((f, i) => [f, lists[i]]));
 }
 

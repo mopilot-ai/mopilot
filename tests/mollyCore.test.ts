@@ -150,11 +150,30 @@ test('the bot context block is whole, stable and defuses its own tags', () => {
     itemNumber: 1,
   });
   assert.equal(context.isBotBlock(block), true);
-  assert.match(block, /You are Molly, a bot that runs in MoPilot/);
-  assert.match(block, /Your purpose, as your owner wrote it: Find bugs/);
+  assert.match(block, /You are a worker of Molly, a bot that runs in MoPilot/);
   assert.match(block, /#1 \[working\] Fix it/);
-  assert.doesNotMatch(block, /#2/);
-  assert.match(block, /this chat is the worker for item #1/i);
+  assert.match(block, /Done means: green/);
+  assert.match(block, /worker chat for item #1/i);
+  // a worker is given its item and its rules, never the bot's SOUL.md, memory or other items
+  assert.doesNotMatch(block, /#2|Who I am|Knows|## SOUL|## MEMORY/);
+  assert.match(block, /Start no other worker/);
+  assert.match(block, /bot_item_comment/);
+  const home = context.botBlock({
+    name: 'Molly',
+    purpose: 'Find bugs',
+    home: '/tmp/molly',
+    soul: 'Who I am',
+    memory: '- 2026-12-01 Knows <bot-context> tags',
+    items: [{ number: 1, status: 'working', title: 'Fix it', doneMeans: 'green' }],
+    chatRole: 'home',
+  });
+  assert.match(home, /You are Molly, a bot that runs in MoPilot/);
+  assert.match(home, /Your purpose, as your owner wrote it: Find bugs/);
+  assert.match(home, /bot_worker_start/);
+  assert.match(home, /Who I am/);
+  // a worker with no item, or one gone from the list, still reads whole
+  assert.match(context.botBlock({ name: 'A', home: '/h', items: [], chatRole: 'worker', itemNumber: 9 }), /none: ask the bot/);
+  assert.match(context.botBlock({ name: 'A', purpose: 'Bugs', home: '/h', items: null as any, chatRole: 'worker' }), /A is for: Bugs/);
   assert.equal(context.withBotContext('hello', block), `${block}\nhello`);
   assert.equal(context.withBotContext('hello', 'nope'), 'hello');
   assert.equal(context.withoutBotBlock(`${block}\n\nDo it`), 'Do it');

@@ -9,7 +9,7 @@
 // what is still alive of them when the harness is gone is ended. (An environment token read back with `ps -E` was measured and does not work:
 // macOS hides the environment of Apple's own binaries, /bin/zsh and /bin/sleep among them.)
 const { noteIgnored } = require('../ignored.cjs');
-const { coreCall } = require('./core.cjs');
+const { core, coreCall, coreSyncCall } = require('./core.cjs');
 const { identityTable } = require('./processIdentity.cjs');
 
 /** How long the processes have to end after SIGTERM before what is left gets SIGKILL. */
@@ -104,7 +104,7 @@ function descendantsOf(table, root, children = childrenOf(table)) {
  * The descendants of one harness process, as last recorded. `known` maps a pid to the group it was in; an entry stays
  * through reparenting. With a kernel birth identity, ownership also survives group changes; without one, the legacy
  * watcher drops changed groups because a reused numeric PID cannot prove ownership.
- * @typedef {{ root: number, known: Map<number, number>, births?: Map<number, string>, stopped: boolean, stop: () => void }} TreeWatch
+ * @typedef {{ root: number, owner?: string, known: Map<number, number>, births?: Map<number, string>, stopped: boolean, stop: () => void }} TreeWatch
  */
 
 /**
@@ -280,6 +280,65 @@ function addKnown(t, table, known, own) {
 }
 
 /**
+ * What to signal in the process table `rows`: the group `pgid` with every group descending from it (null: none of them),
+ * and the recorded descendants `known` that are still there.
+ * @param {ProcRow[]} rows @param {number | null} pgid @param {number | undefined} own @param {Map<number, number> | undefined} known
+ * @returns {Targets}
+ */
+function targetsIn(rows, pgid, own, known) {
+  const self = own ?? rows.find(([pid]) => pid === process.pid)?.[2] ?? 0;
+  /** @type {Targets} */
+  const t = pgid == null ? { groups: new Set(), pids: new Set(), loose: new Map() } : { ...groupsOf(rows, pgid, self), loose: new Map() };
+  if (known) addKnown(t, rows, known, self);
+  return t;
+}
+
+/**
+ * Send `sig` to every target: whether anything was there to signal.
+ * @param {Targets} t @param {NodeJS.Signals} sig @param {(pid: number, sig: NodeJS.Signals | 0) => void} kill
+ */
+function sendTo(t, sig, kill) {
+  let signalled = false;
+  /** @param {number} target */
+  const send = (target) => {
+    try {
+      kill(target, sig);
+      signalled = true;
+    } catch (error) {
+      // the group or process is gone (ESRCH): nothing of it is left to end
+      noteIgnored('signal a harness process group', error, ['ESRCH']);
+    }
+  };
+  for (const g of t.groups) send(-g);
+  for (const pid of t.loose.keys()) send(pid);
+  return signalled;
+}
+
+/**
+ * Every process, read before this returns. Empty when the read fails (noted), as with processTable.
+ * @param {(route: string) => any} [call]
+ * @returns {ProcRow[]}
+ */
+function processTableNow(call = (route) => coreSyncCall(core(), route, '')) {
+  try {
+    return call('proc.table');
+  } catch (error) {
+    noteIgnored('read the process table', error);
+    return [];
+  }
+}
+
+/**
+ * signalTree for an app that is leaving: the table is read and everything is signalled before this returns, because the app
+ * may be gone before any later step. What ignores the signal gets no SIGKILL: nobody is left to send it.
+ * @param {number | null} pgid @param {NodeJS.Signals} sig
+ * @param {{ table?: () => ProcRow[], kill?: (pid: number, sig: NodeJS.Signals | 0) => void, own?: number, known?: Map<number, number> }} o
+ */
+function signalTreeNow(pgid, sig, { table = processTableNow, kill = process.kill.bind(process), own, known }) {
+  return sendTo(targetsIn(table(), pgid, own, known), sig, kill);
+}
+
+/**
  * Send `sig` to the group `pgid` and to every group descending from it (and, when `known` is given, to the recorded
  * descendants of a harness that are still alive: pgid null then), then SIGKILL what is left of them after
  * GROUP_GRACE_MS: only processes that were in them when they were signalled (a group id handed out again meanwhile is
@@ -297,25 +356,8 @@ async function signalTree(
 ) {
   if (wait) return require('./processRetirement.cjs').retireTree(pgid, sig, { table, kill, own, known, births, ownedGroups, valid });
   table ??= processTable;
-  const rows = await table();
-  const self = own ?? rows.find(([pid]) => pid === process.pid)?.[2] ?? 0;
-  /** @type {Targets} */
-  const t = pgid == null ? { groups: new Set(), pids: new Set(), loose: new Map() } : { ...groupsOf(rows, pgid, self), loose: new Map() };
-  if (known) addKnown(t, rows, known, self);
-  let signalled = false;
-  /** @param {number} target */
-  const send = (target) => {
-    try {
-      kill(target, sig);
-      signalled = true;
-    } catch (error) {
-      // the group or process is gone (ESRCH): nothing of it is left to end
-      noteIgnored('signal a harness process group', error, ['ESRCH']);
-    }
-  };
-  for (const g of t.groups) send(-g);
-  for (const pid of t.loose.keys()) send(pid);
-  if (!signalled) return false;
+  const t = targetsIn(await table(), pgid, own, known);
+  if (!sendTo(t, sig, kill)) return false;
   const late = setTimeout(async () => {
     for (const [pid, , g] of await table()) {
       // still the process that was signalled, in the group it was in
@@ -332,7 +374,11 @@ async function signalTree(
   return true;
 }
 
+/** The processes whose descendants are recorded now: each agent's, with `owner` the session key of one that serves one chat. */
+const watchedRoots = () => [...watcher.watches, ...identityWatcher.watches];
+
 module.exports = {
+  watchedRoots,
   GROUP_GRACE_MS,
   WATCH_MS,
   IDLE_WATCH_MS,
@@ -341,6 +387,8 @@ module.exports = {
   groupsOf,
   descendantsOf,
   signalTree,
+  signalTreeNow,
+  processTableNow,
   TreeWatcher,
   watcher,
   wakeWatcher,

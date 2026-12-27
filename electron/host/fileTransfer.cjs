@@ -2,6 +2,7 @@
 const nodePath = require('node:path');
 const { fs } = require('../platform/ports/fs.cjs');
 const { uploadBytes, digest } = require('./imageTransfer.cjs');
+const { pastedTextLabel } = require('../../shared/pastedText.mjs');
 const {
   FILE_FEATURE,
   FILE_MIME,
@@ -117,7 +118,9 @@ async function uploadFiles({ host, chatId, epoch, attachments, check }) {
     // a path with no last part (the root) is not something to attach
     if (!nodePath.basename(path)) throw unreadable('That item');
     if (hasControl(nodePath.basename(path))) throw badName(nodePath.basename(path));
-    const name = uniqueName(nodePath.basename(path), taken);
+    // a pasted text goes by its chip's name ("pasted-text.txt"), which the machine's message shows, not by the file it waited in
+    const pasted = attachment.name && pastedTextLabel({ kind: 'file', name: attachment.name }) ? attachment.name : null;
+    const name = uniqueName(pasted ?? nodePath.basename(path), taken);
     let stat;
     try {
       stat = await fs.promises.stat(path);

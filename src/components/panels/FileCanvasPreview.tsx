@@ -5,6 +5,7 @@ import { loadCanvasPreview } from '../../lib/canvas/loader';
 import { retainCanvasState } from '../../lib/canvas/stateOwner';
 import { isAbsolutePath } from '../../lib/paths';
 import * as sessionOpen from '../../session/open';
+import { NO_FOCUS } from '../../../shared/framePage.mjs';
 import { PreviewError, PreviewLoading } from './PreviewStatus';
 import type { PreviewReady } from './PreviewSwap';
 
@@ -138,6 +139,7 @@ export function FileCanvasPreview({
           className="file-document-frame"
           title="Canvas preview"
           sandbox="allow-scripts"
+          allow={NO_FOCUS}
           referrerPolicy="no-referrer"
           srcDoc={document}
         />

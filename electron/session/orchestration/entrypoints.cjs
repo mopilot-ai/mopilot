@@ -32,7 +32,11 @@ function start(parentId, raw, ctx = {}) {
     );
   }
   // on this chat's harness, or one the user picked (ownHarness.cjs)
-  const { args, ignored } = ownHarness(this, parentId, startArgs(raw));
+  // where a bot's worker works, and its item: main's own, never a field of the model's arguments (molly/workers.cjs)
+  const place = ctx.place
+    ? { inFolder: ctx.place.folder, botItem: ctx.place.item, folderIfNoWorktree: true, ...(ctx.place.share ? { shareFolder: true } : {}) }
+    : {};
+  const { args, ignored } = ownHarness(this, parentId, { ...startArgs(raw), ...place });
   if (args.initiation === 'offer') return noted(this.offer(parentId, args, ctx.signal ?? null), ignored);
   if (args.initiation !== 'user_asked') {
     const turn = this.turnOf(parentId);

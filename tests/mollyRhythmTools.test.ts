@@ -35,7 +35,8 @@ function world(role: string | null, extra: any = {}) {
 }
 
 test('an ordinary bot chat waits on a pull request and a schedule, with the defaults filled in', () => {
-  for (const role of ['home', 'side', 'worker', null]) {
+  assert.equal(world('worker').offered('bot_watch_pr'), false, 'a worker waits on nothing for the bot');
+  for (const role of ['home', 'side', null]) {
     const w = world(role);
     assert.equal(w.offered('bot_watch_pr'), true, String(role));
     assert.equal(w.offered('bot_schedule'), true);
@@ -126,8 +127,7 @@ test('group_post is offered only in a group chat; bot_send in the bot’s own ch
   assert.equal(make('home').tools.get('group_post').visibleTo('c1'), false);
   assert.equal(make('group').tools.get('group_post').visibleTo('c1'), true);
   assert.equal(make('ask').tools.get('bot_send').visibleTo('c1'), false);
-  for (const role of ['home', 'side', 'worker', 'group', null])
-    assert.equal(make(role).tools.get('bot_send').visibleTo('c1'), true, String(role));
+  for (const role of ['home', 'side', 'group', null]) assert.equal(make(role).tools.get('bot_send').visibleTo('c1'), true, String(role));
   await make('group').tools.get('group_post').handler({ text: '@scout go' }, {});
   await make('home').tools.get('bot_send').handler({ bot: 'Scout', text: 'help' }, {});
   assert.deepEqual(seen, [

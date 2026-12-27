@@ -103,11 +103,14 @@ function offsetAt(el: HTMLElement, node: Node, offset: number) {
   return readEditor(range.cloneContents(), true).text.length + (outsideList ? 1 : 0);
 }
 
-export function caretOffset(el: HTMLElement) {
+/** Where the caret is in the editor, or null while the selection is somewhere else. */
+export function caretIn(el: HTMLElement): number | null {
   const selection = window.getSelection();
-  if (!selection?.rangeCount || !el.contains(selection.anchorNode)) return 0;
+  if (!selection?.rangeCount || !el.contains(selection.anchorNode)) return null;
   return offsetAt(el, selection.anchorNode!, selection.anchorOffset);
 }
+
+export const caretOffset = (el: HTMLElement) => caretIn(el) ?? 0;
 
 export function placeCaret(el: HTMLElement, start: number, end = start) {
   const { points } = editorDocument(el, false);

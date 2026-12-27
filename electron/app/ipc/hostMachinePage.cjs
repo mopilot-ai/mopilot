@@ -13,8 +13,12 @@ function registerMachinePage({ handle, service }) {
   });
   handle('host:clients', (id) => calls.clients(String(id)));
   handle('host:removeClient', (id, fingerprint) => calls.removeClient(String(id), String(fingerprint)));
+  handle('host:health', (id) => calls.health(String(id)));
   handle('host:audit', (id) => calls.audit(String(id)));
   handle('host:hostStatus', (id) => calls.hostStatus(String(id)));
+  // the servers a chat on a machine started (the summary's Servers section)
+  handle('host:chatServers', (id, chatId) => calls.chatServers(String(id), String(chatId)));
+  handle('host:stopChatServer', (id, chatId, server) => calls.stopChatServer(String(id), String(chatId), String(server)));
   // a machine row's Check again: every machine is asked for its status now
   handle('host:check', () => service().check());
   // a row that says its Host is not running: start it there over ssh

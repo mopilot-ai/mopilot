@@ -4,21 +4,26 @@ import assert from 'node:assert/strict';
 import { R, rig, withTimers } from './support/remote-relay-kit.ts';
 import { tick } from './support/async-scenarios.ts';
 
-test('probe: a silent socket is pinged after one tick and dropped after the next, then reopened', async () => {
+test('probe: a silent socket is pinged after one tick, gets a second one beside it after the next, and is closed when it still says nothing', async () => {
   await withTimers(async () => {
     const { client, sockets } = rig();
     client.start();
     await tick();
     sockets[0].hello();
     mock.timers.tick(R.PROBE_MS);
-    assert.equal(sockets[0].sentOf('ping').length, 1);
-    assert.deepEqual(sockets[0].closed, []);
+    assert.deepEqual([sockets[0].sentOf('ping').length, sockets.length], [1, 1]);
     mock.timers.tick(R.PROBE_MS);
-    assert.deepEqual(sockets[0].closed, [R.CLOSE_STALE]);
-    assert.equal(client.state, 'backoff');
+    await tick();
+    assert.deepEqual([sockets.length, sockets[0].closed, client.state], [2, [], 'open'], 'it may only be slow');
+    mock.timers.tick(R.PROBE_MS);
+    assert.deepEqual([sockets[0].closed, sockets[1].closed, client.state], [[], [], 'open']);
+    mock.timers.tick(R.PROBE_MS);
+    assert.deepEqual([sockets[0].closed, sockets[1].closed, client.state], [[R.CLOSE_STALE], [], 'connecting']);
+    mock.timers.tick(R.READY_TIMEOUT_MS);
+    assert.deepEqual([sockets[1].closed, client.state], [[R.CLOSE_STALE], 'backoff']);
     mock.timers.tick(1000);
     await tick();
-    assert.equal(sockets.length, 2);
+    assert.equal(sockets.length, 3, 'and the usual tries begin');
     client.stop();
   });
 });
@@ -77,12 +82,33 @@ test('reconnect: with no socket it ends a backoff wait now; an open socket that 
     client.reconnect(true);
     await tick();
     assert.equal(sockets.length, 3, 'a socket that went quiet for longer is replaced at once');
-    assert.deepEqual(sockets[1].closed, [1000]);
+    assert.deepEqual(sockets[1].closed, [R.CLOSE_STALE], 'which tells the relay that it comes back, not that it leaves');
     client.stop();
   });
 });
 
-test('probe: a send backlog that keeps shrinking is a live socket; one that stops shrinking is probed and dropped', async () => {
+test('reconnect: a socket still opening since before the sleep is replaced at once on the wake; while the account is asked, nothing is', async () => {
+  await withTimers(async () => {
+    let clock = 1_000_000;
+    const { client, sockets, asked } = rig({ now: () => clock });
+    client.start();
+    clock += 60_000;
+    client.reconnect(true);
+    await tick();
+    assert.deepEqual([asked.length, sockets.length], [1, 1], 'the token was on its way');
+    clock += 2 * R.PROBE_MS;
+    client.reconnect(true);
+    await tick();
+    assert.equal(sockets.length, 1, 'one that began a moment ago has its time');
+    clock += 60_000;
+    client.reconnect(true);
+    await tick();
+    assert.deepEqual([sockets.length, sockets[0].closed, client.state], [2, [R.CLOSE_STALE], 'connecting']);
+    client.stop();
+  });
+});
+
+test('probe: a send backlog that keeps shrinking is a live socket; one that stops shrinking is probed', async () => {
   await withTimers(async () => {
     const { client, sockets } = rig();
     client.start();
@@ -97,7 +123,8 @@ test('probe: a send backlog that keeps shrinking is a live socket; one that stop
     mock.timers.tick(R.PROBE_MS);
     assert.equal(sockets[0].sentOf('ping').length, 1, 'no progress: asked');
     mock.timers.tick(R.PROBE_MS);
-    assert.deepEqual(sockets[0].closed, [R.CLOSE_STALE]);
+    await tick();
+    assert.equal(sockets.length, 2);
     client.stop();
   });
 });

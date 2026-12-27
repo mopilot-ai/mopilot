@@ -10,7 +10,7 @@ test('the real E2E callback runs without global require and preserves both phone
   const execute = runInNewContext(`(${phoneLiveSteer.toString()})`, { process });
   // Playwright returns serialized values into the caller's realm.
   const result = structuredClone(await execute(undefined, fileURLToPath(new URL('..', import.meta.url))));
-  const expected = ['A', 'T1', 'step one', 'T2', 'step two', 'B', 'T3', 'step three', 'C', 'T4'];
+  const expected = ['A', 'T1', 'Running step one', 'T2', 'Running step two', 'B', 'T3', 'Running step three', 'C', 'T4'];
   for (const value of [result.live, result.caughtUp]) {
     const thread = snapshot({ ...value, rev: 1, session: { turn: 'running' } });
     assert.deepEqual(

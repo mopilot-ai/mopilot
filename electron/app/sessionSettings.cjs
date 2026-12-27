@@ -10,6 +10,8 @@ const { saveMeta } = require('../../shared/metaSave.mjs');
 const { configuredSwitchModel } = require('../../shared/switchModel.mjs');
 const { modelLabel } = require('../../shared/modelLabels.mjs');
 const { autoModeOf } = require('../../shared/autoRoute.mjs');
+const { accessStops, accessRow } = require('../session/switchPreflight.cjs');
+const { pickSetting, sayPicked } = require('../harness/acp/planMode.cjs');
 
 /** What an ACP mode's anchor tier is called as a permission, and the tiers' order. */
 const TIER_PERMISSION = { readOnly: 'read-only', ask: 'default', auto: 'auto-review', full: 'full-access' };
@@ -204,10 +206,14 @@ function createSessionSettings({ live, prefs, usable = async () => true }) {
         .filter((m) => Object.hasOwn(anchors, m.id) && TIER_RANK[anchors[m.id]] <= max)
         .sort((a, b) => TIER_RANK[anchors[b.id]] - TIER_RANK[anchors[a.id]])[0];
       if (!best) throw unavailable('This agent has no mode that maps to that permission.');
-      if (best.id !== control.current) {
-        if (control.via === 'mode') await live.acpHost.setMode(ref(id).key, best.id);
-        else await live.acpHost.setConfigOption(ref(id).key, control.configId, best.id);
-      }
+      const { key } = ref(id);
+      if (best.id === control.current) sayPicked(live.acpHost, key, control.via === 'mode' ? best.id : control.configId);
+      else
+        await pickSetting(
+          live.acpHost,
+          key,
+          control.via === 'mode' ? { modeId: best.id } : { configId: String(control.configId), value: best.id },
+        );
       return TIER_PERMISSION[anchors[best.id]];
     },
   };
@@ -272,6 +278,49 @@ function createSessionSettings({ live, prefs, usable = async () => true }) {
     return fn;
   };
 
+  /**
+   * Records the chat's pending move to `harness`, marked `mark` (PendingSwitch.auto): nobody confirms it in MoPilot's own window.
+   * @param {string} id
+   * @param {{ harness: string, model?: string | null, effort?: string | null, inheritedEffort?: string | null }} wanted
+   * @param {true | 'route'} mark
+   */
+  const record = async (id, { harness, model = null, effort = null, inheritedEffort = null }, mark) => {
+    const from = kindOf(id);
+    if (harness === from) {
+      if (pendingOf(id)) live.controller.state.patch(id, { pendingSwitch: null });
+      return { harness, cancelled: true };
+    }
+    if (!parseKind(harness)) throw coded(`Unknown harness ${JSON.stringify(harness)}.`, 'unknown_harness');
+    // a chat on another machine is that machine's agent: a switch left pending could later start a session on this Mac
+    const host = live.hostOwnership?.get(id)?.hostId;
+    if (host && host !== 'local') throw unavailable('This session runs on another machine. Continue it on this Mac to switch harness.');
+    if (!(await usable(harness))) throw unavailable(`${harness} can’t take a session now.`);
+    // nobody confirms this move: one the chat's access stops is refused now, with the reason, when it can be known before the switch (else the send drops it)
+    const picked = pendingOf(id)?.harness === harness ? pendingOf(id) : null;
+    const stops = picked && !picked.auto ? null : accessStops(live, id, harness);
+    if (stops) throw coded(stops, 'access_held');
+    const selection = await targetSelection(id, harness, { model, effort, inheritedEffort });
+    if (kindOf(id) !== from) throw coded('This session changed harness meanwhile. Try again.', 'harness_changed');
+    // read after the wait: the user may have picked this switch meanwhile
+    const waiting = pendingOf(id)?.harness === harness ? pendingOf(id) : null;
+    const s = state(id);
+    const next = model ? selection.model : (waiting?.model ?? selection.model);
+    const level = selection.effort ?? waiting?.effort ?? null;
+    live.controller.state.patch(id, {
+      pendingSwitch: {
+        // a goal the user paused stays paused; an agent's switch does not start it again
+        ...(waiting ?? { mode: 'auto', goal: s?.goal?.status === 'active' ? s.goal.objective : null, multiAgent: false, account: null }),
+        // a move already waiting for that agent keeps its mark (a pick from the switch sheet keeps its tap; a usage-limit step stays a step)
+        ...(waiting ? {} : { auto: mark }),
+        harness,
+        model: next,
+        modelLabel: next ? modelLabel(next) : '',
+        effort: level,
+      },
+    });
+    return { harness, model: next || null, effort: level, cancelled: false };
+  };
+
   return {
     /** {kind, family, model, effort, permission, fast}, or null for a chat main does not know. */
     settingsOf(id) {
@@ -333,40 +382,20 @@ function createSessionSettings({ live, prefs, usable = async () => true }) {
     /**
      * Record the harness the chat's next message moves it to: the pending switch the app's picker records, settled by
      * session/switch.cjs with the conversation carried across. The chat's own harness cancels a waiting one.
-     * A switch already waiting for that harness keeps the handoff, account and goal chosen with it.
+     * A switch already waiting for that harness keeps the handoff, account, goal and mark chosen with it.
+     * Nobody confirms this move in MoPilot's own window (an agent's tool, the phone, the side panel, the command line): it is marked `auto: true`,
+     * so it always lowers Full access, whatever the user's setting says.
      * @param {string} id
      * @param {{ harness: string, model?: string | null, effort?: string | null, inheritedEffort?: string | null }} wanted
      *   inheritedEffort: this session's level, used only where the model offers it
      */
-    async switchHarness(id, { harness, model = null, effort = null, inheritedEffort = null }) {
-      const from = kindOf(id);
-      if (harness === from) {
-        if (pendingOf(id)) live.controller.state.patch(id, { pendingSwitch: null });
-        return { harness, cancelled: true };
-      }
-      if (!parseKind(harness)) throw coded(`Unknown harness ${JSON.stringify(harness)}.`, 'unknown_harness');
-      // a chat on another machine is that machine's agent: a switch left pending could later start a session on this Mac
-      const host = live.hostOwnership?.get(id)?.hostId;
-      if (host && host !== 'local') throw unavailable('This session runs on another machine. Continue it on this Mac to switch harness.');
-      if (!(await usable(harness))) throw unavailable(`${harness} can’t take a session now.`);
-      const selection = await targetSelection(id, harness, { model, effort, inheritedEffort });
-      if (kindOf(id) !== from) throw coded('This session changed harness meanwhile. Try again.', 'harness_changed');
-      // read after the wait: the user may have picked this switch meanwhile
-      const waiting = pendingOf(id)?.harness === harness ? pendingOf(id) : null;
-      const s = state(id);
-      const next = model ? selection.model : (waiting?.model ?? selection.model);
-      const level = selection.effort ?? waiting?.effort ?? null;
-      live.controller.state.patch(id, {
-        pendingSwitch: {
-          // a goal the user paused stays paused; an agent's switch does not start it again
-          ...(waiting ?? { mode: 'auto', goal: s?.goal?.status === 'active' ? s.goal.objective : null, multiAgent: false, account: null }),
-          harness,
-          model: next,
-          modelLabel: next ? modelLabel(next) : '',
-          effort: level,
-        },
-      });
-      return { harness, model: next || null, effort: level, cancelled: false };
+    switchHarness: (id, wanted) => record(id, wanted, true),
+    /** Global Auto's move: as `switchHarness`, marked `auto: 'route'`, the one caller besides a usage limit and the fallback order that may keep Full access (Settings, General). Not reachable from an agent's tool, the phone or the panel. */
+    routeHarness: (id, wanted) => record(id, wanted, 'route'),
+
+    /** The permission row the chat stands on, "plan" included, or null: what Global Auto remembers a refused move against. @param {string} id */
+    accessOf(id) {
+      return accessRow(live, id);
     },
     /** The chat's Auto mode ('harness', 'global'), or null when it picks by hand. @param {string} id */
     autoModeOf(id) {

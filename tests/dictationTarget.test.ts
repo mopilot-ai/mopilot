@@ -76,3 +76,18 @@ test('text goes in at the caret, or at the end when the caret is elsewhere, and 
   dictateInto(late.el, 'here', () => assert.fail('the caret is in this composer'));
   assert.equal(late.value(), 'Mine here');
 });
+
+test('an editor outside any composer still takes the tidied words', () => {
+  (document.activeElement as HTMLElement | null)?.blur();
+  const e = editor('', 0);
+  dictateInto(e.el, 'hello', () => {})!('Hello.');
+  assert.equal(e.value(), 'Hello.');
+  // working in another field: the words are only appended to the draft, the focus stays there
+  const field = document.createElement('input');
+  document.body.append(field);
+  field.focus();
+  const appended: string[] = [];
+  dictateInto(editor('', 0).el, 'later', (update) => void appended.push(update('')));
+  assert.deepEqual(appended, ['later']);
+  field.remove();
+});

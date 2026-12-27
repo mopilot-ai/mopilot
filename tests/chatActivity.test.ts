@@ -99,3 +99,14 @@ test('activity sets both timestamps; only a starting turn leads the list and fil
   assert.deepEqual(touched(s, 'gone', 80), {});
   assert.deepEqual(touched(s, 'gone', 80, { text: 'x' }), { threads: s.threads, threadOrder: ['gone', 'b', 'a', 'side'] });
 });
+
+test('until a chat has a title, its first message shows the chats and tabs it refers to by title, never their tokens', () => {
+  const start = (text: string, preview = '') =>
+    touched({ threads: { c: { updatedAt: 1, preview } }, threadOrder: [] }, 'c', 2, { text }).threads!.c.preview;
+  assert.equal(
+    start('Read [Chrome tab](mopilot-tab://chrome?pick=1) and [Old \\[1\\]](session://s1), then reply'),
+    'Read Chrome tab and Old [1], then reply',
+  );
+  assert.equal(start('plain words'), 'plain words');
+  assert.equal(start('later', 'First message'), 'First message');
+});

@@ -1,8 +1,9 @@
-// MoMo's chat rows: its words in serif, your bubbles with what the home knows of each, the brief, the catch-up and approval cards; the last page of them is drawn, earlier ones come on a tap, and a row draws again only when its own words change.
+// MoMo's chat rows: its words in sans, your bubbles with what the home knows of each, the brief, the catch-up and approval cards; the last page of them is drawn, earlier ones come on a tap, and a row draws again only when its own words change.
 import { memo } from 'react';
 import { Text, View } from 'react-native';
 import { EarlierRow } from '../../components/EarlierRow';
-import { Markdown, PlainLinks } from '../../components/Markdown';
+import { Markdown } from '../../components/Markdown';
+import { PlainLinks } from '../../components/MarkdownInline';
 import { CHAT_PAGE } from '../../chatPages';
 import { usePerfRender } from '../../perfLog';
 import { homeName } from '../../momoPhone/common';
@@ -19,6 +20,7 @@ import { ApprovalCardView, SuggestionLine } from './Approval';
 import { DraftRowView, RowCardView } from './RowCards';
 import { Boundary } from './Boundary';
 import { ActPill, Actions, Body, Card, Title, type Act } from './parts';
+import { radii } from '../../ui/ds/tokens';
 
 type Row = PhoneView['view']['chat'][number];
 type Why = (id: string) => void;
@@ -53,7 +55,7 @@ const RowView = memo(
           <View style={{ marginBottom: 12 }}>
             {/* MoMo replies in Markdown (bold, lists, code), never as raw asterisks; a notice may quote mail, so its links stay words */}
             <PlainLinks.Provider value>
-              <Markdown text={row.text} serif />
+              <Markdown text={row.text} />
             </PlainLinks.Provider>
             {(!!row.whyTold || !!row.decision) && (
               <View style={{ marginTop: 8 }}>
@@ -70,7 +72,15 @@ const RowView = memo(
         const status = turnStatus(view, row);
         return (
           <View style={{ alignItems: 'flex-end', marginBottom: 12 }}>
-            <View style={{ backgroundColor: theme.sunken, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '85%' }}>
+            <View
+              style={{
+                backgroundColor: theme.sunken,
+                borderRadius: radii.surface,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                maxWidth: '85%',
+              }}
+            >
               <Text style={{ ...typo.body, color: theme.ink }}>{row.text}</Text>
             </View>
             {status && (
@@ -133,7 +143,7 @@ const RowView = memo(
         return (
           <View
             key={row.approval.body}
-            style={aimed && pairId ? { borderWidth: 2, borderColor: theme.accent, borderRadius: 24 } : undefined}
+            style={aimed && pairId ? { borderWidth: 2, borderColor: theme.accent, borderRadius: radii.floating } : undefined}
             onLayout={aimed ? (e) => onAimedLayout?.(e.nativeEvent.layout.y) : undefined}
           >
             <ApprovalCardView card={row.approval} now={view.now} act={act} />

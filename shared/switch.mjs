@@ -17,7 +17,8 @@ export function sameLane(a, b) {
   return !!a && !!b && providerOf(a) === providerOf(b) && a.billing === b.billing;
 }
 
-const usable = (i) => i.status === 'ok' && !i.limited;
+// a paused login keeps serving the chats on it, but an automatic switch never picks it
+const usable = (i) => i.status === 'ok' && !i.limited && !i.paused;
 
 /**
  * The rows with the most left first, the one in use (`active`) first among equals. `left(row)` is a percent; a login

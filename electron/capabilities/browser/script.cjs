@@ -16,31 +16,15 @@ const { modifierBits, oneLine } = require('./host.cjs');
 const { holdMs } = require('./heldInput.cjs');
 const { ScriptSession, ScriptSessions, WORKER_SOURCE, LOG_MAX } = require('./scriptSessions.cjs');
 
-const DEFAULT_MS = 30_000;
-const MAX_MS = 55_000;
 const LOCATOR_MS = 10_000;
 const CODE_MAX = 100_000;
 const RESULT_MAX = 20_000;
 const IMAGES_MAX = 6;
 const LOAD_STATES = new Set(['load', 'domcontentloaded', 'networkidle']);
 const BUTTONS = new Set(['left', 'right', 'middle']);
-const { REFERENCE, DESCRIPTION } = require('./scriptDoc.cjs');
-const SPEC = {
-  policy: 'act',
-  description: DESCRIPTION,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      code: {
-        type: 'string',
-        description:
-          'The body of an async function, for example: await tab.goto("https://example.com"); await tab.getByRole("link", { name: "More" }).click(); return await tab.title();',
-      },
-      timeoutMs: { type: 'integer', minimum: 1000, maximum: MAX_MS, description: 'How long the whole script may run (default 30000).' },
-    },
-    required: ['code'],
-  },
-};
+const { DEFAULT_MS, MAX_MS, SCRIPT_SPEC, SESSION_INIT, CHROME_SESSION_INIT } = require('./scriptSpec.cjs');
+const { REFERENCE } = require('./scriptDoc.cjs');
+const { edgeIds, IDENTITY_IDS } = require('./scriptIds.cjs');
 
 /** @returns {Promise<void>} */
 const pause = (ms, signal) =>
@@ -61,19 +45,20 @@ const pause = (ms, signal) =>
  * The operations a script calls, for one browser_script call. `gate(tab, need)` refuses a denied or
  * read-only site (and asks before a high-risk one is used), `act(tab, action)` checks an action before
  * it runs (password fields, sensitive actions, high-risk sites), `navigate(tab, url)` opens a URL (or
- * back/forward/reload) asking for a new site, `confirmed(tab, summary)` asks for page JavaScript.
- * Screenshots go to `images`.
+ * back/forward/reload) asking for a new site, `pageScript(code, run)` runs page JavaScript or refuses it
+ * before anything is asked, `confirmed(tab, summary)` asks for it. Screenshots go to `images`.
  */
 function createScriptOps({
   tabs,
   ctx,
   gate,
-  // no action gate configured: nothing is asked
-  act = async (_tab, _summary) => false,
+  act = async (_tab, _summary) => false, // no action gate configured: nothing is asked
   navigate,
+  pageScript = (_code, run) => run(),
   confirmed,
   images,
   deadline,
+  ids = IDENTITY_IDS,
   wait = pause,
   now = Date.now,
 }) {
@@ -96,8 +81,8 @@ function createScriptOps({
 
   const keep = (tab, shot, what) => {
     if (images.length >= IMAGES_MAX) throw new ToolError(`A script can return at most ${IMAGES_MAX} screenshots.`, 'limit');
-    images.push({ tab: tab.id, url: tab.url, what, ...shot });
-    return { screenshot: images.length, tab: tab.id, width: shot.width, height: shot.height };
+    images.push({ tab: ids.out(chatId, tab.id), url: tab.url, what, ...shot });
+    return { screenshot: images.length, tab: ids.out(chatId, tab.id), width: shot.width, height: shot.height };
   };
 
   const strict = (q, desc) => {
@@ -461,7 +446,8 @@ function createScriptOps({
     if (!f) throw new ToolError(`Unknown browser operation: ${oneLine(op, 60)}`, 'bad_args');
     checkLookOnly(ctx, op, args);
     try {
-      return (await f(args)) ?? null;
+      const run = () => f(args);
+      return (await (op === 'tab.evaluate' ? pageScript(String(args.expression), run) : run())) ?? null;
     } catch (e) {
       // the host's own advice names browser_handle_dialog; in a script it is getJsDialog()
       if (e instanceof ToolError && e.code === 'dialog_open')
@@ -477,8 +463,8 @@ function createScriptOps({
 /**
  * The browser_script tool's handler body: runs the script and turns the outcome into content (text, the
  * screenshots, without browser_state), or a ToolError naming the failing line (with the state inside).
- * deps: { tabs, gate, act, navigate, confirmed, sessions } bound to this call's ctx; sessions: the chats'
- * ScriptSessions, whose session for this chat runs the code.
+ * deps: what createScriptOps takes, bound to this call (`ids` when a script sees other tab ids than the host's own, scriptIds.cjs), and the
+ * chats' ScriptSessions, whose session for this chat runs the code.
  */
 async function browserScript(args, ctx, deps) {
   const code = String(args.code ?? '');
@@ -487,9 +473,16 @@ async function browserScript(args, ctx, deps) {
     throw new ToolError(`The script is too long (at most ${CODE_MAX.toLocaleString('en-US')} characters).`, 'bad_args');
   const timeoutMs = Math.max(1000, Math.min(MAX_MS, Math.round(Number(args.timeoutMs) || DEFAULT_MS)));
   const images = [];
-  const dispatch = createScriptOps({ ...deps, ctx, images, deadline: Date.now() + timeoutMs });
+  const ids = deps.ids ?? IDENTITY_IDS;
+  const dispatch = edgeIds(createScriptOps({ ...deps, ids, ctx, images, deadline: Date.now() + timeoutMs }), ids, ctx.chatId);
   const current = deps.tabs.current(ctx.chatId);
-  const r = await deps.sessions.get(ctx.chatId).run({ code, timeoutMs, signal: ctx.signal, current: current?.id ?? null, dispatch });
+  const r = await deps.sessions.get(ctx.chatId).run({
+    code,
+    timeoutMs,
+    signal: ctx.signal,
+    current: current ? ids.out(ctx.chatId, current.id) : null,
+    dispatch,
+  });
   lookRefusal(ctx);
   const reset = r.lost
     ? `\nNote: this call started a new script session, so variables from earlier browser_script calls are gone (${r.lost}).`
@@ -521,13 +514,11 @@ async function browserScript(args, ctx, deps) {
   return content;
 }
 
-/** The worker's start-up data: what every script session gets. */
-const SESSION_INIT = { platform: process.platform, doc: REFERENCE };
-
 module.exports = {
-  SCRIPT_SPEC: SPEC,
+  SCRIPT_SPEC,
   SCRIPT_REFERENCE: REFERENCE,
   SESSION_INIT,
+  CHROME_SESSION_INIT,
   browserScript,
   ScriptSession,
   ScriptSessions,

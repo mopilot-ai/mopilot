@@ -1,5 +1,5 @@
 // Where a new chat runs: this Mac, or one of its Hosts from machines.list; on a Host the agents are that machine's (with why one can't run) and the chat needs a folder there.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMacLink, useMachines, useMachinesState } from '../macLink';
 import type { Harness } from './client';
 import { lastFolder, rememberFolder } from './lastFolders';
@@ -19,7 +19,8 @@ export const hostAgents = (machine: Machine): Harness[] =>
 /**
  * The machine picked (this Mac until another is), the folder on it, and the agents a new chat may use there. `machines`
  * is null on a Mac without Hosts, which keeps New chat exactly as it is for this Mac alone. A Host that leaves the list
- * puts the pick back on this Mac.
+ * puts the pick back on this Mac. A list that is only missing (the Mac is away, just back, or slow) does not: a chat must
+ * never start on another machine than the one picked, and the Mac says at Start when it cannot use that one.
  */
 export function useMachinePick(local: Harness[]) {
   const { pending, answered } = useMachinesState();
@@ -29,19 +30,21 @@ export function useMachinePick(local: Harness[]) {
   const machines = answered ? listed : !pending && listed ? checkingRows(listed, name) : null;
   const [host, setHost] = useState('local');
   const [folder, setFolder] = useState<string | null>(null);
-  const found = machines?.find((m) => m.id === host) ?? null;
-  const machine = found?.checking ? null : found;
+  const row = machines?.find((m) => m.id === host);
+  const found = row && !row.checking ? row : null;
+  const last = useRef<Machine | null>(null);
+  if (found) last.current = found;
+  // without the Mac's word the machine picked is still the one last seen
+  const machine = found ?? (host !== 'local' && !answered && last.current?.id === host ? last.current : null);
   const remote = host !== 'local' && machine !== null;
   useEffect(() => {
-    if (host !== 'local' && !machine && !pending) {
+    if (host !== 'local' && !machine) {
       setHost('local');
       setFolder(null);
     }
-  }, [host, machine, pending]);
+  }, [host, machine]);
   return {
     machines,
-    /** A machine is picked and the Mac has not yet said which machines it has: the page waits quietly. A chat on this Mac never waits. */
-    loading: pending && host !== 'local',
     machine,
     host,
     /** Another machine: the folder a chat last used there, else none (a folder is picked there anew). */

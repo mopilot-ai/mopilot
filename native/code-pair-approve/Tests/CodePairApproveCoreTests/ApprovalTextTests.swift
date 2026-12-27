@@ -8,12 +8,12 @@ final class ApprovalTextTests: XCTestCase {
         offerId: "r_AAAAAAAAAAAAAAAAAAAAAA",
         safety: "123 456",
         peer: String(repeating: "07", count: 32),
-        name: "Du\u{2019}s MacBook",
+        name: "Jo\u{2019}s MacBook",
         carryHash: "051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf",
         link: "h_abcdefghijklmnop",
         notAfter: 1_800_000_120_000
     )
-    let text = "mopilot-code-pair-approval-v1|h_0123456789abcdef|r_AAAAAAAAAAAAAAAAAAAAAA|123 456|0707070707070707070707070707070707070707070707070707070707070707|b507895844054f540097cf4ebbad177ee4717915a243700d7a121ab6b64923ff|051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf|h_abcdefghijklmnop|1800000120000|1"
+    let text = "mopilot-code-pair-approval-v1|h_0123456789abcdef|r_AAAAAAAAAAAAAAAAAAAAAA|123 456|0707070707070707070707070707070707070707070707070707070707070707|f107b1f2361d57e0f8651e6cf03525b99b61c81bd5ce6f8f708d74925a579551|051cd44b0519420df4af7031483d9015ff939cc73e44e59522d07996ec5daddf|h_abcdefghijklmnop|1800000120000|1"
 
     func testTheVector() throws {
         XCTAssertEqual(try approvalText(vector), text)
@@ -66,7 +66,7 @@ final class ApprovalTextTests: XCTestCase {
 
     func testTheReasonNamesTheMacAndTheNumber() {
         XCTAssertTrue(approvalReason(vector).hasPrefix("allow another Mac to fully control this Mac as you. Safety number 123 456."))
-        XCTAssertTrue(approvalReason(vector).contains("Named by the other device: Dus MacBook."))
+        XCTAssertTrue(approvalReason(vector).contains("Named by the other device: Jos MacBook."))
         XCTAssertTrue(approvalReason(vector).contains("123 456"))
         XCTAssertTrue(approvalReason(vector).contains("fully control this Mac"))
         XCTAssertTrue(approvalReason(vector).contains("may not undo"))

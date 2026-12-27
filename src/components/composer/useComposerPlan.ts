@@ -66,3 +66,18 @@ export function useComposerPlan(
 export function planCommandOff(command: { name: string; dispatch: string }, reason: string | null): string | undefined {
   return command.name === 'plan' && command.dispatch !== 'passthrough' ? (reason ?? undefined) : undefined;
 }
+
+/**
+ * "/plan <text>": Plan mode on, then `text` goes now as a plan turn. False (the typed line goes back to the box) when Plan
+ * mode was refused or the message did not go out, whichever early exit of `submit` stopped it.
+ */
+export async function sendAsPlan(
+  setPlanMode: (on: boolean) => unknown,
+  submit: (o: { text: string; plan: true; raw: true; onSent: () => void }) => Promise<unknown>,
+  text: string,
+): Promise<boolean> {
+  if ((await setPlanMode(true)) === false) return false;
+  let sent = false;
+  await submit({ text, plan: true, raw: true, onSent: () => (sent = true) });
+  return sent;
+}

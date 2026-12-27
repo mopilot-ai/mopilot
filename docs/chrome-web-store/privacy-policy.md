@@ -6,7 +6,9 @@ submission and reviewed before the extension is.
 **What the extension is.** The MoPilot extension lets agents running in the MoPilot desktop app use
 the Chrome tabs they open, at your request.
 
-**What it reads.** Only the tabs it opened for a MoPilot chat, and tabs you drag into that chat's tab group:
+**What it reads.** Only the tabs it opened for a MoPilot chat, and tabs you give that chat: tabs you drag into its tab group,
+the page you send a side-panel message from, tabs you mention in that message, and a tab you pick, when an agent asks
+for one or when you add one to a message in the app (the page that asks lists your open tabs to you alone; only the tab you pick is shared, and MoPilot is not told about the others). For those tabs it reads:
 their address, title, page content and screenshots, and screen recordings (saved as GIF files in the chat's folder on
 your computer), as the agent asks for them. When the agent downloads a file
 in one of those tabs, it reads that download's address, file name, saved location and whether it finished. It does

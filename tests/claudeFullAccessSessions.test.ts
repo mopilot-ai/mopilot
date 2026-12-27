@@ -50,7 +50,32 @@ test("Full access answers the CLI's own asks without a card while the CLI and th
   await t.claude.send(key, opts, user('again'));
   await allowed('t2');
 
+  // the CLI leaves Full access and comes back: an ask read together with the report before it is judged on that report
+  const report = (permissionMode: string) => q.push({ type: 'system', subtype: 'status', permissionMode, session_id: 'full' });
+  report('default');
+  await until('the default mode', () => t.events.some((e: any) => e.key === key && e.msg?.permissionMode === 'default'));
+  const before = cards().length;
+  report('bypassPermissions');
+  await allowed('t4');
+  assert.equal(cards().length, before);
+
   // an ended process allows nothing, Full access or not
   await t.call('claude:control', key, 'close');
   assert.deepEqual(await q.options.canUseTool('Bash', command, { toolUseID: 't3' }), { behavior: 'deny', message: 'Session closed' });
+});
+
+test("a first ask that arrives with the CLI's init is answered without a card, as one that comes later is", async () => {
+  const t = load();
+  const key = 'claude:first';
+  const command = { command: 'python3 -I -' };
+  await t.claude.send(key, { bin, sessionId: 'first', ephemeral: true, permission: 'full-access' }, user('go'));
+  const q = lastQuery();
+  // one read of the pipe holds both: the SDK calls for the ask before the session's loop has taken the init in
+  q.push({ type: 'system', subtype: 'init', permissionMode: 'bypassPermissions', session_id: 'first' });
+  assert.deepEqual(await q.options.canUseTool('Bash', command, { toolUseID: 't1' }), { behavior: 'allow', updatedInput: command });
+  assert.equal(
+    t.events.some((e: any) => e.key === key && e.kind === 'permission'),
+    false,
+  );
+  await t.call('claude:control', key, 'close');
 });

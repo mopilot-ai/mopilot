@@ -9,9 +9,6 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { agentRow, welcomeHeading } from './fixtures/welcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 /**
  * A `curl` that answers each official install script with a stand-in: Codex's runs on, Antigravity's grows the file
  * its download is watched by, opencode's fails.
@@ -99,6 +96,11 @@ test.describe('installed, signed out', () => {
     await agy.getByRole('button', { name: /^(Log|Sign) in with Google$/ }).click();
     await expect(agy.getByText('Finish signing in in your browser…')).toBeVisible();
     await shoot(page, '07-signing-in', agy);
+    // Cancel gives the button back, and it starts again
+    await agy.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(agy.getByText('Finish signing in in your browser…')).toHaveCount(0);
+    await agy.getByRole('button', { name: /^(Try again|(Log|Sign) in with Google)$/ }).click();
+    await expect(agy.getByText('Finish signing in in your browser…')).toBeVisible();
     // the browser sign-in fails: said under the row
     const state = path.join(harness.dir, 'fake-acp-antigravity-state');
     fs.mkdirSync(state, { recursive: true });

@@ -76,9 +76,11 @@ test('every health and native-control reason code has user copy; every family re
     [{ enabled: false }, 'chrome.relayOff'],
     [{ running: false }, 'chrome.restart'],
     [{ kind: 'extension' }, 'chrome.pair'],
+    [{ kind: 'extension', host: false }, 'chrome.pairInChrome'],
     [{ kind: 'extension', paired: true }, 'chrome.connect'],
     [{ kind: 'extension', paired: true, asking: true }, 'chrome.allow'],
     [{ kind: 'extension', installed: 'missing' }, 'chrome.install'],
+    [{ kind: 'extension', installed: 'missing', enhanced: true, installUrl: 'https://store/x' }, 'chrome.installEnhanced'],
     [{ kind: 'extension', installed: 'off' }, 'chrome.extensionOff'],
     [{ extension: null }, 'chrome.extension'],
   ] as const)

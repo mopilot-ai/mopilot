@@ -63,6 +63,7 @@ let resume: string | null = 'codex resume t1';
 
 stubStore({
   useStore: store.useStore,
+  get: store.getState,
   setState: store.setState,
   nativeOf: (id: string) => id.split(':')[1],
   chatOf: (id: string) => id,
@@ -120,6 +121,7 @@ mock.module('../src/components/titleBar/SideChatTitle.tsx', {
 // the account warning is its own hook (tests/sidebarFooterUI.test.ts); here only whether it is set matters
 let attention = false;
 mock.module('../src/session/profileAttention.ts', { namedExports: { useProfileAttention: () => attention } });
+const { onNewScheduledTask } = await import('../src/lib/newScheduledTask.ts');
 const { TitleBar } = await import('../src/components/titleBar/TitleBar.tsx');
 
 const reset = (patch: any = {}) => {
@@ -230,9 +232,10 @@ test('chat controls: terminal toggle only with the pref, summary toggle, and the
   await set({ prefs: { bottomPanelControl: true } });
   assert.equal(tip(host, 'Terminal'), 'Show terminal');
   await click(btn(host, 'Terminal'));
-  assert.equal(store.getState().bottomPanelOpen, true);
-  assert.equal(tip(host, 'Terminal'), 'Hide terminal');
+  assert.deepEqual([store.getState().bottomPanelOpen, tip(host, 'Terminal')], [true, 'Hide terminal']);
   assert.ok(btn(host, 'Terminal').classList.contains('active'));
+  await click(btn(host, 'Terminal'));
+  assert.equal(store.getState().bottomPanelOpen, false);
   await unmount();
 });
 
@@ -373,7 +376,7 @@ test('the chat menu: rename, pin/unpin, side chat, fork, scheduled task, move, n
   await click(byText(menu, 'Fork into new window'));
   forked = null;
   await click(byText(menu, 'Fork into new window'));
-  await click(byText(menu, 'Move to right pane'));
+  await click(byText(menu, 'Open changes'));
   await click(byText(menu, 'Open in new window'));
   for (const app of menu.querySelectorAll('[data-submenu="Open in"] [role="menuitem"]')) await click(app);
   await click(byText(menu, 'Archive'));
@@ -394,13 +397,10 @@ test('the chat menu: rename, pin/unpin, side chat, fork, scheduled task, move, n
   await click(byText(menu, 'Rename'));
   assert.ok(host.querySelector('.tb-rename'));
   const events: any[] = [];
-  const w = (globalThis as any).window;
-  const onTask = (e: any) => events.push(e.detail);
-  w.addEventListener('new-scheduled-task', onTask);
   await click(byText(menu, 'Add scheduled task'));
   assert.deepEqual(store.getState().route, { name: 'scheduled' });
-  await act(async () => new Promise((r) => setTimeout(r, 60)));
-  w.removeEventListener('new-scheduled-task', onTask);
+  // the page takes the waiting request as it mounts
+  onNewScheduledTask((t) => events.push(t))();
   assert.deepEqual(events, [{ threadId: 'codex:t1', cwd: '/work/app', name: THREAD.title }]);
   await unmount();
 });
@@ -464,13 +464,11 @@ test('project actions with a command appear under Actions and run in a terminal 
   const { host, unmount } = await render(createElement(TitleBar));
   const menu = await openMenu(host);
   const actions = menu.querySelector('[data-submenu="Actions"]')!;
-  assert.deepEqual(
-    [...actions.querySelectorAll('[role=menuitem]')].map((e) => e.textContent),
-    ['Run'],
-  );
+  assert.equal([...actions.querySelectorAll('[role=menuitem]')].map((e) => e.textContent).join(), 'Run');
   calls.length = 0;
   await click(byText(actions, 'Run'));
-  assert.deepEqual(calls, [['openPaneTab', 'terminal', { cwd: '/work/app', title: 'Run', command: shellScript('npm start') }]]);
+  const run = { cwd: '/work/app', title: 'Run', command: shellScript('npm start'), keepOutput: true };
+  assert.deepEqual(calls, [['openPaneTab', 'terminal', run]]);
   await unmount();
 });
 

@@ -26,6 +26,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const aad = (sendId: string) => `kept-files:${sendId}`;
 const uploadKey = (pair: string, id: string) => JSON.stringify([pair, id]);
+/** The computer's refusal of files it does not know (electron/remote/attachmentOwners.cjs): it restarted since they went up, so the message was not taken. */
+const forgotten = (error: unknown) =>
+  error instanceof Error && (error as { code?: unknown }).code === 'forbidden' && /^Attach that file again/.test(error.message);
 
 export function createKeptFiles({
   store,
@@ -49,6 +52,8 @@ export function createKeptFiles({
   }
   /** The ids a kept message's files have on the computer now, so a send tried again asks with the same ones. */
   const renewed = new Map<string, string[]>();
+  /** The saves under way, by send id: a message can be refused before its files are written. */
+  const keeping = new Map<string, Promise<boolean>>();
   async function load(sendId: string): Promise<Picked[] | null> {
     try {
       const saved = JSON.parse((await store.read(sendId)) ?? '') as { nonce: string; box: string };
@@ -62,11 +67,11 @@ export function createKeptFiles({
       return null;
     }
   }
-  /** The message with its files uploaded again, when it is one read back after a restart; any other is as it is. */
+  /** The message with its files uploaded again, when it is one read back after a restart or was sent so before; any other is as it is. */
   async function renew(item: QueuedSend, request: Owned): Promise<QueuedSend> {
-    if (!item.kept || !item.restored || !item.attachments.length) return item;
     let ids = renewed.get(item.id);
     if (!ids) {
+      if (!item.kept || !item.restored || !item.attachments.length) return item;
       const files = await load(item.id);
       // a refusal of its own, before anything is asked of the computer: the message was not sent
       if (files?.length !== item.attachments.length) throw Object.assign(new Error(FILES_LOST), { code: 'failed' });
@@ -75,6 +80,36 @@ export function createKeptFiles({
       renewed.set(item.id, ids);
     }
     return { ...item, attachments: ids };
+  }
+  async function save(pair: string, sendId: string, ids: string[], current: () => boolean) {
+    const files = ids.flatMap((id) => uploads.get(uploadKey(pair, id))?.file ?? []);
+    const chars = files.reduce((sum, f) => sum + f.base64.length, 0);
+    // This send owns the bytes now. A failed or completed save need not hold them for another send.
+    for (const id of ids) forget(uploadKey(pair, id));
+    if (!ids.length || files.length !== ids.length || chars > MAX_KEPT_CHARS || chars + sealingChars > cacheChars) return false;
+    sealingChars += chars;
+    try {
+      const nonce = crypto.randomBytes(24);
+      const key = await crypto.key();
+      if (!current()) return false;
+      const box = crypto.seal(
+        key,
+        nonce,
+        encoder.encode(JSON.stringify(files.map(({ name, mime, base64 }) => ({ name, mime, base64 })))),
+        aad(sendId),
+      );
+      await store.write(sendId, JSON.stringify({ nonce: toHex(nonce), box: toHex(box) }));
+      if (!current()) {
+        await store.remove(sendId);
+        return false;
+      }
+      return true;
+    } catch {
+      // An unavailable store or key keeps nothing. Release its memory reservation below.
+    } finally {
+      sealingChars -= chars;
+    }
+    return false;
   }
   return {
     /** A file the computer took, under the id it gave. */
@@ -91,45 +126,28 @@ export function createKeptFiles({
       for (const [key, upload] of uploads) if (pair === undefined || upload.pair === pair) forget(key);
     },
     /** Keeps the files of a queued message; false when they could not all be kept. */
-    async keep(pair: string, sendId: string, ids: string[], current: () => boolean) {
-      const files = ids.flatMap((id) => uploads.get(uploadKey(pair, id))?.file ?? []);
-      const chars = files.reduce((sum, f) => sum + f.base64.length, 0);
-      // This send owns the bytes now. A failed or completed save need not hold them for another send.
-      for (const id of ids) forget(uploadKey(pair, id));
-      if (!ids.length || files.length !== ids.length || chars > MAX_KEPT_CHARS || chars + sealingChars > cacheChars) return false;
-      sealingChars += chars;
-      try {
-        const nonce = crypto.randomBytes(24);
-        const key = await crypto.key();
-        if (!current()) return false;
-        const box = crypto.seal(
-          key,
-          nonce,
-          encoder.encode(JSON.stringify(files.map(({ name, mime, base64 }) => ({ name, mime, base64 })))),
-          aad(sendId),
-        );
-        await store.write(sendId, JSON.stringify({ nonce: toHex(nonce), box: toHex(box) }));
-        if (!current()) {
-          await store.remove(sendId);
-          return false;
-        }
-        return true;
-      } catch {
-        // An unavailable store or key keeps nothing. Release its memory reservation below.
-      } finally {
-        sealingChars -= chars;
-      }
-      return false;
+    keep(pair: string, sendId: string, ids: string[], current: () => boolean) {
+      const saving = save(pair, sendId, ids, current).finally(() => keeping.delete(sendId));
+      keeping.set(sendId, saving);
+      return saving;
     },
     load,
-    /** Sends a message with `go`; a computer's refusal forgets the ids it was asked with, so another try uploads again. */
+    /** Sends a message with `go`; a computer's refusal forgets the ids it was asked with, so another try uploads again. One that no longer knows the files gets them again at once. */
     async deliver(item: QueuedSend, request: Owned, go: (ready: QueuedSend) => Promise<unknown>) {
-      const ready = await renew(item, request);
+      const attempt = async (message: QueuedSend) => {
+        const ready = await renew(message, request);
+        try {
+          return await go(ready);
+        } catch (error) {
+          if ((error as { code?: unknown } | null)?.code !== undefined) renewed.delete(item.id);
+          throw error;
+        }
+      };
       try {
-        return await go(ready);
+        return await attempt(item);
       } catch (error) {
-        if ((error as { code?: unknown } | null)?.code !== undefined) renewed.delete(item.id);
-        throw error;
+        if (!forgotten(error) || !(item.kept || (await keeping.get(item.id)))) throw error;
+        return attempt({ ...item, kept: true, restored: true });
       }
     },
     /** Removes the files of every message that no longer waits. */

@@ -110,7 +110,9 @@ test('passkeys: compiles, then publishes ad-hoc signed, or unsigned for the pack
   });
   assert.equal(publish2.calls[0][2], undefined);
   assert.equal(exec2.calls.length, 1);
-  assert.ok(exec2.calls[0][1].includes('-I' + path.resolve('node_modules/node-api-headers/include')), 'the headers package by default');
+  // the package's real folder: node_modules is a link in the open-source tree CI builds
+  const headers = fs.realpathSync('node_modules/node-api-headers/include');
+  assert.ok(exec2.calls[0][1].includes(`-I${headers}`), 'the headers package by default');
   assert.deepEqual(log2.calls[1], ['Built /o/passkeys.node (unsigned)']);
 });
 

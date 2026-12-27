@@ -3,35 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHostChatKit } from '../mobile/src/remote/hostChat.ts';
 import { createDirectHosts } from '../mobile/src/remote/directHosts.ts';
-import { createPhoneVault } from '../shared/remote/phoneVault.mjs';
 import { createNodePrimitives } from '../shared/remote/nodePrimitives.mjs';
-import { prim } from './support/phonePairingFixture.ts';
 import { rig } from './support/phone/host-chat-rig.ts';
+import { stored } from './support/phone/vaultRow.ts';
 import { waitFor } from './support/waitFor.ts';
-
-/** One stored vault row that a new run of the app opens again. */
-function stored() {
-  let row: string | null = null;
-  let key: string | null = null;
-  let queue = Promise.resolve();
-  const storage = {
-    key: { get: async () => key, set: async (v: string) => void (key = v) },
-    transaction: async (fn: any) => {
-      const result = queue.then(async () => {
-        let next = row;
-        const value = await fn({ read: async () => row, write: async (v: string) => void (next = v) });
-        row = next;
-        return value;
-      });
-      queue = result.then(
-        () => undefined,
-        () => undefined,
-      );
-      return result;
-    },
-  };
-  return () => createPhoneVault({ prim, ...storage });
-}
 
 /** The direct paths of one run of the app over a vault, with the machines it is enrolled with. */
 function run(vault: any, machines: string[]) {
@@ -39,7 +14,7 @@ function run(vault: any, machines: string[]) {
     prim: createNodePrimitives(),
     vault,
     relayUrl: 'wss://r/v1/ws',
-    auth: { relayToken: async () => 'tok' },
+    auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
     open: () => ({}),
     request: async () => ({}),
     deviceName: () => 'Phone',

@@ -7,6 +7,8 @@ import { Cancelled } from './upload';
 import { useMeter } from './useMeter';
 
 export type VoicePhase = 'idle' | 'recording' | 'transcribing';
+/** What of the phone's media a voice note uses. */
+export type Recorder = Pick<Media, 'startRecording' | 'stopRecording' | 'cancelRecording' | 'level'>;
 
 export function useVoiceNote({
   media,
@@ -15,7 +17,7 @@ export function useVoiceNote({
   method,
   onText,
 }: {
-  media: Media;
+  media: Recorder;
   request: Owned;
   caps: Capabilities | null;
   /** The Mac's method that turns the recording into text; the coding chat's by default. */
@@ -83,5 +85,9 @@ export function useVoiceNote({
       setError(explain(e));
     }
   }
-  return { phase, error, denied, waiting, meter, start, stop, discard, cancelTranscribing: () => sending.current?.abort() };
+  const clear = () => {
+    setError(null);
+    setDenied(false);
+  };
+  return { phase, error, denied, waiting, meter, start, stop, discard, clear, cancelTranscribing: () => sending.current?.abort() };
 }

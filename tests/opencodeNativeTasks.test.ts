@@ -2,8 +2,13 @@
 // (sub-agents) still running, with Stop removing a shell or interrupting a child.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { openedAgent } from './support/opencode-native-serve.ts';
+import { selectSegment, setup } from './support/controller/fixture.ts';
 import { waitFor } from './support/waitFor.ts';
+
+const require = createRequire(import.meta.url);
+const { redactor, DOTS } = require('../shared/secretRedact.cjs');
 
 const listed = (shells: any[]) => ({ location: { directory: '/p' }, data: shells });
 
@@ -30,6 +35,26 @@ test('the serverâ€™s running shells and its running child sessions are the chatâ
   // a finished child is no longer background work
   serve.emit({ type: 'session.execution.succeeded', data: { sessionID: 'child1' } });
   assert.deepEqual((await agent.backgroundTasks()).agents, []);
+});
+
+test("a saved secret in a running shell's command or a sub-agent's title reaches the window as its name and dots", async (t) => {
+  const { agent, serve, id } = await openedAgent(t);
+  const value = 'sk-proj-Back1Ground2Value3';
+  redactor.add('TASK_KEY', value);
+  serve.routes['shell.list'] = () => listed([{ id: 'sh1', command: `API=${value} npm run dev` }]);
+  serve.emit(
+    { type: 'session.created', data: { sessionID: 'child1', parentID: id, title: `Try ${value}` } },
+    { type: 'session.execution.started', data: { sessionID: 'child1' } },
+  );
+  const { c, chats } = setup({ acpTasks: () => agent.backgroundTasks() });
+  const key = 'acp:opencode:c1';
+  selectSegment(c, chats, 'c1', [['acp:opencode', key]]);
+  c.state.get('c1');
+  // what session:acpTasks answers a window
+  assert.deepEqual(await c.acpTasks(key), {
+    shells: [{ id: 'sh1', command: `API=TASK_KEY ${DOTS} npm run dev` }],
+    agents: [{ id: 'child1', title: `Try TASK_KEY ${DOTS}`, depth: 1 }],
+  });
 });
 
 test('an answer without the wrapper, an entry without an id and a child without a title still read safely', async (t) => {

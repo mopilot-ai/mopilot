@@ -111,9 +111,12 @@ CFAbsoluteTime (seconds since 2001).
 
 1. `start` reads the browser's key through `chromiumKey` (the macOS keychain asks the user), reads the
    cookie database snapshot, decrypts with `decryptValue`, and lists the sites.
-2. The dialog, laid out as Codex's, imports every site's cookies (it passes all the sites `start`
-   listed). `start` still marks sensitive sites (`siteRisk`'s `high` class plus email and sign-in
-   providers) and `run` still takes a site list, so a per-site choice can come back without main changing.
+2. The dialog, laid out as Codex's, imports every site (it passes all the sites `start` listed) unless the
+   user checks "Choose which sites" (off by default, offered with cookies or passwords on). Then it lists
+   them, all checked, with search, "Select all" and "Select none" (on the sites the search shows), and the
+   reason `start` gives for a sensitive one (`siteRisk`'s `high` class plus email and sign-in providers).
+   An unchecked site gets neither cookies nor passwords; the other categories run either way. Closing
+   cancels the job, and one that expired meanwhile says so and returns to choosing.
 3. `run` writes the chosen sites' cookies with `session.cookies.set` into `persist:browser`, replacing
    a cookie that already exists (the user importing wants the other browser's newer session), then
    flushes the store. Expiry is the source's, clamped to Chromium's 400-day maximum.
@@ -345,8 +348,8 @@ Not recorded passes; run them in a real build with scratch user data (AGENTS.md)
 
 ## 10. Decisions
 
-- **Every site** is imported, with no site step, as Codex does (this replaced the earlier Claude-style
-  checklist with sensitive sites unchecked).
+- **Every site** is imported by default, with no site step, as Codex does; "Choose which sites" adds the
+  step for whoever wants it (all checked, sensitive ones too).
 - **Agents** get read-only history and bookmark search on every harness.
 - **Cookie expiry:** the source's, clamped to 400 days (what Codex effectively does through Chromium).
   An existing cookie is replaced, not skipped.

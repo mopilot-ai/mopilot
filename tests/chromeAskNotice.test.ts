@@ -52,6 +52,10 @@ test('the window comes forward with the question, never with its withdrawal, and
   t += 1;
   timed.onAsk(true);
   assert.deepEqual(again, ['show', 'show']);
+  // the user pressed Connect in Chrome and waits for the question: it comes to the front whenever that was
+  timed.onAsk(true, true);
+  assert.equal(again.length, 3);
+  again.pop();
   // a raise with no window wiring does not use up the cooldown
   const early = chromeRelayNotices({ changed: () => undefined, notifier: () => notifier, now: () => t });
   early.onAsk(true);
@@ -109,6 +113,28 @@ test('Try it opens a new chat with main’s sample task drafted; anything else, 
   assert.equal(chromeRelayNotices({ changed: () => undefined, notifier: () => null }).onOpen('try'), false);
 });
 
+test('Try it over the extension’s connection, where this system has no native host; every other request is the side panel’s (#6654)', () => {
+  const commands: unknown[][] = [];
+  const appWindows = { showMainWindow: () => undefined, commandMainWindow: async (...a: unknown[]) => commands.push(a) };
+  const handled: unknown[] = [];
+  const live = { chromePanel: { handle: (m: any, reply: (x: object) => void) => (handled.push(m), reply({ id: m.id, result: 'panel' })) } };
+  const replies: any[] = [];
+  const reply = (x: object) => replies.push(x);
+  const n = chromeRelayNotices({ changed: () => undefined, notifier: () => null, appWindows, live });
+  n.panel({ type: 'panel', id: 1, method: 'try' }, reply);
+  assert.deepEqual(replies, [{ type: 'panel', id: 1, result: { opened: true } }]);
+  assert.deepEqual(commands, [['new-chat-draft', TRY_PROMPT]]);
+  assert.deepEqual(handled, []);
+  n.panel({ type: 'panel', id: 2, method: 'open' }, reply);
+  assert.deepEqual([handled.length, replies.at(-1)], [1, { id: 2, result: 'panel' }]);
+  // no window yet: it says so; no side panel served yet: nothing to answer with
+  const early = chromeRelayNotices({ changed: () => undefined, notifier: () => null });
+  early.panel({ type: 'panel', id: 3, method: 'try' }, reply);
+  assert.deepEqual(replies.at(-1), { type: 'panel', id: 3, result: { opened: false } });
+  early.panel({ type: 'panel', id: 4, method: 'open' }, reply);
+  assert.equal(replies.length, 3);
+});
+
 test('Review on a page "Waiting for your OK" opens its chat; a failed open is noted; no window opens nothing', async () => {
   const commands: unknown[][] = [];
   let fail = false;
@@ -128,4 +154,16 @@ test('Review on a page "Waiting for your OK" opens its chat; a failed open is no
   const { recentIgnored }: any = await import('../electron/ignored.cjs');
   assert.ok(recentIgnored().some((e: any) => /open a chat from Chrome/.test(JSON.stringify(e))));
   chromeRelayNotices({ changed: () => undefined, notifier: () => null }).openChat('c3');
+});
+
+test('a change of a chat’s Chrome tabs reaches the strip and the phone, whichever of them is wired yet', () => {
+  const calls: any[] = [];
+  const live = { agentTabsChanged: (id: string) => calls.push(['strip', id]), phoneTabsChanged: (id: string) => calls.push(['phone', id]) };
+  chromeRelayNotices({ changed: () => undefined, notifier: () => null, live }).onChange('c');
+  assert.deepEqual(calls, [
+    ['strip', 'c'],
+    ['phone', 'c'],
+  ]);
+  assert.doesNotThrow(() => chromeRelayNotices({ changed: () => undefined, notifier: () => null, live: {} }).onChange('c'));
+  assert.doesNotThrow(() => chromeRelayNotices({ changed: () => undefined, notifier: () => null }).onChange('c'));
 });

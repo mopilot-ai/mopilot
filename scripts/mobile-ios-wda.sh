@@ -33,8 +33,9 @@ run)
   ip="$(xcrun devicectl device info details --device "$udid" 2>/dev/null | sed -n 's/.*Tunnel IP Address: *//p' | head -n 1)"
   [ -n "$ip" ] || { echo "no tunnel address for $udid; is the phone connected and unlocked?" >&2; exit 1; }
   echo "WebDriverAgent will listen on http://[$ip]:8100 (tunnel only)"
+  # a run that fails would start a system report of the phone, which asks at this Mac for its password
   TEST_RUNNER_USE_IP="$ip" xcodebuild test-without-building -project "$work/src/WebDriverAgent.xcodeproj" -scheme WebDriverAgentRunner \
-    -destination "id=$udid" -derivedDataPath "$work/derived" -allowProvisioningUpdates
+    -destination "id=$udid" -derivedDataPath "$work/derived" -allowProvisioningUpdates -collect-test-diagnostics never
   ;;
 remove)
   xcrun devicectl device uninstall app --device "$udid" "$runner"

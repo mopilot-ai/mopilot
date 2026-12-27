@@ -22,8 +22,10 @@ export type FixtureOptions = {
    * Turns that end with a background task's notification, naming the tool call of turn `launchedAt` as the one that launched the
    * task: as the user text the CLI writes (`text`), or as the SDK's system message (`system`).
    */
-  /** Turns that end with a compaction boundary (the CLI's `compact_boundary` system line, which starts the chain the SDK reads). */
+  /** Turns that end with a compaction: the CLI's `compact_boundary` system line, which starts the chain the SDK reads, and the summary after it. */
   compactAt?: number[];
+  /** Turns whose prompt is followed by a system line in the chain, as the CLI writes one for a request it tries again. */
+  apiErrorAt?: number[];
   notifications?: { turn: number; launchedAt: number; via?: 'text' | 'system' }[];
 };
 
@@ -38,6 +40,7 @@ export function* transcriptRecords({
   noticeAt = [],
   notifications = [],
   compactAt = [],
+  apiErrorAt = [],
 }: FixtureOptions): Generator<Record<string, unknown>> {
   let n = 0;
   let parent: string | null = null;
@@ -63,6 +66,22 @@ export function* transcriptRecords({
     let uuid = uuidOf(++n);
     yield base('user', uuid, { role: 'user', content: `prompt ${t}` });
     parent = uuid;
+    if (apiErrorAt.includes(t)) {
+      uuid = uuidOf(++n);
+      yield {
+        parentUuid: parent,
+        isSidechain: false,
+        sessionId,
+        type: 'system',
+        subtype: 'api_error',
+        level: 'error',
+        retryAttempt: 1,
+        maxRetries: 10,
+        uuid,
+        timestamp: at(n),
+      };
+      parent = uuid;
+    }
     for (let k = 0; k < toolsPerTurn; k++) {
       const call = `toolu_${t}_${k}`;
       uuid = uuidOf(++n);
@@ -114,10 +133,19 @@ export function* transcriptRecords({
         type: 'system',
         subtype: 'compact_boundary',
         content: 'Conversation compacted',
-        compactMetadata: { trigger: 'auto', preTokens: 1000 },
+        // the CLI keeps the last messages before a compaction, here the reply alone
+        compactMetadata: {
+          trigger: 'auto',
+          preTokens: 1000,
+          preservedSegment: { headUuid: parent, anchorUuid: uuidOf(n + 1), tailUuid: parent },
+          preservedMessages: { anchorUuid: uuidOf(n + 1), uuids: [parent], allUuids: [parent] },
+        },
         uuid,
         timestamp: at(n),
       };
+      parent = uuid;
+      uuid = uuidOf(++n);
+      yield base('user', uuid, { role: 'user', content: `summary after ${t}` }, { isCompactSummary: true });
       parent = uuid;
     }
     for (const note of notifications.filter((x) => x.turn === t)) {

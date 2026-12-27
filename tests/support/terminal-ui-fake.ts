@@ -15,7 +15,12 @@ export class FakeTerminal {
   written: string[] = [];
   /** the terminal's own lines (its normal buffer), as a test sets them */
   lines: string[] = [];
-  buffer: { normal: { readonly length: number; getLine(i: number): { translateToString(): string } | undefined } };
+  buffer: {
+    normal: { readonly length: number; getLine(i: number): { translateToString(): string } | undefined };
+    active: { getLine(i: number): { translateToString(trim?: boolean): string } | undefined };
+  };
+  /** link providers the panel registered */
+  linkProviders: { provideLinks(y: number, cb: (links: any[] | undefined) => void): void }[] = [];
   disposed = false;
   focused = 0;
   data?: (d: string) => void;
@@ -29,11 +34,16 @@ export class FakeTerminal {
         },
         getLine: (i) => (i < lines().length ? { translateToString: () => lines()[i] } : undefined),
       },
+      active: { getLine: (i) => (i < lines().length ? { translateToString: () => lines()[i] } : undefined) },
     };
     this.options = options;
     terminalInstances.push(this);
   }
   loadAddon() {}
+  registerLinkProvider(provider: FakeTerminal['linkProviders'][number]) {
+    this.linkProviders.push(provider);
+    return { dispose: () => terminalCalls.push(['dispose links']) };
+  }
   open(el: HTMLElement) {
     terminalCalls.push(['open', el.className]);
   }

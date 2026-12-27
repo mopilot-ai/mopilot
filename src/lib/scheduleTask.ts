@@ -78,6 +78,11 @@ export function runWithWhere(h: RunWith, label: string): string {
 
 export type RunApp = 'mopilot' | 'codex-app' | 'claude-desktop';
 export const APP_LABEL: Record<RunApp, string> = { mopilot: 'MoPilot', 'codex-app': 'Codex app', 'claude-desktop': 'Claude Desktop' };
+/** The two apps with a scheduler of their own, as a sentence names them. */
+const NATIVE_SAID = { 'codex-app': 'the Codex app', 'claude-desktop': 'Claude Desktop' } as const;
+/** What a save says when the task left the apps that ran it too, because it has an "Only run if" command now (main's `left_apps`). */
+export const leftAppsText = (apps: readonly (keyof typeof NATIVE_SAID)[]) =>
+  `Saved. Only MoPilot runs this task now, not ${apps.map((a) => NATIVE_SAID[a]).join(' or ')}.`;
 
 /** Whether the scheduler is on, and the native apps that run tasks too (main's automation:apps). */
 export interface AppsState {
@@ -95,7 +100,7 @@ export function whereItRuns(
   const list = (r?.apps ?? ['mopilot']) as RunApp[];
   const native = list.find((a): a is 'codex-app' | 'claude-desktop' => a !== 'mopilot');
   const state = native === 'codex-app' ? apps?.codexApp : native === 'claude-desktop' ? apps?.claudeDesktop : undefined;
-  const nativeName = native === 'codex-app' ? 'the Codex app' : 'Claude Desktop';
+  const nativeName = native && NATIVE_SAID[native];
   const out: { app: RunApp; name: string; line: string }[] = [];
   if (list.includes('mopilot')) {
     let line = 'Runs this task while MoPilot is open';
@@ -126,8 +131,8 @@ export function runsInLabel(r: { apps: string[]; desktop?: string; transfer?: st
   const apps = r?.apps ?? ['mopilot'];
   if (!apps.includes('mopilot')) {
     const named = [
-      apps.includes('codex-app') && 'the Codex app',
-      (apps.includes('claude-desktop') || apps.length === 0) && 'Claude Desktop',
+      apps.includes('codex-app') && NATIVE_SAID['codex-app'],
+      (apps.includes('claude-desktop') || apps.length === 0) && NATIVE_SAID['claude-desktop'],
     ];
     return `Runs in ${named.filter(Boolean).join(' and ')} only: MoPilot can’t read this schedule`;
   }
@@ -171,15 +176,18 @@ export function appStatusRows(
   return out;
 }
 
-/** A recorded scheduled time, as its row in Recent runs shows it. */
+/** A recorded scheduled time, as its row in Recent runs shows it. `count`: the runs main folded into the row (the check skipped them in a row, or the same failure). */
 export function runRow(
-  r: { status?: string; reason?: string; catchUp?: boolean; event?: { what: string } },
+  r: { status?: string; reason?: string; catchUp?: boolean; event?: { what: string }; count?: number; gate?: boolean; atLeast?: boolean },
   chatTitle: string | null,
 ): { status: string; tone: 'ran' | 'catchup' | 'skipped' | 'failed'; detail: string } {
-  if (r.status === 'failed') return { status: 'Didn’t start', tone: 'failed', detail: r.reason || 'Unknown error' };
+  const times = (label: string) => (r.count && r.count > 1 ? `${label} ${r.count}${r.atLeast ? '+' : ''} times` : label);
+  if (r.status === 'failed') return { status: times('Didn’t start'), tone: 'failed', detail: r.reason || 'Unknown error' };
   if (r.status === 'skipped') {
     if (r.reason === 'missed') return { status: 'Missed', tone: 'skipped', detail: 'Nothing was open, and a later time ran instead' };
     if (r.reason === 'previous-running') return { status: 'Skipped', tone: 'skipped', detail: 'The previous run was still going' };
+    // the "Only run if" command exited non-zero (main says it in words, with its last exit code): nothing started and no tokens were spent
+    if (r.gate) return { status: times('Skipped'), tone: 'skipped', detail: r.reason ?? '' };
     return { status: 'Skipped', tone: 'skipped', detail: '' };
   }
   if (r.status === 'needs-approval')
@@ -189,6 +197,19 @@ export function runRow(
   if (r.event) return { status: 'On event', tone: 'ran', detail: chatTitle ? `${r.event.what}: ${chatTitle}` : r.event.what };
   if (r.catchUp) return { status: 'Catch-up', tone: 'catchup', detail: chatTitle ?? 'A missed time, run when MoPilot opened' };
   return { status: 'Ran', tone: 'ran', detail: chatTitle ?? '' };
+}
+
+/**
+ * The line above a task's history when its "Only run if" skipped the newest run and none of the `shown` rows is one that started, or '' (the rows say it then): when the last one started
+ * (`when` says a time as the page does), so a week of nothing is explained at a glance. Main names that time on the newest row, over everything the ledger kept.
+ */
+export function skippedNote(
+  shown: { status?: string; gate?: boolean; lastStartedAt?: number | null }[],
+  when: (ms: number) => string = String,
+): string {
+  const head = shown[0];
+  if (!head?.gate || shown.some((r) => r.status !== 'skipped' && r.status !== 'failed')) return '';
+  return head.lastStartedAt ? `Last run started ${when(head.lastStartedAt)} ago` : 'No run has started yet';
 }
 
 /** Which app or machine a recorded run was in: the Codex app, the machine that fired it, MoPilot, or none for a missed time. */

@@ -127,11 +127,11 @@ Every image in `assets/` is generated from the desktop icon (`build/icon.png`). 
 
 SQLite serializes encrypted vault mutations. The vault key uses device-only SecureStore access and is read inside the database write transaction. An existing encrypted row without its key fails closed. The vault holds account refresh ownership, device keys, pairs, pending pairing and ratchet checkpoints; public UI snapshots expose neither tokens nor keys.
 
-Interrupted pairing requires explicit cleanup before another pairing. Cleanup retires the original owner and pair, retains a durable tombstone, and uses bounded relay acknowledgements. When the relay cannot establish whether the Mac still shows an unfinished pairing, the client asks the user to dismiss it there. A lost refresh response requires sign-in again rather than reuse of a potentially rotated refresh token.
+An interrupted pairing can never finish, because its ephemeral keys live in the attempt. The phone takes it back by itself (`src/pairLeftover.ts`): it tells the relay, retires the original owner and pair, and keeps a durable tombstone. That happens beside the connection to the computer the phone already has, at the start, after Cancel and the next time the phone is on the relay; a new code waits for it, since the vault holds one pending pairing. An attempt that ended before the relay was asked (no network, the app closed) leaves no tombstone, and its code can be used again. A pairing that ends without a new computer leads back to the one the phone had: by itself after Cancel or a failure the form tells, and from the page that says why (declined, timed out) once the person leaves it. A lost refresh response requires sign-in again rather than reuse of a potentially rotated refresh token.
 
 History and live output use the phone snapshot contract (desktop PR #2689, merged): a snapshot at a revision plus patches, so the client can deduplicate exactly. Provisional live output is labelled separately; older saved messages remain visible.
 
-Foreground resume reconnects to the selected computer. iOS suspension does not keep a socket alive. This client does not yet transfer an offline Mac session to a cloud agent or expose phone data as a MoMo source. Push is described under [Push notifications](#push-notifications).
+How the phone stays connected, and what a person sees while it is not, is described in [the phone's connection](../docs/mobile-remote/connection.md). iOS suspension does not keep a socket alive; coming back dials at once. This client does not yet transfer an offline Mac session to a cloud agent or expose phone data as a MoMo source. Push is described under [Push notifications](#push-notifications).
 
 ## Isolated native check
 
@@ -208,7 +208,19 @@ MOPILOT_APPLE_TEAM_ID=<team> scripts/mobile-ios-device.sh <device udid> [full|fa
 
 The script runs the prebuild, `pod install` (CocoaPods needs a Ruby 3 install; the macOS system Ruby is too old), the signed Debug `xcodebuild` (`-allowProvisioningUpdates -allowProvisioningDeviceRegistration`), `devicectl install` and the launch with the dev-client link. `fallback` sets `MOPILOT_DEVICE_BUILD=1`. Then run `npx expo start --dev-client --lan --port 8081` here.
 
-The app targets Expo SDK 58 because the iOS 27 SDK refuses to launch an app without the UIScene life cycle, which `ExpoAppSceneDelegate` provides. `patches/react-native-libsodium+1.7.0.patch` (applied by `postinstall`; after an `npm ci --ignore-scripts` run `npx patch-package`) reads the JSI runtime from the bridgeless `RCTBridgeProxy`, because React Native 0.88 no longer exposes `RCTCxxBridge`; without it `sodium` has no native functions and sign-in fails with `undefined is not a function`. `react-native-libsodium` 1.7.0 is the latest release, so the patch stays until upstream reads the runtime without `RCTCxxBridge`.
+The app targets Expo SDK 58 because the iOS 27 SDK refuses to launch an app without the UIScene life cycle, which `ExpoAppSceneDelegate` provides. `patches/react-native+0.88.0.patch` lets a `ScrollView` be told that it does not anchor for now (`maintainVisibleContentPosition={null}`) without giving up the views of its rows: React Native flattens them again whenever the prop is left out, and the touch that turned the anchoring back on, the first one after a message was sent, was cancelled. `patches/react-native-libsodium+1.7.0.patch` (applied by `postinstall`; after an `npm ci --ignore-scripts` run `npx patch-package`) reads the JSI runtime from the bridgeless `RCTBridgeProxy`, because React Native 0.88 no longer exposes `RCTCxxBridge`; without it `sodium` has no native functions and sign-in fails with `undefined is not a function`. `react-native-libsodium` 1.7.0 is the latest release, so the patch stays until upstream reads the runtime without `RCTCxxBridge`.
+
+### Pushing a JavaScript bundle
+
+A development device build (`MOPILOT_BUILD_PROFILE=development` with `MOPILOT_DEVICE_BUILD=1`, bundle id `ai.mopilot.phone.devtest`) can run JavaScript pushed into its own Documents folder, so a JS-only change needs no new signed build. `plugins/withDevBundle.js` makes the Release `bundleURL()` load `Documents/dev-bundle/main.jsbundle` when `stamp.json` beside it names the same native fingerprint (`config/devBundleFingerprint.js`: lockfile, native module files, plugins, patches) as the build; otherwise, or after a push that never drew its first screen (the next launch renames the folder to `dev-bundle-failed`), the embedded bundle runs. Any change that touches native code changes the fingerprint and needs a new build. A store build and every other development build carry none of this (`tests/phoneDevBundle.test.ts`).
+
+```sh
+node mobile/scripts/push-dev-bundle.mjs --device <udid>        # bundle, copy into the app's container, relaunch
+node mobile/scripts/push-dev-bundle.mjs --simulator <udid>     # the same into a simulator
+node mobile/scripts/push-dev-bundle.mjs --device <udid> --dry-run
+```
+
+The script refuses any bundle id that does not end in `.devtest` or `.dev`. Settings > About then reads `<version> (<commit>) (pushed)`, so a check on the phone states what it ran.
 
 ### Driving the app on a real phone
 

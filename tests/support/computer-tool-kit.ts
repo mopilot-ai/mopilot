@@ -47,8 +47,11 @@ export function computerUse(state: any, more: (cu: any) => Record<string, any> =
     unattendedAllowed: () => state.unattendedAllowed,
     onUnattended: (chatId: string, e: any) => paused.push({ chatId, ...e }),
     release: async () => {},
+    tainted: () => state.tainted === true,
   });
   Object.assign(cu, more(cu));
+  // a call that finds the Mac in use waits its turn: briefly here, so a test that never lets go ends as busy, as after the limit
+  Object.assign(cu.queue, { ms: 50, pollMs: 5 });
   return { cu, activity, paused };
 }
 

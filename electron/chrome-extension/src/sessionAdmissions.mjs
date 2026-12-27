@@ -1,4 +1,6 @@
-// Tab admission for extension Sessions: source-proven popups and exact panel pages, with one-use grants, serialized transfers and rollback of retired native effects.
+// Tab admission for extension Sessions: source-proven popups and exact panel pages, with one-use grants, serialized transfers and rollback of retired native effects; and a picked tab's way back, or on to the chat that starts with it.
+import { DRAFT_CHAT } from './protocol.mjs';
+
 export class SessionAdmissions {
   /** @param {any} sessions @param {{ own: Function, release: Function, report: Function, save: Function }} ops */
   constructor(sessions, ops) {
@@ -17,6 +19,26 @@ export class SessionAdmissions {
 
   revoke(grant) {
     this.grants.delete(grant);
+  }
+
+  /** The message a tab was picked for starts `chat`: the tab follows it there. The user's own pick allows it, so only what holds tabs for a chat not started yet gives one this way. */
+  async handOver(chat, session, { id, from, deadline }) {
+    if (!DRAFT_CHAT.test(String(from)) || this.s.owner.get(id) !== from) throw new Error('This tab is not held for a new chat any more.');
+    const { grant } = await this.offer(id, Date.now(), chat);
+    return this.panel(chat, session, { id, grant, deadline });
+  }
+
+  /** The user took a picked tab's chip out of their message: the tab leaves the chat and its group, as one they drag out does. */
+  async giveBack(chat, tabId) {
+    const { groupId } = this.s.memberships.get(tabId);
+    this.ops.release(chat, tabId, 'removed_from_group');
+    await this.s.groups.discard(tabId, groupId);
+    return {};
+  }
+
+  /** Whether a tab's `owner` is a chat at work that is not `chat`: its tab is not taken from under it. */
+  atWork(owner, chat) {
+    return !!owner && owner !== chat && ['running', 'waiting'].includes(this.s.chats.get(owner)?.status);
   }
 
   /** No admission can acknowledge a receipt that retired while its native effect or report was waiting. */
@@ -92,7 +114,7 @@ export class SessionAdmissions {
       s.chats.get(chat) === session &&
       (offered() || s.owner.get(grant.tabId) === chat) &&
       (!busy() || s.owner.get(grant.tabId) === chat);
-    const busy = () => grant.owner && grant.owner !== chat && ['running', 'waiting'].includes(s.chats.get(grant.owner)?.status);
+    const busy = () => this.atWork(grant.owner, chat);
     const check = () => {
       if (Date.now() >= grant.expires) throw new Error('The panel tab grant expired. Send again from that tab.');
       if (busy() && s.owner.get(grant.tabId) !== chat)

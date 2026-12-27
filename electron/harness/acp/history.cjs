@@ -2,6 +2,7 @@
 const { clock } = require('../../platform/ports/clock.cjs');
 const { contentBlocks } = require('../../../shared/contentBlocks.mjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { SEARCH_FILES, SEARCH_MS } = require('../../platform/searchScans.cjs');
 const { sideChatUuid } = require('../../../shared/host/sideChats.mjs');
 
@@ -23,7 +24,7 @@ function chatOf(id, mtime, recs, k) {
     .filter((c) => c.type === 'text')
     .map((c) => c.text)
     .join(' ');
-  const name = recs.filter((r) => r.t === 'title').pop()?.name ?? null;
+  const name = redactor.value(recs.filter((r) => r.t === 'title').pop()?.name ?? null);
   // the agent's own id for the chat's latest session (its CLI resumes by it; a load or a new session adds one)
   const sessionId = recs.findLast((r) => r.t === 'session').sessionId ?? null;
   return { id, harness: k.harness, cwd: first.cwd, preview, name, sessionId, createdAt: first.at ?? mtime, updatedAt: mtime };

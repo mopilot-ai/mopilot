@@ -23,6 +23,7 @@ const {
 } = require('./routineSteps.cjs');
 const { MAX_STEPS } = require('./routineStore.cjs');
 const { scrub } = require('../../../shared/scrub.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 
 /** The browser tools a recording reads (and the chrome_* tools that run them); the rest only look and are never wrapped. */
 const RECORDED = new Set([
@@ -31,6 +32,7 @@ const RECORDED = new Set([
   'browser_tabs_select',
   'browser_tabs_close',
   'browser_request_signin',
+  'browser_request_tab',
   'browser_request_credentials',
   'browser_computer',
   'browser_form_input',
@@ -132,7 +134,8 @@ class RoutineRecorder {
           this.#partlyDone(chatId, tool.name);
           return out;
         }
-        this.#add(chatId, stepsOfCall(tool.name, args, before.anchors, before.url), !looks);
+        // a routine is kept on disk: a saved secret is its name and dots there, and a replay leaves its step to the model
+        this.#add(chatId, redactor.value(stepsOfCall(tool.name, args, before.anchors, before.url)), !looks);
         return out;
       },
     };

@@ -1,8 +1,10 @@
 // The chats home as the app's stack draws it, held still while nothing it shows has changed (#4986): the stack's other screens and the app's own state change often, and the root draws this route from props that are the same each time; it is memoized on them, with the app's handlers passed as one object of stable forwarders (`homeActions`), so tapping a chat row does not draw the list that is about to be covered.
 import { memo, type MutableRefObject, useMemo, useRef } from 'react';
 import { Text, View } from 'react-native';
+import { AsideInSearch } from '../components/ChatSearch';
 import { useBadgeReport } from '../badge';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
+import { isOutOfSpace } from '../components/DiskFullCard';
 import { useStyles } from '../components/ui';
 import { useUsageRing } from '../components/useUsageRing';
 import { connectingNow, macLink } from '../macLink';
@@ -17,18 +19,20 @@ import { useListFlag, type ListStatusStore } from '../listStatus';
 import { HomeDrawerPanel } from './HomeDrawer';
 import { headed, HomeStatus } from './HomeStatus';
 import { useBotsDestination } from '../bots/useBotsDestination';
+import type { SettingsStart } from '../remote/useSettingsRoute';
 import { ShareCard } from '../share/ShareCard';
+import { UndoArchive } from '../components/UndoArchive';
 
 /** What the home does in the app; each is the app's current handler, reached through one stable function. */
 export type HomeActions = {
   open: (chatId: string) => void;
   review: (chatId: string) => void;
-  machine: (machineId: string) => void;
   showChat: (chatId: string) => void;
   momo: () => void;
   scheduled: () => void;
   settings: () => void;
-  computers: () => void;
+  /** Opens Settings on a computer's page or on Usage (the drawer). */
+  page: (start: SettingsStart) => void;
   createChat: (accountId: string) => void;
   /** The way to start a chat while the Mac is away (a machine that can take it), or nothing; asked through `hasAway`. */
   away: () => void;
@@ -47,12 +51,11 @@ export function homeActions(latest: MutableRefObject<HomeActions>): HomeActions 
   return {
     open: forward('open'),
     review: forward('review'),
-    machine: forward('machine'),
     showChat: forward('showChat'),
     momo: forward('momo'),
     scheduled: forward('scheduled'),
     settings: forward('settings'),
-    computers: forward('computers'),
+    page: forward('page'),
     createChat: forward('createChat'),
     away: forward('away'),
     pair: forward('pair'),
@@ -126,15 +129,20 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
   const mac = macLink(state);
   const pick = lastPick(mac.pairId, 'local');
   const target = pick ? { harness: pick.harness, ...(pick.model ? { model: pick.model } : {}) } : {};
-  const ring = useUsageRing({ request, online, target, macName: mac.name });
+  const { used } = useUsageRing({ request, online, target, macName: mac.name });
   return (
     <Home
-      ring={ring}
+      // a refusal of the relay is said in its own words below; "Updating…" is about an open chat
+      line={state.refusal || state.calm?.line?.kind === 'updating' ? null : mac.line}
+      page={state.user ? act.page : undefined}
+      storageFull={isOutOfSpace(p.error ?? state.error)}
+      notice={<UndoArchive request={request} pair={state.selectedPair} changed={act.refresh} />}
       drawer={
         headed(state)
           ? (leave: () => void) => (
               <HomeDrawerPanel
                 user={state.user!}
+                state={state}
                 chats={p.chats}
                 offline={offline}
                 leave={leave}
@@ -143,50 +151,56 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
                 bots={bots.open}
                 scheduled={online ? act.scheduled : undefined}
                 settings={act.settings}
-                newChat={create && !p.busy ? create : away}
+                page={act.page}
+                pair={act.pair}
+                usage={used}
               />
             )
           : undefined
       }
-      refresh={online ? { pulling: p.pulling, run: act.refresh } : undefined}
+      refresh={online || (p.waiting && state.phase === 'offline') ? { pulling: p.pulling, run: act.refresh } : undefined}
       newSession={newSession}
     >
       <View>
         {bots.screen}
-        <HomeStatus
-          uninvited={p.uninvited}
-          hasDirectHost={p.hasDirectHost}
-          state={state}
-          runtime={p.runtime}
-          busy={p.busy}
-          error={p.error}
-          run={act.run}
-          push={p.push}
-          pushUi={p.pushUi}
-          devEndpoints={p.devEndpoints}
-          pair={act.pair}
-          signOut={act.signOut}
-          listed={!!p.chats}
-        />
-        <ShareCard state={state} runtime={p.runtime} newChat={create && !p.busy ? create : undefined} />
+        <AsideInSearch>
+          <HomeStatus
+            uninvited={p.uninvited}
+            hasDirectHost={p.hasDirectHost}
+            state={state}
+            runtime={p.runtime}
+            busy={p.busy}
+            error={p.error}
+            run={act.run}
+            push={p.push}
+            pushUi={p.pushUi}
+            devEndpoints={p.devEndpoints}
+            pair={act.pair}
+            signOut={act.signOut}
+            listed={!!p.chats}
+          />
+          <ShareCard state={state} runtime={p.runtime} newChat={create && !p.busy ? create : undefined} />
+        </AsideInSearch>
         {(online || ((state.phase === 'offline' || state.phase === 'ready') && !!p.chats)) && (
           <ChatList
+            // what a search found belongs to the computer it was asked of
+            key={state.selectedPair}
             chats={shown}
             offline={offline}
             failed={!!p.error}
             busy={p.busy}
             folds={p.folds}
             open={act.open}
-            computers={act.computers}
-            machine={act.machine}
             review={online && p.fresh ? act.review : undefined}
             rowMenu={online && p.fresh ? { runtime: p.runtime, changed: act.refresh, archived: act.archived } : undefined}
             openable={online || p.waiting}
+            // the chats not loaded yet are the computer's to search
+            find={p.hasMore && online ? request : undefined}
+            status={p.status}
             more={p.chats && p.hasMore && online ? { loading: loadingMore, load: act.loadMore } : undefined}
-            next={offline ? undefined : { computer: state.pairs.find((pair) => pair.pairId === state.selectedPair)?.name, newChat: create }}
           />
         )}
-        {connectingNow(state) && (
+        {connectingNow(state) && !p.chats && !mac.line && (
           <Text style={[styles.muted, { paddingHorizontal: 24, paddingTop: 16 }]}>Connecting to your computer…</Text>
         )}
       </View>

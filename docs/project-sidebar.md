@@ -14,6 +14,10 @@ The Projects sidebar lists the projects and folders you are working in, as Claud
 
 The header holds the **MoPilot** menu and **Search** (the command menu, also its shortcut). Below it, the app rows are **New chat** (with **Quick chat** on hover), **Bots** (while bots are turned on; its count adds up what every bot needs you for), **Scheduled** and **Plugins**. **All projects**, **Code Review** and **Activity view** are in the MoPilot menu, with New chat, Open folder, Archived chats and Settings; Activity view shows the count of chats that need you and keeps its keyboard shortcut. The Bots page replaces the sidebar with its own nav column, as Scheduled, Plugins and Code Review do: each bot with its Needs-you count, the open bot's chats, Groups once a group exists, and **New bot**.
 
+## Sections
+
+Sections stand between Pinned and the Projects header and hold projects and chats from any project and agent. A listed top-level chat has one home: the section its meta `section` names, while that section exists (`prefs.sidebarSections`), else its project or Recents; a session it started follows it, and a pinned or snoozed chat behaves as elsewhere. File a chat from its menu (**Open in → Move to section**), by dragging it onto a section, or several at once after Shift-click; take it out from the menu or by dragging it onto Projects or Recents, which returns it to its own project. A section collapses (showing its chat count and most urgent status), renames on double-click, reorders by drag or its **⋯** menu, and **Remove section** keeps its chats and projects, with Undo. **In one list** and **By machine** show a section's chats only.
+
 ## Projects without active chats
 
 A saved project or discovered folder with no active chat leaves the sidebar, as a folder whose sessions are all archived leaves Claude Code's. It keeps its name, section and Custom position, and returns there when a chat starts in it (the starting chat shows at once) or one of its chats is restored. A saved project stays on the Projects page and in the new chat's project menu. Archived chats remain under **Archived chats** (the sidebar's MoPilot menu, or Settings). The Projects list offers **Add a project folder** only while no project is saved.
@@ -27,6 +31,33 @@ Three cases keep an empty project in the sidebar:
 - **Launch**: until the chat lists have answered (or a saved snapshot says what the projects hold) and MoPilot knows which machine each ACP chat runs on, every project stays listed, so a project with chats never flashes out of the list. Before the lists answer, a project with no chat yet says **Loading…**.
 
 Archiving a chat shows its title and an **Undo** action for eight seconds. Undo waits for any worktree cleanup before restoring the chat. Restoring a chat uses the harness's recorded activity timestamps rather than promoting it as new activity. **Remove from sidebar** is a separate project action; chats remain in history and local files are retained.
+
+Settings > Git > **Automatic cleanup** has four rules, all off: **Branch merged**, **No commits or changes**, **Chat deleted** and **Not used for** 7, 14, 30 or 60 days. Turning a rule on first says how many worktrees it would remove now, names up to eight with their reasons, and asks once. A worktree stays when it has uncommitted or untracked files (also in files git was told not to look at), commits that are on no remote and not merged, a stash of its own, a running process, a repository inside it (a submodule checked out there, or one beside tracked files) or a git operation under way, when its chat is running, waiting, pinned, snoozed, scheduled or open in a window, when git has it locked, when MoPilot did not make it, when it is under an hour old, or when any of this cannot be read (always on Windows). Ignored files keep it too, except rebuildable ones and copies: a file, link or folder that the project has with the same content at the same path, up to 500 entries and 20 MB a worktree, compared again right before the removal. A rebuildable folder that holds a repository with commits none of its own remotes has (a detached one's and a stash count) keeps the worktree as well: this is looked for in the list under Worktrees, by the worktree limit, on archiving and right before each removal, not in the hourly look, so the question of a rule can count such a worktree until its removal was refused once. A submodule that was never checked out keeps nothing. The list under Worktrees still names copies as something it would lose. A chat whose agent answers but no longer knows its session keeps nothing, unless it is running, waiting, scheduled or open in a window: a worktree it was seen in still counts it, a pin, a snooze or a held goal included, and its last use within the days keeps every worktree from **Not used for**. The rules run at most once an hour while no turn is running and MoPilot is in the background or the computer is unused, not on a battery under 20 percent. Each removal goes through the same removal as the manual list, keeps the branch, and is listed under **Cleaned up** (the last five, **Show all** for up to 50); the chat says so, and its next message or Restore brings the worktree back on the branch it had then. The chat's note shows only while the worktree folder in Settings still reaches that worktree. A deleted chat stays deleted for the rules after a restart, while no agent lists one of its sessions: one that could not be deleted then is a chat again. This computer only: a machine's Host has no such removal.
+
+## Worktrees
+
+A new chat in a worktree runs the project's setup script, from its MoPilot environment or else the repository's
+`orca.yaml`. A script runs only after the user approves it, once per version of its text: a changed script asks again.
+Above the composer a line says the script is running, failed (with its output, **Retry** and Dismiss) or skipped for
+want of approval (**Review**). The context bar offers a sparse-checkout chip for a repository: all of it, or a saved set
+of folders for the new worktree. Claude Code and Codex processes in a worktree get its variables. Settings → Git lists
+the worktrees with what deleting each would lose, and deletes the picked ones after a confirmation (a second one when
+local work goes with them). A repository with no script shows none of this. The server can switch the flow off with
+`shared.worktrees.flow`.
+
+## Clone a repository
+
+**Clone a repository** (the Projects page, the project menu of a new chat, the command menu, an empty sidebar, and an issue
+whose repository is not on this Mac) takes an https or ssh address, any page of a repository on GitHub, or `owner/name`.
+The folder offered is the one around the project the next chat would be in. The clone runs beside its place under a name of
+its own and is moved there when it is whole, so one that fails, is stopped or is cut off by quitting leaves nothing. It ends
+as a project with its new chat open. A checkout of the same repository that is there already is used; any other folder of
+that name is left alone.
+
+Git gets no terminal, so nothing can ask. An address that wants a sign-in is tried the other ways this Mac has: the web
+address when ssh was typed, `gh`'s sign-in for GitHub, ssh when the web was typed. `gh` answers for that one git only and
+stores nothing. An address with a user name or a token in it is refused, since git would keep it in the repository's config.
+A folder is never called `.git`: the one around it would become a repository of whoever made the other.
 
 ## Unavailable folders
 
@@ -49,3 +80,34 @@ As in Claude Code, a session on a machine stays in the group of the folder it ru
 Two separately saved local projects of one repository keep their own rows; that repository's Cloud tasks share a repository row. A local folder with an unknown repository keeps its own row and takes no Cloud tasks.
 
 The project’s New chat button opens the composer with its local checkout selected when available. Choose a Codex Cloud environment from **Work in**; a machine folder's own group starts its new chat on that machine. With a remote-only project, a sole available destination is selected. The composer asks before sending when a choice is needed. A restored repository draft asks for a location again. MoPilot checks the project and account before starting a Codex Cloud task, and the machine registration and checkout before starting a machine chat. Opening an existing session routes to the location already holding that session.
+
+## Project marks and dropped files
+
+A saved project's menu has **Icon and color**: an emoji, or one of the connection colours; with a colour alone the mark is the first grapheme of the project's name. It shows before the name in the sidebar heading and its hover card, in the new chat's project picker, the Move to project list and on search results, and is hidden from screen readers. It is kept by project id in `projectMarks`, so renaming or moving the project keeps it, and removing the project removes it. A folder group that is not a saved project has no id of its own and no mark.
+
+Files and folders dragged from the Finder onto a chat's row open that chat and are attached by its message box, with the box's own limits (`src/lib/handedFiles.ts`). A terminal chat, a chat whose message box gave way to an approval or question card, a chat whose harness is down and a machine chat not yet opened here refuse the drop. Dragging chats to reorder them is unchanged.
+
+## Snooze, limits and what a folded project hides
+
+A chat's menu has **Snooze**: 1 hour, this evening (until 6 PM, offered while it is at least half an hour away), tomorrow morning (9 AM), **Until usage resets** (only for a chat stopped by its usage limit, whose reset is still ahead) and **Pick a time…**. A snoozed chat leaves Pinned, its project, Recents and the By machine groups for one collapsed **Snoozed** row at the end of the lists, soonest first. It keeps running if it was running. It comes back early when it needs an approval, asks a question or fails, and a chat that comes back, early or at its time, shows **Back** (its tooltip says why) until it is opened. Opening a chat from the Snoozed row, or **Bring back**, ends the snooze; a toast with Undo says when it returns. A chat that waits on you cannot be snoozed. Main owns the snooze as chat meta (`snooze: { until, at, back }`, main-written, in `electron/session/chatSnooze.cjs`): it is saved with the chat, so it survives a restart, and a time that passed while the Mac slept or the app was closed is woken at the next look (at most five minutes later, and when a window gains focus). While a chat is snoozed the attention feed, the Dock count, **Next attention**, the activity view and the system notices of finished turns leave it out; an approval, a question or a failure wakes it first, so those still notify. There is no separate "settled" state: archiving does that.
+
+A chat whose turn ended on its harness's usage limit shows **Limited** with the time left (**Limited · 3 h**) instead of an error mark. Main records it as chat meta (`limited: { at, resetsAt }`, `electron/session/chatLimit.cjs`) from the controller's limit and failure hooks on every harness, and clears it when the chat starts work again or a turn completes. A limit with no known reset says **Limited** for a day. Once the reset has passed the row shows the chat's failure again.
+
+A folded project's heading shows the most urgent state of the chats it hides: needs you, then failed, then working, then unread. Nothing shows while it is open.
+
+The Projects options menu has **Show machines** (offered once a machine is paired): this Mac and each machine as checked items, plus **Show all machines** once any is hidden. A hidden machine has no By machine group and its chats leave Pinned, the project lists, Recents and their counts; search and the activity view still have them, and a chat on screen stays listed until the person leaves it. The menu's button stays highlighted while something is hidden, and a list left empty for that reason says **Chats are hidden** with **Show all**. The last ticked place cannot be unticked. The choice is kept in `hiddenMachines` (this Mac is `this-mac`); a removed machine is forgotten, so one added again shows. A chat whose machine is not known yet is never hidden.
+
+For a paired phone: the same chat meta (`snooze`, `limited`) comes with each chat record. `snooze.until` is set while snoozed, `snooze.back` (`time`, `approval`, `question` or `failed`) after it came back until the chat is opened; `limited.resetsAt` is the reset in milliseconds or null. The phone reads them with `shared/snooze.mjs` and asks Mac main to change a snooze through `snooze:set`, `snooze:clear` and `snooze:opened`; it never writes the meta itself.
+
+## Move a chat to another project
+
+"Move to project…" (the chat menu's Open in submenu, and the palette) gives a chat of this Mac another saved project: the sidebar files it there and its next turn runs in that project's folder. Claude Code and Codex go on in a copy of their session made in the new folder; other agents, and a session the chat had come back to after another agent, start a new session and get the conversation with the next message, and the dialog says so first. The transcript stays, with a line saying where the chat moved from and to. A turn from before the move keeps the folder it ran in (`meta.movedTo.ran`): its Undo, links, listed files and Changes view act there, and its saved diffs and message ids come along. A message taken back with Edit and not sent again stays out of the copy, as it does out of a fork. A Codex chat keeps the account it was put on and its goal (a chat that needs a new Codex session asks for the goal to be cleared first), and a Read only one does not get the new folder marked as trusted. A worktree and its uncommitted changes stay where they are. A command still running in a terminal where the chat typed it stays in the old folder, and the dialog names it; the preview servers the chat's agent started stop, and it names those too. The Claude Code process left in the old folder ends, and a Remote Control link is made again for the new session with the next message. A message that arrives while the chat moves, a linked chat's answer too, waits in its queue and goes out where the chat is then. An agent that has not answered within two minutes ends the move, and the chat stays. When a moved chat later runs on another machine or comes back from one (Run on), `meta.movedTo` follows it to the folder picked there; one that came back moves only after its first message here. Moving is refused while a turn, a `!` command, background work, a queued message or an agent switch is under way, while a Claude Code session has a wake-up or cron job scheduled, and for MoMo's, terminal and machine chats. One write of the chat's record commits the move (`electron/session/chatMove.cjs`), so a failure leaves the chat in the old project; a later switch of agent never resumes a session left in the old folder. A fork of a moved chat works in the new folder too, also one from before the move, and keeps the same two rules.
+
+## Agents tidying the sidebar
+
+Every agent can pin, mark unread, rename (`rename_chat`), archive or restore (`archive_chat`) and snooze or wake
+(`snooze_chat`) a chat, and file projects into sections. On its own chat it acts at once; on another chat a consent card
+names the chat and asks every time, and a chat deleted or denied while the card waits is left as it was. The calling
+chat, and one that is working, waiting on the person, holding queued messages or a harness switch, or running a terminal,
+is not archived; this is checked again after the card. MoMo's and bots' chats are refused
+(`electron/capabilities/tools/sidebarChatTools.cjs`).

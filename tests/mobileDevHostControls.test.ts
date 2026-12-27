@@ -31,7 +31,7 @@ function controlsRig(
   const restarts: number[] = [];
   const unpaired: string[][] = [];
   const gaps: [number, string | undefined][] = [];
-  const phones = o.phones ?? [{ id: 'd1', name: 'Du’s iPhone', pairId: 'p1' }];
+  const phones = o.phones ?? [{ id: 'd1', name: 'Jo’s iPhone', pairId: 'p1' }];
   const controls = createControls({
     bench,
     relayClient: () =>
@@ -129,7 +129,7 @@ test('revoke removes the numbered paired phone, or says why it cannot', async ()
   assert.deepEqual(r.unpaired, [['d2', 'p2']]);
   await assert.rejects(r.controls.revoke(3), /No paired phone number 3 \(there are 2\)\./);
   await assert.rejects(controlsRig({ phones: [] }).controls.revoke(1), /No phone is paired\./);
-  await assert.rejects(controlsRig({ unpairs: false }).controls.revoke(1), /could not remove Du’s iPhone/);
+  await assert.rejects(controlsRig({ unpairs: false }).controls.revoke(1), /could not remove Jo’s iPhone/);
   // with the link down the phone would not be told, so nothing is removed
   const down = controlsRig({ relayState: 'backoff' });
   await assert.rejects(down.controls.revoke(1), /not connected to the relay, so the phone would not be told/);

@@ -251,6 +251,6 @@ export function registerAccessibilityCases() {
     define($('h'), 'labels', { get: () => null });
     const { ref } = agent.refFor($('h'));
     assert.equal(agent.element(ref), $('h'));
-    assert.deepEqual(run('tree', { ref }), { lines: [], frames: [], truncated: false });
+    assert.deepEqual(run('tree', { ref }), { lines: [], frames: [], truncated: false, credential: false });
   });
 }

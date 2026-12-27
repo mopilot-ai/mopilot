@@ -48,6 +48,8 @@ export type Options = {
   permission: string | null;
   /** The current permission as the Mac names it, also when the phone may not set it (full access, above the ceiling). */
   permissionLabel: string | null;
+  /** Its id when the phone may not set it (`permission` is null then). */
+  permissionNow?: string;
   /** The permissions the Mac offers that only the Mac may set (full access, above its ceiling), by their names. */
   macOnly: string[];
   /** An open chat only: the login it is pinned to (null: the agent's own choice, then `serving` is the one now used). */
@@ -74,7 +76,7 @@ export type Capabilities = {
 /** Permission ids in the Mac's order, weakest first; a phone is never offered full access (bypass). */
 const ORDER = ['read-only', 'default', 'auto-review', 'full-access'];
 const NEVER = 'full-access';
-export const OFFLINE = 'Your computer is offline or asleep. Wake it and try again.';
+export const OFFLINE = 'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.';
 const STALE = 'The connected computer changed. Try again.';
 /** A request the connection lost or never answered (a relay that hangs). */
 export const UNREACHED = "Couldn't reach your computer. Try again.";
@@ -92,7 +94,8 @@ export const bad = (what: string): never => {
 export function explain(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
   if (/^(Computer is offline|Relay disconnected)/i.test(text)) return OFFLINE;
-  return /^(relay acknowledgement timed out|Request timed out|Connection closed)/i.test(text) || /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(text)
+  return /^(relay acknowledgement timed out|Request timed out|Connection closed|Connect to a computer first)/i.test(text) ||
+    /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(text)
     ? UNREACHED
     : text;
 }
@@ -274,6 +277,7 @@ export function readOptions(reply: unknown, ceiling: string): Options {
     permissions,
     permission: permissions.some((p) => p.id === current) ? current : null,
     permissionLabel: current ? (permissionLabel ?? current) : null,
+    ...(current && !permissions.some((p) => p.id === current) && { permissionNow: current }),
     macOnly,
     ...(rec(r.account) && {
       account: { id: str(rec(r.account)?.id), pinned: rec(r.account)?.pinned === true, serving: str(rec(r.account)?.serving) },

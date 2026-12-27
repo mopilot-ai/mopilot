@@ -10,8 +10,9 @@ import { installNative } from '../src/lib/native.ts';
 
 let pick: { id: string; name: string; path: string } | null = null;
 let machines: { id: string; name: string; status: string; [k: string]: unknown }[] = [];
-mockSource('src/store/core.ts', { useStore: (sel: (s: object) => unknown) => sel({}), toast: () => undefined });
+mockSource('src/store/core.ts', { useStore: (sel: (s: object) => unknown) => sel({ prefs: {} }), toast: () => undefined });
 mockSource('src/store/projects.ts', { newChatHostPick: () => pick });
+mockSource('src/store/repositoryDraft.ts', { dropNewChatHost: () => undefined });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines, resolved: true }) });
 mockSource('src/lib/hostChats.ts', {
   useHostChats: () => ({ owners: new Map(), status: 'ready', answered: true }),
@@ -27,6 +28,8 @@ mockSource('src/components/thread/HandoffStrip.tsx', { HandoffStrip: none });
 mockSource('src/components/composer/GitSignInNote.tsx', { GitSignInNote: none });
 mockSource('src/components/composer/WorktreeSetupCard.tsx', { WorktreeSetupCard: none });
 mockSource('src/components/composer/ErrandStrip.tsx', { ErrandStrip: none });
+mockSource('src/components/composer/IdleCacheNotice.tsx', { IdleCacheNotice: none });
+mockSource('src/components/composer/ChromePickStrip.tsx', { ChromePickStrip: none });
 const { ComposerStrips } = await import('../src/components/composer/ComposerStrips.tsx');
 
 const BOX = { id: 'ssh:wsl', name: 'LAPTOP', status: 'online' };
@@ -83,5 +86,12 @@ test('an offline machine that is not stopped offers Check again, the same line a
   assert.equal(r.host.querySelector('.fa-title')?.textContent, 'LAPTOP · Offline');
   await act(async () => (one(r.host, 'button') as HTMLButtonElement).click());
   assert.equal(asked, 1);
+  await r.unmount();
+});
+
+test('a stopped Host that only its administrator can start offers Check again, not Start Host', async () => {
+  machines = [{ ...STOPPED, platform: 'darwin', startsAtBoot: 'yes' }];
+  const r = await render(strip());
+  assert.equal((one(r.host, 'button') as HTMLButtonElement).textContent, 'Check again');
   await r.unmount();
 });

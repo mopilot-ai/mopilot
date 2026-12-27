@@ -16,9 +16,9 @@ export function NoteCard({ text, edit }: { text: string; edit: () => void }) {
       accessibilityLabel={`Note: ${text}`}
       accessibilityHint="Change this note"
       onPress={edit}
-      style={{ backgroundColor: theme.infoSoft, paddingHorizontal: 10, paddingVertical: 6 }}
+      style={{ backgroundColor: theme.accentSoft, paddingHorizontal: 10, paddingVertical: 6 }}
     >
-      <Text style={{ ...typo.footnote, color: theme.info }}>{text}</Text>
+      <Text style={{ ...typo.footnote, color: theme.accent }}>{text}</Text>
     </Tap>
   );
 }

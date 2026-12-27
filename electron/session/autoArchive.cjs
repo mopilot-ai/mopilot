@@ -17,7 +17,7 @@ const SETTING_SWEEP_MS = 2_000;
 const segmentKey = (s) => toRendererSegment(s).nativeId;
 
 /**
- * @typedef {{ key: string, at: number }} Activity a native session and when it last changed (ms)
+ * @typedef {{ key: string, at: number, cwd?: string | null }} Activity a native session, when it last changed (ms) and its folder
  * @typedef {object} AutoArchiveDeps
  * @property {any} chats the chat store (electron/platform/chats.cjs)
  * @property {any} state the session store (electron/session/state.cjs)

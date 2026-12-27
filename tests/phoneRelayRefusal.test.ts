@@ -1,9 +1,9 @@
-// The relay's refusals on the phone below the runtime: the socket that reports them, the reconnector that waits them out, and the home page that says what is true instead of "Your computer is offline".
+// The relay's refusals on the phone below the runtime: the socket that reports them, which of them pass by themselves, and the home page that says what is true instead of "Your computer is offline".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoneRelay } from '../shared/remote/phoneRelay.mjs';
 import { REFUSAL_TEXT, RelayRefused } from '../shared/remote/relayRefusal.mjs';
-import { createReconnector, isPassingRefusal, isTransient } from '../mobile/src/reconnect.ts';
+import { isPassingRefusal, isTransient } from '../mobile/src/linkErrors.ts';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted } from './support/phone/m3';
 import { mock } from 'node:test';
@@ -77,59 +77,7 @@ test('a full relay and an account at its device limit pass by themselves; an acc
   ]);
 });
 
-test('a refused attempt waits 15 s doubling to 5 minutes instead of the short wait, a nudge does not shorten it, and an ordinary miss starts the count again', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const outcomes: string[] = ['refused', 'refused', 'refused', 'retry', 'refused', 'connected'];
-  const attempts: number[] = [];
-  const states: any[] = [];
-  const start = Date.now();
-  const reconnector = createReconnector({
-    attempt: async () => {
-      attempts.push(Date.now() - start);
-      return outcomes.shift() as any;
-    },
-    timing: { baseMs: 100, capMs: 400, jitter: 0, minGapMs: 50 },
-    onChange: (s) => states.push(s),
-    random: () => 0.999999,
-  });
-  const settle = async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  };
-  const tick = async (ms: number) => {
-    t.mock.timers.tick(ms);
-    await settle();
-  };
-  reconnector.start('p', 0);
-  await settle();
-  assert.deepEqual(attempts, [0]);
-  assert.equal(states.at(-1).nextAt - Date.now(), 15_000);
-  // the computer cannot have announced itself to a phone the relay turned away, and a stray nudge is still held to the minimum gap only
-  await tick(14_999);
-  assert.deepEqual(attempts, [0]);
-  await tick(1);
-  assert.deepEqual(attempts, [0, 15_000]);
-  await tick(30_000);
-  assert.deepEqual(attempts, [0, 15_000, 45_000]);
-  assert.equal(states.at(-1).nextAt - Date.now(), 60_000);
-  await tick(60_000);
-  // an ordinary miss: the short wait, and the next refusal starts at 15 s again
-  assert.equal(states.at(-1).nextAt - Date.now(), 400);
-  await tick(400);
-  assert.equal(states.at(-1).nextAt - Date.now(), 15_000);
-  await tick(15_000);
-  assert.equal(states.at(-1), null, 'connected');
-  // a stop forgets the refusals too
-  outcomes.push('refused', 'refused');
-  reconnector.start('p', 0);
-  await settle();
-  reconnector.stop();
-  reconnector.start('p', 0);
-  await settle();
-  assert.equal(states.at(-1).nextAt - Date.now(), 15_000);
-  reconnector.stop();
-});
-
-test('the home page says the relay is at capacity instead of "Your computer is offline", and goes back to that line when the reason is gone', async () => {
+test('the home page says the relay is at capacity instead of waiting for the computer, and goes back to that line when the reason is gone', async () => {
   const listeners = new Set<() => void>();
   const s = scripted(() => undefined, {
     phase: 'offline',
@@ -151,12 +99,12 @@ test('the home page says the relay is at capacity instead of "Your computer is o
   await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime })));
   await flush();
   assert.match(host.textContent!, /Mobile Remote is at capacity\. Try again shortly\./);
-  assert.doesNotMatch(host.textContent!, /Your computer is offline/);
+  assert.doesNotMatch(host.textContent!, /connected again/);
   s.state.snap = { ...s.state.snap, error: 'Relay disconnected', refusal: null };
   await act(async () => listeners.forEach((f) => f()));
   await flush();
   assert.doesNotMatch(host.textContent!, /at capacity/);
-  assert.match(host.textContent!, /Your computer is offline\. Your chats show here once it reconnects\./);
+  assert.match(host.textContent!, /Your chats show here once your computer is connected again\./);
   await act(async () => root.unmount());
   host.remove();
 });

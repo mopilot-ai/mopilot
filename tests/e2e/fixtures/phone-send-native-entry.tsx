@@ -122,13 +122,11 @@ const runtime = {
     return box.add({ pairId: 'pair', chatId, text, attachments, skills }, pictures);
   },
   cancelSend: box.cancel,
+  holdSend: box.hold,
   editSend: box.edit,
   retrySend: box.retry,
 } as MobileRuntime;
 const media: Media = {
-  recent: async () => ({ access: 'full', photos: [{ id: 'native-photo', uri: `data:image/png;base64,${PHOTO}` }] }),
-  manageLimited: async () => {},
-  photos: async (ids) => ids.filter((id) => id === 'native-photo').map(() => pickedPhoto),
   files: async () => [],
   library: async () => ({ picked: [pickedPhoto], refused: [] }),
   camera: async () => null,

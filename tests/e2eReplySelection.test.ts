@@ -32,8 +32,8 @@ class Locator {
   getByRole(role: string, options?: { name: string; exact: boolean }) {
     if (role === 'main') return this.children('main', 'main');
     assert.equal(role, 'button');
-    assert.deepEqual(options, { name: 'Fork chat from here', exact: true });
-    return this.children('button[aria-label="Fork chat from here"]', 'completed');
+    assert.deepEqual(options, { name: 'Good response', exact: true });
+    return this.children('button[aria-label="Good response"]', 'completed');
   }
 
   locator(selector: string) {
@@ -102,7 +102,7 @@ function addReply(parent: Element, text: string, complete = false) {
 
 function finish(turn: Element) {
   const action = document.createElement('button');
-  action.setAttribute('aria-label', 'Fork chat from here');
+  action.setAttribute('aria-label', 'Good response');
   turn.append(action);
 }
 

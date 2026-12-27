@@ -50,6 +50,7 @@ import { OptionChips } from '../../momo/OptionChips';
 import { isMomoChat } from '../../../lib/momoChats';
 import { dayStamp } from '../../../lib/dayDivider';
 import { turnElapsed } from '../../../lib/turnElapsed';
+import { McpAppBlock, useTurnApps } from '../McpAppBlock';
 import { PullRequestReferenceTime } from '../../markdown/prReferenceTime';
 const FRESH_MS = 10_000;
 
@@ -59,12 +60,13 @@ const heldBack = (b: TurnBlock, running: boolean, times: TurnState['itemTimes'])
 
 /**
  * Whether a block stays in view when the work folds: a session the turn started (its card, as Claude Desktop keeps it in
- * the turn), a page it published on claude.ai (what the turn made), or steps holding an agent that has not settled or a
+ * the turn), a page it published on claude.ai or a task it scheduled (what the turn made, with its own buttons), or steps holding an agent that has not settled or a
  * command whose background task still runs.
  */
-const KEPT_CARDS = new Set(['session', 'artifact']);
-const runsOn = (b: TurnBlock, calls: ReadonlySet<string>): boolean =>
+const KEPT_CARDS = new Set(['session', 'artifact', 'scheduled']);
+const runsOn = (b: TurnBlock, calls: ReadonlySet<string>, apps?: ReadonlyMap<string, unknown>): boolean =>
   b.kind === 'sessions' ||
+  (b.kind === 'block' && apps?.has(b.item.id)) ||
   (b.kind === 'poll' && b.checks.some((c) => runsOn({ kind: 'steps', items: c.items }, calls))) ||
   (b.kind === 'block' && KEPT_CARDS.has(toolCard(b.item)?.kind ?? '')) ||
   (b.kind === 'steps' &&
@@ -139,6 +141,8 @@ export const TurnView = memo(function TurnView({
     return new Map(items.map((item, i) => [item.id, before[i]]));
   }, [items, narration]);
   const narrationOf = useCallback((id: string) => groupNarration.get(id), [groupNarration]);
+  // the calls a server drew a page for: each is its own block, and stays in view when the work folds
+  const apps = useTurnApps(threadId, turn.id, items);
   // UserMessage renders only userMessage items of this turn, so each has an index here
   const userIndexes = useMemo(
     () => new Map(items.filter((item) => item.type === 'userMessage').map((item, index) => [item.id, index])),
@@ -156,6 +160,7 @@ export const TurnView = memo(function TurnView({
     users,
     work,
     final: reply,
+    after,
   } = useMemo(() => splitTurn(endCard ? items.filter((i) => i.id !== endCard.item.id) : items, running), [items, endCard, running]);
   // the CLI's own words for a failure ("Your organization has disabled…") arrive as its reply and again as the turn's error: the error box says it once
   const final = reply && turn.error && !running && sameWords((reply as { text?: string }).text, turn.error.message) ? undefined : reply;
@@ -173,10 +178,10 @@ export const TurnView = memo(function TurnView({
         ? c
         : {
             kind: 'work' as const,
-            blocks: joinSessionCards(foldPolls(buildBlocks(c.items, superseded), running && ci === parts.length - 1)),
+            blocks: joinSessionCards(foldPolls(buildBlocks(c.items, superseded, apps), running && ci === parts.length - 1)),
           },
     );
-  }, [work, inlinePlan, running]);
+  }, [work, inlinePlan, running, apps]);
   const lastChunk = chunks[chunks.length - 1];
   const lastBlocks = lastChunk?.kind === 'work' ? lastChunk.blocks : [];
   const lastBlock = lastBlocks.at(-1);
@@ -203,6 +208,10 @@ export const TurnView = memo(function TurnView({
     work.every((w) => w.type === 'contextCompaction' || w.type === 'reasoning');
   const hasWork =
     !compactOnly && work.some((w) => w.type !== 'hookPrompt' && (w.type !== 'reasoning' || (showReasoning && !!reasoningText(w).trim())));
+  // a turn cut off before the agent did anything (the app quit) says "Stopped" on every harness, though nobody pressed Stop
+  const cutOff = turn.status === 'interrupted' && !hasWork;
+  // a cut-off turn with under a second on its clock (an end the restart made up) says plain Stopped, not "Stopped after 0s"
+  const cutOffUnclocked = cutOff && !youStopped && !((elapsed ?? 0) >= 1000);
   // a message the user sent while the turn ran splits its work as Claude Desktop shows it: the work before it, the
   // message, the work after it, all in view; folding would leave the message under a header that names all of it
   const sentMidTurn = chunks.some((c) => c.kind === 'head' && c.item.type === 'userMessage');
@@ -215,7 +224,7 @@ export const TurnView = memo(function TurnView({
   const editedFiles = useMemo(() => turnDiffFiles({ diff: turn.diff, items: edits }, cwd), [turn.diff, edits, cwd]);
   const showBlocks = running || expanded || sentMidTurn || compactOnly;
   // a background agent or command still running outlives its turn: it stays in view when the work folds into "Worked for"
-  const runsAgent = (b: TurnBlock) => runsOn(b, calls);
+  const runsAgent = (b: TurnBlock) => runsOn(b, calls, apps);
   const pinned = !showBlocks && chunks.some((c) => c.kind === 'work' && c.blocks.some(runsAgent));
   const hasHead = chunks.some((c) => c.kind === 'head');
   // the work folds into "Worked for" and unfolds out of it as Claude Desktop's does (accordion-open/close, #1511): the
@@ -254,6 +263,7 @@ export const TurnView = memo(function TurnView({
               turnId={turn.id}
               userIndex={userIndexes.get(u.id)!}
               canEdit={isLast && !running && !foreign}
+              cwd={cwd}
             />
           )}
         </Enter>
@@ -261,13 +271,13 @@ export const TurnView = memo(function TurnView({
 
       {/* a running Claude turn has no header: its activity line carries the clock, as in Claude Code */}
       {/* a turn its person stopped says so even with no work to unfold ("You stopped after 4s", as the Codex app does) */}
-      {((running && ux !== 'dots') || (!running && (hasWork || youStopped))) && !(momoStopped && !youStopped) && (
+      {((running && ux !== 'dots') || (!running && (hasWork || youStopped || cutOff))) && !(momoStopped && !youStopped) && (
         <button
           className={`worked-for ${running ? 'running' : ''} ${expanded ? 'open' : ''}`}
           onClick={() => foldable && setExpanded((e) => !e)}
         >
           <span>
-            {(elapsed == null || momoStopped) && !running
+            {(elapsed == null || momoStopped || cutOffUnclocked) && !running
               ? momoStopped
                 ? 'Stopped'
                 : (stopped ?? 'Worked')
@@ -276,6 +286,9 @@ export const TurnView = memo(function TurnView({
           {foldable && (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
         </button>
       )}
+
+      {/* the same Retry as a failed message: nothing was done, so sending it again repeats nothing */}
+      {cutOff && isLast && !readOnly && !running && <FailedTurnRetry chatId={threadId} turnId={turn.id} />}
 
       <Collapse open={showBlocks || pinned || hasHead}>
         <div className="work">
@@ -303,6 +316,7 @@ export const TurnView = memo(function TurnView({
                     turnId={turn.id}
                     userIndex={userIndexes.get(c.item.id)!}
                     canEdit={false}
+                    cwd={cwd}
                   />
                 )}
               </Enter>
@@ -320,6 +334,8 @@ export const TurnView = memo(function TurnView({
                       streaming={!whole && replyIsStreaming(running, turn.itemTimes[b.item.id]?.end)}
                       arrive={whole && fresh}
                     />
+                  ) : apps.has(b.item.id) ? (
+                    <McpAppBlock key={b.item.id} item={b.item} card={apps.get(b.item.id)!} chatId={threadId} cwd={cwd} ux={ux} />
                   ) : (
                     <Enter key={b.item.id} id={b.item.id} running={fresh}>
                       <BlockItem turnId={turn.id} item={b.item} cwd={cwd} threadId={threadId} readOnly={readOnly} />
@@ -390,10 +406,16 @@ export const TurnView = memo(function TurnView({
         </div>
       )}
 
+      {after?.map((i) => (
+        <BlockItem turnId={turn.id} key={i.id} item={i} cwd={cwd} threadId={threadId} />
+      ))}
+
       {/* MoMo's question with its answers: the latest reply's chips, gone once anything follows it */}
       {asking && <OptionChips chatId={threadId} options={chips} />}
 
-      {proposals.length > 0 && <TurnSuggestions calls={proposals} threadId={threadId} readOnly={readOnly} />}
+      {proposals.length > 0 && (
+        <TurnSuggestions calls={proposals} threadId={threadId} readOnly={readOnly} writing={running} reply={final} />
+      )}
 
       {turn.error && drawsErrorBox(turn, running) && (
         // the latest turn's error rises into place as it appears; errors in history are simply there
@@ -438,6 +460,7 @@ export const TurnView = memo(function TurnView({
                 text={(final as { text: string }).text}
                 threadId={threadId}
                 turnId={turn.id}
+                itemId={final.id}
                 startedAt={turn.startedAt}
                 completedAt={turn.completedAt}
                 copyOnly={foreign}
@@ -450,6 +473,7 @@ export const TurnView = memo(function TurnView({
               text={(final as { text: string }).text}
               threadId={threadId}
               turnId={turn.id}
+              itemId={final.id}
               startedAt={turn.startedAt}
               completedAt={turn.completedAt}
               copyOnly={foreign}

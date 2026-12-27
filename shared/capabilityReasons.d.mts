@@ -15,9 +15,11 @@ export const CAPABILITY_REASONS: {
   readonly 'chrome.relayOff': string;
   readonly 'chrome.restart': string;
   readonly 'chrome.pair': string;
+  readonly 'chrome.pairInChrome': string;
   readonly 'chrome.allow': string;
   readonly 'chrome.connect': string;
   readonly 'chrome.install': string;
+  readonly 'chrome.installEnhanced': string;
   readonly 'chrome.extensionOff': string;
   readonly 'native.off': string;
   readonly 'native.choice': string;

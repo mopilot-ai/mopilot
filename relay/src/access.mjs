@@ -1,6 +1,7 @@
 // Admission a client can read: the close code each refusal is answered with (a full relay, an account at its device cap, an
-// account whose relay access is switched off), and the account switch itself, set by the account service's signed request.
-import { afterTick } from './liveness.mjs';
+// account whose relay access is switched off), the answer to an `auth` on a Host's socket, and the account switch itself, set by the account service's signed request.
+import { afterTick, forgetPresence } from './liveness.mjs';
+import { hostGone } from './hosts.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 /** @typedef {import('./connection.mjs').Identity} Identity */
@@ -54,6 +55,7 @@ export async function accountDisabled(hub, identity) {
 export async function refusedDisabled(hub, conn) {
   if (!(await accountDisabled(hub, conn.identity))) return false;
   hub.conns.delete(conn.identity.deviceId);
+  forgetPresence(hub, conn.identity.deviceId);
   countRefusal(hub, 'account_disabled');
   hub.drop(conn, ...closeOf('account_disabled'));
   return true;
@@ -87,4 +89,21 @@ export async function setAccountAccess(hub, { userId, disabled, atMs }) {
   const frames = (await hub.store.clearMailboxes(userId)) + ((await hub.mailbox?.clearAccount(userId)) ?? 0);
   hub.log('account_access', { code: 'disabled', sockets });
   return { sockets, frames };
+}
+
+/**
+ * Handles an `auth` message on a Host or home link socket (true), or leaves it to the account path (false). Its credential never expires, so
+ * the answer is `ok` and nothing changes (it never extends, changes or upgrades what the socket may do) while the relay still holds
+ * the credential; once it is gone the socket is closed 4403, like a revoked one.
+ * @param {Hub} hub @param {import('./connection.mjs').Conn} conn @param {string | undefined} rid
+ * @returns {Promise<boolean>}
+ */
+export async function fixedAuth(hub, conn, rid) {
+  if (conn.identity.kind !== 'host' && conn.identity.kind !== 'homelink') return false;
+  if (!(await hostGone(hub, conn.identity))) await hub.send(conn, { t: 'ok', op: 'auth', rid });
+  else {
+    hub.conns.delete(conn.identity.deviceId);
+    hub.drop(conn, 4403, 'revoked');
+  }
+  return true;
 }

@@ -306,7 +306,18 @@ test('info: recent output is kept (bounded), the user’s typing is told from th
   assert.equal(pty.info('wc31:t').typed, true);
   // a write to a pty nobody started changes nothing
   ipc.handlers.get('platform:pty:write')!({ sender: s }, 'other', 'ls\r');
+  const running = ipc.handlers.get('platform:pty:running')!;
+  assert.equal(running({ sender: s }, 't'), process.platform !== 'win32', 'a pty started for a command is one while it lives');
+  assert.equal(pty.running('wc31:t', 'win32'), false, 'Windows cannot tell');
+  ipc.handlers.get('platform:pty:spawn')!({ sender: s }, 't', { command: ['/usr/bin/ssh'], interactive: true });
+  assert.equal(running({ sender: s }, 't'), false, 'a shell on a machine is a shell, not a command');
+  assert.equal(pty.runningIn(31), false);
+  ipc.handlers.get('platform:pty:spawn')!({ sender: s }, 't', {});
+  assert.equal(running({ sender: s }, 't'), false, 'the shell at its prompt');
+  assert.equal(running({ sender: s }, 'nobody'), false);
   (last() as any).process = '/bin/sleep';
   assert.equal(pty.info('wc31:t').running, true);
+  assert.equal(running({ sender: s }, 't'), true);
+  assert.deepEqual([pty.runningIn(31), pty.runningIn(), pty.runningIn(3)], [true, true, false]);
   pty.killAll();
 });

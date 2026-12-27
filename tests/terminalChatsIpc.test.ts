@@ -222,3 +222,18 @@ test('a terminal chat’s state also reaches the attention feed, when there is o
   f.chats.o.broadcast('terminalChats:state', view);
   assert.deepEqual(told, [view]);
 });
+
+test("a terminal's turns move the keep-awake hold, once it is there", () => {
+  const f = fixture();
+  const moved: boolean[] = [];
+  f.chats.o.onWork(false);
+  f.live.alwaysOn = { turnsChanged: (died: boolean) => moved.push(died) };
+  f.chats.o.onWork(true);
+  assert.deepEqual(moved, [true]);
+});
+
+test('a window asks which terminals are on an old account and restarts them', async () => {
+  const f = fixture();
+  assert.deepEqual(await f.handlers.get('terminalChats:oldAccount')!({}, 'claude'), { count: 0, working: 0, startOver: 0 });
+  assert.deepEqual(await f.handlers.get('terminalChats:restartOnAccount')!({}, 'claude'), { restarted: 0, error: null });
+});

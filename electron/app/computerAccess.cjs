@@ -137,6 +137,21 @@ const stopOwnerOrChat = (live) => (chatId) =>
 const usesSavedSites = (live) => (chatId) => !live.remoteOwners?.get(chatId);
 
 /**
+ * The harness a chat runs on, as its cards name it: a remote owner's runs on its device (with no record here, its id reads as Codex).
+ * @param {any} live
+ */
+const harnessOf = (live) => (/** @type {string} */ chatId) => live.remoteOwners?.get(chatId)?.harness ?? live.controller.ref(chatId).kind;
+
+/**
+ * The model a chat's turns run on, which its browser screenshots are sized for: a remote owner's is its device's.
+ * @param {any} live @param {() => any} prefs
+ */
+const chatModelOf = (live, prefs) => (/** @type {string} */ chatId) => {
+  const here = (/** @type {string} */ id) => chatModel(live.controller.ref(id).kind, live.chats.record?.(id), prefs());
+  return live.remoteOwners ? live.remoteOwners.modelOr(chatId, here) : here(chatId);
+};
+
+/**
  * A card notification about a remote owner names its device and where to answer (never "Codex needs your approval" for
  * a chat that isn't here); any other notification, and any chat's, goes as it was.
  * @param {InstanceType<typeof RemoteOwners> | null | undefined} owners @param {string} chatId @param {any} opts
@@ -196,6 +211,8 @@ module.exports = {
   createComputerAccess,
   stopOwnerOrChat,
   usesSavedSites,
+  harnessOf,
+  chatModelOf,
   lanAddress,
   remoteNotice,
   notificationTarget,

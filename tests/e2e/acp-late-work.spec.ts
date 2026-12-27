@@ -8,7 +8,6 @@ import path from 'node:path';
 import { test, expect } from './fixtures/app';
 
 test.describe('work an ACP harness does after its prompt', () => {
-  test.skip(process.platform !== 'darwin', 'ACP admission requires macOS');
   test.use({ harnesses: 'none', acp: { opencode: {} }, seed: { uiState: { prefs: { defaultHarness: 'acp:opencode' } } } });
 
   test('is a turn of its own with its own reply and edit count, and it ends', async ({ page, harness }, testInfo) => {

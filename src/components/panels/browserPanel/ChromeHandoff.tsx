@@ -9,10 +9,12 @@ import { native, type ChromeState } from '../../../lib/native';
 import { errorText, noteIgnored, userError } from '../../../lib/ignored';
 import { browserUrl, isWebUrl, CHROME_APPROVAL } from '../../../../shared/browser.mjs';
 import { ROUTE_LABEL, needsSetup, opensInUserChrome, setupReason, type HandoffRoute } from '../../../../shared/chromeHandoff.mjs';
+import { capabilityReasonText } from '../../../../shared/capabilityReasons.mjs';
 import { useChromeContinuation } from '../../../lib/useChromeContinuation';
 import { ChromeTaskContinue } from '../../browser/ChromeContinuationActions';
 import { busyField } from '../../../lib/focus';
 import { PaneNotice } from './PaneNotice';
+import { AppWindow } from '../../ui/icons';
 
 /**
  * Why the user went to Chrome: 'continue' (the toolbar, a page that failed) goes on as soon as the page is open there;
@@ -34,6 +36,8 @@ export type Handoff = {
   asked?: boolean;
   // who continues in Chrome (main: browser:handoffRoute); a route that needs setup offers it instead of a hand-off
   route: HandoffRoute;
+  // what this Chrome needs told about that setup, when it is more than the route's own reason
+  setup?: string;
 };
 
 /**
@@ -104,8 +108,9 @@ export function useChromeHandoff({
     try {
       const page = rootPage() ?? pageId();
       const [state, route] = await Promise.all([native.browser.pageState(page), readRoute(chatId)]);
+      const setup = route === 'setup-extension' ? await readInstallReason() : undefined;
       if (rootPage() !== page || run.current !== mine) return;
-      proceed({ url: state.restartUrl || '', chatId, pageId: page, busy: false, route, intent });
+      proceed({ url: state.restartUrl || '', chatId, pageId: page, busy: false, route, intent, setup });
     } catch {
       if (run.current === mine) pageGone();
     }
@@ -177,6 +182,20 @@ const readRoute = (chatId: string) =>
     return 'none';
   });
 
+/**
+ * How to add the extension to a Chrome whose store warns about it first (Enhanced protection, #6560); nothing for any
+ * other Chrome. Read before the notice shows, so its text never changes under the user.
+ */
+const readInstallReason = async () => {
+  try {
+    const { extension } = await native.availability.status();
+    return extension?.reasonCode === 'chrome.installEnhanced' ? capabilityReasonText(extension.reasonCode) : undefined;
+  } catch (e) {
+    noteIgnored("read the Chrome extension's state", e);
+    return undefined;
+  }
+};
+
 const browserSettings = () => navigate({ name: 'settings', section: 'browser' });
 
 /** "Add to Chrome": the extension's store page; a build with no store listing sends the user to Browser settings. */
@@ -226,7 +245,7 @@ export function ChromeHandoffNotice({
         </>
       ) : needsSetup(handoff.route) ? (
         <>
-          <span>{setupReason(handoff.route)}</span>
+          <span>{handoff.setup ?? setupReason(handoff.route)}</span>
           <div className="browser-notice-actions">
             {handoff.route === 'setup-extension' && (
               <button className="primary" onClick={() => void addToChrome()}>
@@ -278,5 +297,26 @@ export function ChromeHandoffNotice({
       {handoff.busy && !handoff.done && !chrome?.hasToken && !opensInUserChrome(handoff.route) && <span>{CHROME_APPROVAL}</span>}
       {handoff.error && <span role="alert">{handoff.error}</span>}
     </PaneNotice>
+  );
+}
+
+/** The toolbar's Continue in Chrome. A narrow pane shows its icon alone (browser-narrow.css); the words stay its name. */
+export function ChromeButton({ disabled, onChrome, onClick }: { disabled: boolean; onChrome: boolean; onClick: () => void }) {
+  const name = onChrome ? 'Open in Chrome' : 'Continue in Chrome';
+  return (
+    <button
+      className="browser-chrome-btn"
+      aria-label={name}
+      disabled={disabled}
+      onClick={onClick}
+      title={
+        onChrome
+          ? 'Open this page in your real Chrome, where agents already work'
+          : 'Continue this task in your real Chrome, using its own sign-in'
+      }
+    >
+      <AppWindow size={15} aria-hidden="true" />
+      <span>{name}</span>
+    </button>
   );
 }

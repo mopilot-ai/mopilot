@@ -265,7 +265,7 @@ test("CM-N03: the desktop lock is granted per token: one a turn kept after it en
 test("CM-N04: app locks are granted per token: an app a turn kept after it ended is free for the chat's next turn and other chats", () => {
   const tokens = new TurnTokens();
   const events: string[] = [];
-  const cu = { closed: false, liveHolder: () => null };
+  const cu = { closed: false, liveHolder: () => null, queue: { wake: () => {} } };
   const apps = new AppScopedControl({
     desktop: {},
     helper: {},

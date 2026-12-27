@@ -1,5 +1,5 @@
 // window.native.git: git and gh commands, worktrees and patches (electron/platform/git.cjs, electron/app/ipc/files.cjs).
-const { invoke } = require('./spec.cjs');
+const { invoke, on } = require('./spec.cjs');
 
 module.exports = {
   sidebarRepository: invoke('git:sidebarRepository', 1),
@@ -9,6 +9,9 @@ module.exports = {
   run: invoke('git:run', 2),
   commitFiles: invoke('git:commitFiles', 3),
   gh: invoke('gh:run', 2),
+  clone: invoke('git:clone', 3),
+  cloneStop: invoke('git:cloneStop', 1),
+  onCloneProgress: on('git:cloneProgress'),
   worktreeAdd: invoke('git:worktreeAdd', 2),
   branches: invoke('git:branches', 1),
   switchBranch: invoke('git:switchBranch', 2),
@@ -24,5 +27,10 @@ module.exports = {
   worktreeCleanupList: invoke('git:worktreeCleanupList', 2),
   worktreeCleanupRead: invoke('git:worktreeCleanupRead', 3),
   worktreeCleanupRemove: invoke('git:worktreeCleanupRemove', 4),
-  applyPatch: invoke('git:applyPatch', 3),
+  worktreeRulesPreview: invoke('worktreeRules:preview', 1),
+  worktreeRulesRun: invoke('worktreeRules:run', 2),
+  worktreeRemovals: invoke('worktreeRules:log', 0),
+  worktreeCleaned: invoke('worktreeRules:cleaned', 1),
+  onWorktreesCleaned: on('worktreeRules:changed'),
+  applyPatch: invoke('git:applyPatch', 4),
 };

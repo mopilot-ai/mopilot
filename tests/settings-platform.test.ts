@@ -6,7 +6,7 @@ import { defined } from './support/defined.ts';
 
 await setup({ isMac: false, isWin: true });
 const { createElement: h } = await import('react');
-const { Settings, SshConnections } = await import('../src/components/pages/Settings.tsx');
+const { Settings, SshHosts } = await import('../src/components/pages/Settings.tsx');
 
 test('send-with and dictation choices follow the platform', async () => {
   let r = await render(h(Settings, { section: 'general' }));
@@ -22,8 +22,8 @@ test('send-with and dictation choices follow the platform', async () => {
 
 test('ssh connects with ssh.exe on Windows', async () => {
   useStore.setState({ prefs: { ...useStore.getState().prefs, sshHosts: ['me@box'] } });
-  const { host, unmount } = await render(h(SshConnections));
-  await click(button(row(host, 'me@box'), 'Connect'));
+  const { host, unmount } = await render(h(SshHosts));
+  await click(button(row(host, 'me@box'), 'Open terminal'));
   assert.deepEqual(defined(calls.find((c) => c[0] === 'openPaneTab'))[2].command, ['ssh.exe', '--', 'me@box']);
   await unmount();
 });

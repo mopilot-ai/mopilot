@@ -3,14 +3,29 @@
 // and models. Chats on a subscription plan are included at that price, and said to be; requests with no list price are counted apart.
 import { useRef, useState } from 'react';
 import { native } from '../../../lib/native';
-import type { LedgerImportResult, LedgerSummary } from '../../../lib/native/ledger';
+import type { LedgerImportResult, LedgerImportStatus, LedgerSummary } from '../../../lib/native/ledger';
 import { useEffectOn } from '../../../lib/effects';
+import { noteIgnored } from '../../../lib/ignored';
 import { userError } from '../../../../shared/userError.mjs';
-import { useStore } from '../../../store/core';
+import { toast, useStore } from '../../../store/core';
 import { formatTokens, pluralize } from '../../../lib/format';
-import { COST_RANGES, dayBars, overviewOf, rangeDays, totalsBy, usdText, type CostRange, type CostTotal } from '../../../lib/costView';
+import {
+  COST_RANGES,
+  dayBars,
+  dayWords,
+  overviewOf,
+  rangeDays,
+  totalsBy,
+  usageCostText,
+  usdText,
+  type CostRange,
+  type CostTotal,
+} from '../../../lib/costView';
 import { harnessInfo } from '../../../harness/registry';
 import { Group } from './Controls';
+import { ModelPrice } from './ModelPrice';
+import { ChatCosts } from './ChatCosts';
+import { ownPrices, withOwnPrices } from '../../../lib/modelPrices';
 
 /** How many harnesses and models a table names. */
 const TOP = 8;
@@ -26,6 +41,7 @@ export function importText(r: LedgerImportResult): string {
     return r.refused === 'off'
       ? 'The request log is off (Settings → Privacy), so nothing was imported.'
       : 'The request log has not started yet.';
+  if (r.stopped) return 'Stopped. What was read is kept; press again to read the rest.';
   const claude = `${pluralize(r.claude.read, 'new or changed Claude Code transcript')} of ${r.claude.files}`;
   const codex = `${pluralize(r.codex.read, 'new or changed Codex session file')} of ${r.codex.files}`;
   const failed = r.claude.failed + r.codex.failed;
@@ -42,40 +58,82 @@ export function EstimatedCost({ now = Date.now }: { now?: () => number }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const reads = useRef(0);
-  const read = () => {
+  /** `answer`: say it was read again, for a Refresh the person pressed (the numbers may not change). */
+  const read = (answer = false) => {
     // only the newest read lands: an older range's answer arriving late can't replace it
     const n = ++reads.current;
     const at = now();
     const asked = range;
     setFailed(null);
     native.ledger.summary(rangeDays(asked, at)).then(
-      (summary) => n === reads.current && setShown({ range: asked, at, summary }),
+      (summary) => {
+        if (n !== reads.current) return;
+        setShown({ range: asked, at, summary });
+        if (answer) toast('Usage is up to date.');
+      },
       (e: unknown) => n === reads.current && setFailed(userError(e)),
     );
   };
-  useEffectOn([range], () => {
+  /** imports that ended while the page was up: the totals are read again after each */
+  const [ended, setEnded] = useState(0);
+  useEffectOn([range, ended], () => {
     read();
   });
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
+  // main owns how far an import is, so a page left and come back to still shows it and can stop it
+  const [run, setRun] = useState<LedgerImportStatus | null>(null);
+  useEffectOn([], () => {
+    let heard = false;
+    let gone = false;
+    const off = native.ledger.onImporting((status) => {
+      heard = true;
+      setRun(status);
+      if (status.running) return;
+      const { result, failed } = status;
+      if (result) setImported(importText(result));
+      if (failed) setImported((said) => said ?? "Couldn't read Claude Code's and Codex's own sessions.");
+      setEnded((n) => n + 1);
+    });
+    native.ledger.importStatus().then(
+      (status) => !gone && !heard && setRun(status),
+      (e: unknown) => noteIgnored('ask how far the import of outside sessions is', e),
+    );
+    return () => {
+      gone = true;
+      off();
+    };
+  });
+  const running = importing || run?.running === true;
+  const stop = () => {
+    native.ledger.stopImport().catch((e: unknown) => noteIgnored('stop the import of outside sessions', e));
+  };
   const importOutside = () => {
     setImporting(true);
     setImported(null);
+    const over = () => {
+      setImporting(false);
+      // the last telling may be up to a second behind the answer
+      setRun((now) => now && { ...now, running: false });
+    };
     native.ledger.importOutside().then(
       (r) => {
-        setImporting(false);
+        over();
         setImported(importText(r));
-        read();
+        setEnded((n) => n + 1);
       },
       (e: unknown) => {
-        setImporting(false);
+        over();
         setImported(`Couldn't read Claude Code's and Codex's own sessions: ${userError(e)}`);
       },
     );
   };
   // a range picked while its answer is on the way shows no other range's numbers under its name
   const current = shown?.range === range ? shown : null;
-  const o = current && overviewOf(current.summary);
+  const prices = useStore((s) => s.prefs.modelPrices);
+  // priced as the page is drawn: a price set or changed counts for all history without another read
+  const rows = current ? withOwnPrices(current.summary.rows, ownPrices(prices)) : [];
+  const o = current && overviewOf({ ...current.summary, rows });
   return (
     <Group
       title="Estimated cost"
@@ -89,18 +147,35 @@ export function EstimatedCost({ now = Date.now }: { now?: () => number }) {
               </option>
             ))}
           </select>
-          <button className="btn-pill" onClick={read}>
+          <button className="btn-pill" onClick={() => read(true)}>
             Refresh
           </button>
-          <button className="btn-pill" onClick={importOutside} disabled={importing || !recording}>
-            {importing ? 'Reading Claude Code and Codex sessions…' : 'Include sessions run outside MoPilot'}
+          <button className="btn-pill" onClick={importOutside} disabled={running || !recording}>
+            Include sessions run outside MoPilot
           </button>
         </div>
       }
     >
       <div className="estimated-cost" data-testid="estimated-cost">
         {!recording && <p className="estimated-cost-note">The request log is off (Settings → Privacy), so new requests are not counted.</p>}
-        {imported && (
+        {running && (
+          <div className="estimated-cost-reading">
+            <p className="estimated-cost-note" role="status" data-testid="estimated-cost-reading">
+              {run?.running && run.total
+                ? `Reading ${run.done.toLocaleString()} of ${run.total.toLocaleString()} sessions`
+                : 'Reading sessions…'}
+            </p>
+            <button className="btn-pill" onClick={stop}>
+              Stop
+            </button>
+          </div>
+        )}
+        {current?.summary.partial && (
+          <p className="estimated-cost-note" data-testid="estimated-cost-partial">
+            Not every outside session is read yet, so totals may be low.
+          </p>
+        )}
+        {imported && !running && (
           <p className="estimated-cost-note" role="status" data-testid="estimated-cost-imported">
             {imported}
           </p>
@@ -125,9 +200,10 @@ export function EstimatedCost({ now = Date.now }: { now?: () => number }) {
                 Part of the older history could not be read, so this total may be low.
               </p>
             )}
-            <DayBars bars={dayBars(current.summary.rows, current.range, current.at)} />
-            <Totals title="By harness" totals={totalsBy(current.summary.rows, 'harness', harnessLabel)} />
-            <Totals title="By model" totals={totalsBy(current.summary.rows, 'model')} />
+            <DayBars bars={dayBars(rows, current.range, current.at)} />
+            <Totals title="By harness" totals={totalsBy(rows, 'harness', harnessLabel)} />
+            <Totals title="By model" totals={totalsBy(rows, 'model')} models />
+            {current.range !== 'all' && <ChatCosts range={current.range} at={current.at} label={harnessLabel} />}
           </>
         )}
       </div>
@@ -144,8 +220,8 @@ function DayBars({ bars }: { bars: ReturnType<typeof dayBars> }) {
           key={b.day}
           className="estimated-cost-day"
           role="listitem"
-          aria-label={`${b.day}: ${usdText(b.usd)}`}
-          title={`${b.day}: ${usdText(b.usd)}`}
+          aria-label={`${dayWords(b.day)}: ${usdText(b.usd)}`}
+          title={`${dayWords(b.day)}: ${usdText(b.usd)}`}
         >
           <div className="estimated-cost-day-fill" style={{ height: `${Math.round(b.share * 100)}%` }} />
         </div>
@@ -154,8 +230,9 @@ function DayBars({ bars }: { bars: ReturnType<typeof dayBars> }) {
   );
 }
 
-function Totals({ title, totals }: { title: string; totals: CostTotal[] }) {
-  const shown = totals.slice(0, TOP);
+/** A table of totals; a table of models also names every model priced by the person or by nobody, so its price can be set or changed. */
+function Totals({ title, totals, models = false }: { title: string; totals: CostTotal[]; models?: boolean }) {
+  const shown = totals.filter((t, i) => i < TOP || (models && t.key !== '' && (t.own || t.unpriced > 0)));
   const rest = totals.length - shown.length;
   return (
     <table className="compat-table estimated-cost-table">
@@ -175,11 +252,8 @@ function Totals({ title, totals }: { title: string; totals: CostTotal[] }) {
             <td>{t.requests.toLocaleString()}</td>
             <td>{formatTokens(t.tokens)}</td>
             <td>
-              {t.unpriced === t.requests
-                ? 'No list price'
-                : t.unpriced
-                  ? `${usdText(t.usd)} + ${t.unpriced.toLocaleString()} unpriced`
-                  : usdText(t.usd)}
+              {usageCostText(t)}
+              {models && t.key !== '' && <ModelPrice model={t.key} />}
             </td>
           </tr>
         ))}

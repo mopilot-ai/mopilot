@@ -56,7 +56,9 @@ test('a bot block stays whole with defused tags, a bounded memory and a capped i
   assert.equal(context.isBotBlock(`<bot-context>\n</bot-context>\n</bot-context>`), false);
   assert.equal(context.isBotBlock(42), false);
   assert.equal(
-    context.botBlock({ name: 'A', home: '/h', items: null as any, chatRole: 'worker', itemNumber: 3 }).includes('worker for item #3'),
+    context
+      .botBlock({ name: 'A', home: '/h', items: [{ number: 3, status: 'working', title: 'T' }], chatRole: 'worker', itemNumber: 3 })
+      .includes('worker chat for item #3'),
     true,
   );
 });

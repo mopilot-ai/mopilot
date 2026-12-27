@@ -6,9 +6,11 @@ const { clock } = require('../../platform/ports/clock.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { userError } = require('../../../shared/userError.mjs');
 const { capScrollback } = require('./store.cjs');
+const { createTerminalWork } = require('./work.cjs');
 const { EVENTS_ENV, hookArgs, readEvents } = require('./hooks.cjs');
 const { printedSession } = require('./sessions.cjs');
 const { viewOf, exitBody } = require('./view.cjs');
+const { accountEnv, accountMark } = require('./accountRestart.cjs');
 const {
   hookStatus,
   launchFor,
@@ -49,6 +51,7 @@ class TerminalChats {
    *   shell: () => string,
    *   broadcast: (channel: string, payload: unknown) => void,
    *   notify?: (kind: string, chatId: string, opts: object) => void,
+   *   onWork?: (died: boolean) => void,
    *   viewing?: (chatId: string) => boolean,
    *   markUnread?: (chatId: string) => void,
    *   env?: (agent: string) => Record<string, string>,
@@ -64,6 +67,7 @@ class TerminalChats {
     /** @type {Map<string, Live>} */
     this.live = new Map();
     this.closed = false;
+    this.work = createTerminalWork({ timers: this.o.timers, now: this.o.now, changed: (died) => this.o.onWork?.(died) });
   }
 
   /** The terminal under `key`, from memory or its saved record; null for none. @param {string} key @returns {Live | null} */
@@ -217,6 +221,7 @@ class TerminalChats {
     t.status = null;
     t.message = null;
     t.exitCode = null;
+    const account = accountEnv(this.o.env, t.rec.launch.agent);
     try {
       this.o.pty.spawn(
         this.ptyId(key),
@@ -225,7 +230,7 @@ class TerminalChats {
           cwd: t.rec.cwd,
           cols: size.cols,
           rows: size.rows,
-          env: { ...this.accountEnv(t.rec.launch.agent), [EVENTS_ENV]: this.o.store.eventsFile(key), MOPILOT_CHAT_ID: t.rec.chatId },
+          env: { ...account, [EVENTS_ENV]: this.o.store.eventsFile(key), MOPILOT_CHAT_ID: t.rec.chatId },
         },
         {
           onData: (/** @type {string} */ d) => generation === t.generation && this.output(t, d),
@@ -237,25 +242,12 @@ class TerminalChats {
       return { ok: false, error: `${t.rec.launch.label} couldn't start: ${userError(error)}` };
     }
     t.process = 'running';
+    t.account = accountMark(account);
     t.rec = { ...t.rec, updatedAt: this.o.now() };
     this.saveRecord(t);
     if (t.rec.launch.hooks) t.poll = this.o.timers.setInterval(() => this.readHooks(t), EVENTS_POLL_MS);
     this.publish(t);
     return { ok: true, view: viewOf(t) };
-  }
-
-  /**
-   * The account the agent runs on, as a normal chat on that harness would (`o.env`: the config folder or credentials the
-   * user picked in MoPilot). A failure starts the agent on its own login rather than not at all.
-   * @param {string} agent @returns {Record<string, string>}
-   */
-  accountEnv(agent) {
-    try {
-      return this.o.env?.(agent) ?? {};
-    } catch (error) {
-      noteIgnored("read a terminal agent's account", error);
-      return {};
-    }
   }
 
   /** @param {string} key */
@@ -266,6 +258,7 @@ class TerminalChats {
   /** @param {Live} t @param {string} d */
   output(t, d) {
     // what the cap cuts off the front is gone from a later window's replay too; `end` still counts it
+    this.work.heard(t);
     t.output = capScrollback(t.output + d);
     t.end += d.length;
     // joined per tick: an agent redrawing its screen prints many small chunks, and each broadcast goes to every window
@@ -309,6 +302,7 @@ class TerminalChats {
     if (t.save) this.o.timers.clearTimeout(t.save);
     t.save = null;
     t.process = 'exited';
+    this.work.end(t, true);
     // a resume that fails at once found no conversation: the terminal starts a new one, with nothing of the failure left on screen
     const failedResume = t.resuming > 0 && code !== 0 && this.o.now() - t.resuming < RESUME_FAIL_MS && !this.closed;
     t.resuming = 0;
@@ -353,7 +347,9 @@ class TerminalChats {
     const chatId = t.rec.chatId;
     const viewing = !!this.o.viewing?.(chatId);
     if (!viewing) this.o.markUnread?.(chatId);
-    this.o.notify?.('turn', chatId, { title: t.rec.title || t.rec.launch.label, body, viewing, ...(failed && { failed }) });
+    // `folder`: a terminal publishes no turn, so main learns a muted project's chat from the notice
+    const title = t.rec.title || t.rec.launch.label;
+    this.o.notify?.('turn', chatId, { title, body, viewing, folder: t.rec.cwd, ...(failed && { failed }) });
   }
 
   /** Read what the hooks appended since the last read, and apply each event. @param {Live} t */
@@ -381,6 +377,7 @@ class TerminalChats {
     // a finished turn is said each time (Codex says only that, turn after turn); otherwise an event that changes
     // neither the status nor the session (a tool after a tool) publishes nothing
     const done = said.status === 'done';
+    if (said.status) this.work.said(t, said.status);
     if (t.status === was && !named && !done) return;
     this.publish(t);
     if (done) this.finished(t, said.message || `${t.rec.launch.label} finished`);
@@ -388,6 +385,7 @@ class TerminalChats {
       this.o.notify?.('approval', t.rec.chatId, {
         title: t.rec.title || t.rec.launch.label,
         body: said.message || `${t.rec.launch.label} is waiting for you`,
+        folder: t.rec.cwd,
         viewing: !!this.o.viewing?.(t.rec.chatId),
       });
   }
@@ -422,6 +420,7 @@ class TerminalChats {
       t.status = null;
       this.publish(t);
     }
+    if (!QUERY_REPLY.test(d)) this.work.typed(t, d);
     this.o.pty.write(this.ptyId(key), d);
   }
 
@@ -436,7 +435,10 @@ class TerminalChats {
   /** Stop the agent's process (the chat's Stop, archive, or delete); its exit is said as usual. @param {string} key */
   stop(key) {
     const t = this.live.get(key);
-    return t?.process === 'running' ? this.o.pty.kill(this.ptyId(key)) : false;
+    if (t?.process !== 'running') return false;
+    // one being stopped is not restarted by an account switch's button
+    t.account = null;
+    return this.o.pty.kill(this.ptyId(key));
   }
 
   /** @param {string} key @param {string} title */
@@ -457,6 +459,7 @@ class TerminalChats {
       if (t.poll) this.o.timers.clearInterval(t.poll);
       if (t.save) this.o.timers.clearTimeout(t.save);
       if (t.process === 'running') this.o.pty.kill(this.ptyId(key));
+      this.work.end(t);
       this.live.delete(key);
     }
     this.o.store.remove(key);
@@ -469,6 +472,7 @@ class TerminalChats {
       if (t.poll) this.o.timers.clearInterval(t.poll);
       if (t.save) this.o.timers.clearTimeout(t.save);
       t.poll = t.save = null;
+      this.work.end(t);
       if (t.process !== 'running') continue;
       // saved now: the exit node-pty reports later may come after the app is gone
       this.o.store.writeScrollbackSync(t.rec.key, t.output);
@@ -480,11 +484,4 @@ class TerminalChats {
   }
 }
 
-/**
- * The folder of a terminal segment as main's terminals keep it, for code that reads a chat's folder (session/chatProject.cjs):
- * null for one not known, or before the terminals are up.
- * @param {{ terminalChats?: { cwdOf: (key: string) => string | null } } & Record<string, any>} live
- */
-const terminalCwdReader = (live) => (/** @type {string} */ key) => live.terminalChats?.cwdOf(key) ?? null;
-
-module.exports = { TerminalChats, EVENTS_POLL_MS, SAVE_DELAY_MS, terminalCwdReader };
+module.exports = { TerminalChats, EVENTS_POLL_MS, SAVE_DELAY_MS };

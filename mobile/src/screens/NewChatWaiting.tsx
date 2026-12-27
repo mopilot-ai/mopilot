@@ -1,17 +1,12 @@
-// New chat while the computer is not connected yet: the page the floating New session pill opens at once; it says why it cannot start and offers the fix here, and the app swaps in the real New chat when the connection is ready.
-import { Text, View } from 'react-native';
+// New chat while the computer is not connected yet: the page the New chat capsule opens at once; it says why it cannot start and offers the fix here, and the app swaps in the real New chat when the connection is ready.
+import { View } from 'react-native';
 import type { MobileSnapshot } from '../contracts';
-import { Button, ErrorLine, useStyles } from '../components/ui';
-import { GlassCircle } from '../components/Glass';
-import { Icon } from '../components/Icon';
+import { ErrorLine, useScreenInsets, useStyles } from '../components/ui';
+import { Hero, HeroGlyph, PageBack, PageButton } from '../components/FirstRunParts';
 import { PageHeader } from '../components/PageHeader';
-import { Spark } from '../components/Spark';
 import { newChatWaiting } from '../presentation/newChatWaiting';
 import { useHardwareBack } from '../useHardwareBack';
-import { useTheme } from '../theme';
-import { serifFamily } from '../fonts';
-import { typo } from '../typography';
-import { greeting } from './NewChat';
+import { useTranslation } from '../ui/i18n';
 
 export function NewChatWaiting({
   state,
@@ -36,37 +31,28 @@ export function NewChatWaiting({
   computers: () => void;
 }) {
   const styles = useStyles();
-  const theme = useTheme();
+  // as New chat itself, this page stands outside the app's frame: it keeps clear of the status bar and the home indicator by itself
+  const insets = useScreenInsets();
+  const { t } = useTranslation();
   useHardwareBack(back, true);
   const cause = newChatWaiting(state);
   return (
-    <View style={styles.page}>
-      <PageHeader
-        left={
-          <GlassCircle label="Back" onPress={back}>
-            <Icon name="chevron.left" glyph="‹" size={20} color={theme.ink} />
-          </GlassCircle>
-        }
-      />
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 24 }}>
-        <Spark size={44} />
-        <Text accessibilityRole="header" style={{ fontFamily: serifFamily(), ...typo.title1, color: theme.ink, textAlign: 'center' }}>
-          {greeting(state.user?.name)}
-        </Text>
-        <Text accessibilityLiveRegion="polite" style={[styles.muted, { textAlign: 'center' }]}>
-          {cause.line}
-        </Text>
-        <ErrorLine text={error} />
-        <View style={{ alignSelf: 'stretch', gap: 10 }}>
-          {cause.kind === 'unpaired' && <Button title="Pair a computer" disabled={busy} onPress={pair} />}
-          {cause.kind === 'idle' && <Button title="Connect" disabled={busy} onPress={() => connect(cause.pairId)} />}
-          {(cause.kind === 'offline' || cause.kind === 'error') && (
-            <>
-              <Button title="Try again" disabled={busy} onPress={() => connect(cause.pairId)} />
-              <Button secondary title="Computers" onPress={computers} />
-            </>
-          )}
-        </View>
+    <View style={[styles.page, insets]}>
+      <PageHeader left={<PageBack close onPress={back} />} />
+      <View style={{ flex: 1, justifyContent: 'center', paddingBottom: 48, paddingHorizontal: 16, gap: 24 }}>
+        <Hero glyph={<HeroGlyph name="square.and.pencil" glyph="✎" />} title={t('firstRun.newChat.headline')} line={cause.line}>
+          <ErrorLine text={error} />
+        </Hero>
+      </View>
+      <View style={{ gap: 10, paddingHorizontal: 16, paddingBottom: 12 }}>
+        {cause.kind === 'unpaired' && <PageButton title={t('firstRun.wait.noComputer')} disabled={busy} onPress={pair} />}
+        {cause.kind === 'idle' && <PageButton title={t('firstRun.wait.connect')} disabled={busy} onPress={() => connect(cause.pairId)} />}
+        {(cause.kind === 'offline' || cause.kind === 'error') && (
+          <>
+            <PageButton title={t('firstRun.wait.tryAgain')} disabled={busy} onPress={() => connect(cause.pairId)} />
+            <PageButton quiet title={t('firstRun.wait.computers')} onPress={computers} />
+          </>
+        )}
       </View>
     </View>
   );

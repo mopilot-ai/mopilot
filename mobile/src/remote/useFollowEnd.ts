@@ -1,6 +1,7 @@
-// Keeps a chat at its newest message on open, pins a sent message under the nav bar like Claude for iOS (the reply grows below it and the view stays still, with a down-arrow once the reply passes the fold), and leaves a reader who scrolled up where they are.
+// Keeps a chat at its newest message on open, pins a sent message under the nav bar like Claude for iOS (the reply grows below it and the view stays still, with a down-arrow once the reply passes the fold), and leaves a reader who scrolled up where they are. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type ComponentRef, type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, type ScrollView } from 'react-native';
+import type { ScrollView } from 'react-native';
+import { tapAway } from '../chat/tapAway';
 import { nativeGate } from '../presentation/nativeGate';
 import { perf } from '../perfLog';
 import { type AwayStore, createAwayStore } from './awayStore';
@@ -19,6 +20,8 @@ import {
   GLIDE_SILENCE,
   IDLE_BLANK,
   MOVE_KEEPALIVE,
+  NATIVE_SHIFT,
+  PIN_INSET,
   PIN_WINDOW,
   reportOf,
   TOUCH_SILENCE,
@@ -36,12 +39,8 @@ import { useViewHold } from './useViewHold';
 import { useNativeWindow } from './useNativeWindow';
 export { PIN_GAP, REPIN_SLACK } from './useSentTop';
 
-/** A move of the view this large (points) with no finger and no scroll of the chat's own behind it is counted as a native shift. */
-const NATIVE_SHIFT = 4;
-/** Where a pinned message sits below the top of the view: the content's own bottom padding is 16, the new message starts one 8 gap later, and it rests 8 under the nav bar. */
-export const PIN_INSET = 16;
 /** A touch event as far as the hook reads it: how many fingers it began or ended. */
-type Touched = { nativeEvent?: { changedTouches?: readonly unknown[]; touches?: readonly unknown[] } };
+type Touched = { target?: unknown; nativeEvent?: { changedTouches?: readonly unknown[]; touches?: readonly unknown[] } };
 
 export { type AwayStore, type ArrowLevel, createAwayStore } from './awayStore';
 
@@ -363,6 +362,8 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     },
     /** The reader is not at the end (left it, or a sent message is pinned): a read again keeps what is above them. */
     left,
+    /** The last pin still stands: nobody touched the list since. */
+    holdsPin: () => pinned.current,
     /** Props for the zero-height last child of the list: where it sits says where the rows end. */
     endMarker,
     /** Scrolls to the newest message and follows again. */
@@ -422,9 +423,8 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
       onTouchMove: () => {
         if (fingers.current > 0 && Date.now() - touchWatchedAt.current > MOVE_KEEPALIVE) watchTouches();
       },
-      // a touch that ends on the list also puts the keyboard away (a tap on the messages)
       onTouchEnd: (event?: Touched) => {
-        Keyboard.dismiss();
+        tapAway(event);
         fingers.current = Math.max(0, fingers.current - (event?.nativeEvent?.changedTouches?.length ?? 1));
         if (fingers.current > 0) watchTouches();
         rested();

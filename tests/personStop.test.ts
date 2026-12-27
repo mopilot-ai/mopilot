@@ -1,14 +1,17 @@
 // A person's Esc on the desktop (electron/capabilities/personStop.cjs): every chat at work stops, the windows learn it
 // first, and MoPilot comes back on the chat once its screen is given back.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { tick } from './support/async-scenarios.ts';
+import { loadMain, unloadMain } from './support/electron-main-harness.ts';
 
 const require = createRequire(import.meta.url);
 const { personStop } = require('../electron/capabilities/personStop.cjs');
 const { rig: setupRig } = await import('./support/computer-use-setup-rig.ts');
 const { NOTES, FINDER, rig: desktopRig, activates } = await import('./support/desktop-kit.ts');
+
+after(unloadMain);
 
 function rig({ working = ['c1', 'bg1', 'bg2'], desktop = true, showChat = true, failStop = '' } = {}) {
   const log: string[] = [];
@@ -115,4 +118,23 @@ test("a person's stop: MoPilot comes back focused on the chat, not the app that 
   // no screen held for the chat: at once
   r.d.frontAfterStop('c2', () => shown.push('c2'));
   assert.deepEqual(shown, ['c1', 'c2']);
+});
+
+test('Stop computer use in the menu bar is the same stop, for the chat that holds the screen', async () => {
+  const h = await loadMain();
+  await h.ready();
+  const [computerUse] = h.inst.computerUse;
+  computerUse.opts.onControlling('c9');
+  const [stop] = h.trays[0].menu.template;
+  assert.equal(stop.label, 'Stop computer use');
+  const stopped = () => computerUse.stopByPerson.mock.calls.map((call: { arguments: unknown[] }) => call.arguments[0]);
+  stop.click();
+  assert.deepEqual(stopped(), ['c9']);
+  // the menu stays open while another chat takes the Mac, then while nothing holds it any more
+  computerUse.opts.onControlling('c10');
+  stop.click();
+  assert.deepEqual(stopped(), ['c9', 'c10']);
+  computerUse.opts.onControlling(null);
+  stop.click();
+  assert.deepEqual(stopped(), ['c9', 'c10']);
 });

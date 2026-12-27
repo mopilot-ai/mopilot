@@ -7,7 +7,7 @@ import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 
 // needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
+test.skip(process.platform !== 'darwin', 'Codex’s native plugins are on only on macOS');
 
 let server: http.Server;
 let port = 0;

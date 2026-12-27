@@ -14,6 +14,7 @@ import { idToken, startFake } from './support/fakeGoogle.ts';
 import { servedHost } from './support/hostClientsWorld.ts';
 import { A, B, host } from './support/host/momoMoveWorld.ts';
 import { fakeCatcher, homeWorld, sealer } from './support/momoGoogleHostKit.ts';
+import { waitFor } from './support/waitFor.ts';
 
 const code = (c: string) => (e: unknown) => (e as { code?: string }).code === c;
 const asHost = (g: any) => ({ call: (op: string, p: object = {}) => g[op]({ op, ...p }) });
@@ -242,7 +243,8 @@ test('the Host words an API failure and a cursor write that failed', async (t) =
   await versions.get('loaded'); // the cursors are read first, then their file is made unwritable
   fs.mkdirSync(path.join(second.momoDir, 'google', 'google-versions.sealed'), { recursive: true });
   await versions.set('k', 'v');
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  // the write comes on its own a moment later, and a busy machine takes longer over it
+  await waitFor(() => reports.length, 'the failed write is reported');
   assert.match(reports[0] ?? '', /cursors could not be saved/);
 });
 

@@ -60,9 +60,11 @@ export function ImportSection() {
               : 'Available after your first import'
           }
         >
-          <button className="btn-pill ghost" disabled={!imported.length} onClick={() => setPrefs({ importedSources: [] })}>
-            {imported.length ? 'Stop syncing' : 'Customize'}
-          </button>
+          {!!imported.length && (
+            <button className="btn-pill ghost" onClick={() => setPrefs({ importedSources: [] })}>
+              Stop syncing
+            </button>
+          )}
         </Row>
       </Group>
       <Group title="Import to Codex">

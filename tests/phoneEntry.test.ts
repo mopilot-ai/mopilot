@@ -16,8 +16,11 @@ g.__phoneActivities = [];
 g.__phoneBadgeLoads = 0;
 g.__phoneBadgeFollows = 0;
 g.__phoneTaskInstalls = 0;
+// what the build says of itself is read as the app starts
+g.__phoneExtra = {};
 const phoneModulePath1 = '../mobile/App';
 const { default: App } = await import(phoneModulePath1);
+delete g.__phoneExtra;
 const phoneModulePath2 = '../mobile/index.js';
 await import(phoneModulePath2);
 test('Expo registers App and each mounted instance retains its runtime across rerenders', async () => {
@@ -34,7 +37,7 @@ test('Expo registers App and each mounted instance retains its runtime across re
     /Runtime 1/,
     'the app sits under the gesture root, so UI-thread gestures work',
   );
-  assert.equal(g.__phoneUiAtRender, 'v2', 'the saved Phone UI choice is read before the first screen asks which UI is drawn (#4872)');
+  assert.equal(g.__developerProp, false, 'a store build shows no developer-only rows');
   assert.equal(g.__versionProp, '4.5.6', 'the build version reaches Settings › About');
   assert.equal(g.__phoneNameProp, 'iPhone', "the phone's own name reaches the pairing form");
   assert.equal(g.__appearanceProp.reads, 1, 'the saved appearance is applied once, at start, and the control reaches Settings');

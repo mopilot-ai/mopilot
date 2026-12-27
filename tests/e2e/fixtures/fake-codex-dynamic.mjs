@@ -8,6 +8,13 @@ export async function callDynamicTools({ ask, notify, rec, turn, threadId, turnI
   const calls = rec.title ? [] : cuCallsOf(text);
   const goalRound = goalRoundOf(turn);
   if (/CONTINUE/.test(text) && !(goalRound && rec.goalRounds >= 2)) return '';
+  // COMPACTLOOP: three compactions with no work between them, as when the context is full before any history
+  for (const _ of !rec.title && text.includes('COMPACTLOOP') ? ['first', 'second', 'third'] : []) {
+    const item = { type: 'contextCompaction', id: randomUUID() };
+    turn.items.push(item);
+    notify('item/started', { threadId, turnId, item });
+    notify('item/completed', { threadId, turnId, item });
+  }
   let output = '';
   for (const [, tool, json] of calls) {
     output += await callDynamicTool({ ask, notify, turn, threadId, turnId, tool, args: JSON.parse(json), steps: text.includes('CUSTEPS') });

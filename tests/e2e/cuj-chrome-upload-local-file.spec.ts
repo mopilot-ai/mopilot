@@ -6,9 +6,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 // a page that reports what its file input received, as a site's upload form reads it
 const PAGE = `<!doctype html><title>Upload a video</title>
 <input type="file" id="video" aria-label="Video">
@@ -44,12 +41,14 @@ test('chrome-upload-local-file on Claude Code: a file from the upload folder rea
   const settings = await chrome.context.newPage();
   await settings.goto('chrome://extensions');
   const dev = `(globalThis.chrome.developerPrivate)`;
+  // developer mode, without which Chrome turns an unpacked extension off each time it reloads it (never one from the store)
+  await settings.evaluate(`${dev}.updateProfileConfiguration({ inDeveloperMode: true })`);
   await settings.evaluate(`${dev}.updateExtensionConfiguration({ extensionId: ${JSON.stringify(chrome.id)}, fileAccess: false })`);
   await expect
     .poll(() => settings.evaluate(`${dev}.getExtensionInfo(${JSON.stringify(chrome.id)}).then((i) => i.fileAccess.isActive)`))
     .toBe(false);
-  // Chrome leaves an unpacked extension disabled after that reload: enable it again (as the page's switch would), then
-  // open the welcome page the reload closed. Not ENABLED: the poll says why (state and disable reasons).
+  // The extension is on again after that reload (else its switch turns it on; the poll says why it was off: state and
+  // disable reasons); then open the welcome page the reload closed.
   const id = JSON.stringify(chrome.id);
   await expect
     .poll(

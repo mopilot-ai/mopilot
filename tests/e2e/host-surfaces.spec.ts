@@ -86,8 +86,8 @@ test('chip menu and Machines: one status line per machine, the ⋯ menu and Rena
   await expect(box.locator('.btn-pill')).toHaveCount(1);
   const far = machines.locator('.machine-item', { hasText: 'build-server-in-the-basement-rack-07' });
   await expect(far.locator('.machine-status')).toHaveText('Offline · Its Host isn’t running · seen 2 h ago');
-  // ssh answers and its Host does not (#5104), and Check again is still offered in place
-  await expect(far.getByRole('button', { name: /^Check again/ })).toHaveCount(1);
+  // ssh answers and its Host does not (#5104): the fix is offered in place (Start Host checks again once it has run)
+  await expect(far.getByRole('button', { name: /^Start Host/ })).toHaveCount(1);
   await expect(machines).not.toContainText('fake');
   await expect(machines.getByRole('button', { name: /^How machines sign in/ })).toContainText('Each machine');
   await page.getByRole('heading', { name: 'Machines' }).scrollIntoViewIfNeeded();
@@ -111,7 +111,14 @@ test('chip menu and Machines: one status line per machine, the ⋯ menu and Rena
   // the ⋯ menu: the other sign-in, Open terminal, Rename, Remove
   await box.getByRole('button', { name: 'More for box' }).click();
   const more = page.getByRole('menu');
-  await expect(more.getByRole('menuitem')).toHaveText(['Details', 'Rename', 'Sign in to Codex', 'Open terminal', 'Remove']);
+  await expect(more.getByRole('menuitem')).toHaveText([
+    'Details',
+    'Rename',
+    'Mute notifications',
+    'Sign in to Codex',
+    'Open terminal',
+    'Remove',
+  ]);
   await shootBoth(page, harness.app, 'settings-my-machines-menu');
   // Rename goes through main's registry: the list that comes back names it everywhere
   await more.getByRole('menuitem', { name: 'Rename' }).click();

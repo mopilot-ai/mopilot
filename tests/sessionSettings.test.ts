@@ -72,6 +72,8 @@ function setup(
       permissionChanged: async (id: string) => calls.push(['permissionChanged', id]),
     },
     acpHost: {
+      chats: new Map(),
+      emitEvent: () => {},
       setConfigOption: async (...a: any[]) => calls.push(['config', ...a]),
       setMode: async (...a: any[]) => calls.push(['mode', ...a]),
     },
@@ -267,6 +269,11 @@ test('setPermission saves it for a started Codex or Claude chat and picks the cl
   });
   assert.deepEqual(await s.settings.setPermission('ap', 'full-access'), { mode: 'full-access' });
   assert.deepEqual(s.calls.splice(0), [['config', 'key-ap', 'perm', 'yolo']]);
+  const said: unknown[] = [];
+  s.live.acpHost.emitEvent = (event: unknown) => said.push(event);
+  assert.deepEqual(await s.settings.setPermission('ap', 'default'), { mode: 'default' });
+  assert.deepEqual(s.calls.splice(0), [], 'already on the option’s value: said as the pick, not sent');
+  assert.deepEqual(said, [{ key: 'key-ap', kind: 'state', state: { planPicked: 'perm' } }]);
   s.states.ap = acpState({ modes: undefined, configOptions: [] });
   await assert.rejects(s.settings.setPermission('ap', 'default'), /declares no permission modes/);
   s.states.ap = { acp: { modes: MODES } };
@@ -326,6 +333,7 @@ test('switchHarness records the switch the chat’s next message settles, checke
         modelLabel: 'Haiku',
         effort: null,
         mode: 'auto',
+        auto: true,
         goal: 'ship it',
         multiAgent: false,
         account: null,

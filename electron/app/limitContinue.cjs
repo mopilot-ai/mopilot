@@ -10,6 +10,7 @@ const { fallbackFor } = require('./fallbackMoves.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
 const { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } = require('../../shared/limitPolicy.mjs');
 const { autoModeOf } = require('../../shared/autoRoute.mjs');
+const { attachChatLimit } = require('../session/chatLimit.cjs');
 
 /**
  * @param {object} o
@@ -21,6 +22,13 @@ const { autoModeOf } = require('../../shared/autoRoute.mjs');
  */
 function attachLimitContinue({ live, orchestrator, prefs, broadcastAll, fallback }) {
   const controller = live.controller;
+  // the row says Limited with the time left, and the snooze menu offers until usage resets
+  attachChatLimit({
+    controller,
+    chats: () => live.chats,
+    resetAt: (chatId) =>
+      quotaResetOf(live.identity?.instances(parseKind(controller.ref(chatId).kind)?.family), controller.ref(chatId).kind),
+  });
   const order = fallback
     ? fallbackFor({ live, orchestrator, prefs, broadcastAll, userData: fallback.userData, projectOf: fallback.projectOf })
     : null;

@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { Sidebar, reset, render, project, thread } from './support/shell-sidebar-kit.ts';
 
 // Render the real sidebar with a project holding one running chat, collapsed and expanded.
-test('project headings have no activity indicator while running chats retain their dot and title shimmer', async () => {
+test('a project heading shows what runs under it only while folded; open, its running chats keep their dot and title shimmer', async () => {
   for (const collapsed of [true, false]) {
     reset({
       savedProjects: [project('project', '/work', 'Sage-Code')],
@@ -17,7 +17,8 @@ test('project headings have no activity indicator while running chats retain the
     });
     const view = await render(createElement(Sidebar.Sidebar, { width: 280 }));
     const head = view.$('.project-row');
-    assert.equal(head.querySelector('.spinner, .row-dot'), null);
+    assert.equal(head.querySelector('.spinner'), null);
+    assert.equal(head.querySelectorAll('.row-dot.working').length, collapsed ? 1 : 0);
     assert.equal(view.host.innerHTML.includes('Project has running chats'), false);
     const groupRows = view.$('.project-group').querySelectorAll('.thread-row .shimmer-text');
     assert.equal(groupRows.length, collapsed ? 0 : 1);

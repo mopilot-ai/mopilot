@@ -41,7 +41,11 @@ function make(o: any = {}) {
             if (o.remoteFails) throw Object.assign(new Error('That chat is gone.'), { code: 'gone' });
             return { method };
           },
-          ops: { reachable: (id: string) => id !== 'momo' },
+          ops: {
+            reachable: (id: string) => id !== 'momo',
+            // a chat its list showed, which MoPilot never opened: it has a record from now on
+            adopt: (id: string) => id === 'listed' && !!records.set(id, { segments: [{ kind: 'codex', nativeId: id }] }),
+          },
         });
   const registry =
     o.registry === null
@@ -141,7 +145,7 @@ test('listen publishes a 0600 endpoint with the address, token and pid in a 0700
 });
 
 test('a connection must say hello with the token first; anything else is refused, audited and closed', async () => {
-  const { server, dir } = make({ server: { helloTimeoutMs: 50 } });
+  const { server, dir } = make();
   const address = await server.listen();
   try {
     const refusal = { type: 'error', error: { code: 'unauthorized', message: 'MoPilot refused this connection.' } };
@@ -149,17 +153,31 @@ test('a connection must say hello with the token first; anything else is refused
     assert.deepEqual(await talk(address, [ask('chat.list', {})]), [refusal]);
     assert.deepEqual(await talk(address, ['not json\n']), [refusal]);
     assert.deepEqual(await talk(address, [hello(42 as any)]), [refusal]);
+    // a short time only for the one that says nothing: a busy machine takes longer to read what the others say
+    const ordinary = server.helloTimeoutMs;
+    server.helloTimeoutMs = 20;
     assert.deepEqual(await talk(address, []), [refusal], 'no hello in time');
+    server.helloTimeoutMs = ordinary;
     assert.deepEqual(await talk(address, ['x'.repeat(1024 * 1024 + 1)]), [refusal], 'a line past the limit');
     const old = await talk(address, [hello(server.token, 0)]);
     assert.equal(old[0].error.code, 'version');
+    // refusals of one kind are written once per window with a count (electron/cli/auditLimit.cjs), the rest when it ends
     assert.deepEqual(
       auditOf(dir).map((e) => e.reason),
-      ['wrong token', 'no hello', 'not json', 'wrong token', 'no hello', 'too long', 'version'],
+      ['wrong token', 'no hello', 'not json', 'too long', 'version'],
     );
+    assert.ok(auditOf(dir).every((e) => e.count === 1));
   } finally {
     server.close();
   }
+  const held = auditOf(dir).filter((e) => e.repeated);
+  assert.deepEqual(
+    held.map((e) => [e.reason, e.count]),
+    [
+      ['wrong token', 1],
+      ['no hello', 1],
+    ],
+  );
 });
 
 test('after the hello, a remote command runs as the CLI client and a tool command as the named chat’s current segment', async () => {
@@ -216,6 +234,12 @@ test('a request that is not JSON, an unknown command and a failing one are answe
   } finally {
     server.close();
   }
+});
+
+test('run: a tool command takes a chat the list showed and MoPilot never opened (#6607)', async () => {
+  const { server, calls } = make();
+  assert.deepEqual(await server.run('session.list', { chat: 'listed' }), { sessions: [] });
+  assert.deepEqual(calls[0].slice(0, 3), ['tool', 'listed', 'listed']);
 });
 
 test('run: a tool command refuses a chat that is MoMo’s, unknown or not started, and passes the tool’s own refusal on', async () => {
@@ -381,23 +405,25 @@ test('an audit log whose folder is a file is noted, not thrown', () => {
   server.audit({ event: 'x' });
 });
 
-test('a refused connection is refused once: what it sends after, and the hello timer, are not read', async () => {
-  const { server, dir } = make({ server: { helloTimeoutMs: 30 } });
+test('a refused connection is refused once: what it sends after, and the hello timer, are not read', async (t) => {
+  const { server, dir } = make();
   const address = await server.listen();
   try {
-    // two bad lines in one chunk, then a wait past the timer before the client hangs up
-    const socket = net.connect(address);
-    await new Promise((r) => socket.once('connect', r));
+    // two bad lines in one chunk, then the timer's time goes by before the client hangs up, on a clock of the test's own
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const socket = net.connect({ path: address, allowHalfOpen: true });
     socket.write('bad\nworse\n');
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => socket.once('data', r));
+    t.mock.timers.tick(server.helloTimeoutMs);
     socket.destroy();
+    t.mock.timers.reset();
     // a bad line, then one past the limit in the same chunk: still one refusal
     await talk(address, [`bad\n${'x'.repeat(1024 * 1024 + 1)}`]);
     // and a hello in another version, then a request in the same chunk
     await talk(address, [hello(server.token, 2) + ask('chat.list', {})]);
     assert.deepEqual(
       auditOf(dir).map((e) => e.reason ?? e.command),
-      ['not json', 'not json', 'version'],
+      ['not json', 'version'],
     );
   } finally {
     server.close();

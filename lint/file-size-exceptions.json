@@ -25,8 +25,8 @@
       "reason": "App-shell commands and render-scope cases share one mounted shell, store and native bridge. Keep the scenario matrix with that fixture. The tray's New Chat also starts its draft from Settings' fixed default (session/newChatStart.ts), checked on the same shortcut sequence. The terminal pane shortcut cases live in tests/support/shortcut-terminal-cases.ts and add only their import and registration here. The lib/platform stub lists each export the mounted routes read, including shortcutLabel for the Bots page's tooltip (one line). The route map also shows the Bots page's own nav column while the molly flag is on, which the stub flags answer. Review this change at exactly 620 lines."
     },
     "tests/quickChatUI.test.ts": {
-      "maxLines": 532,
-      "reason": "Quick Chat layout and MoMo-toggle scenarios share the window's store, native bridge and mounted shell. MoMo's own pane is tested separately. The bar's fresh drafts start from Settings' fixed default and its sent chat becomes the last used (session/newChatStart.ts), checked in the same send-and-new-chat sequence. Review this change at exactly 532 lines."
+      "maxLines": 534,
+      "reason": "Quick Chat layout and MoMo-toggle scenarios share the window's store, native bridge and mounted shell. MoMo's own pane is tested separately. The bar's fresh drafts start from Settings' fixed default and its sent chat becomes the last used (session/newChatStart.ts), checked in the same send-and-new-chat sequence. The empty state's fix button is pressed in that state's own test. Review this change at exactly 534 lines."
     },
     "tests/browserPermissions.test.ts": {
       "maxLines": 592,

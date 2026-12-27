@@ -153,18 +153,23 @@ test('a credential sheet lasts its turn, as approval cards do: the turn end and 
   const mine = handoff.ask(view('c'));
   const other = handoff.ask(view('d'));
   let ended = 0;
-  let turnEnd: (chatId: string) => void = () => {};
+  /** A browser host's turn ends, which every part of the tools that asked hears of. */
+  const host = () => {
+    const heard: ((chatId: string) => void)[] = [];
+    return { onTurnEnd: (fn: any) => (heard.push(fn), () => {}), end: (chatId: string) => heard.forEach((fn) => fn(chatId)) };
+  };
+  const tabs = host();
   const off = registerBrowserTools(
     { register: () => () => {} },
     {
-      tabs: { onTurnEnd: (fn: any) => ((turnEnd = fn), () => {}) },
+      tabs,
       credentials: handoff,
       grants: {},
       sessions: { end: () => ended++, endAll: () => {} },
       snapshots: { reset: () => {} },
     },
   );
-  turnEnd('c');
+  tabs.end('c');
   assert.deepEqual(await mine.answer, { action: 'stopped' });
   assert.equal(handoff.list().length, 1, "another chat's sheet stays");
   assert.equal(handoff.endChat('c'), 0);
@@ -173,26 +178,70 @@ test('a credential sheet lasts its turn, as approval cards do: the turn end and 
   assert.equal(ended, 1);
   off();
   // a host with no sheets
-  let bare: (chatId: string) => void = () => {};
+  const bare = host();
   registerBrowserTools(
     { register: () => () => {} },
     {
-      tabs: { onTurnEnd: (fn: any) => ((bare = fn), () => {}) },
+      tabs: bare,
       grants: {},
       sessions: { end: () => {}, endAll: () => {} },
       snapshots: { reset: () => {} },
     },
   );
-  bare('c');
+  bare.end('c');
 });
+
+const attach = async () => undefined;
+const nextTask = () => new Promise((resolve) => setImmediate(resolve));
 
 test('the credential probe never holds the hand-off: a page that does not answer reads as "Your turn" after PROBE_MS', async (t) => {
   const { asksForCredential, PROBE_MS } = require('../electron/capabilities/browser/userTurn.cjs');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const hung = asksForCredential({ url: 'https://slow.test/form', send: () => new Promise(() => {}) });
+  const hung = asksForCredential({ url: 'https://slow.test/form', attach, send: () => new Promise(() => {}) });
+  await nextTask();
   t.mock.timers.tick(PROBE_MS);
   assert.equal(await hung, false);
-  assert.equal(await asksForCredential({ url: 'https://a.test/', send: async () => ({ result: { value: true } }) }), true);
+  assert.equal(await asksForCredential({ url: 'https://a.test/', attach, send: async () => ({ result: { value: true } }) }), true);
+});
+
+test('a turn that starts with the hand-off: the tab attaches first, however long the user’s Chrome takes, and its frames are read then', async (t) => {
+  const { asksForCredential, ATTACH_MS, PROBE_MS } = require('../electron/capabilities/browser/userTurn.cjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** A detached tab of the user's Chrome: `attached` ends its attach, which brings its sign-in frame. */
+  const detached = () => {
+    let end!: { ok: () => void; fail: (e: Error) => void };
+    const tab: any = {
+      url: 'https://store.test/signin',
+      frames: new Map(),
+      attach: () =>
+        new Promise<void>((resolve, reject) => {
+          end = { ok: () => (tab.frames.set('F1', {}), resolve()), fail: reject };
+        }),
+      send: async (_m: string, _p: any, sid: string) => ({ result: { value: sid === 'F1' } }),
+    };
+    return { tab, attached: () => end };
+  };
+  // longer than the page may take to answer, and it is still a sign-in
+  const slow = detached();
+  const asks = asksForCredential(slow.tab);
+  t.mock.timers.tick(PROBE_MS + 1000);
+  slow.attached().ok();
+  assert.equal(await asks, true);
+  // an attach that fails, or never ends, is "Your turn": the hand-off goes on without the page
+  const refused = detached();
+  const no = asksForCredential(refused.tab);
+  refused.attached().fail(new Error('Another debugger is attached'));
+  assert.equal(await no, false);
+  const never = asksForCredential(detached().tab);
+  t.mock.timers.tick(ATTACH_MS);
+  assert.equal(await never, false);
+  // a call stopped meanwhile hands nothing over, whatever the page asks for
+  const stopped = detached();
+  const stop = new AbortController();
+  const late = asksForCredential(stopped.tab, stop.signal);
+  stop.abort(new Error('stopped'));
+  stopped.attached().ok();
+  await assert.rejects(late, /^Error: stopped$/);
 });
 
 test('the credential probe reads every frame session: a password field in a cross-origin sign-in frame is "Sign in to"', async (t) => {
@@ -201,6 +250,7 @@ test('the credential probe reads every frame session: a password field in a cros
   // the store page itself has no field; its sign-in frame (another site, its own CDP session) has one
   const tab = (frame: (sid: string) => Promise<any>) => ({
     url: 'https://store.test/signin',
+    attach,
     frames: new Map([
       ['F1', {}],
       ['F2', {}],
@@ -214,6 +264,7 @@ test('the credential probe reads every frame session: a password field in a cros
   assert.equal(await asksForCredential(tab(async () => Promise.reject(new Error('detached')))), false);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const hung = asksForCredential(tab(() => new Promise(() => {})));
+  await nextTask();
   t.mock.timers.tick(PROBE_MS);
   assert.equal(await hung, false);
 });

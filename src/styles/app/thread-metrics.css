@@ -5,7 +5,12 @@
   transition: opacity 120ms;
 }
 .turn:not(.last):hover .message-actions,
-.turn .message-actions:focus-within {
+.turn .message-actions:focus-within,
+.turn .message-actions:has(.read-aloud-on) {
+  opacity: 1;
+}
+/* the answer that main's own compaction of an idle chat followed: still the last one a person got (TranscriptTurns.tsx) */
+.turn-slot.last-answer .message-actions {
   opacity: 1;
 }
 /* thread rhythm measured from the official app (same window size) */
@@ -17,6 +22,21 @@
 }
 .message-actions {
   margin-top: 8px;
+}
+.read-aloud {
+  display: contents;
+}
+.read-aloud-menu {
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+/* the paragraph being read aloud */
+.turn [data-reading] {
+  --reading: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--reading);
+  /* past the letters on every side, without moving them */
+  box-shadow: 0 0 0 4px var(--reading);
+  border-radius: 1px;
 }
 .turn {
   margin-bottom: 10px;
@@ -81,8 +101,37 @@
 .side-section-label .icon-btn {
   opacity: 0;
 }
-.side-section-label:hover .icon-btn {
+.side-section-label:is(:hover, .menu-open) .icon-btn,
+.side-section-label .icon-btn:focus-visible {
   opacity: 1;
+}
+.side-section-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.side-section-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-section-count {
+  margin-left: 4px;
+}
+.side-section-label.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.side-section-label.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.chat-section.drag-over,
+.sidebar-section.drag-over {
+  border-radius: 8px;
+  background: rgba(var(--ink), 0.05);
+}
+.thread-row.multi-selected {
+  background: rgba(var(--ink), 0.09);
 }
 .side-section-input {
   margin: 8px 8px 2px;

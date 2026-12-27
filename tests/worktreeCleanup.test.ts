@@ -58,8 +58,8 @@ function project(t: any) {
 const kinds = (row: any) => row.losses.map((l: any) => l.kind);
 
 test('git status is split into changed files and the ignored ones that are not rebuilt', () => {
-  const r = localChanges(' M a\n?? b\n!! .env\n!! node_modules/\n!! web/dist/\n!! "data dir/"\n\n');
-  assert.deepEqual(r, { changed: 2, ignored: ['.env', 'data dir'] });
+  const r = localChanges(' M a\0?? b\0R  new\0old\0!! .env\0!! node_modules\0!! web/dist/\0!! data dir/\0');
+  assert.deepEqual(r, { changed: ['a', 'b', 'new'], ignored: ['.env', 'data dir'], rebuilt: ['web/dist'] });
 });
 
 test('a clean worktree is listed with nothing to lose and deleted, keeping its branch', async (t) => {
@@ -87,7 +87,9 @@ test('local work is named, changes the stamp, and goes only with anyway', async 
   fs.writeFileSync(path.join(wt, 'new.txt'), 'x');
   fs.writeFileSync(path.join(wt, 'a.txt'), 'changed');
   fs.writeFileSync(path.join(wt, '.env'), 'SECRET=1');
-  fs.writeFileSync(path.join(wt, '.gitmodules'), '');
+  // a repository committed or staged inside it, here only its entry in the index and an empty one
+  execFileSync('git', ['init', '--quiet', 'web'], { cwd: wt });
+  execFileSync('git', ['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},web`], { cwd: wt });
   const row = await p.read(wt);
   assert.notEqual(row.stamp, clean);
   assert.deepEqual(row.losses, [{ kind: 'uncommitted', count: 3 }, { kind: 'ignored', count: 1, names: ['.env'] }, { kind: 'submodules' }]);

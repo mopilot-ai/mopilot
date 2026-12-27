@@ -7,7 +7,7 @@
     { "name": "xlsx", "use": "Local XLS/XLSX worksheet parsing.", "ships": "Browser parser bundled into the app.", "license": "Apache-2.0", "lockLicense": "Apache-2.0", "url": "https://sheetjs.com" },
     { "name": "cfb", "use": "Legacy PowerPoint compound-file reading.", "ships": "JavaScript in the main process.", "license": "Apache-2.0", "lockLicense": "Apache-2.0", "url": "https://github.com/SheetJS/js-cfb" },
     { "name": "word-extractor", "use": "Legacy Word text reading.", "ships": "JavaScript in the main process.", "license": "MIT", "lockLicense": "MIT", "url": "https://github.com/morungos/node-word-extractor" },
-    { "name": "jszip", "use": "ZIP reading used by the Word renderer.", "ships": "Browser ZIP implementation.", "license": "MIT (selected from the dual license)", "lockLicense": "(MIT OR GPL-3.0-or-later)", "url": "https://github.com/Stuk/jszip" }
+    { "name": "jszip", "use": "ZIP reading used by the Word renderer and the EPUB preview.", "ships": "Browser ZIP implementation.", "license": "MIT (selected from the dual license)", "lockLicense": "(MIT OR GPL-3.0-or-later)", "url": "https://github.com/Stuk/jszip" }
   ],
   "notBundled": ["@napi-rs/canvas", "@resvg/resvg-js"],
   "runtimeRoots": ["cfb", "word-extractor", "docx-preview", "@office-kit/pptx", "xlsx", "jszip"],

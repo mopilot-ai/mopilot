@@ -40,6 +40,23 @@ export function registerExtension() {
       );
   });
 
+  test('a Chrome whose user presses for themselves (the end-to-end tests): its pairing page is left alone', async () => {
+    const fc = fakeChrome({
+      'Extensions.loadUnpacked': { id: 'x' },
+      'Target.getTargets': ext('x'),
+      'Target.setDiscoverTargets': {},
+      'Browser.close': {},
+    });
+    const own = await startExtensionChrome({ spawn: fc.spawn, bin: '/c', userDataDir: '/p', extensionDir: '/e', answers: false });
+    fc.emit('Target.targetCreated', { targetInfo: { type: 'page', targetId: 'm', url: 'chrome-extension://x/options.html#pair=code' } });
+    assert.equal(await own.pairings(), 0);
+    assert.deepEqual(
+      fc.sent.filter((m) => m.method === 'Target.attachToTarget'),
+      [],
+    );
+    await own.close();
+  });
+
   test('Chrome close waits for the owned process exit after Browser.close acknowledges', async () => {
     const fc = fakeChrome({
       'Extensions.loadUnpacked': { id: 'x' },
@@ -106,6 +123,7 @@ export function registerExtension() {
   test('ext arm: its Chrome never stays behind: not started, an extension that does not load, a close that hangs or fails', async () => {
     // no such executable: the start fails with why, and nothing is left to kill but the process that never ran
     const missing = fakeChrome({});
+    missing.child.pid = undefined;
     const started = startExtensionChrome({ spawn: missing.spawn, bin: '/nope', userDataDir: '/p', extensionDir: '/e', closeMs: 5 });
     missing.child.emit('error', new Error('spawn /nope ENOENT'));
     await assert.rejects(started, /Chrome did not start: spawn \/nope ENOENT/);
@@ -124,6 +142,46 @@ export function registerExtension() {
     const own = await startExtensionChrome({ spawn: hung.spawn, bin: '/c', userDataDir: '/p', extensionDir: '/e', closeMs: 5 });
     await own.close();
     assert.equal(hung.child.killed, 1);
+  });
+
+  test('ext arm: a Chrome that quits as it starts is started once more, and one that quits again ends the arm', async () => {
+    /** Goes away at the first call, as one whose pipe answers with EPIPE. */
+    const quits = () => {
+      const c = fakeChrome({
+        'Extensions.loadUnpacked': () => {
+          c.child.exitCode = 1;
+          c.child.emit('exit', 1);
+          c.out.emit('close');
+        },
+      });
+      return c;
+    };
+    const works = fakeChrome({
+      'Extensions.loadUnpacked': { id: 'extid' },
+      'Target.getTargets': ext('extid'),
+      'Target.setDiscoverTargets': {},
+      'Browser.close': {},
+    });
+    const start = (chromes: any[], logs: string[] = []) =>
+      startExtensionChrome({
+        spawn: ((...a: any[]) => chromes.shift().spawn(...a)) as any,
+        bin: '/c',
+        userDataDir: '/p',
+        extensionDir: '/e',
+        log: (l) => logs.push(l),
+      });
+    const logs: string[] = [];
+    const own = await start([quits(), works], logs);
+    assert.equal(own.id, 'extid');
+    assert.ok(
+      logs.includes('ext: Chrome quit as it started (Chrome closed its DevTools pipe; code 1, signal null); starting it again'),
+      logs.join('\n'),
+    );
+    await own.close();
+    // twice is not the runner's hiccup: the arm ends with why, and starts no third one
+    const rest = [quits(), quits(), works];
+    await assert.rejects(start(rest), /Chrome closed its DevTools pipe/);
+    assert.equal(rest.length, 1);
   });
 
   test('ext arm: its Chrome loads the extension unpacked over the pipe and presses Pair on the pairing page MoPilot opens, counting pairings', async () => {

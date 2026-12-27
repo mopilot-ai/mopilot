@@ -70,6 +70,9 @@ function resetCommands(defaultUA) {
   ];
 }
 
+/** The CDP command that makes the page prefer `scheme` ('light' or 'dark'), or, with none, the tab's own again. */
+const schemeCommand = (scheme) => ['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme || '' }] }];
+
 /** What the pane shows for a tab's emulation, or null for none. */
 function deviceView(emulated) {
   if (!emulated) return null;
@@ -88,5 +91,6 @@ module.exports = {
   deviceOf,
   emulationCommands,
   resetCommands,
+  schemeCommand,
   deviceView,
 };

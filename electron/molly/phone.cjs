@@ -45,9 +45,9 @@ function createBotsPhone({ service, asks, groups }) {
         })),
       };
     },
-    /** The owner's answer to an item's question: a comment, and the item back to working. */
-    answer: (botId, number, text) => service.updateItem(botId, number, { comment: text, status: 'working', ask: null }, { actor: 'owner' }),
-    comment: (botId, number, text) => service.updateItem(botId, number, { comment: text }, { actor: 'owner' }),
+    /** The owner's answer to an item's question, or a comment: the bot is told, and the item keeps it. */
+    answer: (botId, number, text) => service.ownerSays(botId, number, text),
+    comment: (botId, number, text) => service.ownerSays(botId, number, text),
     allow: (botId, askId) => asks.allow(botId, askId),
     ignore: (botId, askId) => asks.ignore(botId, askId),
     openChat: (botId, role) => service.openChat(botId, role),

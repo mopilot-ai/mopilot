@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { gatewayWorld, fakeServer, tick, READ, stdio, http } from './support/gatewayWorld.ts';
 
 const require = createRequire(import.meta.url);
-const { Upstreams, StaleError, failureOf, lockedText } = require('../electron/gateway/upstream.cjs');
+const { Upstreams, StaleError, lockedText } = require('../electron/gateway/upstream.cjs');
 const { SealedUnavailableError } = require('../electron/gateway/sealedFile.cjs');
 
 const list = { name: 'list', description: 'List.', inputSchema: READ, annotations: { readOnlyHint: true } };
@@ -50,8 +50,8 @@ test('sync starts every managed server not running, tries a failed one again, an
   const { key } = await w.gateway.add(stdio('a'));
   await settled();
   assert.equal(status(w, key).status, 'failed');
-  // never the server's own words
-  assert.equal(status(w, key).error, "it didn't start (ECONNREFUSED)");
+  // never the server's own words, never a raw error code: a plain reason the person can act on
+  assert.equal(status(w, key).error, 'Could not connect');
   w.s.connectError = null;
   await w.gateway.sync();
   assert.equal(status(w, key).status, 'ready');
@@ -115,7 +115,7 @@ test('W3: a server whose vault is locked is `locked`, not "needs credentials"; o
 
 test('connect refuses a server that is not managed, takes no saved credential, or a credential of another kind', async () => {
   const w = gatewayWorld();
-  await assert.rejects(w.gateway.connect('["http","x"]', { type: 'bearer', token: 't' }), /not managed/);
+  await assert.rejects(w.gateway.connect('["http","x"]', { type: 'bearer', token: 't' }), /no longer in the list/);
   const none = await w.gateway.add(http('n', 'https://n.example/', 'none'));
   await assert.rejects(w.gateway.connect(none.key, { type: 'bearer', token: 't' }), /doesn’t take a saved credential/);
   const o = await w.gateway.add(http('o', 'https://o.example/', 'oauth'));
@@ -273,8 +273,6 @@ test('a call under an older generation, or one whose answer comes after a stop, 
   assert.equal(w.gateway.upstreams.running.size, 2);
   w.gateway.close();
   assert.equal(w.gateway.upstreams.running.size, 0);
-  assert.equal(failureOf({ name: 'TypeError' }), "it didn't start (TypeError)");
-  assert.equal(failureOf(null), "it didn't start (error)");
 });
 
 test('B5: a server whose connection drops fails with its tools gone, and the sync at the next app start starts it again', async () => {
@@ -287,7 +285,7 @@ test('B5: a server whose connection drops fails with its tools gone, and the syn
   await srv.server.close();
   await settled();
   assert.equal(status(w, key).status, 'failed');
-  assert.equal(status(w, key).error, 'it stopped');
+  assert.equal(status(w, key).error, 'It stopped');
   assert.deepEqual(w.names(), []);
   await w.gateway.sync();
   assert.equal(status(w, key).status, 'ready');
@@ -417,7 +415,7 @@ test('W1/A1: a connect that arrives while a removal runs never leaves a credenti
   const removing = w.gateway.remove(key);
   const connecting = w.gateway.connect(key, { type: 'bearer', token: 'SECRET-TOKEN' });
   await removing;
-  await assert.rejects(connecting, /not managed/);
+  await assert.rejects(connecting, /no longer in the list/);
   assert.equal(w.gateway.servers.get(key), null);
   assert.equal(w.gateway.credentials.get(key), null);
   await w.gateway.add(http('h', 'https://h.example/mcp', 'bearer'));

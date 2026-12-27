@@ -174,9 +174,10 @@ test.describe('settings', () => {
       page.locator('.settings-row').filter({ has: page.locator('.settings-row-title').getByText(title, { exact: true }) });
     await expect(row('Accessibility')).toContainText('Allowed');
     await expect(row('Screen Recording').getByRole('button', { name: 'Open System Settings for Screen Recording' })).toBeVisible();
-    // the chat's grant, and the engine version from the helper
+    // the chat's grant, and the engine's state from the helper, without its version number
     await expect(page.locator('.settings-group', { hasText: 'Allowed in a chat' })).toContainText('Full control');
-    await expect(row('MoPilot Computer Use')).toContainText('0.0.0-fake');
+    await expect(row('MoPilot Computer Use')).toContainText('Running');
+    await expect(row('MoPilot Computer Use')).not.toContainText('0.0.0-fake');
     // the built-in floor is read-only; the user can add to it
     await expect(row('Keychain Access')).toContainText('Built in');
     await page.getByRole('textbox', { name: 'Bundle ID to block' }).fill('com.example.bank');

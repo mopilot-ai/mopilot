@@ -68,6 +68,7 @@ Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { 
 
 const { createElement, createRef, act } = await import('react');
 const { Dictation } = await import('../src/components/ui/Dictation.tsx');
+const { startReading } = await import('../src/session/readAloud.ts');
 const { ComposerDictation } = await import('../src/components/momo/ComposerDictation.tsx');
 
 const mic = () => $('button[aria-label="Dictate"]');
@@ -433,4 +434,18 @@ test('a hidden button still shows a clip it is working on', async () => {
   } finally {
     await m.unmount();
   }
+});
+
+test('nothing is read aloud from the press until the recording ends', async () => {
+  const quiet = () => calls.some((c) => c[0] === 'toast' && /microphone is off/.test(c[1]));
+  const ask = () => (calls.splice(0), startReading('chat', 'item'), quiet());
+  const m = await render();
+  assert.equal(ask(), false);
+  await press();
+  await flush();
+  assert.equal(ask(), true);
+  await press();
+  await flush();
+  assert.equal(ask(), false);
+  await m.unmount();
 });

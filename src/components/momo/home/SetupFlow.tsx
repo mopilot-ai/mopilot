@@ -15,7 +15,9 @@ function Where({ machines }: { machines: MomoMachineView[] }) {
   const { act, busy, failed } = useMomoAct();
   const usable = machines.filter((m) => m.status === 'online');
   const setUp = machines.filter((m) => m.status === 'not-set-up');
-  const [picked, setPicked] = useState(usable.find((m) => m.recommended)?.machineId ?? usable[0]?.machineId ?? '');
+  const [chosen, setPicked] = useState('');
+  // a machine that comes online after this screen opened (set up from here) can be picked at once: never a list with nothing picked
+  const picked = (usable.find((m) => m.machineId === chosen) ?? usable.find((m) => m.recommended) ?? usable[0])?.machineId ?? '';
   const name = machines.find((m) => m.machineId === picked)?.name ?? '';
   // arrow keys move through the machines that can be picked, as a radio group does
   const move = (from: number, by: number) => {
@@ -59,14 +61,16 @@ function Where({ machines }: { machines: MomoMachineView[] }) {
         })}
       </div>
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.primary}
-          disabled={busy || !picked}
-          onClick={() => void act({ type: 'setup.choose', machineId: picked })}
-        >
-          Continue with {name}
-        </button>
+        {picked ? (
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={busy}
+            onClick={() => void act({ type: 'setup.choose', machineId: picked })}
+          >
+            Continue with {name}
+          </button>
+        ) : null}
         {/* a machine with no Host yet (this Mac before its background Host runs) is set up from here, and with none to pick a machine is added: never a list with no way on (#5815) */}
         {setUp.map((m) => (
           <button

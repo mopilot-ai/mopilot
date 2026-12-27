@@ -1,4 +1,4 @@
-// A sent message's place under the nav bar (#5686): the sent bubble reports where it really sits in the content, which beats the height measured before it landed, and the message is scrolled back whenever that place moves.
+// A sent message's place under the nav bar (#5686): the sent bubble reports where it really sits in the content, which beats the height measured before it landed, and the message is scrolled back whenever that place moves. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type MutableRefObject, useEffect } from 'react';
 import { watchSentTop } from '../sendOrigin';
 

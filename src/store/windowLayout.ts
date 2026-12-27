@@ -5,6 +5,7 @@
 import { applySplitOp, splitRoomNow } from './splitView';
 import { get as getState } from './core';
 import { navigate } from './panes';
+import { chatRoute } from '../lib/botChatRoute';
 import { showPanel } from './shellPanels';
 import { panelShown } from '../lib/shellFit';
 import { MAX_SPLIT_PANES, focusedChat, primaryChat, visibleChats } from './split';
@@ -80,7 +81,7 @@ export function answerLayout(raw: unknown, typing: () => boolean = userTyping): 
       // on screen already (the main pane or a split pane): nothing moves, the user's focus included
       if (visibleChats(s).includes(chatId)) return { outcome: 'visible' };
       if (typing()) return { outcome: 'busy' };
-      navigate({ name: 'thread', id: chatId });
+      navigate(chatRoute(chatId));
       return { outcome: 'focused' };
     }
     case 'close': {

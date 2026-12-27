@@ -13,6 +13,7 @@ import { HARNESS_IDS, type UsageReason } from '../../harness/types';
 import { noteIgnored } from '../../lib/ignored';
 import { LimitMeters } from '../accounts/meters';
 import { RefreshCw } from '../ui/icons';
+import { usePaneClosed } from '../../lib/paneClosed';
 
 const refresh = (reason: UsageReason) =>
   Promise.all(
@@ -86,10 +87,12 @@ export function PlanUsage({ threadId }: { threadId: string }) {
   const readable = useStore((s) => s.basicUsage?.readable ?? NONE);
   const others = readable.filter((id) => id !== basic);
   const chatAccount = (v: HarnessAccountView) => (h === v.harness ? (account?.id ?? null) : null);
+  const closed = usePaneClosed();
   useEffect(() => {
+    if (closed) return;
     void refresh('surface');
     void refreshBasicUsage(null, 'surface');
-  }, []);
+  }, [closed]);
   return (
     <section className="plan-usage" aria-label="Plan limits">
       <header>

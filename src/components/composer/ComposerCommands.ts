@@ -12,6 +12,7 @@ import { runGoalCommand } from '../../session/harness/goalCommand';
 import { isClaudeComposer, logoutRoute } from '../../session/harness/select';
 import { planInit, initPrompt, machineInit, hasPointer, withPointer } from '../../harness/polyfills/init';
 import { runShell, shellAttachment } from '../../harness/polyfills/shell';
+import { whileCommand } from '../../store/moveChat';
 import { openBugReport } from '../../lib/bugReportEvent';
 import { native } from '../../lib/native';
 import { errorText, noteIgnored } from '../../lib/ignored';
@@ -33,6 +34,7 @@ export const composerFields = (s: import('../../store/session/sessionState').Ses
   tasks: s.tasks,
   runningElsewhere: s.runningElsewhere,
   remoteControl: s.remoteControl,
+  queue: s.queue,
 });
 
 /**
@@ -191,7 +193,9 @@ async function runInit(threadId: string | null, args = '') {
  * attachment. Resolves false when the output didn't go out (the command failed, or main refused the send; either
  * said why), so the composer keeps the command line.
  */
-export async function runBang(threadId: string | null, cmd: string): Promise<boolean> {
+export const runBang = (threadId: string | null, cmd: string): Promise<boolean> => whileCommand(threadId, () => sendBang(threadId, cmd));
+
+async function sendBang(threadId: string | null, cmd: string): Promise<boolean> {
   const chatCwd = (threadId ? getState().threads[threadId]?.cwd : null) || currentCwdForNewChat();
   const cwd = await chatFolderHere(threadId, chatCwd);
   // the shell is this Mac's: for a chat on a machine it would run in the wrong place

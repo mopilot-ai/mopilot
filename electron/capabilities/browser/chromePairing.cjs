@@ -11,6 +11,8 @@ const { canEncrypt } = require('../../platform/encryptedStore.cjs');
 
 /** The port MoPilot tries first, so a pairing usually survives restarts. */
 const PREFERRED_PORT = 47615;
+/** That port, or the one this run was given: of several apps on one machine (the end-to-end tests) none takes another's while it restarts. */
+const firstPort = (env = process.env) => Number(env.MOPILOT_CHROME_PORT) || PREFERRED_PORT;
 /** The longest name this Chrome may be given. */
 const NAME_MAX = 80;
 
@@ -106,4 +108,4 @@ class ChromePairing {
   }
 }
 
-module.exports = { ChromePairing, PREFERRED_PORT, NAME_MAX };
+module.exports = { ChromePairing, PREFERRED_PORT, firstPort, NAME_MAX };

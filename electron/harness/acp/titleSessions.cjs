@@ -2,7 +2,9 @@
 // updates and requests never reach a chat: its message text is collected, its permission asks are cancelled and no
 // client method (files, terminals) is served to it. It runs only in a mode that reads or asks (the quirks' anchors).
 const { titlePrompt } = require('../../../shared/title.mjs');
+const { modelLadder, sizeClass } = require('../../../shared/autoRoute.mjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { RpcError } = require('./rpc.cjs');
 
 class AcpTitleSessions {
@@ -27,13 +29,20 @@ class AcpTitleSessions {
    * @param {string} prompt the chat's first message
    * @param {number} timeoutMs
    * @param {Record<string, string>} [anchors] the quirks' mode id → readOnly | ask | auto | full (unlisted: ask)
+   * @param {(prompt: string) => string} [wrap] the prompt the agent gets for `prompt` (default: the title request); a caller with its own words passes its own
+   * @param {boolean} [small] only on a small model: null when the session offers none
    * @returns {Promise<string | null>}
    */
-  async write(agent, cwd, prompt, timeoutMs, anchors = {}) {
+  async write(agent, cwd, prompt, timeoutMs, anchors = {}, wrap = titlePrompt, small = false) {
     const res = await agent.request('session/new', { cwd, mcpServers: [] }, { timeoutMs });
     const sessionId = res?.sessionId;
     if (typeof sessionId !== 'string') return null;
     const mode = safeMode(res?.modes, anchors);
+    const model = small ? smallModel(res?.configOptions) : null;
+    if (small && !model) {
+      this.release(agent, sessionId, true);
+      return null;
+    }
     if (mode === null) {
       // the agent would act on the request on its own (its user chose that mode): no title from it
       this.release(agent, sessionId, true);
@@ -46,9 +55,10 @@ class AcpTitleSessions {
     let answered = false;
     try {
       if (mode) await agent.request('session/set_mode', { sessionId, modeId: mode }, { timeoutMs });
-      await agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: titlePrompt(prompt) }] }, { timeoutMs });
+      if (model) await agent.request('session/set_config_option', { sessionId, ...model }, { timeoutMs });
+      await agent.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: wrap(prompt) }] }, { timeoutMs });
       answered = true;
-      return out.text.trim() || null;
+      return redactor.text(out.text.trim()) || null;
     } finally {
       sessions.delete(sessionId);
       if (!sessions.size) this.open.delete(agent);
@@ -90,6 +100,25 @@ class AcpTitleSessions {
 }
 
 /**
+ * The cheapest small model the session's model option offers, from the current model's provider where ids name one
+ * ("openai/gpt-5-mini"); null when it offers no model that is named as small.
+ * @returns {{ configId: string, value: string } | null}
+ */
+function smallModel(configOptions) {
+  const option = Array.isArray(configOptions) ? configOptions.find((o) => o?.category === 'model') : null;
+  if (!option) return null;
+  const provider = (id) => id.slice(0, Math.max(0, id.indexOf('/')));
+  const mine = provider(String(option.currentValue ?? ''));
+  // options may come grouped
+  const values = (Array.isArray(option.options) ? option.options : [])
+    .flatMap((o) => o?.options ?? o)
+    .map((o) => o?.value)
+    .filter((v) => typeof v === 'string' && provider(v) === mine);
+  const [value] = modelLadder(values);
+  return value && sizeClass(value) <= 1 ? { configId: option.id, value } : null;
+}
+
+/**
  * The mode a title session switches to: its read-only one when it offers one (a mode id), none when it already reads
  * or asks before acting ('' : its permission asks are cancelled here), or null when it would act on its own.
  * @returns {string | null}
@@ -104,4 +133,4 @@ function safeMode(modes, anchors) {
   return anchor(current) === 'ask' ? '' : null;
 }
 
-module.exports = { AcpTitleSessions, safeMode };
+module.exports = { AcpTitleSessions, safeMode, smallModel };

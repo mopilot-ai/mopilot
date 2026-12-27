@@ -7,6 +7,7 @@ const { noteIgnored } = require('../ignored.cjs');
 
 const { ACP_IDS, ACP_CATALOG } = require('../../shared/harnessCatalog.mjs');
 const { FLAG_DEFS, flagDay, flagExpired } = require('../../shared/flagDefs.mjs');
+const { isLabsKey } = require('../../shared/labs.mjs');
 
 /** What a build for this platform ships, from the one definition list (shared/flagDefs.mjs). */
 function defaultsFor(platform, defs = FLAG_DEFS) {
@@ -109,6 +110,7 @@ class Flags {
    * @param {(key: string) => void} [o.onKill] a switch the server turned off took effect (telemetry)
    * @param {readonly any[]} [o.defs] the flag definitions, for tests
    * @param {string} [o.platform] for tests
+   * @param {{ get: () => Record<string, boolean> }} [o.choices] the person's Labs choices (electron/platform/labsChoices.cjs)
    */
   constructor(o) {
     this.o = {
@@ -168,12 +170,34 @@ class Flags {
     const shipped = flagDefault(key, this.defaults);
     if (shipped === undefined) return false;
     if (key in this.o.override) return this.o.override[key];
-    if (!this.matchesScope(this.scope)) return shipped;
-    if (this.fetchedAt !== null && this.o.now() - this.fetchedAt >= MAX_AGE_MS) return shipped;
-    const remote = this.remote[key];
-    // A kill always wins; only a declared toggle flag takes the server's true.
+    const remote = this.remoteIsLive() ? this.remote[key] : undefined;
+    // A kill always wins, over the person's own Labs choice too; only a declared toggle flag takes the server's true.
     if (remote === false) return false;
+    const choice = this.choice(key, shipped);
+    if (choice !== undefined) return choice;
     return remote === true && this.toggles.has(key) ? true : shipped;
+  }
+
+  /**
+   * The person's own Labs choice for `key`, or undefined: only a Labs feature that is still a `toggle` flag this build ships
+   * off has one, so a feature that ships for everyone (or leaves Labs) is never held by an old choice.
+   */
+  choice(key, shipped = flagDefault(key, this.defaults)) {
+    if (shipped !== false || !isLabsKey(key) || !this.toggles.has(key)) return undefined;
+    const value = this.o.choices?.get()[key];
+    return typeof value === 'boolean' ? value : undefined;
+  }
+
+  /** What stops a Labs switch from taking effect: the server's kill, a developer override, or null. */
+  lockedBy(key) {
+    if (key in this.o.override) return 'developer';
+    if (this.remoteIsLive() && this.remote[key] === false) return 'server';
+    return null;
+  }
+
+  /** Whether what the server last said still counts: it matches this build and is younger than the longest it may be trusted. isEnabled and lockedBy read it alike. */
+  remoteIsLive() {
+    return this.matchesScope(this.scope) && !(this.fetchedAt !== null && this.o.now() - this.fetchedAt >= MAX_AGE_MS);
   }
 
   snapshot() {

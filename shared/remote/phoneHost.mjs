@@ -82,10 +82,21 @@ export const REPLACED = 'A new connection replaced this one.';
  * @param {(frame: import('../host/relaySession.mjs').WireFrame) => boolean} o.send hands a frame to the relay's Host-lane socket
  * @param {(state: 'closed' | 'opening' | 'open', reason: string) => void} o.onState
  * @param {(event: Record<string, any>) => void} [o.onEvent] a line that is an event, not a reply
+ * @param {(owed: number) => void} [o.onOwed] told how many requests wait for the Host's answer, each time that number changes
  * @param {number} [o.requestMs]
  * @param {number} [o.maxLine]
  */
-export function createPhoneHost({ prim, enrollment, identity, send, onState, onEvent, requestMs = REQUEST_MS, maxLine = MAX_LINE }) {
+export function createPhoneHost({
+  prim,
+  enrollment,
+  identity,
+  send,
+  onState,
+  onEvent,
+  onOwed,
+  requestMs = REQUEST_MS,
+  maxLine = MAX_LINE,
+}) {
   const publicKey = phoneHostPublicKey(identity.pk);
   const encoder = new TextEncoder();
   /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: any }>} */
@@ -113,6 +124,9 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     },
   });
 
+  /** Tells whoever counts what the Host owes an answer to. */
+  const owed = () => onOwed?.(waiting.size);
+
   /** Fails every request in flight and forgets the stream. @param {string} reason */
   function endStream(reason) {
     stream = null;
@@ -123,6 +137,7 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
       waiting.delete(id);
       w.reject(new PhoneHostError('unreachable', reason));
     }
+    owed();
   }
 
   /** The Host's refusal as an error: its own code, or `refused`. @param {any} msg */
@@ -147,6 +162,7 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
       const w = /** @type {NonNullable<ReturnType<typeof waiting.get>>} */ (waiting.get(msg.id));
       clearTimeout(w.timer);
       waiting.delete(msg.id);
+      owed();
       if ('error' in msg) w.reject(refusal(msg));
       else w.resolve(msg.result);
     } else if (msg.event !== undefined) onEvent?.(msg);
@@ -170,18 +186,20 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     if (held.length > maxLine) session.close('The Host sent a line that is too long.');
   }
 
-  /** One request on the open stream: resolves with the result, rejects with the Host's code, or `timeout` after `requestMs`. @param {string} method @param {object} [params] */
-  function request(method, params = {}) {
+  /** One request on the open stream: resolves with the result, rejects with the Host's code, or `timeout` after `ms` (`requestMs` by default). @param {string} method @param {object} [params] @param {number} [ms] */
+  function request(method, params = {}, ms = requestMs) {
     const s = stream;
     if (!s) return Promise.reject(new PhoneHostError('unreachable', 'The Host is not connected.'));
     return new Promise((resolve, reject) => {
       const id = nextId++;
       const timer = setTimeout(() => {
         waiting.delete(id);
+        owed();
         reject(new PhoneHostError('timeout', 'The Host did not answer.'));
-      }, requestMs);
+      }, ms);
       /** @type {any} */ (timer)?.unref?.();
       waiting.set(id, { resolve, reject, timer });
+      owed();
       s.write(encoder.encode(`${JSON.stringify({ id, method, params })}\n`));
     });
   }
@@ -264,8 +282,8 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     status: () => request('host.status'),
     /** The chats the Host holds, newest activity first, at most `limit` (feature `chatList`). @param {{ limit?: number }} [p] */
     chats: (p = {}) => request('host.chats', p),
-    /** The cards the Host waits on. The latest answer wins: callers replace, never merge. */
-    pending: () => request('host.pending'),
+    /** The cards the Host waits on. The latest answer wins: callers replace, never merge. `ms` is how long the answer is waited for (the read's own limit when none). @param {number} [ms] */
+    pending: (ms) => request('host.pending', {}, ms),
     /** @param {{ chatId: string, epoch: number, requestId: string, optionId?: string, form?: object, key: string }} p */
     answer: (p) => request('chat.answer', p),
     /** @param {{ chatId: string, epoch: number, key: string, turnId?: string }} p */

@@ -18,6 +18,7 @@ import { machinePermissionFamily } from '../../../shared/host/permissions.mjs';
 import { useSourceLabel, Card, NO_SOURCE } from './approvals/shared';
 import { HARNESS_LABEL } from '../../harness/types';
 import { SageApprovalCard, DesktopAccessCard, DevServerCard, BrowserPermissionCard } from './approvals/hostCards';
+import { ScheduleGateCard } from './approvals/ScheduleGateCard';
 import { CommandApproval, PatchApproval, PermissionsApproval } from './approvals/requestCards';
 import { Elicitation, NativeAppApproval } from './approvals/elicitationCards';
 import { BrowserUseCard, ChromeToolApproval } from './approvals/browserCards';
@@ -28,6 +29,7 @@ import { ApprovalFolder } from './approvals/RunsOn';
 import { SessionStartApproval } from './approvals/SessionStartApproval';
 import { ConsentApproval } from './approvals/ConsentApproval';
 import { HostAskCard } from './approvals/HostAskCard';
+import { SecretCard } from './approvals/SecretCard';
 
 /** Cards Sage asks for itself (computer use, browser sites): they live in main's SessionState. */
 export function useSageApprovals(threadId: string) {
@@ -68,12 +70,16 @@ export function Approvals({ threadId, cwd }: { threadId: string; cwd: string }) 
         <DesktopAccessCard key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams!} />
       ) : sageParams?.kind === 'devServer' || sageParams?.kind === 'terminalTab' ? (
         <DevServerCard key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams} />
+      ) : sageParams?.kind === 'scheduleGate' ? (
+        <ScheduleGateCard key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams} />
       ) : sageParams?.kind === 'momoAction' ? (
         <MomoActionCard key={String(sage[0].id)} id={String(sage[0].id)} params={sageParams.momo!} />
       ) : sageParams?.kind === 'momoConnect' && sageParams.momoConnect ? (
         <MomoConnectCard key={String(sage[0].id)} id={String(sage[0].id)} source={sageParams.momoConnect.source} />
       ) : sageParams?.kind === 'sessionStart' ? (
         <SessionStartApproval key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams} />
+      ) : sageParams?.kind === 'secretRequest' ? (
+        <SecretCard key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams} />
       ) : sageParams?.kind === 'consent' ? (
         <ConsentApproval key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams} />
       ) : sageParams?.kind === 'hostAsk' || sageParams?.kind === 'gatewayTool' ? (

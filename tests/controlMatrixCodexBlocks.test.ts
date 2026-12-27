@@ -213,7 +213,7 @@ test('CM-P30b: a policy read that a newer read replaced is dropped, and the poli
 test('CM-P30d: a refusal names config.toml where the user knows it: from ~ under their home folder', () => {
   assert.equal(shownPath('/Users/me/.codex/config.toml', '/Users/me'), '~/.codex/config.toml');
   assert.equal(shownPath('/Users/me', '/Users/me'), '~');
-  assert.equal(shownPath('/Users/meg/.codex/config.toml', '/Users/me'), '/Users/meg/.codex/config.toml');
+  assert.equal(shownPath('/Users/sam/.codex/config.toml', '/Users/me'), '/Users/sam/.codex/config.toml');
   assert.equal(shownPath('/opt/codex/config.toml'), '/opt/codex/config.toml');
 });
 

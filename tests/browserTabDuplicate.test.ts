@@ -8,6 +8,7 @@ import { setup, tabOf, drive, flush } from './support/browser-host-kit.ts';
 
 const require = createRequire(import.meta.url);
 const { createBrowserTools } = require('../electron/capabilities/browser/hostTools.cjs');
+const { doing } = require('../electron/capabilities/browser/pageProblems.cjs');
 const { OriginGrants } = require('../electron/capabilities/browser/origins.cjs');
 const { ToolError } = require('../electron/capabilities/contract/registry.cjs');
 const { readHistory, restoreHistory } = require('../electron/capabilities/browser/historyCopy.cjs');
@@ -123,6 +124,7 @@ test('duplicate: a new tab of the chat beside its source, with the history copie
   await flush();
   const [copy] = spawned;
   assert.ok(copy, 'a view main spawned with nothing loaded');
+  assert.equal(doing(h.tabs.list('c').find((x: any) => x.wc === copy)), 'opening', 'what its page breaks as it opens is this call’s');
   assert.deepEqual(
     copy.restores[0].entries.map((e: any) => e.url),
     [A, B, LIST],

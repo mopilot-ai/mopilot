@@ -16,6 +16,7 @@ import {
   row,
   options,
   setValue,
+  blur,
   key,
   flush,
   lastPrefs,
@@ -25,7 +26,7 @@ import { defined } from './support/defined.ts';
 
 await setup();
 const { createElement: h } = await import('react');
-const { Settings, SshConnections } = await import('../src/components/pages/Settings.tsx');
+const { Settings, SshHosts } = await import('../src/components/pages/Settings.tsx');
 
 const prefs = (p: any) => useStore.setState({ prefs: { ...useStore.getState().prefs, ...p } });
 const section = (s: string) => render(h(Settings, { section: s }));
@@ -35,7 +36,7 @@ beforeEach(() => {
 });
 
 test('ssh hosts: add with validation, connect in a terminal, and remove', async () => {
-  useStore.setState({ route: { name: 'settings', section: 'connections', tab: 'ssh' } } as any);
+  useStore.setState({ route: { name: 'settings', section: 'connections', tab: 'other' } } as any);
   const { host, unmount } = await section('connections');
   assert.match(text(host), /Connect to a remote device/);
   await click(button(host, 'Add'));
@@ -52,33 +53,39 @@ test('ssh hosts: add with validation, connect in a terminal, and remove', async 
   await setValue(input(), 'me@box');
   await key(input(), { key: 'Enter' });
   assert.deepEqual(lastPrefs(), { sshHosts: ['me@box'] });
-  await click(button(row(host, 'me@box'), 'Connect'));
+  await click(button(row(host, 'me@box'), 'Open terminal'));
   assert.deepEqual(calls.slice(-2), [
     ['openPaneTab', 'terminal', { title: 'me@box', cwd: '/Users/me', command: ['/usr/bin/ssh', '--', 'me@box'] }],
     ['navigate', { name: 'home' }],
   ]);
   useStore.setState({ home: null });
-  await click(button(row(host, 'me@box'), 'Connect'));
+  await click(button(row(host, 'me@box'), 'Open terminal'));
   assert.equal(defined(calls.at(-2))[2].cwd, '/');
-  await click(button(row(host, 'me@box'), 'Remove'));
+  await click(host.querySelector('button[aria-label="More for me@box"]')!);
+  await click(button(document.body, 'Remove'));
+  await click(button(host.querySelector('[role=alertdialog]')!, 'Remove'));
   assert.deepEqual(lastPrefs(), { sshHosts: [] });
   await unmount();
 });
 
-test('connectors: the built-in connectors and Quick Actions are their own page, not part of Connections', async () => {
+test('connectors: the built-in connectors are their own page, not part of Connections; Quick Actions are on General', async () => {
   responses['plugins.builtin.list'] = [{ id: 'github', title: 'GitHub', description: 'Official server.', version: '2.0.3', state: 'off' }];
   responses['app.quickActions.status'] = { state: 'off', installed: 0, total: 3 };
   const { host, unmount } = await section('connectors');
-  assert.match(text(host), /Built-in connectors.*GitHub.*macOS.*Quick Actions/);
+  assert.match(text(host), /Apps.*Every agent can use these\..*GitHub/);
+  assert.doesNotMatch(text(host), /Quick Actions/);
   await unmount();
+  const general = await section('general');
+  assert.match(text(general.host), /Show in menu bar.*Quick Actions.*Confirm before quitting/);
+  await general.unmount();
   const connections = await section('connections');
-  assert.doesNotMatch(text(connections.host), /Built-in connectors|Quick Actions/);
+  assert.doesNotMatch(text(connections.host), /Every agent can use these|Quick Actions/);
   await connections.unmount();
 });
 
 test('ssh: while adding with saved hosts, the add-another row is hidden', async () => {
   prefs({ sshHosts: ['a@b'] });
-  const { host, unmount } = await render(h(SshConnections));
+  const { host, unmount } = await render(h(SshHosts));
   assert.equal(host.querySelector('.connections-empty'), null);
   await click(button(row(host, 'Add another host'), 'Add'));
   assert.throws(() => row(host, 'Add another host'));
@@ -101,7 +108,8 @@ test('worktrees list loads, refreshes, opens, and the options write prefs', asyn
   const { host, unmount } = await section('git');
   assert.equal(calls.find((c) => c[0] === 'git.worktreeList')![1], '/Users/me/.mopilot/worktrees');
   assert.ok(host.querySelector('.settings-pad .spinner, .settings-pad svg, .settings-pad'));
-  assert.match(text(host), /No worktrees yet/);
+  // still loading: the title claims nothing
+  assert.doesNotMatch(text(host), /No worktrees yet/);
   resolve([
     { path: '/w/one', branch: 'b1' },
     { path: '/w/two', branch: null },
@@ -125,6 +133,7 @@ test('worktrees list loads, refreshes, opens, and the options write prefs', asyn
   const root = row(host, 'Worktree root').querySelector('input')!;
   assert.equal(root.getAttribute('placeholder'), '/Users/me/.mopilot/worktrees');
   await setValue(root, '/x');
+  await blur(root);
   assert.deepEqual(lastPrefs(), { worktreeRoot: '/x' });
   // a folder that isn't a full path says so (main can't make worktrees there); ~ is the home folder
   for (const [typed, bad] of [
@@ -161,6 +170,7 @@ test('worktrees list loads, refreshes, opens, and the options write prefs', asyn
   }
   useStore.setState({ codexHome: codexHomeBefore });
   await setValue(row(host, 'Worktree root').querySelector('input')!, '');
+  await blur(row(host, 'Worktree root').querySelector('input')!);
   assert.deepEqual(lastPrefs(), { worktreeRoot: null });
   assert.equal(text(host).includes('Fetch before creating'), false);
   await toggle(host, 'Delete old worktrees');
@@ -169,9 +179,8 @@ test('worktrees list loads, refreshes, opens, and the options write prefs', asyn
   await toggle(host, 'Delete branch on archive');
   assert.deepEqual(lastPrefs(), { deleteBranchOnArchive: true });
   await setValue(row(host, 'Worktrees to keep').querySelector('input')!, '4');
+  await blur(row(host, 'Worktrees to keep').querySelector('input')!);
   assert.deepEqual(lastPrefs(), { autoDeleteLimit: 4 });
-  await setValue(row(host, 'Worktrees to keep').querySelector('input')!, '');
-  assert.deepEqual(lastPrefs(), { autoDeleteLimit: 15 });
   await unmount();
 });
 
@@ -222,8 +231,8 @@ test('local environments: pick a project, add one, and edit then save its enviro
   const { host, unmount } = await section('git');
   await click(button(host, 'Environments'));
   assert.ok(host.querySelector('.tabs-seg .on') && text(host.querySelector('.tabs-seg .on')) === 'Environments');
-  await click(host.querySelector('.env-lead a')!);
-  assert.deepEqual(calls.at(-1), ['shell.openExternal', 'https://developers.openai.com/codex']);
+  // no link to one agent's documentation on a page every agent uses
+  assert.equal(host.querySelector('.env-lead a'), null);
   responses['dialog.openFolder'] = null;
   await click(button(host, 'Add project'));
   assert.equal(
@@ -305,6 +314,9 @@ test('local environments: pick a project, add one, and edit then save its enviro
   await click(save());
   await flush();
   assert.deepEqual(calls.at(-1), ['toast', 'denied', 'error']);
+  // the edits that couldn't be saved stay until discarded
+  await click(button(host, 'Discard'));
+  await flush();
   await click(host.querySelector('.env-head .link-muted')!);
   assert.ok(row(host, 'Proj'));
   await click(button(host, 'General'));
@@ -420,5 +432,22 @@ test("archived chats a harness couldn't list are named with Retry instead of pas
   assert.equal(calls.filter((c) => c[0] === 'loadArchived').length, before + 1);
   assert.deepEqual(alerts(), []);
   assert.match(text(host), /No archived chats/);
+  await unmount();
+});
+
+test('Resources is a page under About, with its own title', async () => {
+  useStore.setState({ route: { name: 'settings', section: 'about', tab: 'resources' } } as any);
+  const { host, unmount } = await section('about');
+  assert.equal(host.querySelector('h1')!.textContent, 'Resources');
+  assert.match(text(host), /Leftovers/);
+  await unmount();
+});
+
+test('About opens Resources', async () => {
+  useStore.setState({ route: { name: 'settings', section: 'about' } } as any);
+  const { host, unmount } = await section('about');
+  const row = [...host.querySelectorAll('.settings-row')].find((r) => r.textContent!.startsWith('Resources'))!;
+  await click(row.querySelector('button')!);
+  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'about', tab: 'resources' }]);
   await unmount();
 });

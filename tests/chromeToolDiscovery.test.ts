@@ -29,7 +29,7 @@ test('guessedTool: a guessed computer action, a guessed tool name, any other chr
 test('registry: an unknown tool is told what a hint knows, else "Unknown tool"; the chrome_* hint goes with its tools', async () => {
   const registry = new Registry();
   assert.equal(registry.unknownMessage('chrome_click'), 'Unknown tool: chrome_click');
-  const tabs: any = { list: () => [] };
+  const tabs: any = { list: () => [], onTurnEnd: () => () => undefined };
   const off = registerChromeTools(registry, { tabs, grants: {}, enabled: () => true });
   const res = await registry.invoke('c', 's', 'chrome_click', {});
   assert.equal(res.error.code, 'unknown_tool');

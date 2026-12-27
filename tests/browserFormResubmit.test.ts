@@ -57,6 +57,11 @@ test('net errors: the agent reads the cause, the raw error and what to do; a for
     openFailureNote('https://nope.test/', 'net::ERR_NAME_NOT_RESOLVED'),
     "Couldn't open https://nope.test/: the site's address wasn't found (net::ERR_NAME_NOT_RESOLVED). Check the address for a typo; retrying it as it is won't help.",
   );
+  // what Chrome says of a page the site refused with nothing in it
+  assert.equal(
+    openFailureNote('https://down.test/', 'net::ERR_HTTP_RESPONSE_CODE_FAILURE'),
+    "Couldn't open https://down.test/: the site answered with an error and an empty page (net::ERR_HTTP_RESPONSE_CODE_FAILURE). Try once more; if it fails again, tell the user.",
+  );
   assert.match(openFailureNote('https://x.test/', ''), /^Couldn't open https:\/\/x\.test\/ \(unknown error\)\. Try once more/);
   assert.equal(isResubmitFailure('ERR_CACHE_MISS'), true);
   assert.equal(isResubmitFailure('ERR_TIMED_OUT'), false);

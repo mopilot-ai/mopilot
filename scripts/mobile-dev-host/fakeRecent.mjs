@@ -3,9 +3,9 @@ import { projectHints } from '../../shared/paths.mjs';
 
 /**
  * @param {Iterable<any>} all every chat the fake app holds
- * @param {{ limit: number, archived: boolean, offset: number }} page
+ * @param {{ limit: number, archived: boolean, offset: number, query?: string }} page
  */
-export function recentRows(all, { limit, archived, offset }) {
+export function recentRows(all, { limit, archived, offset, query = '' }) {
   const chats = [...all];
   // two projects of one name are told apart by their folders, as the Mac's list does it (shared/paths.mjs)
   const hints = projectHints([
@@ -19,9 +19,11 @@ export function recentRows(all, { limit, archived, offset }) {
     chats
       // the archive is its own list, as the Mac's is
       .filter((c) => !c.hidden && !c.unlisted && !!c.archived === archived)
+      // a phone's search, by title or project name, as the Mac does it
+      .filter((c) => `${c.title}\n${c.project ?? ''}`.toLowerCase().includes(query.toLowerCase()))
       .sort((a, b) => b.at - a.at)
       .slice(offset, offset + limit)
-      .map(({ id, title, harness, at, project, projectId, account, accountDefault, pinned, parentId, ended }) => ({
+      .map(({ id, title, harness, at, project, projectId, account, accountDefault, pinned, parentId, ended, ask, last }) => ({
         id,
         title,
         harness,
@@ -33,6 +35,9 @@ export function recentRows(all, { limit, archived, offset }) {
         // whether that login is the computer's default (the Mac says so only for a chat on its active login)
         ...(account && accountDefault && { accountDefault: true }),
         pinned,
+        // what a newer Mac adds to a row: what the chat asks and the agent's last line, for the phone's one grey fact
+        ...(ask && { ask }),
+        ...(last && { last }),
         // a linked session names the chat that started it and how its last turn ended, as the Mac's list does
         ...(parentId && { parentId, ended }),
       }))

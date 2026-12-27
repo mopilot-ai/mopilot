@@ -261,12 +261,13 @@ export function ComputerUseSettings() {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => isEnter(e) && addDeny()}
           />
+          <button className="btn-pill soft" disabled={!draft.trim()} onClick={addDeny}>
+            Block
+          </button>
         </Row>
       </Group>
       <Group title="Engine">
-        <Row title="MoPilot Computer Use" desc={engineText(st)}>
-          <span className="status-pill">{st.helper.version ?? '—'}</span>
-        </Row>
+        <Row title="MoPilot Computer Use" desc={engineText(st)} />
       </Group>
     </>
   );

@@ -194,24 +194,35 @@ function checkScope(orch, parentId, cwd, paths, exclude = null) {
   });
   if (!live.length) return;
   const names = live.map((id) => `${nameOf(orch.journal, id)} (${id})`).join(', ');
+  /**
+   * Refuses in words for the agent; `busy` names who is in the way, for the message a person who clicked Start reads (proposals.cjs).
+   * @param {string} code @param {string} message @param {string[]} ids @returns {never}
+   */
+  const refuse = (code, message, ids) => {
+    const busy = ids.map((id) => orch.journal.child(id).title || nameOf(orch.journal, id));
+    throw Object.assign(new Error(message), { code, busy });
+  };
   if (!paths?.length)
-    fail(
+    return refuse(
       'paths_required',
       `${names} works in this folder now. Pass paths (globs of the files this session will write, relative to the folder) that keep off theirs, pass use_worktree: true to give it its own worktree, or start it once they are done.`,
+      live,
     );
   for (const id of live) {
     const theirs = orch.journal.child(id).paths;
     const name = `${nameOf(orch.journal, id)} (${id})`;
     if (!theirs?.length)
-      fail(
+      refuse(
         'paths_overlap',
         `${name} works in this folder with no declared paths, so it may write anywhere in it. Pass use_worktree: true to give this session its own worktree, or start it once that one is done.`,
+        [id],
       );
     const clash = paths.filter((p) => theirs.some((t) => overlaps(p, t)));
     if (clash.length)
-      fail(
+      refuse(
         'paths_overlap',
         `${clash.join(', ')} may overlap the paths ${name} declared (${theirs.join(', ')}). Narrow paths so they keep off those, pass use_worktree: true, or start it once that one is done.`,
+        [id],
       );
   }
 }

@@ -2,7 +2,7 @@
 // THINKTWICE's two thoughts back to back), hook runs that pass or fail (HOOKOK, HOOKFAIL), a context reading (CTXUSE),
 // a held turn (a "<log>.hold-next" file holds the next turn until "<log>.release"), Codex's review in its findings
 // format (FAKE_CODEX_REVIEW_FINDINGS=1), a Claude 1M model (FAKE_CLAUDE_1M=1), Claude's foreground sub-agent (FGTASK) and a
-// slow chat CLI start (~/.fake-hold-start).
+// slow chat CLI start (~/.fake-hold-start), and a scripted browser refusal (STEPBLOCK).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,9 @@ export const HOOK_FAILURE = 'lint found 3 problems';
 export const HOOK_EARLY_FAILURE = 'session setup failed: .env is missing';
 /** All a passing hook printed: a Node runtime warning, which shows nothing. */
 export const RUNTIME_WARNING = '(node:4242) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file is not specified';
+/** What Claude Code 2.1.330 says when it asks about a command it cannot parse, even in full access. */
+export const SAFETY_REASON =
+  "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. Read the command, and don't go ahead if you can't tell what it does.";
 /** CTXUSE's reading on each harness: tokens in use of the model's window. */
 export const CONTEXT = { codex: { used: 231000, window: 272000 }, claude: { used: 100000, window: 200000 } };
 
@@ -200,9 +203,13 @@ export function claudeUsage(text, reply) {
 
 /**
  * Models a test adds to the fake Claude CLI's list: with FAKE_CLAUDE_1M, Haiku's 1M-context variant; with
- * FAKE_CLAUDE_FAST, a model that supports Fast (which the fake's account still blocks: extra usage is off).
+ * FAKE_CLAUDE_FAST, a model that supports Fast (which the fake's account still blocks: extra usage is off); with
+ * FAKE_CLAUDE_OLDER, a pinned older Opus, which the picker folds behind "More versions".
  */
 export const extraClaudeModels = (env = process.env) => [
+  ...(env.FAKE_CLAUDE_OLDER === '1'
+    ? [{ value: 'claude-opus-4-1', displayName: 'Fake Opus 4.1', description: 'An older scripted model', resolvedModel: 'claude-opus-4-1' }]
+    : []),
   ...(env.FAKE_CLAUDE_1M === '1'
     ? [{ value: 'haiku[1m]', displayName: 'Fake Haiku', description: 'A scripted model for tests', resolvedModel: 'claude-fake-haiku[1m]' }]
     : []),
@@ -360,6 +367,10 @@ export async function scriptedToolTurns(text, toolRound, ctx) {
   // SKILLCALL <name>: the Skill tool, which the CLI answers with "Launching skill: <name>"
   const skill = /SKILLCALL (\S+)/.exec(text)?.[1];
   if (skill) await toolRound('Skill', { skill }, () => ({ text: `Launching skill: ${skill}` }));
+  // STEPBLOCK <reason> <url>: a browser step that was refused, for refusals a test can't bring about through the gate
+  const [, reason, url] = /STEPBLOCK (\S+) (\S+)/.exec(text) ?? [];
+  const refusal = `${url} was refused.\n<refusal reason="${reason}" retryable="false">next: stop</refusal>`;
+  if (url) await toolRound('mcp__mopilot_browser__browser_click', { url }, () => ({ text: refusal, isError: true }));
 }
 
 /** ITEMS in a held turn: each $FAKE_CODEX_LOG.item the test writes adds one more message to it. Returns its timer. */

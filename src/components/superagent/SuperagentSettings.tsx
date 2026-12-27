@@ -49,11 +49,15 @@ function Problem({ error, change }: { error: SuperagentProblem; change: (run: ()
 }
 
 export default function SuperagentSettings() {
-  const { state, failure, change } = useSuperagent();
+  const { state, failure, change, reload } = useSuperagent();
   if (failure)
     return (
       <Group>
-        <Row title="Superagent" desc={failure} />
+        <Row title="Superagent" desc={failure}>
+          <button type="button" className="btn-pill" onClick={() => void reload()}>
+            Try again
+          </button>
+        </Row>
       </Group>
     );
   if (!state) return null;

@@ -182,7 +182,7 @@ test('CM-O15: a thread that fails to start leaves no claim, and a switch that fa
 
   const h = setup();
   const b = h.chat('chat4', 'claude');
-  h.runner.handoff = async () => {
+  h.runner.handoffWith = async () => {
     throw new Error('disk full');
   };
   await assert.rejects(h.perform(b, 'codex'), /disk full/);

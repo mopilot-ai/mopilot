@@ -65,7 +65,7 @@ test('file rows: a type icon, the bold name, the parent folder; build and depend
       rows.slice(0, 3).map((r) => r.querySelector('.mention-name')!.textContent),
       ['plan.pdf', '九州行程.html', 'src'],
     );
-    assert.equal(rows[0].querySelector('.mention-path')!.textContent, 'docs');
+    assert.equal(rows[0].querySelector('.mention-path > bdi')!.textContent, 'docs');
     assert.equal(rows[1].querySelector('.mention-path'), null, 'a file at the top has no folder detail');
     assert.doesNotMatch(host.textContent!, /node_modules|coverage|dist/);
   } finally {

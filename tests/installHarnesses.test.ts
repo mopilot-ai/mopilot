@@ -14,6 +14,7 @@ const store = fakeStore<any>({ status: {}, basicHarnesses: [], prefs: {} });
 let recheckFails: string[] = [];
 const runs = create<any>(() => ({ runs: [] }));
 stubStore({
+  toastFailure: () => () => {},
   useStore: store.useStore,
   navigate: (r: any) => calls.push(['navigate', r]),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
@@ -217,6 +218,12 @@ test('Re-check all asks again what the lines need and looks for each missing har
   ]);
   assert.equal(maybeText(v.host, 'Get it from'), null);
   recheckFails = [];
+  // every look answered: the press says it looked
+  recheckFails = [];
+  calls.length = 0;
+  await click(byText(v.host, 'Re-check all'));
+  await act(async () => undefined);
+  assert.deepEqual(calls.at(-1), ['toast', 'Checked again.']);
   await v.unmount();
 });
 

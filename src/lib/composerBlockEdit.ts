@@ -88,3 +88,18 @@ export function pasteComposerBlocks(editor: HTMLElement, html: string) {
     return replaceComposerBlocks(editor, editor.firstChild!, editor.lastChild!, html);
   return document.execCommand('insertHTML', false, html);
 }
+
+/**
+ * The blocks the editor makes for lines of text (one div a line, an empty line as a div holding a break), as markup for a single
+ * insertHTML: the text reads back as it was, empty lines, leading spaces, tabs, markup characters and a final newline included.
+ */
+export function composerLinesHtml(text: string) {
+  const holder = document.createElement('div');
+  for (const line of text.split('\n')) {
+    const block = document.createElement('div');
+    if (line) block.textContent = line;
+    else block.append(document.createElement('br'));
+    holder.append(block);
+  }
+  return holder.innerHTML;
+}

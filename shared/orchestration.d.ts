@@ -109,6 +109,8 @@ export type SideSessionProposal = {
    * answered; absent once answered or taken in hand (its start options, "Don't ask again", a click)
    */
   countdown?: { from: number; at: number };
+  /** the folder a bot's worker is to start in, when it is not the chat's own (the card checks that one for a worktree) */
+  folder?: string;
   /** where it would run: a fork of the chat, its own worktree, or the chat's folder */
   place: 'fork' | 'worktree' | 'folder';
 };

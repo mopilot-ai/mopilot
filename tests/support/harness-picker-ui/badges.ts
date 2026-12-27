@@ -21,6 +21,11 @@ import {
   fx,
 } from './fixture.ts';
 
+/** The switch chip's first line: what the next message continues on. */
+const chipLine = () => $('.switch-chip-main').textContent!;
+/** The chip's access line, null when it says nothing: it follows the one that says who receives the conversation. */
+const accessNote = () => $$('.switch-chip-note')[1]?.textContent ?? null;
+
 export function registerPublicIdentity() {
   test('the public picker entrypoint preserves shared badge and switch component identities', async () => {
     const badges = await import('../../../src/components/harnessPicker/badges.tsx');
@@ -127,7 +132,7 @@ export function registerBadges() {
     assert.deepEqual(Object.keys(store.get().handoffCarry), ['other']);
     store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus' } } } });
     await flush();
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on Claude Code · Opus');
+    assert.equal(chipLine(), 'Next message continues on Claude Code · Opus');
     // the account it runs on there: picked with the switch, else the chat's pin there, else the one in use
     fx.accounts.claude = {
       active: { id: 'c1', email: 'me@x' },
@@ -137,20 +142,20 @@ export function registerBadges() {
       ],
     };
     await m.render(createElement(SwitchChip, { threadId: 't' }));
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on Claude Code · Opus · me@x');
+    assert.equal(chipLine(), 'Next message continues on Claude Code · Opus · me@x');
     fx.own['claude:t'] = { id: 'c2', pinned: true, serving: 'c1' };
     await m.render(createElement(SwitchChip, { threadId: 't' }));
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on Claude Code · Opus · Pinned to work@x · now on me@x');
+    assert.equal(chipLine(), 'Next message continues on Claude Code · Opus · Pinned to work@x · now on me@x');
     store.set({
       sessions: {
         t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus', account: null, automaticAccount: true } },
       },
     });
     await flush();
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on Claude Code · Opus · Automatic');
+    assert.equal(chipLine(), 'Next message continues on Claude Code · Opus · Automatic');
     store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus', account: 'c2' } } } });
     await flush();
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on Claude Code · Opus · work@x');
+    assert.equal(chipLine(), 'Next message continues on Claude Code · Opus · work@x');
     await click($('[aria-label="Cancel switch"]'));
     assert.deepEqual(last('session'), ['session', 't', { pendingSwitch: null }]);
     assert.equal(m.host.innerHTML, '');
@@ -164,7 +169,7 @@ export function registerBadges() {
     });
     const m = await mount(createElement(SwitchChip, { threadId: 't' }));
     try {
-      assert.equal($('.switch-chip span').textContent, 'Next message continues on opencode');
+      assert.equal(chipLine(), 'Next message continues on opencode');
       assert.equal($('[aria-label="Cancel switch"]'), null);
       assert.equal($('.switch-chip button'), null);
     } finally {
@@ -176,11 +181,11 @@ export function registerBadges() {
   test('an ACP switch chip names its own harness, uses its icon and carries no first-tier account', async () => {
     store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '' } } } });
     const m = await mount(createElement(SwitchChip, { threadId: 't' }));
-    assert.equal($('.switch-chip span').textContent, 'Next message continues on opencode');
+    assert.equal(chipLine(), 'Next message continues on opencode');
     assert.ok($('.switch-chip .harness-icon'));
     store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:other', modelLabel: 'Chosen' } } } });
     await flush();
-    assert.match($('.switch-chip > span:not(.harness-icon)').textContent!, /acp:other · Chosen/);
+    assert.match(chipLine(), /acp:other · Chosen/);
     await m.unmount();
   });
 
@@ -206,11 +211,11 @@ export function registerBadges() {
       sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '' } } },
     });
     const m = await mount(createElement(SwitchChip, { threadId: 't' }));
-    assert.match($('.switch-chip-note').textContent!, /^Full access isn't on .*; using Ask$/);
+    assert.match(accessNote()!, /^Full access isn't on .*; using Ask$/);
     // a row the target has says nothing
     store.set({ chatConfig: { t: { permission: 'default' } } });
     await flush();
-    assert.equal($('.switch-chip-note'), null);
+    assert.equal(accessNote(), null);
     // a chat on a basic harness carries the row its current mode reports
     store.set({
       basicOf: { t: 'kimi' },
@@ -223,7 +228,7 @@ export function registerBadges() {
       },
     });
     await flush();
-    assert.match($('.switch-chip-note').textContent!, /^Full access isn't on/);
+    assert.match(accessNote()!, /^Full access isn't on/);
     await m.unmount();
   });
 
@@ -236,12 +241,12 @@ export function registerBadges() {
       sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus' } } },
     });
     const m = await mount(createElement(SwitchChip, { threadId: 't' }));
-    assert.equal($('.switch-chip-note').textContent, 'Full access: Claude Code gets it only if you say so');
+    assert.equal(accessNote(), 'Full access: Claude Code gets it only if you say so');
     store.set({
       sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus', access: 'allow-full-access' } } },
     });
     await flush();
-    assert.equal($('.switch-chip-note').textContent, 'Access Full access (your choice)');
+    assert.equal(accessNote(), 'Access Full access (your choice)');
     await m.unmount();
 
     // a basic target with its own catalog of modes: a row it has carries without asking
@@ -266,7 +271,7 @@ export function registerBadges() {
       sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '' } } },
     });
     const m2 = await mount(createElement(SwitchChip, { threadId: 't' }));
-    assert.match($('.switch-chip-note').textContent!, /^Access stays Read-only$/);
+    assert.match(accessNote()!, /^Access stays Read-only$/);
 
     // a basic target with no row to carry and no known landing: the no-row choice, tapped, "follows the agent"
     store.set({
@@ -276,7 +281,7 @@ export function registerBadges() {
       },
     });
     await flush();
-    assert.equal($('.switch-chip-note').textContent, 'Access follows the agent');
+    assert.equal(accessNote(), 'Access follows the agent');
 
     // a chat on a basic harness: its own current-row lookup (useChatAccessRow's basic branch) feeds the decision too
     store.set({
@@ -307,11 +312,7 @@ export function registerBadges() {
       },
     });
     await flush();
-    assert.match(
-      $('.switch-chip-note').textContent!,
-      /./,
-      'the plan-carried row from the basic chat drives a real decision, not a blank note',
-    );
+    assert.match(accessNote()!, /./, 'the plan-carried row from the basic chat drives a real decision, not a blank note');
 
     // a chat on a basic harness whose "plan" mode is its own agent mode, not an anchored row (useChatAccessRow's own
     // row reads as literal "plan" here, not the anchor's real permission): the target with no plan mode of its own
@@ -343,7 +344,7 @@ export function registerBadges() {
       },
     });
     await flush();
-    assert.match($('.switch-chip-note').textContent!, /has no plan mode/);
+    assert.match(accessNote()!, /has no plan mode/);
 
     // a stray pendingSwitch.harness that is neither a first-tier id nor "acp:…" (stale data from before a rename, say):
     // useSwitchAccess still reads it as a basic target rather than throwing on a harness id it cannot split
@@ -353,7 +354,7 @@ export function registerBadges() {
       sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'not-a-real-harness' as any, modelLabel: '' } } },
     });
     await flush();
-    assert.match($('.switch-chip-note').textContent!, /has no Ask mode or safer/);
+    assert.match(accessNote()!, /has no Ask mode or safer/);
     await m2.unmount();
   });
 }

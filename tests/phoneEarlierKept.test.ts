@@ -125,7 +125,6 @@ test('a disconnect and a shorter follow keep already loaded history and its phot
   assert.equal(t.count('Photo already sent'), 1);
   assert.equal(image(), thumbnail, 'the same photo tile survives a live-items snapshot');
   assert.ok(t.node('older question'));
-  assert.match(t.host.textContent!, /This is the start of the chat/);
   assert.doesNotMatch(t.host.textContent!, /Load earlier messages/);
   await t.render(true, 'other');
   assert.equal(t.node('Photo already sent'), null, 'another chat cannot inherit the offline snapshot');

@@ -1,5 +1,16 @@
 // Delimited text and workbook previews share bounded, plain-text sheets and never inject cell HTML.
-export type PreviewSheet = { name: string; rows: string[][]; truncated: boolean };
+export type PreviewSheet = {
+  name: string;
+  /** null is a database's NULL */
+  rows: (string | null)[][];
+  truncated: boolean;
+  /** headers over the columns, where the source names them */
+  columns?: string[];
+  /** the number of the first row (1 without it) */
+  first?: number;
+  /** what an empty one says */
+  empty?: string;
+};
 export const PREVIEW_ROWS = 1000;
 export const PREVIEW_COLUMNS = 100;
 

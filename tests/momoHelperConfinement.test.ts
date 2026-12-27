@@ -82,6 +82,25 @@ test('Claude Code: a MoMo chat’s title is written confined too; a coding chat�
   assert.equal(runs[1].options.strictMcpConfig, undefined);
 });
 
+test('Claude Code: text for the user (a commit message) is written as the chat’s account on the cheapest model with no tools, and never for a MoMo chat', async () => {
+  const { queries, runs } = claudeQueries();
+  assert.equal(await queries.write('the prompt', '/w', undefined, 'a1', 'coding-chat'), 'the note');
+  assert.equal(runs[0].prompt, 'the prompt', 'the prompt goes as given, not as a title request');
+  assert.equal(runs[0].options.model, 'haiku');
+  assert.deepEqual(runs[0].options.tools, []);
+  assert.deepEqual(runs[0].options.settingSources, []);
+  assert.equal(runs[0].options.persistSession, false);
+  assert.match(runs[0].options.systemPrompt, /commit messages and pull request text/);
+  assert.equal(await queries.write('the prompt', '/w', undefined, 'a1', MOMO), null);
+  assert.equal(runs.length, 1, 'nothing is asked for a MoMo chat');
+});
+
+test('Claude Code: no installed CLI writes nothing', async () => {
+  const state: any = { isolated: () => false, sdk: async () => ({ query: () => assert.fail('no CLI, no query') }) };
+  const queries = createQueries(state, { auth: { cleanEnv: () => ({}) }, cli: { findBinary: async () => null } });
+  assert.equal(await queries.write('p', '/w', undefined, undefined, 'c'), null);
+});
+
 test('Claude Code: a MoMo chat’s title is never asked of the warm title CLI; a coding chat’s is, on lean options', async () => {
   const { queries, runs } = claudeQueries();
   assert.equal(await queries.title('hello', '/w', undefined, undefined, MOMO, { helper: true }), null);
@@ -177,12 +196,16 @@ test('ACP: a MoMo chat gets no title session on its agent; a coding chat does', 
  * not listed here fails this test; list it with its confinement (and a test above) or route it through the helpers named.
  */
 const HELPER_RUNS: { file: string; pattern: RegExp; count: number; confinedBy: string }[] = [
-  // Claude Code: the SDK's query() outside a chat's own session. probe, usage and extras send no prompt; summarize and title confine.
-  { file: 'electron/harness/claude/queries.cjs', pattern: /\bquery\(/g, count: 4, confinedBy: 'confineHelperOptions' },
+  // Claude Code: the SDK's query() outside a chat's own session. write also tidies a dictation. probe, usage and extras send no prompt; summarize and title confine.
+  { file: 'electron/harness/claude/queries.cjs', pattern: /\bquery\(/g, count: 5, confinedBy: 'confineHelperOptions' },
   // Claude Code: the warm title CLI per login (#3413), never asked for a MoMo chat's title (queries.cjs title)
   { file: 'electron/harness/claude/titleHelper.cjs', pattern: /\bquery\(/g, count: 1, confinedBy: 'isolated' },
   // Codex: the title's helper thread (skipped for a MoMo chat) and the handoff note's fork (isolation.helpers)
   { file: 'electron/harness/codexTurns.cjs', pattern: /\{ helper: true \}/g, count: 2, confinedBy: 'isolation' },
+  // Codex: the hidden thread that writes a title asked for again, a commit message, a pull request's text or a tidied dictation (refused for a MoMo chat)
+  { file: 'electron/harness/codexWrite.cjs', pattern: /\{ helper: true \}/g, count: 1, confinedBy: 'isolation' },
+  // ACP: the suggested next message, a hidden session through app/writeText.cjs, never asked for a MoMo chat
+  { file: 'electron/app/nextSteps.cjs', pattern: /await write\(/g, count: 1, confinedBy: 'isMomoMeta' },
 ];
 
 test('guard: every helper run beside a chat is listed with its confinement', () => {

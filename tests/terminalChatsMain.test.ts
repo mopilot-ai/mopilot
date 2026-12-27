@@ -99,7 +99,14 @@ test('hook events drive working, waiting and done; done and exit notify and mark
   f.events({ hook_event_name: 'Stop', session_id: 'abc' });
   f.timers.run();
   assert.equal(f.chats.view(KEY).status, 'done');
-  assert.deepEqual(f.notes.at(-1), { kind: 'turn', chatId: KEY, title: 'Claude Code', body: 'Claude Code finished', viewing: false });
+  assert.deepEqual(f.notes.at(-1), {
+    kind: 'turn',
+    chatId: KEY,
+    title: 'Claude Code',
+    body: 'Claude Code finished',
+    viewing: false,
+    folder: '/repo',
+  });
   assert.deepEqual(f.unread, [KEY]);
   f.view(true);
   f.events({ hook_event_name: 'Notification', session_id: 'abc' }, { hook_event_name: 'Stop', session_id: 'abc' });

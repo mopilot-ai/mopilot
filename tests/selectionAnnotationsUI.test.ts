@@ -41,6 +41,7 @@ const f = fixture;
 const stubs: Record<string, Record<string, unknown>> = {
   store: annotationStoreStubs,
   'components/ui/icons.tsx': iconStubs(),
+  'components/composer/dictationFolder.ts': { dictationFolder: () => undefined },
   'components/ui/Dictation.tsx': {
     Dictation: ({ onText }: any) =>
       react.createElement('button', { type: 'button', 'aria-label': 'Dictate', onClick: () => onText(f.dictated) }, 'Mic'),
@@ -105,7 +106,6 @@ async function click(label: string, pointer = true) {
   } else await act(() => el.click());
   await flush();
 }
-
 async function mount(t: any, initial: Attachment[] = [], withToolbar = true, inPane = false) {
   fixture.state = { drafts: {} };
   fixture.rects = null;

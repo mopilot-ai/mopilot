@@ -49,10 +49,10 @@ test('chat follows MoMo main chat, streams, sends under one id (kept and retried
   await click('Send');
   await flush();
   // the message stays in the chat as not sent, and the field is free
-  assert.match(view.text(), /Not sent: Mac is busy/);
+  assert.match(view.text(), /Not sent\. Mac is busy/);
   assert.equal((document.querySelector('input[placeholder="Ask MoMo anything"]') as HTMLInputElement).value, '');
   fail = false;
-  await click('Retry');
+  await click('Send again');
   await flush();
   assert.equal((document.querySelector('input[placeholder="Ask MoMo anything"]') as HTMLInputElement).value, '');
   const sends = m.calls.filter(([method]) => method === 'momo.chat.send').map(([, p]) => p);

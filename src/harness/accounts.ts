@@ -56,6 +56,10 @@ export interface Account {
   addedAs?: string;
   /** signed out because its config folder moved: signing in again confirms it (electron/identity/contract/accountDirs.cjs) */
   reconfirm?: true;
+  /** the name the user gave it (shared/accountMeta.mjs); shown wherever the account is named */
+  name?: string;
+  /** the user paused it from automatic switching and the fallback order: it keeps serving the chats on it */
+  paused?: true;
   /** a login billed by the harness's key setting (a key, credits) that is also a signed-in subscription: its plan, so it can be said and used */
   ownPlan?: string;
 }
@@ -313,9 +317,10 @@ export const MOPILOT_PLAN = 'MoPilot credits';
 /** A login known to be signed out or expired (a record without a status is not judged). */
 const lapsed = (a: Pick<Account, 'status'>) => !!a.status && a.status !== 'ok';
 
-/** Name for an account in lists: its email, or what it is when there is none. */
+/** Name for an account in lists: the one the user gave it, else its email, or what it is when there is none. */
 export const accountName = (a: Account) =>
-  a.unverified
+  a.name ??
+  (a.unverified
     ? COPY.accounts.unverifiedName
     : (a.email ??
       (a.plan === MOPILOT_PLAN
@@ -325,7 +330,7 @@ export const accountName = (a: Account) =>
           : // only a login that is signed in is called one; a lapsed one is named by its harness
             lapsed(a)
             ? `${HARNESS_LABEL[a.harness]} login`
-            : 'Signed-in account'));
+            : 'Signed-in account')));
 
 /**
  * The plan and usage /status reports for a chat: the chat's own account when it differs from the one new chats

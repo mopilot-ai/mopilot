@@ -73,6 +73,7 @@ function mac(chatId: string, kind: string) {
     sources: {},
     projectsFile: projectsFileOf(scratch),
     home: scratch,
+    cwdOf: async () => null,
     prefs: () => ({}),
     usable: async () => true,
     starter: { prefs: () => ({}), chats: { patchMeta: () => undefined }, started: () => undefined },

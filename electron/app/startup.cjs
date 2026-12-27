@@ -154,7 +154,7 @@ function startApp({
         power: { powerMonitor, isOnline: () => net.isOnline() },
       });
       // the `mopilot` command line's endpoint, while cli.enabled is on (electron/app/commandLine.cjs, docs/command-line.md)
-      live.commandLine = openCommandLine({ app, live, shellEnv, window: showMainWindow });
+      live.commandLine = openCommandLine({ app, live, shellEnv, window: showMainWindow, readState, safeStorage });
       void live.commandLine.sync();
       // always-on follows the runtime once it settled (and opens the window if a quiet start has no menu-bar item)
       void startRemote({ live, quiet, showMainWindow });

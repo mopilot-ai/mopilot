@@ -15,8 +15,14 @@ export type ParsedUserText = {
     path: string;
   }[];
   selections: string[];
+  /** lines quoted from files (shared/fileQuotes.mjs), only when the message carries some */
+  quotes?: import('./fileQuotes.mjs').FileQuoteText[];
   /** the Chrome tab the side panel was on when the message was sent from it (its address), shown apart from the text */
   chromeTab?: string;
+  /** the `mopilot` command line sent it (the mark main adds, shared/cliMark.mjs), shown as a small mark beside the text */
+  viaCli?: boolean;
+  /** the secrets it gave the agent as files, by name, shown apart from the text (shared/secretShape.mjs) */
+  secrets?: string[];
 };
 /**
  * The official app prepends context sections to user messages — `<in-app-browser-context>`,

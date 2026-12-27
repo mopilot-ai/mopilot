@@ -4,7 +4,8 @@
 const { clock } = require('../../platform/ports/clock.cjs');
 const { UsageRefresh, usageReason } = require('../../identity/contract/usageRefresh.cjs');
 const { claudeLiveUsage, claudeLimitResetsAt, usageTextLimit } = require('../../../shared/claudeRateLimit.mjs');
-const { messageOf } = require('../../ignored.cjs');
+const { parseUsageText } = require('../../../shared/claudeUsageText.mjs');
+const { messageOf, noteIgnored } = require('../../ignored.cjs');
 const { serverIdOf } = require('./loginIdentity.cjs');
 
 /**
@@ -21,8 +22,9 @@ const FIGURES = /^\s*Current[ \t]+(session|week)\b[\s\S]*?(?<![-.\d])\d+(?:\.\d+
 /**
  * @param {{ read: (bin: string, account: string | undefined) => Promise<string>, measuredAt: (configId: string) => number | null,
  *   configIdOf: (account: string | undefined) => string, active: () => string, policy?: InstanceType<typeof UsageRefresh>, now?: () => number,
- *   accountOf?: (login: string) => string | null, loginsOf?: (login: string) => string[], onLeft?: (login: string, left: number, measuredAt: number, resetsAt: number | null) => void }} o
+ *   accountOf?: (login: string) => string | null, loginsOf?: (login: string) => string[], onReading?: (login: string, windows: { label: string, usedPercent: number, resetsAt?: number | null }[], at: number) => void, onLeft?: (login: string, left: number, measuredAt: number, resetsAt: number | null) => void }} o
  *   onLeft: what a login's own /usage read says is left of its plan (percent), when the CLI measured it and when a used-up window starts over, for the switch
+ *   onReading: the plan windows a read of this login's own folder brought (for the usage history)
  *   policy's ranking and for holding back a login with nothing left
  *   measuredAt: when the CLI last fetched the usage of the login in that config folder (ClaudeAccounts.usageFetchedAt);
  *   accountOf: the server account a login is (#1294), null when not known; loginsOf: the signed-in logins that are the
@@ -47,6 +49,23 @@ function createUsageSchedule(o) {
     const logins = o.loginsOf?.(login) ?? [];
     return logins.includes(login) ? logins : [login, ...logins];
   };
+
+  /**
+   * Hands the windows an answer holds to the usage history, unless the figures are of another server account than the login is now.
+   * @param {string} id @param {{ text: string, measuredAt?: number }} answer @param {string | null} readAs @param {{ windows: any[], at: number } | undefined} heard
+   */
+  function keepReading(id, answer, readAs, heard) {
+    const account = o.accountOf?.(id) ?? null;
+    if (account && readAs !== account) return;
+    try {
+      const parsed = parseUsageText(answer.text, answer.measuredAt);
+      if (parsed) o.onReading?.(id, parsed.windows, parsed.at);
+      if (heard) o.onReading?.(id, heard.windows, heard.at);
+    } catch (error) {
+      // the history is a record on the side: a reading it cannot take never fails the read
+      noteIgnored('keep a Claude Code usage reading', error);
+    }
+  }
 
   /**
    * The login's usage as of its last read, reading it first when the trigger finds it due. `cached`: no read ran
@@ -85,6 +104,7 @@ function createUsageSchedule(o) {
     // a login's own folder (subscription mode): a key's never answers with a login's figures
     const own = id === login;
     const heard = own ? live.get(liveKey(id)) : undefined;
+    if (own && answer.state === 'success') keepReading(id, answer, readAs, heard);
     return {
       ...answer,
       // the server account the figures are of, as it was when they were read (an answer kept from before a sign-in as

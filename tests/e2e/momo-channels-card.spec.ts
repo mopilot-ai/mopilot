@@ -1,11 +1,8 @@
-// A card raised by a turn in a MoMo channel stays in that channel (A2, `momo.channels`), on a fake harness for an invited account (MOPILOT_MOMO_DEV=1): the momoAction card a channel's turn raises waits in the channel's chat, Main shows nothing of it while it waits, Tasks lists it naming its channel and Review opens that channel on it (#4846), Allow once settles it in the channel (its result is the channel's), Main shows nothing of the card or its result afterwards, and Everything lists the result under the channel's name. Its own spec because the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS (momo-channels.spec.ts runs on Linux too).
+// A card raised by a turn in a MoMo channel stays in that channel (A2, `momo.channels`), on a fake harness for an invited account (MOPILOT_MOMO_DEV=1): the momoAction card a channel's turn raises waits in the channel's chat, Main shows nothing of it while it waits, Tasks lists it naming its channel and Review opens that channel on it (#4846), Allow once settles it in the channel (its result is the channel's), Main shows nothing of the card or its result afterwards, and Everything lists the result under the channel's name.
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoView, momoChat, momoChatSession, openMomo } from './fixtures/momo';
-
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 
 test.use({
   harnesses: 'claude',

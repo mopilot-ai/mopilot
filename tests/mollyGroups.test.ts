@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mentionsIn, listeners, roomPrompt, HANDOFF_MAX } from '../shared/molly/groups.mjs';
+import { refusedSend } from './support/refusedSend.ts';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -112,7 +113,7 @@ function world() {
     },
     controller: { state: { get: () => ({ turn: 'idle' }) } },
     send: async (chatId: string, item: any) => {
-      if (failFor && records.get(chatId)?.meta.bot === failFor) throw new Error('send failed');
+      if (failFor && records.get(chatId)?.meta.bot === failFor) return refusedSend(item, 'send failed');
       sent.push({ chatId, bot: records.get(chatId)?.meta.bot, role: records.get(chatId)?.meta.botRole, text: JSON.stringify(item) });
       return { action: 'started' };
     },

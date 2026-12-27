@@ -22,6 +22,8 @@ export class Conn {
     this.socket = socket;
     this.identity = identity;
     this.missed = 0;
+    /** ping rounds since it connected (a phone's turn comes every third: liveness.mjs) */
+    this.rounds = 0;
     /** when the socket was taken (hub clock) and why the relay ended it, if it did: ping_miss, token_expired, replaced, ...; unset means the client closed it */
     this.openedAt = 0;
     /** @type {string | null} */
@@ -115,11 +117,25 @@ export function sendText(conn, text, limits, onSlow) {
     }, limits.sendTimeoutMs);
     timer.unref();
     try {
+      announce(conn, text);
       conn.socket.send(text, (err) => finish(!err));
     } catch {
       finish(false);
     }
   });
+}
+
+/** A message at least this long is announced to a phone before it is written. */
+export const LARGE_MESSAGE = 16 * 1024;
+
+/**
+ * A phone hears nothing of a message until the whole of it has arrived, so on a weak network a large one looks like a dead socket. Its size
+ * is written first, and the phone waits that much longer; a client that does not know the word passes over it.
+ */
+function announce(/** @type {Conn} */ conn, /** @type {string} */ text) {
+  const { kind } = conn.identity;
+  if (text.length < LARGE_MESSAGE || (kind !== 'phone' && kind !== 'hostlink')) return;
+  conn.socket.send(JSON.stringify({ t: 'incoming', bytes: text.length }), () => undefined);
 }
 
 /** Ends a connection from the relay's side with a close code and a reason; the reason is kept as why the relay ended it (logged when the close lands). */

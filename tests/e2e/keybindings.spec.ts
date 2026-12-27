@@ -20,7 +20,8 @@ test('keybindings: a rebound or removed shortcut changes the menu accelerator', 
   await page.locator('.sidebar-title').first().click();
   await settingsEntry(page).click();
   await page.locator('.side-row', { hasText: 'Keyboard shortcuts' }).click();
-  const row = page.locator('.settings-row', { hasText: 'Start a new chat' }).filter({ hasNotText: 'outside' });
+  // the row's own words, whole: other rows say them too ("Send and start a new chat")
+  const row = page.locator('.settings-row').filter({ has: page.getByText('Start a new chat', { exact: true }) });
   await row.getByRole('button').first().click();
   await expect(row.getByText('Press keys…')).toBeVisible();
   await page.keyboard.press('Shift+Meta+KeyX');

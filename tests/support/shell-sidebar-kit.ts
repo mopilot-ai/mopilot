@@ -224,6 +224,11 @@ installNativeStub({
       return fx.folderAvailability?.(paths) ?? Object.fromEntries(paths.map((p) => [p, fx.exists]));
     },
   },
+  mopilot: {
+    status: async () => ({ signedIn: false, signingIn: false, user: null, balanceMicros: null, shareUsageData: null, modelCaps: null }),
+    onEvent: () => () => {},
+    refresh: async () => {},
+  },
   dialog: { openFolder: async () => fx.openFolder },
   fs: { exists: async (p: string) => (calls.push(['exists', p]), fx.exists) },
   shell: { openPath: answers('openPath', ''), reveal: answers('reveal') },
@@ -251,6 +256,7 @@ mock.module('../../src/harness/types.ts', {
     cliSessionId: (id: string) => `cli-${id}`,
     claudeThreadId: (id: string) => `claude-${id}`,
     hasThreadPullRequest: (id: string) => id.startsWith('pr-'),
+    isTerminalThread: (id: string) => id.startsWith('terminal:'),
   },
 });
 mock.module('../../src/harness/registry.ts', {

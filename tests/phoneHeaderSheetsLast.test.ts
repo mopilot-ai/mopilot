@@ -40,7 +40,7 @@ test('the bar holds the header and the sheets stay apart, drawn after the body',
   assert.ok(bar.querySelector('button[aria-label="Back to chats"]'), 'the Back button is in the bar');
   assert.equal(sheets.querySelector('button[aria-label="Back to chats"]'), null);
   await click('Chat menu');
-  await click('Permissions  Default permissions');
+  await click('Permissions, Default permissions');
   assert.ok(sheets.textContent!.includes('Ask before running commands'), 'the sheet opens inside the sheets part');
   assert.equal(bar.textContent!.includes('Ask before running commands'), false);
   // in document order the sheet follows the body, so it is drawn over it

@@ -159,7 +159,7 @@ core/
     harness-acp/        # ACP client, later
     session/            # chat controller state machine, later
     caps-socket/        # the sage-mcp and helper sockets, later
-    sage-mcp/           # a binary, not the addon: the harnesses' tool bridge on Windows and in the Linux package, where no Swift helper ships
+    sage-mcp/           # a binary, not the addon: the harnesses' tool bridge on Windows and in the Linux package, where no Swift helper ships; on Windows also Chrome's native messaging host (chrome_host.rs)
     node/               # the Node-API binding: dispatch, cancel and routes, nothing else
 ```
 

@@ -10,6 +10,26 @@ import { openChatFrom } from '../../session/openChat';
 import { AcpQuestions } from './AcpQuestions';
 import { ChevronDown } from '../ui/icons';
 import { useChatName } from '../markdown/ChatLink';
+import { useMollyState } from '../bots/useMolly';
+
+/** A bot's chat that has no title yet is named by what it is for: "the worker for #3", or the bot's own name. */
+function BotRequestFrom({ id }: { id: string }) {
+  const { state } = useMollyState();
+  const bots = state?.ok ? state.bots : [];
+  const owner = bots.find((b) => b.chats.some((c) => c.chatId === id));
+  const chat = owner?.chats.find((c) => c.chatId === id);
+  const named = chat?.role === 'worker' && chat.item ? `the worker for #${chat.item}` : (owner?.name ?? 'a bot');
+  return (
+    <ChatLink id={id} className="needs-you-name">
+      {named}
+    </ChatLink>
+  );
+}
+
+function RequestFrom({ id }: { id: string }) {
+  const isBot = useStore((s) => !!s.botChats?.[id]);
+  return isBot ? <BotRequestFrom id={id} /> : <ChatLink id={id} className="needs-you-name" />;
+}
 
 function NeedsYouRow({
   chatId,
@@ -35,7 +55,7 @@ function NeedsYouRow({
       <div className="needs-you-head">
         <span className="row-dot waiting" aria-hidden="true" />
         <span className="needs-you-text">
-          Request from <ChatLink id={chatId} className="needs-you-name" />
+          Request from <RequestFrom id={chatId} />
         </span>
         <span className="needs-you-status">Needs input</span>
         <button

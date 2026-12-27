@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startPhone, until, client, phoneReview } from './support/mobileStack.ts';
+import { calm, listenForGaps, reachable } from './support/phoneGap.ts';
 import { startHost } from '../scripts/mobile-dev-host/host.mjs';
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'dev-host-'));
@@ -414,8 +415,8 @@ test('bench controls on a real phone: MoMo on and off, the brain switch, the Mac
     10000,
   );
 
-  // the Mac drops off the network: the relay loses it, the phone sees it gone, and the Mac comes back by itself
-  host.scenarios.run('unplug', ['2']);
+  // the Mac drops off the network: the phone is told once it has been gone for 3 s, and the Mac comes back by itself
+  host.scenarios.run('unplug', ['4']);
   await until(() => phone.snap().phase === 'offline', 'the phone to see the Mac gone', 8000);
   await until(
     async () =>
@@ -428,24 +429,23 @@ test('bench controls on a real phone: MoMo on and off, the brain switch, the Mac
   );
   assert.equal((await phone.ask('machine.hello')).v, 1);
 
-  // the relay restarts: both sides reconnect by themselves and the pair still works; a second restart meanwhile is refused
+  // the relay restarts: both sides reconnect by themselves, the phone says nothing of a short gap and keeps its computer, and the pair still works; a second restart meanwhile is refused
+  await calm(phone);
+  const gap = listenForGaps(phone);
+  const generationBeforeRestart = phone.snap().generation;
   host.scenarios.run('restart-relay', ['1']);
   host.scenarios.run('restart-relay', ['1']);
   await until(
     () => lines.some((l) => l.includes('bench: the relay restart failed: A relay restart is already under way.')),
     'the second restart to be refused',
   );
-  await until(() => lines.some((l) => l.includes('bench: the relay restart finished')), 'the relay to come back', 8000);
-  await until(
-    async () =>
-      (await phone.runtime.connect(pair.pairId).then(
-        () => true,
-        () => false,
-      )) === true,
-    'the phone to talk to the Mac again',
-    30000,
-  );
-  assert.equal((await phone.ask('machine.hello')).v, 1);
+  await until(() => lines.some((l) => l.includes('bench: the relay restart finished')), 'the relay to come back', 30000);
+  await until(() => presence() === 'online', 'the Mac to be on the relay again', 30000);
+  assert.equal((await reachable(phone)).v, 1);
+  assert.deepEqual(gap.early(), [], 'a gap is shown once it is no longer short');
+  assert.equal(phone.snap().generation, generationBeforeRestart);
+  assert.equal(phone.snap().selectedPair, pair.pairId);
+  gap.stop();
 
   // the Mac removes the phone: the phone forgets the computer
   assert.match(await (host.scenarios.run('revoke', ['1']) as Promise<string>), /was removed on the Mac/);

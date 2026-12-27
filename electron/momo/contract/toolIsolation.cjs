@@ -97,6 +97,9 @@ const NOT_MOMO = Object.freeze([
   'remote_computer_call',
   'sage_debug_echo',
   // the sidebar, settings and connectors are the user's app state, not MoMo's
+  'rename_chat',
+  'archive_chat',
+  'snooze_chat',
   'set_pinned',
   'set_unread',
   'list_sections',
@@ -111,6 +114,8 @@ const NOT_MOMO = Object.freeze([
   'reconnect_session_connector',
   'list_connectors',
   'search_mcp_registry',
+  // it waits for someone at the Mac, and a MoMo run may have nobody there
+  'chrome_request_tab',
 ]);
 /**
  * Families MoMo never gets: design, simulator/emulator, action memory routines (G4), and the MCP gateway's servers'
@@ -126,8 +131,9 @@ const NOT_MOMO_FAMILIES = Object.freeze([
 ]);
 
 const own = new Set(MOMO_TOOLS);
-/** Whether a MoMo chat may see and call tool `name` (default deny). */
-const momoTool = (/** @type {string} */ name) => own.has(name) || MOMO_FAMILIES.some((re) => re.test(name));
+const never = new Set(NOT_MOMO);
+/** Whether a MoMo chat may see and call tool `name` (default deny): one of its own, or of its families but for what is kept from it by name. */
+const momoTool = (/** @type {string} */ name) => own.has(name) || (!never.has(name) && MOMO_FAMILIES.some((re) => re.test(name)));
 
 /**
  * A MoMo chat that only answers with data and gets no tool at all: a chat of MoMo's background memory pass

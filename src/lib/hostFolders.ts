@@ -1,6 +1,7 @@
 // What the window needs to browse, clone and make worktrees on a remote machine (package 2.7): the short notice for each refusal, a clone's default folder, POSIX joins for the machine's paths, and one key per attempt.
 import { errorText } from './ignored';
 import { native } from './native';
+import { askedToSignIn, cloneFailure } from '../../shared/cloneSource.mjs';
 import type { HostListing, HostPlace, HostReply } from './native/host';
 
 /** The Host's refusals, as the one line the picker shows; any other failure shows its own message. */
@@ -22,9 +23,6 @@ const NOTICES: Record<string, string> = {
   hello_required: 'The connection to that machine was not ready. Try again.',
 };
 
-const SIGN_IN_FAILED =
-  /could not read (Username|Password)|Authentication failed|Permission denied \(publickey|Host key verification|Repository not found|could not read from remote|error: 40[13]/i;
-
 /** The host of an https address, or '' for any other (only https can borrow this Mac's sign-in). */
 export function httpsHostOf(url: string): string {
   try {
@@ -37,22 +35,13 @@ export function httpsHostOf(url: string): string {
 
 /** Whether a failed clone was the machine being unable to sign in, so this Mac's sign-in may be offered. */
 export function cloneNeedsSignIn(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'clone_failed' && SIGN_IN_FAILED.test(errorText(error));
-}
-
-/** Why a clone failed, from the last line git printed on the machine: the cause in words, else that line. */
-function cloneNotice(said: string): string {
-  if (SIGN_IN_FAILED.test(said)) return 'This machine can’t sign in to that repository.';
-  if (/Could not resolve host|Failed to connect|Connection (timed out|refused)|SSL/i.test(said))
-    return 'This machine can’t reach that address.';
-  if (/No space left|Disk quota/i.test(said)) return 'This machine is out of disk space.';
-  return said.replace(/^(fatal|error):\s*/i, '') || 'The clone failed.';
+  return (error as { code?: unknown } | null)?.code === 'clone_failed' && askedToSignIn(errorText(error));
 }
 
 /** The notice for a failed Host request: a known refusal by its code, else the error's own sentence. */
 export function folderNotice(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
-  if (code === 'clone_failed') return cloneNotice(errorText(error));
+  if (code === 'clone_failed') return cloneFailure(errorText(error), 'This machine');
   if (code === 'feature_missing' && /cloneCredential/.test(errorText(error)))
     return 'Update Host on that machine to use this Mac’s sign-in.';
   return (typeof code === 'string' && NOTICES[code]) || errorText(error);
@@ -64,7 +53,9 @@ export function repoFolderName(url: string): string {
     .trim()
     .replace(/[/\\]+$/, '')
     .split(/[/:]/);
-  return parts[parts.length - 1].replace(/\.git$/, '');
+  const name = parts[parts.length - 1].replace(/\.git$/, '');
+  // a folder of that name would make the one around it a repository of whoever made the other one
+  return /^\.git$/i.test(name) ? '' : name;
 }
 
 /** `name` inside `dir` on the machine (its paths are POSIX). */

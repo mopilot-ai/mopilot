@@ -21,6 +21,15 @@ function openAlwaysOn({ app, menus, live, broadcastAll, ignored, electron = elec
     userData: app.getPath('userData'),
     live,
     ignored,
+    // a chat on a paired device or another machine runs its turn there, and keeps that one awake, not this Mac
+    working: () =>
+      !!live.terminalChats?.work.any() ||
+      (live.sessions?.all() ?? []).some(
+        (/** @type {string} */ id) =>
+          live.sessions.get(id)?.turn === 'running' &&
+          !live.remoteOwners?.get(id) &&
+          (live.hostOwnership?.get(id).hostId ?? 'local') === 'local',
+      ),
     refreshTray: () => menus.refreshTray(),
     // the quiet login start runs before the account is read: it follows the cached answer until the gate is open
     flagOn: () => phoneAccess() || phoneAccessAtStart(app.getPath('userData')),

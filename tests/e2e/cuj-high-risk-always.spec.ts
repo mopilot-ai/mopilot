@@ -2,9 +2,6 @@
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { pickScope } from './fixtures/approvalScope';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({ harnesses: 'claude' });
 /**
  * How long one step's outcome (a tool's result, a page's runs, a card) may take. Each waits on that outcome itself, but

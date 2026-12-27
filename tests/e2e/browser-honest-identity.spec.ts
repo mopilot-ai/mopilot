@@ -6,7 +6,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 test.use({ harnesses: 'codex' });
 
 let server: http.Server;
@@ -56,8 +55,16 @@ test('the in-app browser sends the embedded Chrome’s identity, with no Electro
   expect(seen).toMatch(/Chrome\/\d+/);
   // the real version of this build, in the header the site gets and in the client hints of the page, never another
   const major = (await harness.app.evaluate(() => process.versions.chrome)).split('.')[0];
-  expect(seen.match(/Chrome\/(\d+)/g)).toEqual([`Chrome/${major}`]);
+  expect([...new Set(seen.match(/Chrome\/(\d+)/g))]).toEqual([`Chrome/${major}`]);
   expect(seen).toContain(`Chromium/${major}`);
+  // each language once, and only languages: a Linux machine with the C locale made it "c" (#6583)
+  const asked =
+    /"accept-language":"([^"]*)"/
+      .exec(seen)?.[1]
+      .split(',')
+      .map((l) => l.split(';')[0]) ?? [];
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked).toEqual([...new Set(asked)].filter((l) => /^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i.test(l)));
   // navigator.webdriver is not asserted: the E2E launches Electron with a remote-debugging port, which sets it; the shipped app has none, and
   // nothing here patches it (the boundary in electron/capabilities/browser/honestIdentity.cjs)
 });

@@ -1,4 +1,4 @@
-// What a chat's scroll reports say, in points: where the reader stands against the end, and the rules for the end, the rest zone, the clamp and a move up.
+// What a chat's scroll reports say, in points: where the reader stands against the end, and the rules for the end, the rest zone, the clamp and a move up. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 /** Within this many points of the end counts as being at the end. */
 export const NEAR_END = 80;
 export type Scrolled = {
@@ -94,3 +94,7 @@ export const fingersAfterStart = (fingers: number, began: number, onScreen?: num
 export const TOUCH_SILENCE = 6000;
 /** A finger that moves starts the silence timer again at most this often (ms), so a drag does not set a timer for every frame. */
 export const MOVE_KEEPALIVE = 1000;
+/** A move of the view this large (points) with no finger and no scroll of the chat's own behind it is counted as a native shift. */
+export const NATIVE_SHIFT = 4;
+/** Where a pinned message sits below the top of the view: the content's own bottom padding is 16, the new message starts one 8 gap later, and it rests 8 under the nav bar. */
+export const PIN_INSET = 16;

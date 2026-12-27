@@ -38,11 +38,19 @@ test('a change is sent to the windows with every machine’s chats; with Host ac
 
 test('a turn that ended on a machine is a turn notification and a card that waits an approval, under this app’s id for the chat', () => {
   const { hooks, shown } = rig();
-  hooks.notify('m1', 'turnEnded', { chatId: 'claude:abc', title: 'Fix the build' });
+  hooks.notify('m1', 'turnEnded', { chatId: 'claude:abc', title: 'Fix the build', folder: '/srv/api' });
   hooks.notify('m1', 'attention', { chatId: 'def', title: '' });
   assert.deepEqual(shown, [
-    ['turn', 'acp:host-claude:abc', { title: 'Fix the build', chatTitle: 'Fix the build', body: 'Finished on build-box' }],
-    ['approval', 'acp:host-codex:def', { title: 'Chat', chatTitle: 'Chat', body: 'Needs you on build-box' }],
+    [
+      'turn',
+      'acp:host-claude:abc',
+      { title: 'Fix the build', chatTitle: 'Fix the build', machineId: 'm1', folder: '/srv/api', body: 'Finished on build-box' },
+    ],
+    [
+      'approval',
+      'acp:host-codex:def',
+      { title: 'Chat', chatTitle: 'Chat', machineId: 'm1', folder: undefined, body: 'Needs you on build-box' },
+    ],
   ]);
 });
 

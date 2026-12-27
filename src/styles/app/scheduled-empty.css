@@ -1,6 +1,7 @@
 /* Scheduled empty state. */
 /* Scheduled empty state, measured from the official app */
 .sched-empty {
+  width: 100%;
   max-width: 738px;
   gap: 0;
 }
@@ -25,9 +26,9 @@
   margin-bottom: 44px;
 }
 .sched-templates {
-  grid-template-columns: 359px 359px;
+  /* two columns of 359px; one where a narrow window or a split pane has no room for two */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: 20px;
-  width: auto;
 }
 .sched-template {
   min-height: 110px;

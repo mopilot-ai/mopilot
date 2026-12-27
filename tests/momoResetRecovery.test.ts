@@ -18,7 +18,7 @@ const SWEEP = { name: 'Inbox sweep', prompt: 'Summarize what needs a reply.', rr
 
 /** One write to each store through its service, as the app makes it; each throws (or fails an assertion) if it can't. */
 const WRITES: Record<string, (w: any) => Promise<unknown>> = {
-  memory: async (w) => assert.equal((await w.call('momoMemory:add', 'Du likes tea')).ok, true),
+  memory: async (w) => assert.equal((await w.call('momoMemory:add', 'Jo likes tea')).ok, true),
   // a source read: connected, decided by the sentinel and recorded in the audit log (the #2307 repro)
   sources: async (w) => {
     w.m.sources.hub.connect('calendar');

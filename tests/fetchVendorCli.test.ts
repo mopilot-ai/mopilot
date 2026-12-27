@@ -1,4 +1,4 @@
-// scripts/fetch-vendor.mjs: the download helper, the Windows and offline paths, and the command line.
+// scripts/fetch-vendor.mjs: the Windows and offline paths, and the command line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -6,17 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, recorder, runScript, tempDir } from './support/scripts-shared-cli.ts';
 
-const { RIPGREP, RIPGREP_VERSION, defaultDownload, fetchRipgrep, main, sha256 } = await import('../scripts/fetch-vendor.mjs');
-
-test('the default download follows redirects and refuses an HTTP error', async () => {
-  const ok = recorder(async () => ({ ok: true, arrayBuffer: async () => new TextEncoder().encode('bytes').buffer }));
-  assert.equal((await defaultDownload('https://x/a', ok as any)).toString(), 'bytes');
-  assert.deepEqual(ok.calls[0], ['https://x/a', { redirect: 'follow' }]);
-  await assert.rejects(
-    defaultDownload('https://x/b', async () => ({ ok: false, status: 404 }) as any),
-    /https:\/\/x\/b: HTTP 404/,
-  );
-});
+const { RIPGREP, RIPGREP_VERSION, fetchRipgrep, main, sha256 } = await import('../scripts/fetch-vendor.mjs');
 
 test('an unpinned target is refused before anything is read', async () => {
   await assert.rejects(fetchRipgrep({ platform: 'freebsd', arch: 'x64', out: tempDir() }), /No ripgrep 15\.2\.0 is pinned for freebsd-x64/);

@@ -35,7 +35,10 @@ test('macOS and Linux: Install copies the client, writes an executable launcher,
   const i = cliInstaller({ platform: 'linux', home, env, appRoot: ROOT, userData, which: () => '/usr/bin/node' });
   assert.deepEqual(i.status(), {
     installed: false,
+    outdated: false,
     conflict: false,
+    other: null,
+    link: false,
     path: path.join(home, '.local/bin/mopilot'),
     binDir: path.join(home, '.local/bin'),
     onPath: true,
@@ -61,6 +64,20 @@ test('macOS and Linux: Install copies the client, writes an executable launcher,
   assert.ok(text.includes(`MOPILOT_CLI_ENDPOINT='${path.join(userData, 'cli/endpoint.json')}'`));
   // installed twice: the launcher is replaced, it is this app's
   assert.equal((await i.install()).installed, true);
+  // just installed: nothing is out of date, so only Remove is offered
+  assert.equal(i.status().outdated, false);
+  // an older build's copy of the client, or an edited launcher, is out of date: Reinstall is offered, and puts it right
+  const copy = path.join(userData, 'cli/lib', FILES[0]);
+  fs.appendFileSync(copy, '\n// older');
+  assert.equal(i.status().outdated, true);
+  assert.equal((await i.install()).outdated, false);
+  fs.writeFileSync(s.path, `${text}# edited\n`, { mode: 0o755 });
+  assert.equal(i.status().outdated, true);
+  await i.install();
+  fs.rmSync(path.join(userData, 'cli/lib', FILES[1]));
+  assert.equal(i.status().outdated, true, 'a missing file of the copy is out of date too');
+  await i.install();
+  assert.equal(i.status().outdated, false);
   const gone = await i.uninstall();
   assert.equal(gone.installed, false);
   assert.equal(fs.existsSync(s.path), false);
@@ -117,6 +134,18 @@ function memFs() {
     files,
     dirs,
     existsSync: (p: string) => files.has(p) || dirs.has(p),
+    lstatSync: (p: string) => {
+      if (!files.has(p) && !dirs.has(p)) throw Object.assign(new Error(`ENOENT ${p}`), { code: 'ENOENT' });
+      return { isSymbolicLink: () => false };
+    },
+    renameSync: (from: string, to: string) => {
+      for (const f of [...files.keys()])
+        if (f === from || f.startsWith(`${from}\\`)) {
+          files.set(to + f.slice(from.length), files.get(f)!);
+          files.delete(f);
+        }
+      if (dirs.delete(from)) dirs.add(to);
+    },
     readFileSync: (p: string, enc?: string) => {
       if (files.has(p)) return enc ? String(files.get(p)) : files.get(p);
       if (fs.existsSync(p)) return fs.readFileSync(p);

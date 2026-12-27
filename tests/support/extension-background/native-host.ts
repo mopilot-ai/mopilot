@@ -15,8 +15,8 @@ import {
   handshake,
 } from './fixture.ts';
 
-const { askHost, ASK_AGAIN_MS, ASK_FOR_MS, LAUNCH_AGAIN_MS, LAUNCH_FOR_MS }: any = await import(
-  '../../../electron/chrome-extension/src/background.mjs'
+const { askHost, ASK_AGAIN_MS, ASK_FOR_MS, LAUNCH_AGAIN_MS, LAUNCH_FOR_MS, REFUSED_MS }: any = await import(
+  '../../../electron/chrome-extension/src/hostPairing.mjs'
 );
 const TOKEN = 'h'.repeat(32);
 const CLAIM = `mopilot-claim:1:50003:${TOKEN}`;
@@ -225,6 +225,98 @@ export function registerNativeHost() {
     warn.mock.restore();
   });
 
+  test('where MoPilot has no native host, Try it goes over the connection, and nothing says that MoPilot is missing (#6654)', async () => {
+    const host = async () => Promise.reject(new Error('Specified native messaging host not found.'));
+    const { chrome, bg, warn } = await background({
+      pairing: protocol.pairingCode(50006, SECRET),
+      host,
+      before: (c) => (c.runtime.os = 'win'),
+    });
+    assert.equal(((await ask(chrome, { type: 'status' })) as any).byHand, undefined, 'still connecting');
+    // Chrome finds none on this system, so the page offers no button that would need one
+    FakeWs.all.at(-1)!.onclose();
+    assert.deepEqual(await ask(chrome, { type: 'status' }), { status: 'offline', port: 50006, asking: false, byHand: true });
+    assert.equal(((await ask(chrome, { type: 'try' })) as any).error, "Couldn't reach MoPilot. Open it, then try again.");
+    // connected: MoPilot answers on the connection
+    await bg.client.connect();
+    const ws = FakeWs.all.at(-1) as FakeWs;
+    await handshake(ws);
+    assert.deepEqual(await ask(chrome, { type: 'status' }), { status: 'connected', port: 50006, asking: false });
+    for (const [result, said] of [
+      [{ opened: true }, { opened: true }],
+      [{ opened: false }, { error: 'Update MoPilot, then try again.' }],
+    ]) {
+      const trying = ask(chrome, { type: 'try' });
+      await until(() => ws.sent.at(-1)?.method === 'try');
+      const { type, id } = ws.sent.at(-1);
+      assert.equal(type, 'panel');
+      await ws.from({ type: 'panel', id, result });
+      assert.deepEqual(await trying, { status: 'connected', port: 50006, asking: false, ...said });
+      ws.sent.push({});
+    }
+    // another profile's extension took the connection: that is what the page says
+    ws.onclose({ code: 4409 });
+    assert.deepEqual(await ask(chrome, { type: 'status' }), { status: 'replaced', port: 50006, asking: false });
+    bg.client.dispose();
+    warn.mock.restore();
+  });
+
+  test('on Windows a host is asked for once, as a page first says what to do: with one, Open MoPilot is there (#6672)', async () => {
+    const asked: any[] = [];
+    const { chrome, warn } = await background({
+      pairing: protocol.pairingCode(50006, SECRET),
+      host: async (m: any) => (asked.push(m), { type: 'none', reason: "MoPilot isn't running" }),
+      before: (c) => (c.runtime.os = 'win'),
+    });
+    await ask(chrome, { type: 'status' });
+    assert.deepEqual(asked, [], 'still connecting: nothing to do yet');
+    FakeWs.all.at(-1)!.onclose();
+    const closed = { status: 'offline', port: 50006, asking: false };
+    assert.deepEqual(await Promise.all([ask(chrome, { type: 'status' }), ask(chrome, { type: 'status' })]), [closed, closed]);
+    assert.deepEqual(await ask(chrome, { type: 'status' }), closed);
+    assert.deepEqual(asked, [{ type: 'look', protocol: 1 }]);
+    warn.mock.restore();
+  });
+
+  test('an administrator who allows no native host: the user connects from MoPilot, on a Mac too, until one answers (#6672)', async () => {
+    let host = async (): Promise<any> =>
+      Promise.reject(new Error('Access to the native messaging host was disabled by the system administrator.'));
+    const { chrome, warn } = await background({ host: () => host() });
+    const unpaired = { status: 'unpaired', port: null, asking: false };
+    assert.deepEqual(await ask(chrome, { type: 'status' }), { ...unpaired, byHand: true });
+    assert.deepEqual(await ask(chrome, { type: 'launch' }), { ...unpaired, byHand: true }, 'no error: it has nothing to open MoPilot with');
+    host = async () => ({ type: 'none' });
+    await ask(chrome, { type: 'connect' });
+    assert.deepEqual(await ask(chrome, { type: 'status' }), unpaired);
+    warn.mock.restore();
+  });
+
+  test('MoPilot turns its host away for longer than a moment: the user connects from MoPilot, until an ask passes (#6672)', async () => {
+    for (const os of ['mac', 'win']) {
+      let now = 1_000;
+      let answer: any = { type: 'refused', reason: 'the host was not started by Google Chrome' };
+      const { chrome, warn } = await background({ host: async () => answer, now: () => now, before: (c) => (c.runtime.os = os) });
+      const unpaired = { status: 'unpaired', port: null, asking: false };
+      now += REFUSED_MS - 1;
+      assert.deepEqual(await ask(chrome, { type: 'status' }), unpaired, 'it may pass at the next ask');
+      now += 1;
+      assert.deepEqual(await ask(chrome, { type: 'status' }), { ...unpaired, byHand: true, refused: true });
+      answer = { type: 'none' };
+      await ask(chrome, { type: 'connect' });
+      assert.deepEqual(await ask(chrome, { type: 'status' }), unpaired);
+      warn.mock.restore();
+    }
+  });
+
+  test('a Chrome that cannot say its system counts as a Mac, and it is logged', async () => {
+    const failing = async () => Promise.reject(new Error('no answer'));
+    const host = async () => Promise.reject(new Error('Specified native messaging host not found.'));
+    const { chrome, warn } = await background({ host, before: (c) => (c.runtime.getPlatformInfo = failing) });
+    assert.deepEqual(await ask(chrome, { type: 'status' }), { status: 'unpaired', port: null, asking: false, missing: true });
+    assert.ok(warn.mock.calls.some((c: any) => /read which system this is/.test(c.arguments[0])));
+    warn.mock.restore();
+  });
+
   test('Open MoPilot: opened connects now; starting asks again every second for 30 s; no app says where to open it', async () => {
     let now = 1_000;
     let answer: any = { type: 'none', starting: true, reason: 'Starting MoPilot' };
@@ -287,8 +379,8 @@ export function registerNativeHost() {
       m.type === 'connect' ? { status: 'unpaired', port: null, asking: true } : { status: 'unpaired', port: null };
     await startOptions(p.g).ready;
     assert.deepEqual(p.history.replaceState.mock.calls[0].arguments, [null, '', '/options.html']);
-    assert.deepEqual(p.chrome.log.at(-1), ['runtime.sendMessage', { type: 'connect' }]);
-    assert.equal(p.els.code?.value, undefined, 'the page never touched the code field');
+    assert.deepEqual(p.chrome.log.at(-1), ['runtime.sendMessage', { type: 'connect', by: 'page' }], 'nobody pressed anything');
+    assert.deepEqual([p.els.code.value, p.els.hint.textContent], ['', ''], 'no code in the field, and none offered under it');
     assert.equal(p.els.line.textContent, 'Allow it in MoPilot to finish connecting.');
   });
 }

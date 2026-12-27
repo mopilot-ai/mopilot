@@ -7,11 +7,14 @@ const { createAudioOwnership } = require('../../platform/audioOwnership.cjs');
 const { createAudioDispatch } = require('../../platform/audioDispatch.cjs');
 const { createAudioAssets } = require('../../platform/audioAssets.cjs');
 const { createComposerDrafts } = require('../../platform/composerDrafts.cjs');
+const { createComposerActivity } = require('../../platform/composerActivity.cjs');
 const { startVoice, stopVoice } = require('../../session/voice.cjs');
 const { ignoring, noteIgnored } = require('../../ignored.cjs');
 const { createSpeechStreams } = require('../../platform/speechStream.cjs');
 const { dictationSwitch } = require('../../platform/dictationSwitch.cjs');
 const { SPEECH_WAIT_MS } = require('../../../shared/speech.mjs');
+const { cleanHints } = require('../../../shared/dictationWords.mjs');
+const { cleanUpDictation } = require('../dictationCleanup.cjs');
 
 /** The remote switch that turns each service's stream off. */
 const STREAM_SWITCH = {
@@ -28,6 +31,7 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
   const windows = registerSpeechWindows(ipcMain, (owner) => {
     ownership.close(owner);
     composer.close(owner);
+    activity.close(owner);
     streams.close(owner);
     void speech.close(owner).catch(ignoring('end voice when its page retires'));
     try {
@@ -36,6 +40,9 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
       ignoring('recover audio from the retired page')(error);
     }
   });
+  // who is writing in which chat, as each window says (main's idle compaction never interrupts a person)
+  const activity = createComposerActivity(windows.leases);
+  live.composerActivity = activity;
   const handle = (channel, fn) => ipcMain.handle(channel, (event, token, ...args) => fn(windows.owner(event, token), ...args));
   const assets = createAudioAssets(() => path.join(app.getPath('userData'), 'audio-messages'));
   const dispatch = createAudioDispatch(() => path.join(app.getPath('userData'), 'audio-dispatch'));
@@ -76,6 +83,7 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
   // drafts without audio: their own file, no audio collection, and a deleted chat's draft is dropped quietly
   const composer = createComposerDrafts(() => app.getPath('userData'));
   live.composerDrafts = composer;
+  handle('speech:composerActive', (owner, chatIds) => activity.report(owner, chatIds));
   handle('speech:textDrafts', (owner) => composer.drafts(owner));
   handle('speech:textDraft', (owner, key, draft) => {
     if (live.chatDeletion?.isDeleted(key)) return composer.delete(key);
@@ -153,7 +161,7 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
     chatgptHeaders: () => live.accounts.chatgptHeaders(),
     WebSocket: globalThis.WebSocket,
   });
-  ipcMain.handle('speech:streamStart', async (event, token, id, language, engine = 'local') => {
+  ipcMain.handle('speech:streamStart', async (event, token, id, language, engine = 'local', hints = []) => {
     const owner = windows.owner(event, token);
     if (!speech.current(owner, id)) throw new Error('This voice input was cancelled');
     const switchOf = STREAM_SWITCH[engine];
@@ -169,6 +177,7 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
         if (!sender.isDestroyed()) sender.send('speech:stream', { id, ...msg });
       },
       engine,
+      cleanHints(hints),
     );
   });
   handle('speech:streamAudio', (owner, id, bytes) => {
@@ -188,11 +197,12 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
     if (!speech.unchanged(owner, id)) throw new Error('This voice input belongs to an earlier chat or account');
     return assets.save(bytes);
   });
+  handle('speech:cleanup', (_owner, chatId, text) => cleanUpDictation({ live, readState }, chatId, text));
   handle('speech:read', async (_owner, file) => {
     const audio = await assets.read(file);
     return `data:${audio.mimeType};base64,${audio.data}`;
   });
-  handle('speech:transcribe', (owner, id, bytes, mime, language, engine, waitMs) => {
+  handle('speech:transcribe', (owner, id, bytes, mime, language, engine, waitMs, hints) => {
     if (engine === 'local' && !isFlagEnabled('shared.dictation.local')) throw new Error('On-device recognition is turned off in this app');
     if (!['local', 'chatgpt', 'credits'].includes(engine)) throw new Error('Choose an explicit dictation service');
     const current = () => {
@@ -204,7 +214,16 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
     const gaveUp = new AbortController();
     const timer = setTimeout(() => gaveUp.abort(), wait);
     return live.dictation
-      .transcribe({ bytes, mime, language, engine, current, chatId: speech.chatOf(owner, id), signal: gaveUp.signal })
+      .transcribe({
+        bytes,
+        mime,
+        language,
+        engine,
+        hints: cleanHints(hints),
+        current,
+        chatId: speech.chatOf(owner, id),
+        signal: gaveUp.signal,
+      })
       .finally(() => clearTimeout(timer));
   });
 }

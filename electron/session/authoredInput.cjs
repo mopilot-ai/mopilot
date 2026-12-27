@@ -20,7 +20,7 @@ const BODY_MAX = 1200;
  * @param {{ record: (id: string) => { meta?: any } | null | undefined, patchMeta: (id: string, patch: object) => boolean }} chats
  * @param {string} chatId
  * @param {string} text what the model is sent
- * @param {{ by: string, title: string, body?: string | null }} show what windows show in its place
+ * @param {{ by: string, title: string, body?: string | null, hidden?: boolean }} show what windows show in its place (hidden: nothing at all, for a command the person never wrote and has no use for)
  * @param {number} [now]
  * @returns {{ id: string, authored: { id: string }, text: string, attachments: never[], opts: { human: false } }}
  */
@@ -35,7 +35,13 @@ function authoredInput(chats, chatId, text, show, now = clock.now()) {
     .sort(([, a], [, b]) => a.at - b.at)
     .slice(-(AUTHORED_KEPT - 1));
   const body = typeof show.body === 'string' ? show.body.trim() : '';
-  const entry = { by: show.by, title: title.slice(0, TITLE_MAX), ...(body ? { body: body.slice(0, BODY_MAX) } : {}), at: now };
+  const entry = {
+    by: show.by,
+    title: title.slice(0, TITLE_MAX),
+    ...(body ? { body: body.slice(0, BODY_MAX) } : {}),
+    ...(show.hidden === true ? { hidden: true } : {}),
+    at: now,
+  };
   // patchMeta-changes: the entry has a fresh id, so the meta always changes
   if (!chats.patchMeta(chatId, { authored: { ...Object.fromEntries(kept), [id]: entry } }))
     throw new Error('Couldn’t save how the chat shows this message');

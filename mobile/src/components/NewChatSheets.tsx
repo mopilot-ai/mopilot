@@ -1,6 +1,8 @@
 // New chat's pickers as Claude for iOS's small sheets: Select model (models with their lines and a check, then Effort, Permissions and Account rows that open their own page), Agent, Project and Computer.
 import { useState } from 'react';
-import { Switch, Text } from 'react-native';
+import { Text } from 'react-native';
+import { Switch } from '../ui/ds';
+import { useTranslation } from '../ui/i18n';
 import type { Account, Harness, Options, Project } from '../remote/client';
 import { useTheme } from '../theme';
 import { BottomSheet } from './BottomSheet';
@@ -9,6 +11,7 @@ import { Icon } from './Icon';
 import { typo } from '../typography';
 
 type Pick = (id: string) => void;
+type PickLogin = (id: string | null) => void;
 const labelOf = (list: { id: string; label: string }[], id: string | null) => list.find((x) => x.id === id)?.label;
 
 /** The model sheet's pages: the current models first; More models, Effort, Permissions and Account each open in place, with ‹ back to the models. */
@@ -42,10 +45,11 @@ export function ModelSheet({
   pickEffort: Pick;
   pickPermission: Pick;
   /** absent where the account cannot be changed (an agent without per-chat accounts, an older Mac): the Account row is then left out */
-  pickAccount?: (id: string | null) => void;
+  pickAccount?: PickLogin;
   /** an open chat on the agent's own choice: the login now serving it, named under Automatic */
   serving?: string | null;
 }) {
+  const { t } = useTranslation();
   const [page, setPage] = useState<Page>('models');
   const shut = () => {
     setPage('models');
@@ -118,7 +122,7 @@ export function ModelSheet({
               <GroupItem
                 key="account"
                 title="Account"
-                value={labelOf(options.accounts, account) ?? 'Automatic'}
+                value={labelOf(options.accounts, account) ?? t('firstRun.newChat.automatic')}
                 end="chevron"
                 onPress={() => setPage('account')}
               />
@@ -166,29 +170,77 @@ export function ModelSheet({
         </Group>
       )}
       {page === 'account' && (
-        <Group>
-          {[{ id: '', label: 'Automatic' } as Account, ...options.accounts].map((a) => (
-            <GroupItem
-              key={a.id || 'automatic'}
-              title={a.label}
-              // Automatic names the login now serving an open chat; a login that is signed out says where to sign in and is not offered
-              detail={a.signedOut ? 'Signed out · Sign in on your Mac' : a.limited ? 'At its limit' : undefined}
-              say={a.limited ? 'At its limit' : undefined}
-              // the login in use is part of the row's label, so VoiceOver says it too; a pinned chat is not on Automatic, so it names none
-              value={!a.id && !account && serving ? `Now on ${serving}` : undefined}
-              end={(a.id || null) === account ? 'check' : 'none'}
-              onPress={
-                a.signedOut
-                  ? undefined
-                  : () => {
-                      pickAccount!(a.id || null);
-                      back();
-                    }
-              }
-            />
-          ))}
-        </Group>
+        <LoginRows
+          accounts={options.accounts}
+          account={account}
+          serving={serving}
+          pick={(id) => {
+            pickAccount!(id);
+            back();
+          }}
+        />
       )}
+    </BottomSheet>
+  );
+}
+
+/** Automatic and the Mac's logins: a page of Select model, and the Account row's own sheet in New chat. */
+function LoginRows({
+  accounts,
+  account,
+  serving,
+  pick,
+}: {
+  accounts: Account[];
+  account: string | null;
+  serving?: string | null;
+  pick: PickLogin;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Group>
+      {[{ id: '', label: t('firstRun.newChat.automatic') } as Account, ...accounts].map((a) => (
+        <GroupItem
+          key={a.id || 'automatic'}
+          title={a.label}
+          // Automatic names the login now serving an open chat; a login that is signed out says where to sign in and is not offered
+          detail={a.signedOut ? 'Signed out · Sign in on your Mac' : a.limited ? 'At its limit' : undefined}
+          say={a.limited ? 'At its limit' : undefined}
+          // the login in use is part of the row's label, so VoiceOver says it too; a pinned chat is not on Automatic, so it names none
+          value={!a.id && !account && serving ? `Now on ${serving}` : undefined}
+          end={(a.id || null) === account ? 'check' : 'none'}
+          onPress={a.signedOut ? undefined : () => pick(a.id || null)}
+        />
+      ))}
+    </Group>
+  );
+}
+
+/** New chat's Account row: which of the Mac's logins the chat runs on. */
+export function AccountSheet({
+  open,
+  close,
+  accounts,
+  account,
+  pick,
+}: {
+  open: boolean;
+  close: () => void;
+  accounts: Account[];
+  account: string | null;
+  pick: PickLogin;
+}) {
+  const { t } = useTranslation();
+  return (
+    <BottomSheet open={open} title={t('firstRun.newChat.account')} onClose={close}>
+      <LoginRows
+        accounts={accounts}
+        account={account}
+        pick={(id) => {
+          pick(id);
+          close();
+        }}
+      />
     </BottomSheet>
   );
 }
@@ -207,8 +259,9 @@ export function AgentSheet({
   harness: string;
   pick: Pick;
 }) {
+  const { t } = useTranslation();
   return (
-    <BottomSheet open={open} title="Agent" onClose={close}>
+    <BottomSheet open={open} title={t('firstRun.newChat.agent')} onClose={close}>
       <Group>
         {harnesses.map((h) => (
           <GroupItem
@@ -257,10 +310,16 @@ export function ProjectSheet({
   other?: () => void;
 }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   return (
-    <BottomSheet open={open} title="Project" onClose={close}>
+    <BottomSheet open={open} title={t('firstRun.newChat.project')} onClose={close}>
+      {projects.length === 0 && !!other && (
+        <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 20, paddingBottom: 12 }}>
+          {t('firstRun.newChat.noProjects')}
+        </Text>
+      )}
       <Group>
-        {[{ id: '', label: 'No project', branch: null } as Project, ...projects].map((p) => (
+        {[{ id: '', label: t('firstRun.newChat.noProject'), branch: null } as Project, ...projects].map((p) => (
           <GroupItem
             key={p.id || 'none'}
             title={p.label}
@@ -278,7 +337,7 @@ export function ProjectSheet({
       {other && (
         <Group>
           <GroupItem
-            title="Other folder…"
+            title={t('firstRun.newChat.otherFolder')}
             detail={folder ?? undefined}
             icon={<Icon name="folder" glyph="▸" size={15} color={theme.ink2} />}
             end={folder ? 'check' : 'chevron'}
@@ -289,16 +348,9 @@ export function ProjectSheet({
       {project && (
         <Group>
           <GroupItem
-            title="New worktree"
-            detail="Works in a separate checkout so it can't touch your current files."
-            trailing={
-              <Switch
-                accessibilityLabel="New worktree"
-                value={worktree}
-                onValueChange={setWorktree}
-                trackColor={{ true: theme.ok, false: theme.fill2 }}
-              />
-            }
+            title={t('firstRun.newChat.worktree')}
+            detail={t('firstRun.newChat.worktreeDetail')}
+            trailing={<Switch accessibilityLabel={t('firstRun.newChat.worktree')} value={worktree} onValueChange={setWorktree} />}
           />
         </Group>
       )}
@@ -309,18 +361,19 @@ export function ProjectSheet({
 /** Where the chat runs: the paired Mac, with its live state. */
 export function ComputerSheet({ open, close, name, online }: { open: boolean; close: () => void; name: string; online: boolean }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   return (
-    <BottomSheet open={open} title="Computer" onClose={close}>
+    <BottomSheet open={open} title={t('firstRun.newChat.computer')} onClose={close}>
       <Group>
         <GroupItem
           title={name}
           icon={<Icon name="laptopcomputer" glyph="💻" size={18} color={theme.ink} />}
-          value={online ? 'Connected' : 'Offline'}
+          value={online ? undefined : t('firstRun.newChat.offline')}
           end="check"
           onPress={close}
         />
       </Group>
-      <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16 }}>Change computers in Settings.</Text>
+      <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16 }}>{t('firstRun.newChat.changeComputers')}</Text>
     </BottomSheet>
   );
 }

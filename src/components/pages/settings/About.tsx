@@ -18,8 +18,10 @@ import { useCodexBinaries } from '../../../harness/codexBinaries';
 import { useVersionOf } from '../../../harness/harnessUpdates';
 import { useUpdateState } from '../../../session/updates';
 import { updateDescription, rollbackAction } from '../../../lib/updatePresentation';
-import { channelChoice } from '../../../lib/updateChannel';
+import { channelPicker } from '../../../lib/updateChannel';
 import { useMoPilot } from '../../../lib/mopilot';
+import { hasMoPilotService } from '../../../lib/mopilotService';
+import { MoPilotSignInButton } from './MoPilotSignInButton';
 import { MigrationAdvanced } from './MigrationReport';
 import { RequestLogAdvanced } from './RequestLog';
 import { MATRIX } from '../../../harness/compat';
@@ -36,7 +38,7 @@ export function About() {
   return (
     <>
       <AppUpdates />
-      <Group title="Community">
+      <Group>
         <Row title="Join the community" desc="Questions, feedback and other users, on Discord.">
           <button
             className="btn-pill"
@@ -45,8 +47,6 @@ export function About() {
             Join
           </button>
         </Row>
-      </Group>
-      <Group title="Open-source notices">
         <Row title="Third-party notices" desc="Open-source licenses.">
           <button
             className="btn-pill"
@@ -64,9 +64,14 @@ export function About() {
         </Row>
       </Group>
       <Group title="Diagnostics">
+        <Row title="Resources" desc="What is using this computer, and what can be cleaned up.">
+          <button className="btn-pill" onClick={() => navigate({ name: 'settings', section: 'about', tab: 'resources' })}>
+            Open
+          </button>
+        </Row>
         <Row
           title="Copy diagnostics"
-          desc="Version, environment, the last day's request log and the test machine's harness checks. Credentials and user name are hidden."
+          desc="Versions, environment variables, recent errors and requests. Credentials and your user name are hidden."
         >
           <button className="btn-pill" onClick={() => openBugReport(null)}>
             Report a bug
@@ -143,14 +148,29 @@ function CliLine({
 
 function AppUpdates() {
   const prefs = useStore((s) => s.prefs);
-  const internal = !!useMoPilot().user?.internal;
+  const { user, signedIn, signingIn } = useMoPilot();
+  const channel = channelPicker(prefs.updateChannel, user);
   const st = useUpdateState();
+  // signed out, the feed answers for Stable whatever was picked: "Up to date" is not the answer for that channel
+  const paused = !channel.given && !signedIn && hasMoPilotService();
   const busy = st.status === 'checking' || st.status === 'downloading' || st.status === 'installing';
   const [notesOpen, setNotesOpen] = useState(false);
   const notes = st.status === 'ready' ? (st.available?.notes.trim() ?? '') : '';
   return (
     <Group title="MoPilot">
-      <Row title={`Version ${st.version || ''}`} desc={updateDescription(st)}>
+      <Row
+        title={`Version ${st.version || ''}`}
+        desc={
+          paused && st.status === 'idle'
+            ? signingIn
+              ? 'Finish signing in in your browser…'
+              : channel.value === 'dogfood'
+                ? 'Sign in to MoPilot to get Dogfood updates again.'
+                : 'Sign in with an invited MoPilot account to get Beta updates.'
+            : updateDescription(st)
+        }
+      >
+        {paused && <MoPilotSignInButton />}
         {notes && (
           <button className="btn-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)}>
             What's new
@@ -162,6 +182,10 @@ function AppUpdates() {
             onClick={() => (st.manual ? native.updates.install() : native.updates.install({ when: 'now' }))}
           >
             {rollbackAction(st) ?? (st.manual ? 'Download update' : 'Restart to update')}
+          </button>
+        ) : st.status === 'waiting' ? (
+          <button className="btn-pill" onClick={() => native.updates.download()}>
+            Download now
           </button>
         ) : (
           <button className="btn-pill" disabled={busy || st.status === 'unsupported'} onClick={() => native.updates.check()}>
@@ -182,18 +206,24 @@ function AppUpdates() {
       >
         <Toggle on={prefs.autoUpdate !== false} onChange={(v) => setPrefs({ autoUpdate: v })} />
       </Row>
-      <Row title="Update channel" desc="Beta gets new features first and may be less stable">
-        <Select
-          value={channelChoice(prefs.updateChannel, internal)}
-          options={[
-            { value: 'stable', label: 'Stable' },
-            { value: 'beta', label: 'Beta' },
-            // internal builds, offered only to staff accounts
-            ...(internal ? [{ value: 'dogfood' as const, label: 'Dogfood' }] : []),
-          ]}
-          onChange={(v) => setPrefs({ updateChannel: v })}
-        />
-      </Row>
+      {channel.options.length > 1 && (
+        <Row
+          title="Update channel"
+          desc={
+            channel.given || !signedIn ? 'Beta gets new features first and may be less stable' : 'This account gets Stable updates only'
+          }
+        >
+          <Select
+            value={channel.value}
+            options={[
+              { value: 'stable' as const, label: 'Stable' },
+              { value: 'beta' as const, label: 'Beta' },
+              { value: 'dogfood' as const, label: 'Dogfood' },
+            ].filter((o) => channel.options.includes(o.value))}
+            onChange={(v) => setPrefs({ updateChannel: v })}
+          />
+        </Row>
+      )}
     </Group>
   );
 }

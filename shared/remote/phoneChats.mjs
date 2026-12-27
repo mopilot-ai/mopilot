@@ -14,6 +14,40 @@ const CARD_EVENTS = new Set(['permission', 'question', 'permissionCancelled', 't
 /** The most pages a history fill reads: a Host that never ends a cursor cannot hold the phone. */
 const MAX_PAGES = 400;
 
+/** Chats kept as they were read after they are left: opening one again asks the Host only for what is new. */
+const KEPT_LEFT = 4;
+
+/** Tells the Thread its picture of the chat is out of date: it reads the chat again. */
+const STALE = { ev: 'turn.state', status: null, turnId: null, live: false };
+
+/** How a request ends when the connection went and the Host said nothing: what is held of the chat is as good as it was. */
+const LOST = new Set(['unreachable', 'timeout', 'closed']);
+
+/**
+ * Whether a delta is words of the reply. The agent's thoughts, what a running command prints and a sub-agent's words travel on the same lane; what the Host
+ * records shows none of them as a message, so none is shown as one while it is under way. @param {any} d
+ */
+const isReply = (d) =>
+  typeof d?.text === 'string' &&
+  d.text !== '' &&
+  typeof d.turnId === 'string' &&
+  (d.sessionUpdate ?? 'agent_message_chunk') === 'agent_message_chunk' &&
+  !d._meta?.claudeCode?.parentToolUseId;
+
+/** The fewest letters two pieces of a message share where one goes on from the other (fewer, and two lines of dashes would do). */
+const SHARED = 24;
+
+/**
+ * A long message under way, of which the Host still names only the end: it goes on from the words held where the two overlap. Where they do not, a mark
+ * stands for the words in between, until the finished message takes the place of it all.
+ * @param {string} held @param {string} end
+ */
+function continued(held, end) {
+  for (let at = Math.max(0, held.length - end.length); at <= held.length - SHARED; at++)
+    if (end.startsWith(held.slice(at))) return held.slice(0, at) + end;
+  return `${held ? `${held}\n\n` : ''}…\n\n${end}`;
+}
+
 /** What a write's reply carries: the Host answers `{ replayed, result }`, and the result is what the effect returned. @param {any} reply */
 const resultOf = (reply) => (reply && typeof reply === 'object' && 'result' in reply ? reply.result : reply);
 
@@ -26,9 +60,10 @@ export const keyOf = (kind, id) => `phone-${sha256Hex(`${kind}\n${id}`).slice(0,
  * @param {(machineId: string) => string | null} o.hostKeyOf the machine's Host key (the scope of its pictures)
  * @param {(chatId: string, event: any) => void} o.emit a feed event of a followed chat
  * @param {(machineId: string) => void} [o.cardsMoved] a card of the machine was raised, withdrawn or closed by its turn ending: the machine's waiting cards are read again
+ * @param {(machineId: string) => void} [o.held] a chat of the machine began or stopped being followed: whether its session is in use changed
  * @param {() => number} [o.now]
  */
-export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date.now }) {
+export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, held, now = Date.now }) {
   /** @type {Map<string, any>} */
   const chats = new Map();
 
@@ -43,15 +78,30 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
         rev: 0,
         feedSeq: 0,
         following: false,
-        unavailable: false,
-        /** @type {any[] | null} */ held: null,
-        ephemeral: new Map(),
-        fold: createFold({ hostId: hostKeyOf(machineId) ?? machineId, now }),
-        rows: createThreadRows(),
+        /** `rows` hold everything the Host recorded up to `rev`: the next read asks only for what came after it */
+        whole: false,
+        /** @type {any[] | null} the frames that came while the chat is read */ held: null,
+        /** @type {Promise<any> | null} the read going on */ reading: null,
+        /** how often it was left: a read asked for before that follows nothing */ left: 0,
       };
+      startOver(c);
       chats.set(chatId, c);
     }
     return c;
+  }
+
+  /** Nothing is held of the chat. @param {any} c */
+  function startOver(c) {
+    c.whole = false;
+    c.rev = 0;
+    c.fold = createFold({ hostId: hostKeyOf(c.machineId) ?? c.machineId, now });
+    c.rows = createThreadRows();
+  }
+
+  /** Lets go of the chats left longest ago. */
+  function trim() {
+    const left = [...chats].filter(([, c]) => !c.following && !c.reading);
+    for (const [chatId] of left.slice(0, Math.max(0, left.length - KEPT_LEFT))) chats.delete(chatId);
   }
 
   /** Runs a request with the chat's epoch; a stale one is retried once with the epoch the Host names. @param {any} c @param {(epoch: number) => Promise<any>} call */
@@ -66,55 +116,32 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
     }
   }
 
-  /** Tells the Thread its picture of the chat is out of date: it reads the chat again. @param {string} chatId @param {any} c */
-  function stale(chatId, c) {
-    emit(chatId, { ev: 'turn.state', status: null, turnId: null, live: false, feedSeq: ++c.feedSeq });
+  /** Tells the Thread of a followed chat what happened. @param {string} chatId @param {any} c @param {any[]} events */
+  function tell(chatId, c, events) {
+    if (c.following) for (const ev of events) emit(chatId, { ...ev, feedSeq: ++c.feedSeq });
   }
 
-  /** Applies one stream item of the Host; returns the feed events it makes. @param {any} c @param {any} item */
-  function ingest(c, item) {
+  /** Applies one stream item of the Host; returns the feed events it makes. @param {any} c @param {any} item @param {string} [settles] the words under way it is the finished message of */
+  function ingest(c, item, settles) {
     const out = c.fold.push(item);
     // the agent a chat runs on is the one its last settled switch moved it to
     for (const rec of out.records) if (rec.t === 'switch' && rec.to) c.agent = rec.to;
-    return out.records.flatMap((/** @type {any} */ rec) => c.rows.push(rec));
+    return out.records.flatMap((/** @type {any} */ rec) => c.rows.push(rec, settles));
   }
 
-  /** @param {string} chatId @param {any} c @param {any} frame */
-  function apply(chatId, c, frame) {
-    if (frame.t === 'hello') {
-      c.epoch = frame.epoch;
-      c.generation = frame.generation;
-      c.rev = frame.rev;
-      c.ephemeral.clear();
-      for (const e of frame.inFlightEphemeral)
-        c.ephemeral.set(e.key, e.deltas.map((/** @type {any} */ d) => String(d?.text ?? '')).join(''));
-      return [];
-    }
-    if (frame.t === 'durable') {
-      if (frame.rev <= c.rev) return [];
-      if (frame.rev > c.rev + 1) {
-        c.unavailable = true;
-        return null;
-      }
-      c.rev = frame.rev;
-      const had = frame.promotes !== undefined && c.ephemeral.delete(frame.promotes);
-      const events = ingest(c, frame.item);
-      // the cards are not in the stream: a request that waits, one that was withdrawn and a turn that ended all change what the Host reports as waiting
-      if (CARD_EVENTS.has(eventOf(frame.item)?.kind)) cardsMoved?.(c.machineId);
-      return had ? [...events, { ev: 'turn.state', status: null, turnId: null, live: false }] : events;
-    }
-    if (frame.t === 'delta') {
-      const text = typeof frame.delta?.text === 'string' ? frame.delta.text : '';
-      if (!text) return [];
-      const id = `e-${frame.key}`;
-      const first = !c.ephemeral.has(frame.key);
-      c.ephemeral.set(frame.key, (c.ephemeral.get(frame.key) ?? '') + text);
-      return first
-        ? [{ ev: 'items.append', items: [{ id, type: 'agentMessage', text }] }]
-        : [{ ev: 'items.delta', itemId: id, field: 'text', text }];
-    }
-    if (frame.t === 'retract') return c.ephemeral.delete(frame.key) ? [{ ev: 'turn.state', status: null, turnId: null, live: false }] : [];
-    return [];
+  /** The feed events one frame makes; null when a revision before it is missing, or the stream ended. @param {any} c @param {any} frame */
+  function apply(c, frame) {
+    if (frame.t === 'delta') return isReply(frame.delta) ? c.rows.stream(frame.delta.turnId, frame.key, frame.delta.text) : [];
+    // words that will not be recorded: no event takes a message off the page, the next read does
+    if (frame.t === 'retract') return c.rows.lift(frame.key).size ? [STALE] : [];
+    if (frame.t === 'closed') return null;
+    if (frame.t !== 'durable' || frame.rev <= c.rev) return [];
+    if (frame.rev > c.rev + 1) return null;
+    c.rev = frame.rev;
+    const events = ingest(c, frame.item, frame.promotes);
+    // the cards are not in the stream: a request that waits, one that was withdrawn and a turn that ended all change what the Host reports as waiting
+    if (CARD_EVENTS.has(eventOf(frame.item)?.kind)) cardsMoved?.(c.machineId);
+    return events;
   }
 
   /** @param {string} chatId @param {any} c @param {any} raw */
@@ -123,14 +150,11 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
     try {
       frame = parseFrame(raw);
     } catch {
-      c.unavailable = true;
-      if (c.following) stale(chatId, c);
-      return;
+      // one this app cannot read: if it carried a revision, the next read misses it and asks for the whole chat
+      return tell(chatId, c, [STALE]);
     }
     if (c.held) return void c.held.push(frame);
-    const events = apply(chatId, c, frame);
-    if (events === null) return void (c.following && stale(chatId, c));
-    for (const ev of events) emit(chatId, { ...ev, feedSeq: ++c.feedSeq });
+    tell(chatId, c, apply(c, frame) ?? [STALE]);
   }
 
   /** The whole log of a chat whose hello was clipped, page by page. @param {any} session @param {any} c @param {string} chatId @param {any} hello */
@@ -154,51 +178,95 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
     throw new Error('invalid');
   }
 
+  /**
+   * Reads the chat from the Host: what came after the revision held, or all of it when nothing whole is held or the Host no longer has what came after.
+   * The frames that arrive on the way are held, then applied in their order.
+   * @param {any} session @param {any} c @param {string} chatId @param {boolean} on whether to go on from what is held
+   * @returns {Promise<boolean>} false when what came after was not all there: the chat has to be read from its start
+   */
+  async function read(session, c, chatId, on) {
+    /** @type {any[]} */
+    const frames = (c.held = []);
+    try {
+      const from = on ? { fromRev: c.rev, generation: c.generation } : {};
+      await withEpoch(c, (epoch) => session.subscribe({ chatId: hostChatId(chatId), epoch, ...from }));
+      const at = frames.findLastIndex((f) => f.t === 'hello');
+      const hello = frames[at];
+      if (!hello) throw new Error('The machine sent no state for this chat.');
+      c.epoch = hello.epoch;
+      const all = !on || hello.snapshot;
+      const items = hello.snapshot?.paged ? await fill(session, c, chatId, hello) : (hello.snapshot?.items ?? []);
+      // nothing waits from here on, so no frame can come in between
+      if (all) startOver(c);
+      c.whole = false;
+      for (const item of items) ingest(c, item);
+      if (all) {
+        c.rev = hello.rev;
+        c.generation = hello.generation;
+      }
+      const words = c.rows.lift();
+      const after = frames.slice(at + 1);
+      for (const f of after) if (f.t === 'durable' && f.rev <= hello.rev) apply(c, f);
+      if (c.rev !== hello.rev || c.generation !== hello.generation) return false;
+      for (const { key, deltas, truncated } of hello.inFlightEphemeral) {
+        const said = deltas.filter(isReply);
+        const text = said.map((/** @type {any} */ d) => d.text).join('');
+        if (text) c.rows.stream(said[0].turnId, key, truncated ? continued(words.get(key) ?? '', text) : text);
+      }
+      for (const f of after) if (apply(c, f) === null) throw new Error('The chat changed while it was read. Try again.');
+      c.whole = true;
+      return true;
+    } finally {
+      c.held = null;
+    }
+  }
+
+  /** Reads the chat and follows it. @param {any} session @param {any} c @param {string} machineId @param {string} chatId @param {number} left */
+  async function catchUp(session, c, machineId, chatId, left) {
+    c.following = false;
+    const whole =
+      c.whole &&
+      c.generation &&
+      (await read(session, c, chatId, true).catch((error) => {
+        if (LOST.has(error?.code)) throw error;
+        return false;
+      }));
+    if (!whole) await read(session, c, chatId, false);
+    const snap = c.rows.snapshot();
+    c.following = c.left === left;
+    trim();
+    held?.(machineId);
+    return {
+      chatId,
+      rev: c.rev,
+      feedSeq: c.feedSeq,
+      session: { turn: snap.turn },
+      items: snap.items,
+      itemsShape: snap.itemsShape,
+      history: snap.history,
+      ...(snap.liveTurn ? { liveTurn: snap.liveTurn } : {}),
+    };
+  }
+
   return {
     /**
-     * `chat.follow`: subscribes and answers with the snapshot the Thread reads. Frames that arrive on the way are held, then applied.
+     * `chat.follow`: subscribes and answers with the snapshot the Thread reads. One read of a chat at a time: the frames belong to the read that waits for them.
      * @param {string} machineId @param {string} chatId
      */
     async follow(machineId, chatId) {
       const session = await host(machineId);
       const c = chatOf(chatId, machineId);
-      c.following = false;
-      c.unavailable = false;
-      c.fold = createFold({ hostId: hostKeyOf(machineId) ?? machineId, now });
-      c.rows = createThreadRows();
-      c.rev = 0;
-      c.held = [];
-      c.pump = (/** @type {any} */ raw) => onFrame(chatId, c, raw);
+      const { reading, left } = c;
+      const going = (async () => {
+        await reading?.catch(() => undefined);
+        return catchUp(session, c, machineId, chatId, left);
+      })();
+      c.reading = going;
       try {
-        await withEpoch(c, (epoch) => session.subscribe({ chatId: hostChatId(chatId), epoch }));
-        const held = c.held;
-        c.held = null;
-        const hello = held.find((f) => f.t === 'hello');
-        if (!hello) throw new Error('The machine sent no state for this chat.');
-        apply(chatId, c, hello);
-        let items = hello.snapshot?.items ?? [];
-        if (hello.snapshot?.paged) items = await fill(session, c, chatId, hello);
-        for (const item of items) ingest(c, item);
-        // what came after the hello is part of the picture the snapshot is made from
-        for (const f of held)
-          if (f !== hello && apply(chatId, c, f) === null) throw new Error('The chat changed while it was read. Try again.');
-      } catch (e) {
-        c.held = null;
-        throw e;
+        return await going;
+      } finally {
+        if (c.reading === going) c.reading = null;
       }
-      const snap = c.rows.snapshot();
-      const live = [...c.ephemeral].map(([key, text]) => ({ id: `e-${key}`, type: 'agentMessage', text }));
-      c.following = true;
-      return {
-        chatId,
-        rev: c.rev,
-        feedSeq: c.feedSeq,
-        session: { turn: snap.turn },
-        items: [...snap.items, ...live],
-        itemsShape: snap.itemsShape,
-        history: snap.history,
-        ...(snap.liveTurn ? { liveTurn: snap.liveTurn } : {}),
-      };
     },
     /** A line the Host sent on the session of a machine that was not an answer. @param {string} machineId @param {any} line */
     onEvent(machineId, line) {
@@ -208,10 +276,12 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
       const chatId = chats.has(named) ? named : appChatId(named);
       const c = chats.get(chatId);
       if (!c || c.machineId !== machineId) return;
-      if (line.event === 'frame') c.pump(line.frame);
+      if (line.event === 'frame') onFrame(chatId, c, line.frame);
+      else if (line.event === 'closed' && c.held) c.held.push({ t: 'closed' });
       else if (line.event === 'closed' && c.following) {
+        tell(chatId, c, [STALE]);
         c.following = false;
-        stale(chatId, c);
+        held?.(machineId);
       }
     },
     /**
@@ -222,19 +292,31 @@ export function createPhoneChats({ host, hostKeyOf, emit, cardsMoved, now = Date
     sessionEnded(machineId) {
       for (const [chatId, c] of chats) {
         if (c.machineId !== machineId || !c.following) continue;
+        tell(chatId, c, [STALE]);
         c.following = false;
-        stale(chatId, c);
       }
+      held?.(machineId);
     },
-    /** @param {string} chatId */
+    /** The chat is left. It stays as it was read, and what its machine still sends of it is taken in. @param {string} chatId */
     unfollow(chatId) {
       const c = chats.get(chatId);
-      if (c) c.following = false;
-      chats.delete(chatId);
+      if (c) {
+        c.following = false;
+        c.left += 1;
+        // the ones left last are at the end
+        chats.delete(chatId);
+        chats.set(chatId, c);
+        trim();
+        held?.(c.machineId);
+      }
       return { unfollowed: true };
     },
-    /** @param {string} chatId */
-    has: (chatId) => chats.has(chatId),
+    /** Direct access to a machine was given up: nothing of its chats stays. @param {string} machineId */
+    forget(machineId) {
+      for (const [chatId, c] of chats) if (c.machineId === machineId) chats.delete(chatId);
+    },
+    /** Whether a chat is followed through the machine's session. @param {string} machineId */
+    holds: (machineId) => [...chats.values()].some((c) => c.machineId === machineId && c.following),
     /** The agent a followed chat's settled switches have moved it to, by the name the wire moves a chat with; none while it has not switched. @param {string} chatId */
     agentOf: (chatId) => chats.get(chatId)?.agent,
     /** The chats being followed now. */

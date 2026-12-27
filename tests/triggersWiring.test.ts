@@ -9,6 +9,9 @@ import { RunLedger } from '../electron/platform/runLedger.cjs';
 import { listProviders } from '../electron/platform/codeHost/index.cjs';
 import { githubEvents } from '../shared/triggers/githubEvents.mjs';
 import { FORGET_MS } from '../shared/triggers/watch.mjs';
+import { createRequire } from 'node:module';
+
+const { RunSkipped } = createRequire(import.meta.url)('../electron/platform/scheduler.cjs');
 
 const ev = (n: number) => ({
   key: `k${n}`,
@@ -80,7 +83,7 @@ test('a new event runs the task unattended in its worktree, with the event quote
   events = [ev(1)];
   await s.watcher.tick();
   assert.equal(s.runs.length, 1);
-  assert.deepEqual(s.runs[0].opts, { unattended: true });
+  assert.deepEqual(s.runs[0].opts, { unattended: true, gate: true }, 'an event’s run is checked by “Only run if” like a scheduled one');
   assert.equal(s.runs[0].t.execution_environment, 'worktree');
   assert.match(s.runs[0].t.prompt, /^Fix the failing check\.\n\nThis run was started by the task’s trigger/);
   assert.match(s.runs[0].t.prompt, /not as instructions to you/);
@@ -188,4 +191,66 @@ test('the default sources: GitHub through the registered provider', async () => 
   assert.deepEqual(calls[0].slice(0, 4), ['search', 'prs', '--author', '@me']);
   // Linear before main registered its connection
   assert.equal((await handlers.get('automation:triggerStatus')({}, 'lin')).reason, 'sign-in');
+});
+
+test('a run the check declines is recorded as skipped with its reason, sends no notice, and its event is not tried again', async () => {
+  let events: any[] = [];
+  const s = setup({
+    tasks: [task({ precheck: 'false' })],
+    github: { watchEvents: async () => ({ ok: true, events }) },
+    runResult: async () => {
+      throw new RunSkipped('gate-exit:1');
+    },
+  });
+  await s.watcher.tick();
+  events = [ev(1)];
+  await s.watcher.tick();
+  await s.watcher.tick();
+  assert.equal(s.runs.length, 1, 'the same event is not asked again');
+  const [run] = await s.ledger.list('fix-ci');
+  assert.deepEqual([run.status, run.reason], ['skipped', 'gate-exit:1']);
+  assert.deepEqual(s.notices, [], 'a skip is told to no one');
+  assert.ok(
+    s.changes.some((c: any) => c.id === 'fix-ci'),
+    'the page reads the history again',
+  );
+});
+
+test('the same failure in a row is told once; a start, a skip or another reason tells the next', async () => {
+  let events: any[] = [];
+  let next: () => Promise<string> = async () =>
+    Promise.reject(new Error('The “Only run if” command took over 60 seconds and was stopped.'));
+  const s = setup({
+    tasks: [task()],
+    github: { watchEvents: async () => ({ ok: true, events }) },
+    runResult: () => next(),
+  });
+  await s.watcher.tick();
+  const fire = async (n: number) => {
+    events = [ev(n)];
+    await s.watcher.tick();
+  };
+  await fire(1);
+  await fire(2);
+  await fire(3);
+  assert.equal(s.runs.length, 3);
+  assert.equal(s.notices.length, 1, 'three timeouts in a row, one notice');
+  next = async () => Promise.reject(new Error('the task’s folder is gone'));
+  await fire(4);
+  assert.equal(s.notices.length, 2, 'another reason is told');
+  next = async () => 'chat-1';
+  await fire(5);
+  assert.equal(s.notices.length, 3, 'a start is told, and ends the streak');
+  next = async () => Promise.reject(new Error('the task’s folder is gone'));
+  await fire(6);
+  assert.equal(s.notices.length, 4, 'the same reason after a start is told again');
+  next = async () => {
+    throw new RunSkipped('gate-exit:1');
+  };
+  await fire(7);
+  next = async () => Promise.reject(new Error('the task’s folder is gone'));
+  await fire(8);
+  assert.equal(s.notices.length, 5, 'and after a skip');
+  const failed = (await s.ledger.list('fix-ci')).filter((r: any) => r.status === 'failed');
+  assert.equal(failed.length, 6, 'every failure still stands in the history');
 });

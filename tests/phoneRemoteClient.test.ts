@@ -55,7 +55,10 @@ test('generation changes also retire a request, and offline errors read plainly'
     throw 'boom';
   });
   await rejects(client.ownedRequest(other.runtime)('x'), /boom/);
-  assert.equal(client.explain(new Error('Relay disconnected')), 'Your computer is offline or asleep. Wake it and try again.');
+  assert.equal(
+    client.explain(new Error('Relay disconnected')),
+    'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.',
+  );
 });
 
 test('capabilities read methods and ceiling, with safe defaults', async () => {
@@ -364,10 +367,16 @@ test('a recording is sent as audio chunks, then transcribed by stream; the text 
 });
 
 test('only the runtime’s own transport errors read as offline', () => {
-  assert.equal(client.explain(new Error('Computer is offline')), 'Your computer is offline or asleep. Wake it and try again.');
+  assert.equal(
+    client.explain(new Error('Computer is offline')),
+    'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.',
+  );
   assert.equal(client.explain(new Error("Can't open offline-notes.md")), "Can't open offline-notes.md");
   // the relay client's own message is lowercase
-  assert.equal(client.explain(new Error('relay disconnected')), 'Your computer is offline or asleep. Wake it and try again.');
+  assert.equal(
+    client.explain(new Error('relay disconnected')),
+    'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.',
+  );
 });
 
 test('start menus still load when the Mac does not answer machine.hello', async () => {

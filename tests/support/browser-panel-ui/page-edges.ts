@@ -146,7 +146,7 @@ export function registerPageEdgesCases() {
     await click('Close tab');
     assert.deepEqual(fixture.calls.slice(-2), [
       ['stopPage', 10],
-      ['close', 'tab'],
+      ['closeByHand', 'tab'],
     ]);
     fixture.nativeHandlers.stopPage = async () => {
       throw new Error('gone');

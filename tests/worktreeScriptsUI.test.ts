@@ -16,6 +16,7 @@ let info: (p: string) => Promise<any> = async (p) => ({ path: p });
 let clearSkipped: () => Promise<boolean> = async () => true;
 let hear: (e: { cwd: string; output: string }) => void = () => {};
 let flagOn = true;
+let turn: string | null = null;
 const record =
   (name: string, run: (...a: any[]) => any) =>
   (...a: any[]) => {
@@ -43,7 +44,10 @@ let thread: { cwd?: string } | undefined = { cwd: '/wt/a/app/sub' };
 mock.module('../src/store/core.ts', {
   namedExports: {
     toast: (text: string) => toasts.push(text),
-    useStore: (pick: any) => pick({ threads: thread ? { chat: thread } : {} }),
+    useStore: (pick: any) => pick({ threads: thread ? { chat: thread } : {}, runtime: { chat: { activeTurnId: turn } } }),
+    // the picture notes' editor, loaded with the lightbox and never opened here
+    get: () => ({ drafts: {} }),
+    setDraft: () => undefined,
   },
 });
 mock.module('../src/lib/chatMachine.ts', { namedExports: { useFolderHere: (_: string, cwd: string) => cwd } });
@@ -68,6 +72,7 @@ beforeEach(() => {
   clearSkipped = async () => true;
   thread = { cwd: '/wt/a/app/sub' };
   flagOn = true;
+  turn = null;
   S.useWorktreeScripts.setState({ runs: {}, asks: [] });
 });
 afterEach(async () => {
@@ -326,6 +331,30 @@ test('a skipped setup is offered for review or dismissed; nothing shows with the
     answer({ path: '/wt/a/app' });
     await tick();
   });
+});
+
+test('Dismiss is not undone by a look for the record that began before it', async () => {
+  skipped = async () => '/src/app';
+  const card = await show(h(WorktreeSetupCard, { threadId: 'chat' }));
+  const turnIs = (id: string | null) =>
+    act(async () => {
+      turn = id;
+      roots.at(-1).render(h(WorktreeSetupCard, { threadId: 'chat' }));
+      await tick();
+    });
+  let answer!: (repo: string) => void;
+  skipped = () => new Promise((r) => (answer = r));
+  await turnIs('t2');
+  await click(card, 'Dismiss');
+  await act(async () => {
+    answer('/src/app');
+    await tick();
+  });
+  assert.equal(card.textContent, '');
+  // a worktree made again by a later turn is noted again
+  skipped = async () => '/src/app';
+  await turnIs('t3');
+  assert.match(card.textContent!, /Setup script skipped/);
 });
 
 test("the settings view shows an orca.yaml's scripts, and approves the one waiting", async () => {

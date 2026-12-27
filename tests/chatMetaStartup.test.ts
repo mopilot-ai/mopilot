@@ -1,7 +1,7 @@
 // Startup metadata subscriptions retain changes around a snapshot and retire failed reads before a retry.
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
-import { loadStore, resetAll, flush, listeners, bootImpls } from './support/store-harness.ts';
+import { loadStore, resetAll, flush, listeners, bootImpls, callsOf } from './support/store-harness.ts';
 import { deferred } from './support/async-scenarios.ts';
 
 mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -97,4 +97,36 @@ test('a failed snapshot or app-info read unsubscribes, drops late callbacks, and
     lateReset({ chats: {}, newer: [] });
     assert.equal(S.threadTitle({ id: 'c', name: null, preview: '' } as any), 'Retry title');
   }
+});
+
+test('turning Bots on or off reads the chats again once, and a failed read is noted without stopping the app', async () => {
+  let botsOn = false;
+  let fail = false;
+  const heard: ((snap: object) => void)[] = [];
+  const row = { kind: 'codex', segments: null, meta: { bot: 'b1', botRole: 'worker' } };
+  bootImpls({
+    'flags.onChanged': (cb: (snap: object) => void) => (heard.push(cb), () => undefined),
+    'flags.isEnabled': () => botsOn,
+    'chats.snapshot': async () => {
+      if (fail) throw new Error('unreadable');
+      return { chats: { w: row }, newer: [] };
+    },
+  });
+  await S.boot();
+  await flush();
+  const reads = () => callsOf('chats.snapshot').length;
+  const before = reads();
+  for (const cb of heard) cb({});
+  await flush();
+  assert.equal(reads(), before, 'a change to some other switch reads nothing');
+  botsOn = true;
+  for (const cb of heard) cb({});
+  await flush();
+  assert.equal(reads(), before + 1, 'Bots on: the chats are read again');
+  assert.equal(st().botChats.w, 'b1', 'and the worker chat is hidden among the bot’s');
+  fail = true;
+  botsOn = false;
+  for (const cb of heard) cb({});
+  await flush();
+  assert.equal(reads(), before + 2, 'a failed read is tried once and noted');
 });

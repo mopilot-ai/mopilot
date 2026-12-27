@@ -108,9 +108,17 @@ test('GraphQL snapshots follow first parents and reject incomplete or malformed 
 });
 
 test('run presentation separates runner queues, execution, deadline breaches and terminal outcomes', () => {
-  const base = { id: 1, status: 'queued', conclusion: null, createdAt: at(2), url: 'https://github.com/o/r/actions/runs/1' };
+  const base = {
+    id: 1,
+    status: 'queued',
+    conclusion: null,
+    attempt: 2,
+    createdAt: at(200),
+    startedAt: at(2),
+    url: 'https://github.com/o/r/actions/runs/1',
+  };
   assert.deepEqual(runView(base, [], NOW), { state: 'queued', minutes: 2, detail: 'Waiting for a runner', delayed: false, url: base.url });
-  assert.equal(runView({ ...base, createdAt: at(10) }, [], NOW).delayed, true);
+  assert.equal(runView({ ...base, startedAt: at(10) }, [], NOW).delayed, true);
   const jobs = [{ name: 'unit / test', status: 'in_progress', startedAt: at(4) }];
   assert.deepEqual(runView({ ...base, status: 'in_progress' }, jobs, NOW), {
     state: 'running',
@@ -128,7 +136,11 @@ test('run presentation separates runner queues, execution, deadline breaches and
 
 test('run and job boundary guards reject malformed identities, dates, states and truncated job pages', () => {
   const run = { id: 1, status: 'in_progress', conclusion: null, created_at: at(2), html_url: 'https://github.com/o/rel/actions/runs/1' };
-  assert.equal(parseRuns({ workflow_runs: [run] })[0].id, 1);
+  const [first] = parseRuns({ workflow_runs: [run] });
+  assert.deepEqual([first.id, first.attempt, first.startedAt], [1, 1, run.created_at]);
+  // a re-run keeps its run's creation time and has a start of its own
+  const [again] = parseRuns({ workflow_runs: [{ ...run, run_attempt: 2, run_started_at: at(1) }] });
+  assert.deepEqual([again.createdAt, again.attempt, again.startedAt], [run.created_at, 2, at(1)]);
   for (const bad of [
     null,
     1,

@@ -101,17 +101,20 @@ test('the order moves a chat only with the flag and the switch on, and never MoM
   assert.equal(FLAG, 'shared.fallback.chain');
 });
 
-test('the flag is off unless turned on', () => {
+test('the flag is on by default, and a server kill turns the order off', () => {
   const t = wire();
-  const userData = t.userData;
-  const { chain } = fallbackFor({
-    live: t.live,
-    orchestrator: t.orchestrator,
-    prefs: () => t.world.prefs,
-    broadcastAll: () => undefined,
-    userData,
-  });
-  assert.equal(chain.active('c'), false);
+  t.world.prefs = { fallbackOn: true, fallbackChain: [{ harness: 'claude' }] };
+  const make = (enabled?: () => boolean) =>
+    fallbackFor({
+      live: t.live,
+      orchestrator: t.orchestrator,
+      prefs: () => t.world.prefs,
+      broadcastAll: () => undefined,
+      userData: t.userData,
+      ...(enabled ? { enabled } : {}),
+    }).chain;
+  assert.equal(make().active('c'), true);
+  assert.equal(make(() => false).active('c'), false);
 });
 
 test('a chat’s login is its pin, else the active one; a basic harness has none', () => {
@@ -257,6 +260,29 @@ test('Settings is offered each harness that takes a chat over, and each login wh
     ['Codex', 'Codex (main)', 'Codex (Work)', 'Claude Code', options.at(-1).label],
   );
   assert.equal(options.at(-1).harness, 'acp:kimi');
+  assert.equal(
+    options.some((o: any) => o.paused),
+    false,
+  );
+  // a login the user paused says so in the list, and only that one
+  const { accountMetaFor } = require('../electron/identity/accountMeta.cjs');
+  accountMetaFor(t.userData).set('codex', 'work', { paused: true });
+  assert.deepEqual(
+    t.options().map((o: any) => [o.label, o.paused]),
+    [
+      ['Codex', undefined],
+      ['Codex (main)', undefined],
+      ['Codex (Work)', true],
+      ['Claude Code', undefined],
+      [options.at(-1).label, undefined],
+    ],
+  );
+  // a step that names only the agent runs on the login in use, and is skipped when that one is paused
+  accountMetaFor(t.userData).set('codex', 'main', { paused: true });
+  assert.deepEqual(
+    t.options().map((o: any) => o.paused),
+    [true, true, true, undefined, undefined],
+  );
 });
 
 test('with the flag off the windows’ calls do nothing', () => {
@@ -301,8 +327,18 @@ test('windows ask for the choices and for Switch back, and only the app’s own 
       userData: t.userData,
     },
   });
-  // the flag is off by default: registered, and inert
-  assert.deepEqual(handlers.get('fallback:options')('window'), []);
+  // the flag is on by default: the options are the agents that take a chat over in place, and Switch back asks the order
+  assert.ok(handlers.get('fallback:options')('window').length > 0);
   assert.equal(handlers.get('fallback:switchBack')('window', 'c'), false);
   assert.deepEqual(checked, ['window', 'window']);
+});
+
+test('a login the user paused is skipped by the order, by the key the chat records use for it', () => {
+  const t = wire();
+  const { accountMetaFor } = require('../electron/identity/accountMeta.cjs');
+  const { metaKey } = require('../shared/accountMeta.mjs');
+  assert.equal(t.chain.o.paused(metaKey('codex', 'work')), false);
+  accountMetaFor(t.userData).set('codex', 'work', { paused: true });
+  assert.equal(t.chain.o.paused(metaKey('codex', 'work')), true);
+  assert.equal(t.chain.o.paused(metaKey('codex', 'main')), false);
 });

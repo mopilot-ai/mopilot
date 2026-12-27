@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "tests/sidebarSnoozeUI.test.ts": {
+      "maxLines": 561,
+      "reason": "The snooze, Limited, Back, urgency and machine-filter journeys of one sidebar share a single mounted-sidebar kit and native fake; splitting would duplicate that harness."
+    },
+    "tests/store-threads.test.ts": {
+      "maxLines": 929,
+      "reason": "One suite for the thread store's open path; the snooze-opened call is one more case on its shared native fake."
+    }
+  }
+}

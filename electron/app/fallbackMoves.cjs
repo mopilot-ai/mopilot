@@ -10,10 +10,11 @@ const { switchLabel } = require('../session/switchAdapters.cjs');
 const acpQuirks = require('../harness/quirks/index.cjs');
 const { isEnabled } = require('../platform/flags.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
-const { fallbackSteps } = require('../../shared/fallbackChain.mjs');
+const { fallbackSteps, loginKey } = require('../../shared/fallbackChain.mjs');
 const { autoSwitchBilling } = require('../../shared/limitPolicy.mjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { accountMetaFor } = require('../identity/accountMeta.cjs');
 
 const FLAG = 'shared.fallback.chain';
 /** The registry's billing of a plan login (shared/remainingCapacity.mjs). */
@@ -88,6 +89,8 @@ function fallbackFor({ live, orchestrator, prefs, broadcastAll, userData, enable
     chats: live.chats,
     rests: new HarnessRests({ file: path.join(userData, 'harness-rests.json') }),
     steps: () => (enabled() ? fallbackSteps(prefs()) : []),
+    // a login the user paused from automatic switching is skipped by the order too
+    paused: (key) => accountMetaFor(userData).pausedKey(key),
     // MoMo's brain moves its own chat; a machine's chats are its Host's to move
     eligible: (chatId) => !isMomoMeta(live.chats?.records?.get(chatId)?.meta) && !controller.remote?.owns?.(chatId),
     pinnedOf: (chatId) => accountOf(chatId, 'pinned'),
@@ -143,7 +146,12 @@ function fallbackFor({ live, orchestrator, prefs, broadcastAll, userData, enable
       .flatMap((/** @type {string} */ harness) => {
         const all = logins(harness);
         const own = all.length > 1 ? all.map((/** @type {any} */ i) => ({ harness, account: i.account })) : [];
-        return [{ harness, account: null }, ...own].map((step) => ({ ...step, label: label(step) }));
+        return [{ harness, account: null }, ...own].map((step) => ({
+          ...step,
+          label: label(step),
+          // the order skips a login the user paused: its row says so
+          ...(accountMetaFor(userData).pausedKey(loginKey(chain.resolve(step))) ? { paused: true } : {}),
+        }));
       });
   /** "Switch back"; nothing while the flag is off. */
   const switchBack = (/** @type {string} */ chatId) => enabled() && chain.switchBack(chatId);

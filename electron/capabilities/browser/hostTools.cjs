@@ -1,7 +1,6 @@
 // The browser_* tools: full control of MoPilot's built-in browser for any harness. Specs are
 // plain JSON Schema (SPECS in hostToolSpecs.cjs) and handlers are harness-neutral (createBrowserTools), so the
-// capability Registry - and through it sage-mcp, Claude's SDK MCP server and ACP session MCP - or an
-// adapter that registers tools natively (Codex dynamicTools) can expose the same set.
+// capability Registry (and through it sage-mcp, Claude's SDK MCP server, ACP session MCP) or Codex dynamicTools can expose the same set.
 //
 // Site permission: only navigations the tools start to a new origin ask the user (once, for this
 // chat, or always; a loopback origin never "always"). On a page, actions don't ask again, but a
@@ -29,25 +28,30 @@ const { asksForCredential, askedInChrome, siteOf, HANDOFF_CONTINUES } = require(
 const { prefixUnits } = require('../../../shared/textPrefix.mjs');
 const { readPageAnswer, pageTextAnswer } = require('./pageTreeFile.cjs');
 const { calendarNow, datesNote, todayLine } = require('../../../shared/calendarDay.mjs');
-const { noteIgnored } = require('../../ignored.cjs');
 const path = require('node:path');
-const { ToolError, checkArgs } = require('../contract/registry.cjs');
+const { ToolError } = require('../contract/registry.cjs');
+const { batchHandler } = require('./hostBatch.cjs');
 const { originOf } = require('./origins.cjs');
-const { normalizeUrl, redactUrl, oneLine, modifierBits } = require('./host.cjs');
-const { SESSION_INIT, browserScript, ScriptSessions } = require('./script.cjs');
+const { redactUrl, oneLine, modifierBits } = require('./host.cjs');
+const { SESSION_INIT, ScriptSessions } = require('./script.cjs');
+const { scriptHandler } = require('./hostScript.cjs');
 const { mapping } = require('./capture.cjs');
 const { holdMs } = require('./heldInput.cjs');
-const { explainRefusal, explained } = require('./refusals.cjs');
-const { PageSnapshots } = require('./pageDiff.cjs');
+const { explainRefusal } = require('./refusals.cjs');
+const { createTurnState } = require('./turnState.cjs');
 const { requestCredentials } = require('./credentials.cjs');
 const { tabTools } = require('./hostTabTools.cjs');
 const { pageGates } = require('./hostPageGates.cjs');
 const { createActionGate } = require('./hostActionGate.cjs');
 const { noteHidden } = require('./hiddenText.cjs');
 const { BROWSER_SPECS: SPECS, ACTIONS } = require('./devtools/tools.cjs'); // page tools + the deferred devtools group
-const { heldFor, sleep, tabArg, targetOf, tabStatus: status, asContent } = require('./hostToolArgs.cjs');
+const { heldFor, tabArg, targetOf, tabStatus: status, asContent } = require('./hostToolArgs.cjs');
 const { ScreenshotShelf, screenshotTools } = require('./hostScreenshots.cjs');
 const { webmcpTools, pageToolNotes } = require('./webmcpTools.cjs');
+const { createNavigation } = require('./hostNavigate.cjs');
+const { createPageWait } = require('./pageWait.cjs');
+const { landingPoint } = require('./clickLanding.cjs');
+const { createPageNotes, shownIn } = require('./pageNotes.cjs');
 
 /**
  * The tools, ready for Registry.register (or any adapter): { name, description, schema, policy, authorizesItself, handler }.
@@ -57,17 +61,20 @@ const { webmcpTools, pageToolNotes } = require('./webmcpTools.cjs');
  *           confirm?: ((ctx: { chatId: string, segmentId: string }, req: { tool: string, origin: string, summary: string }) => Promise<boolean>) | null,
  *           folders?: ((chatId: string) => { uploads: string, downloads: string }) | null,
  *           sessions?: InstanceType<typeof import('./script.cjs').ScriptSessions>,
- *           snapshots?: InstanceType<typeof PageSnapshots> | null,
+ *           snapshots?: InstanceType<typeof import('./pageDiff.cjs').PageSnapshots> | null, pageDiff?: () => boolean,
  *           credentials?: InstanceType<typeof import('./credentials.cjs').CredentialHandoff> | null,
- *           chromeRoute?: ((chatId: string) => string | null) | null,
+ *           chromeRoute?: ((chatId: string) => string | null) | null, signinTool?: ((chatId: string) => boolean) | null,
  *           memory?: { history: () => { search(o: any): any[] }, bookmarks: () => { search(o: any): any[] } } | null,
- *           scriptApprovals?: Map<string, { segmentId: string, origins: Set<string> }>, shelf?: InstanceType<typeof ScreenshotShelf>, chromeShots?: Parameters<typeof screenshotTools>[0]['chromeShots'], calendar?: () => ReturnType<typeof calendarNow> }} o
+ *           scriptApprovals?: InstanceType<typeof import('./scriptApprovals.cjs').ScriptApprovals> | null, scriptIds?: { in: (chatId: string, id: any) => any, out: (chatId: string, id: any) => any }, shelf?: InstanceType<typeof ScreenshotShelf>, chromeShots?: Parameters<typeof screenshotTools>[0]['chromeShots'], calendar?: () => ReturnType<typeof calendarNow>, profiles?: Parameters<typeof tabTools>[0]['profiles'] }} o
  *   sessions: the chats' browser_script sessions (registerBrowserTools ends them with each turn)
  *   snapshots: the page trees the model last read, for page diffs after actions (none: no diffs)
+ *   pageDiff: asked on every action; false gives no page diff either (the user's Chrome has a switch)
  *   credentials: the sheets of browser_request_credentials (none: the tool refuses)
  *   chromeRoute: names the user's own Chrome when the chat's browser tools drive it (the tool refuses there)
+ *   signinTool: whether a chat is shown this browser's hand-off tool, which a page that asks for a sign-in names (pageNotes.cjs)
  *   memory: the built-in browser's history and bookmark stores, for browser_history_search and browser_bookmarks_search (none: they refuse)
- *   scriptApprovals: the sites whose JavaScript each chat's current turn allowed (registerBrowserTools clears a chat's at its turn end)
+ *   scriptIds: the tab ids a script sees ({ in, out } as scriptIds.cjs; none: the host's own)
+ *   scriptApprovals: the sites whose JavaScript each chat's current turn allowed (none: every run asks)
  *   calendar: today where the user is (shared/calendarDay.mjs), told with browser_tabs_context and with the dates a result names
  *   shelf: the chats' recent screenshots by id, which browser_file_upload's `screenshots` attaches (hostScreenshots.cjs); chromeShots: browser_save_screenshot for a tab of the chat's Chrome group (chromeScreenshots.cjs, #1539)
  */
@@ -79,13 +86,17 @@ function createBrowserTools({
   folders = null,
   sessions = new ScriptSessions({ init: SESSION_INIT }),
   snapshots = null,
+  pageDiff = () => true,
   credentials = null,
   chromeRoute = null,
+  signinTool = null,
   memory = null,
   localDataAllowed = (chatId, tab) => /** @type {any} */ (tabs).localDataAllowed?.(chatId, tab) ?? true,
-  scriptApprovals = new Map(),
+  scriptApprovals = null,
+  scriptIds,
   shelf = new ScreenshotShelf(),
   chromeShots = null,
+  profiles = null,
   calendar = () => calendarNow(),
 }) {
   const localData = (ctx, tab = null) => {
@@ -110,11 +121,6 @@ function createBrowserTools({
 
   const actionGate = createActionGate({ tabs, grants, pageGate, checkPage, refused, chromeRoute });
 
-  /**
-   * The sites whose JavaScript the user allowed in a chat's current turn: one card per site per turn, not one per run.
-   * Cleared when the chat's turn ends (registerBrowserTools); the segment check covers a switch within a turn.
-   */
-  const scriptAllowed = scriptApprovals;
   /** Asks for a confirmation (JavaScript, uploads), unless the chat has Full access; on a high-risk site, always (one card). `oncePerTurn`: a yes covers that site until the turn ends. */
   const confirmed = async (ctx, tool, tab, summary, { oncePerTurn = false } = {}) => {
     if (grants.riskOf(tab.url).level === 'high') {
@@ -127,66 +133,21 @@ function createBrowserTools({
     if (full(ctx)) return;
     if (!confirm) throw new ToolError(`${tool} is turned off for this chat.`, 'disabled');
     const origin = originOf(tab.url);
-    let turn = scriptAllowed.get(ctx.chatId);
-    if (!turn || turn.segmentId !== ctx.segmentId) scriptAllowed.set(ctx.chatId, (turn = { segmentId: ctx.segmentId, origins: new Set() }));
-    if (oncePerTurn && origin && turn.origins.has(origin)) return void checkPage(tab, 'write', ctx);
+    const allowed = oncePerTurn && origin ? scriptApprovals?.sites(ctx) : null;
+    if (allowed?.has(origin)) return void checkPage(tab, 'write', ctx);
     const ok = await tabs.awaitUser(tab, confirm(ctx, { tool, origin: origin || 'this page', summary: oneLine(summary, 300) }), ctx.signal);
     if (!ok) throw new ToolError('The user did not allow this.', 'denied');
-    if (oncePerTurn && origin) turn.origins.add(origin);
+    allowed?.add(origin);
     checkPage(tab, 'write', ctx);
   };
 
-  /** What an action changed in the tab's page: a <page_diff> or <page_tree>, or null when it can't be read now. */
-  const pageView = async (tab, ctx) => {
-    if (!snapshots) return null;
-    try {
-      return await tabs.run(tab, async () => {
-        await tabs.ready(tab, ctx.chatId);
-        if (!readable(tab, ctx)) return null;
-        const { filter, depth, maxChars } = snapshots.options(tab);
-        const { lines, truncated } = await tabs.readPage(tab, { filter, depth, ref: null, maxChars });
-        return snapshots.update(tab, { url: tab.url, lines, truncated });
-      });
-    } catch {
-      // the action itself succeeded: a page that can't be read now just has no diff
-      return null;
-    }
-  };
+  const notes = createPageNotes({ tabs, snapshots, pageDiff, readable, signinTool });
 
   const shots = screenshotTools({ tabs, folders, shelf, pageGate, status, riskOf: (url) => grants.riskOf(url), chromeShots, chromeRoute });
   const blockedNote = (r) => (r === 'dialog' ? ' A dialog or file chooser opened; see browser_state.' : '');
 
-  /** A redirect to another origin is part of the navigation that landed there: it needs its own permission. */
-  const landed = async (tab, r, target, ctx) => {
-    const to = originOf(r.url);
-    if (!to || to === originOf(target)) return;
-    try {
-      await tabs.awaitUser(tab, grants.require(r.url, 'read', ctx, { offer: 'write', localAlways: false }), ctx.signal);
-    } catch (e) {
-      await tabs.navigate(tab, 'about:blank').catch((error) => {
-        // best effort: leave the page; the permission error below is what the caller sees
-        noteIgnored('leave a redirect target the user did not allow', error);
-      });
-      throw e;
-    }
-  };
-
-  const navigateTab = async (tab, url, ctx) => {
-    let r;
-    let target;
-    if (url === 'back' || url === 'forward' || url === 'reload') {
-      target = url === 'reload' ? tab.url : tabs.historyTarget(tab, url);
-      if (!target) throw new ToolError(`There is no page to go ${url} to.`, 'bad_args');
-      await gateNavigation(tab, target, ctx);
-      r = await tabs.history(tab, url);
-    } else {
-      target = normalizeUrl(url);
-      await gateNavigation(tab, target, ctx);
-      r = await tabs.navigate(tab, target);
-    }
-    if (!r.download) await landed(tab, r, target, ctx); // a download left the tab where it was: nothing landed
-    return `Navigated ${tab.id} to ${oneLine(r.url, 300)}${r.title ? ` (${oneLine(r.title, 120)})` : ''}.${r.note ? ` ${r.note}` : ''}`;
-  };
+  const { landed, navigateTab } = createNavigation({ tabs, grants, gateNavigation });
+  const waitFor = createPageWait({ tabs, pageGate, checkPage, status });
 
   /** name -> (args, ctx) => content (without the browser_state block) */
   const impl = {
@@ -204,13 +165,13 @@ function createBrowserTools({
       });
     },
 
-    ...tabTools({ tabs, folders, navigateTab, gateNavigation, landed, status, today: () => todayLine(calendar()) }),
+    ...tabTools({ tabs, folders, navigateTab, gateNavigation, landed, status, today: () => todayLine(calendar()), profiles }),
 
     async browser_request_signin(args, ctx) {
       const tab = await tabs.resolve(ctx.chatId, tabArg(args));
       if (!originOf(tab.url))
         throw new ToolError(`Open the sign-in page in ${tab.id} first (browser_navigate), then hand it to the user.`, 'bad_args');
-      const credential = await asksForCredential(tab);
+      const credential = await asksForCredential(tab, ctx.signal);
       tabs.requestSignin(tab, { reason: String(args.reason ?? ''), credential });
       return `Handed ${tab.id} to the user ("${credential ? 'Sign in to' : 'Your turn on'} ${siteOf(tab)}"). ${HANDOFF_CONTINUES} ${status(tab)}`;
     },
@@ -239,7 +200,8 @@ function createBrowserTools({
         const depth = Math.max(1, Math.round(Number(args.depth) || 15));
         const filter = ['visible', 'interactive', 'all'].includes(args.filter) ? args.filter : 'visible';
         const ref = args.ref_id ?? args.ref ?? null;
-        const { lines, truncated } = await tabs.readPage(tab, { filter, depth, ref, maxChars });
+        const { lines, truncated, credential } = await tabs.readPage(tab, { filter, depth, ref, maxChars });
+        notes.read(tab, ctx, credential);
         // the whole page is what later actions are compared with
         if (!ref) snapshots?.seen(tab, { url: tab.url, opts: { filter, depth, maxChars }, lines });
         const folder = folders?.(ctx.chatId)?.downloads;
@@ -278,9 +240,8 @@ function createBrowserTools({
       const tab = await tabs.resolve(ctx.chatId, tabArg(args));
       const action = String(args.action);
       if (action === 'wait') {
-        const s = Math.max(0, Math.min(30, Number(args.duration ?? 1)));
-        await sleep(s * 1000, ctx.signal);
-        return `Waited ${s} second${s === 1 ? '' : 's'}. ${status(tab)}`;
+        ctx.touched = tab; // what the page shows after the wait, as after any action
+        return waitFor(tab, args, ctx);
       }
       return tabs.run(tab, async () => {
         const target = targetOf(args);
@@ -310,6 +271,7 @@ function createBrowserTools({
             if (!target.ref) throw new ToolError('scroll_to needs a ref.', 'bad_args');
             await tabs.scrollTo(tab, target.ref);
             await tabs.settle(tab, { grace: 100 });
+            ctx.touched = tab;
             return `Scrolled ${target.ref} into view. ${status(tab)}`;
           }
           case 'hover':
@@ -326,7 +288,7 @@ function createBrowserTools({
                 ? await tabs.hover(tab, p)
                 : await tabs.scroll(tab, p, args.scroll_direction || 'down', args.scroll_amount ?? 3);
             await tabs.settle(tab, { grace: action === 'hover' ? 100 : 200 });
-            if (action === 'scroll') ctx.touched = tab;
+            ctx.touched = tab;
             return `${action === 'hover' ? 'Moved the pointer to' : `Scrolled ${args.scroll_direction || 'down'} at`} (${Math.round(p.x)}, ${Math.round(p.y)}).${blockedNote(r)} ${status(tab)}`;
           }
           case 'left_click':
@@ -336,15 +298,15 @@ function createBrowserTools({
           case 'triple_click': {
             await tabs.ready(tab, ctx.chatId);
             await pageGate(tab, 'write', ctx);
-            const st = await tabs.ready(tab, ctx.chatId, { input: true });
-            let p = await tabs.point(tab, st, target);
+            // a covered, disabled or hidden control is not clicked: the click would land on what is in front, past the check of the control the model named
+            let p = await landingPoint(tabs, tab, target, ctx);
             const asked = await actionGate(tab, ctx, {
               kind: 'click',
               target: target.ref ? { ref: target.ref } : { point: p },
               summary: `${action.replace('_', ' ')} ${p.name ? `"${oneLine(p.name, 80)}"` : `at (${Math.round(p.x)}, ${Math.round(p.y)})`}`,
             });
             // the element the user approved, where it is now: the page may have scrolled while the card was open
-            if (asked && target.ref) p = await tabs.point(tab, await tabs.ready(tab, ctx.chatId, { input: true }), target);
+            if (asked && target.ref) p = await landingPoint(tabs, tab, target, ctx);
             const button = action === 'right_click' ? 'right' : action === 'middle_click' ? 'middle' : 'left';
             const clickCount = action === 'double_click' ? 2 : action === 'triple_click' ? 3 : 1;
             const hold = holdMs(args.duration, 1000);
@@ -459,7 +421,7 @@ function createBrowserTools({
         return list
           .map(
             (r) =>
-              `${r.id} ${r.method} ${r.error ? `failed (${r.error})` : (r.status ?? 'pending')} ${r.type || '-'} ${oneLine(redactUrl(r.url), 500)}${r.ms != null ? ` ${r.ms}ms` : ''}`,
+              `${r.id} ${r.method} ${[r.status, r.error && `failed (${r.error})`].filter((x) => x != null).join(' ') || 'pending'} ${r.type || '-'} ${oneLine(redactUrl(r.url), 500)}${r.ms != null ? ` ${r.ms}ms` : ''}`,
           )
           .join('\n');
       });
@@ -469,8 +431,8 @@ function createBrowserTools({
       const tab = await tabs.resolve(ctx.chatId, tabArg(args));
       return tabs.run(tab, async () => {
         await tabs.ready(tab, ctx.chatId);
-        if (!args.preset && (args.width == null || args.height == null))
-          throw new ToolError('Give width and height, or a preset.', 'bad_args');
+        if (!args.preset && !args.color_scheme && (args.width == null || args.height == null))
+          throw new ToolError('Give width and height, a preset or a color_scheme.', 'bad_args');
         return `${await tabs.resize(tab, args)} ${status(tab)}`;
       });
     },
@@ -515,77 +477,22 @@ function createBrowserTools({
       });
     },
 
-    async browser_batch(args, ctx) {
-      const content = [];
-      const steps = args.actions || [];
-      for (let i = 0; i < steps.length; i++) {
-        const step = steps[i] || {};
-        const name = String(step.name || '').startsWith('browser_') ? String(step.name) : `browser_${step.name}`;
-        const input = step.input && typeof step.input === 'object' ? step.input : {};
-        const fail = async (message) => {
-          const left = steps.length - i - 1;
-          content.push({
-            type: 'text',
-            text: `${i + 1}. ${name} failed: ${message}${left ? `\nNot executed: the ${left} later action${left === 1 ? '' : 's'}.` : ''}`,
-          });
-          // what the earlier steps changed on the page
-          const view = ctx.touched ? await pageView(ctx.touched, ctx) : null;
-          if (view) content.push({ type: 'text', text: view });
-          content.push({ type: 'text', text: tabs.state(ctx.chatId) });
-          throw new ToolError(
-            content
-              .filter((c) => c.type === 'text')
-              .map((c) => c.text)
-              .join('\n'),
-            'batch_failed',
-          );
-        };
-        if (ctx.signal?.aborted) await fail('the turn was stopped.');
-        if (name === 'browser_batch' || name === 'browser_script' || !impl[name])
-          await fail(`${name} is not a browser tool that can run in a batch.`);
-        const bad = checkArgs(SPECS[name].inputSchema, input);
-        if (bad) await fail(bad);
-        try {
-          live();
-          const out = await require('./batchImages.cjs').staleAfter(content, name, input, impl[name](input, ctx));
-          for (const c of [].concat(out)) content.push(typeof c === 'string' ? { type: 'text', text: `${i + 1}. ${name}: ${c}` } : c);
-        } catch (e) {
-          if (e instanceof ToolError && e.code === 'batch_failed') throw e;
-          await fail(String(explainRefusal(e, refused)?.message || e));
-        }
-      }
-      return content;
-    },
+    browser_batch: batchHandler({ toolOf: (name) => impl[name], specs: SPECS, live, notes, state: (id) => tabs.state(id), refused }),
 
     ...shots.impl,
     ...webmcpTools({ tabs, grants, pageGate, checkPage, tabArg }),
 
-    async browser_script(args, ctx) {
-      // a step still waiting for the user's card when the script ends (out of time, failed) must not act after it
-      const ended = new AbortController();
-      const asking = { ...ctx, signal: ctx.signal ? AbortSignal.any([ctx.signal, ended.signal]) : ended.signal };
-      try {
-        return await browserScript(args, ctx, {
-          tabs,
-          gate: (tab, need) => explained(pageGate(tab, need, asking), refused),
-          // the page diff after the script is for the last tab it acted on
-          act: async (tab, action) => {
-            const asked = await explained(actionGate(tab, asking, action), refused);
-            ctx.touched = tab;
-            return asked;
-          },
-          navigate: async (tab, url) => {
-            const out = await explained(navigateTab(tab, url, asking), refused);
-            ctx.touched = tab;
-            return out;
-          },
-          confirmed: (tab, summary) => explained(confirmed(asking, 'JavaScript', tab, summary, { oncePerTurn: true }), refused),
-          sessions,
-        });
-      } finally {
-        ended.abort();
-      }
-    },
+    browser_script: scriptHandler({
+      tabs,
+      pageGate,
+      actionGate,
+      navigateTab,
+      confirmed,
+      sessions,
+      ids: scriptIds,
+      refused,
+      jsTool: refused ? 'chrome_javascript_tool' : 'browser_javascript_exec',
+    }),
   };
 
   // Wrap the handlers themselves: browser_batch dispatches here without re-entering the Registry.
@@ -598,32 +505,41 @@ function createBrowserTools({
     };
   }
 
-  return Object.entries(SPECS).map(([name, spec]) => ({
+  const tools = Object.entries(SPECS).map(([name, spec]) => ({
     name,
     description: spec.description,
     schema: spec.inputSchema,
     policy: spec.policy,
     // site permission and confirmations are asked inside (only a page's origin says what to ask)
     authorizesItself: true,
-    handler: async (args, ctx) => {
+    handler: notes.call(async (args, ctx) => {
       // this call's own context: the tab its actions changed (`touched`) gets a page diff
-      const call = { ...ctx, touched: null };
+      const call = { ...ctx, touched: null, began: Date.now() };
       let out;
       try {
         live();
         out = await impl[name](args, call);
       } catch (e) {
+        if (!ctx.deferView) notes.failed(call);
         throw explainRefusal(e, refused);
       }
-      const view = call.touched ? await pageView(call.touched, call) : null;
+      if (ctx.deferView) ctx.touched = call.touched ?? ctx.touched;
+      const view = call.touched && !ctx.deferView ? await notes.view(call.touched, call) : null;
       await noteHidden(ctx, { tabs, name, args, ctx: call, tabArg }); // what the page hides, for G3's screen
       const items = shots.tag(ctx.chatId, asContent(out));
       // how far the dates the result names are from today (#1381 stab1), then the page diff and the state
       const after = view ? [...datesNote(items, calendar()), { type: 'text', text: view }] : datesNote(items, calendar());
       // a page's tools (WebMCP) the model has not heard of yet: on discovery, change or removal only
-      return [...items, ...after, ...pageToolNotes(tabs, ctx), { type: 'text', text: tabs.state(ctx.chatId) }];
-    },
+      return [
+        ...items,
+        ...after,
+        ...notes.after(call, !!ctx.deferView),
+        ...pageToolNotes(tabs, ctx),
+        { type: 'text', text: tabs.state(ctx.chatId) },
+      ];
+    }),
   }));
+  return Object.assign(tools, { pageView: notes.view, pageNotes: notes.after, pageCall: notes.call });
 }
 
 /**
@@ -632,22 +548,19 @@ function createBrowserTools({
  * and all sessions when unregistered.
  */
 function registerBrowserTools(registry, deps) {
-  const sessions = deps.sessions ?? new ScriptSessions({ init: SESSION_INIT });
-  const snapshots = deps.snapshots ?? new PageSnapshots();
-  // a JavaScript approval lasts the turn it was given in: the thread (segment) goes on to the next turns
-  const scriptApprovals = new Map();
-  const offs = createBrowserTools({ ...deps, sessions, snapshots, scriptApprovals }).map((t) => registry.register(t));
-  const unlisten = deps.tabs.onTurnEnd((chatId) => {
-    sessions.end(chatId);
-    snapshots.reset(chatId);
-    scriptApprovals.delete(chatId);
+  const state = createTurnState(deps.tabs, {
+    sessions: deps.sessions,
+    snapshots: deps.snapshots,
+    init: SESSION_INIT,
     // a credential sheet lasts its turn, as approval cards do (#1834)
-    deps.credentials?.endChat(chatId);
+    onEnd: (chatId) => deps.credentials?.endChat(chatId),
   });
+  const { sessions, snapshots, scriptApprovals } = state;
+  const signinTool = shownIn(registry, 'browser_request_signin');
+  const offs = createBrowserTools({ signinTool, ...deps, sessions, snapshots, scriptApprovals }).map((t) => registry.register(t));
   return () => {
     offs.forEach((off) => off());
-    unlisten();
-    sessions.endAll();
+    state.stop();
   };
 }
 

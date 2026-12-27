@@ -61,7 +61,9 @@
   border-radius: 12px;
   padding: 12px 14px;
   margin: 0 0 18px;
+  user-select: text;
 }
 .cloud-file {
   margin-bottom: 14px;
+  user-select: text;
 }

@@ -462,14 +462,14 @@ test('fade failures and windows destroyed mid-fade never break control', async (
 
 test('a paired device holding this Mac is named on the badge (#1364); a chat here keeps the usual label', async () => {
   const e = fakeElectron({ loadOk: true });
-  const label = (id: string) => (id === 'remote' ? 'Du’s "Laptop" \\ is using your computer · Esc to stop' : null);
+  const label = (id: string) => (id === 'remote' ? 'Jo’s "Laptop" \\ is using your computer · Esc to stop' : null);
   const ind = new ControlIndicator({ electron: e.electron, fadeMs: 5, labelFor: label });
   ind.sync('remote');
   await settle();
   const [w] = e.windows;
   const css = w.calls.find((c: any) => c[0] === 'insertCSS')[1];
   assert.equal(css, shownCss(1, false, label('remote')));
-  assert.match(css, /#badge>span\{display:none\}#badge::after\{content:"Du’s \\"Laptop\\" \\\\ is using your computer · Esc to stop"\}/);
+  assert.match(css, /#badge>span\{display:none\}#badge::after\{content:"Jo’s \\"Laptop\\" \\\\ is using your computer · Esc to stop"\}/);
   ind.sync('local');
   await settle();
   assert.equal(w.calls.filter((c: any) => c[0] === 'insertCSS').at(-1)[1], shownCss(2));

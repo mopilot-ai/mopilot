@@ -137,6 +137,8 @@ class DesktopControl extends DesktopTeach {
         elements: [],
         lastApp: null,
         epoch: 0,
+        /** input actions done so far: one more tells a call that another of the chat's acted meanwhile */
+        acts: 0,
         held: { keys: new Set(), buttons: new Set() },
       };
       this.sessions.set(chatId, s);
@@ -216,6 +218,8 @@ class DesktopControl extends DesktopTeach {
     const s = this.sessions.get(chatId);
     if (s) s.epoch++;
     this.endTeach(chatId);
+    // the chat's call waiting for the Mac stops
+    this.cu.queue.wake();
   }
 
   /**
@@ -226,17 +230,30 @@ class DesktopControl extends DesktopTeach {
     const s = this.sessions.get(chatId);
     if (s) s.epoch++;
     this.endTeach(chatId);
+    this.cu.queue.wake();
     await this.letGo(chatId);
     this.onTurnEnded(chatId);
+  }
+
+  /**
+   * A chat about to wait for another one holds nothing on the screen meanwhile (its own clipboard text stays: it goes on after).
+   * In the queue all calls share, so never under another call of the chat that is still at work there.
+   * @param {string} chatId
+   */
+  async giveScreenBack(chatId) {
+    if (this.holders().includes(chatId)) await this.serial(() => this.letGo(chatId, { clipboard: false }));
   }
 
   /**
    * Lets go of what the chat holds on the Mac: held keys and buttons, the desktop lock, hidden apps, the user's clipboard.
    * Bounded by TURN_END_MS whatever the helper does, and best effort.
    * @param {string} chatId
+   * @param {{ clipboard?: boolean }} [o] clipboard false: the chat's turn goes on, and so does its hold on the clipboard
    */
-  async letGo(chatId) {
+  async letGo(chatId, { clipboard = true } = {}) {
     const s = this.sessions.get(chatId);
+    // the hold as it is now: past the time limit below, a later turn of the chat may have the desktop, and keeps it
+    const hold = this.cu.holderLive;
     const work = (async () => {
       if (s && (s.held.keys.size || s.held.buttons.size)) {
         const held = { keys: [...s.held.keys], buttons: [...s.held.buttons] };
@@ -248,12 +265,13 @@ class DesktopControl extends DesktopTeach {
             noteIgnored('let go of held keys and buttons at the end of a turn', error);
           });
       }
-      await this.cu.release(chatId).catch?.((error) => {
-        // turn-end cleanup is best effort; the rest still runs
-        noteIgnored('release the desktop lock at the end of a turn', error);
-      });
+      if (this.cu.holderLive === hold)
+        await this.cu.release(chatId).catch?.((error) => {
+          // turn-end cleanup is best effort; the rest still runs
+          noteIgnored('release the desktop lock at the end of a turn', error);
+        });
       await this.restoreScreen(chatId);
-      await this.restoreClipboard(chatId);
+      if (clipboard) await this.restoreClipboard(chatId);
     })();
     await Promise.race([
       work.catch((error) => {

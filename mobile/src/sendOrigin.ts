@@ -1,5 +1,6 @@
-// The sent message rises from where the composer's box was at the tap to its place: Claude for iOS turns the composer's own text into the bubble. The tap measures the box before the send collapses it, and a ghost bubble rises while the real bubbles (the outbox's, then the pending copy, then the Mac's record) wait unseen underneath.
+// The sent message rises from where the composer's box was at the tap to its place: Claude for iOS turns the composer's own text into the bubble. The tap measures the box before the send collapses it, and a ghost bubble rises while the real bubbles (the outbox's, then the pending copy, then the Mac's record) wait unseen underneath. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { useSyncExternalStore } from 'react';
+import { surfaceChatInFront } from './chat/keyboardOwner';
 
 /** The window position of a view (null when it cannot be measured). */
 export function measureTop(
@@ -29,6 +30,11 @@ let armed: { at: number; start: Start } | null = null;
 /** A send was just tapped: `start` is the composer box's window top, measured before the send collapsed it. */
 export function armRise(start: Start) {
   armed = { at: Date.now(), start };
+}
+
+/** A send was tapped in a composer: the rise is armed unless the native surface owns the chat in front (it has no ghost bubble, so nothing is measured). */
+export function armRiseFrom(box: Parameters<typeof measureTop>[0]) {
+  if (!surfaceChatInFront()) armRise(measureTop(box));
 }
 
 export type Launch = { text: string; start: Start };

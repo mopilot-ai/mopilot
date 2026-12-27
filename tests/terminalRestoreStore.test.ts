@@ -312,3 +312,26 @@ test('the IPC module keeps userData/terminal-restore.json and writes it at will-
   assert.equal(saved.records[0].tabs[0].id, 'a');
   assert.ok(store);
 });
+
+test('clearing stopped terminals’ lines takes earlier runs’ and closed windows’ text, never an open window’s', (t) => {
+  const { dir, make, file } = setup(t);
+  const lines = (text: string) => tab('a', dir, { scrollback: { a: text } });
+  const before = make();
+  before.save('bottom', 'wc1', { tabs: [lines('old run')] });
+  before.release('wc1');
+  before.flush();
+  const store = make();
+  const ipc = fakeIpc();
+  register(ipc.ipcMain, store);
+  store.save('bottom', 'wc2', { tabs: [lines('open now!')] });
+  store.save('bottom', 'wc3', { tabs: [lines('shut')] });
+  store.release('wc3');
+  assert.equal(ipc.handlers['platform:terminals:stoppedBytes'](), 11);
+  ipc.handlers['platform:terminals:clearStopped']();
+  assert.equal(store.stoppedBytes(), 0);
+  const kept = fs.readFileSync(file, 'utf8');
+  assert.ok(!kept.includes('old run') && !kept.includes('shut') && kept.includes('open now!'), 'written at once');
+  // the tabs still come back, without their lines, and the open window's record is as it was
+  assert.deepEqual(store.take('bottom', 'wc4')?.tabs[0].scrollback, {});
+  assert.equal(store.take('bottom', 'wc2')?.tabs[0].scrollback.a, 'open now!');
+});

@@ -1,4 +1,5 @@
 // window.native.host's types (Host's closed-alpha gate and the user's remote machines), merged into NativeApi; the calls are declared in electron/bridge/host.cjs.
+import type { HostHistory, HostHistoryQuery } from '../hostHistory';
 import type { ChatGoal } from '../../../shared/model/store';
 import type { ChatConfig } from '../../../shared/model/window';
 import type { HostSidebarRepositoryQuery } from '../../../shared/model/repositorySidebar';
@@ -20,6 +21,7 @@ export type HostGitStatus =
 export type HostBranches =
   | { isRepo: false }
   | { isRepo: true; current: string | null; default: string | null; branches: string[]; commits: boolean; top: string; sub: string };
+export type { HostHistory, HostHistoryQuery };
 /** A repository's patch on a machine (host/src/hostRead.mjs diff): at most about 4 MB, `truncated` when the Host cut it, `unreadable` when git could not read the changes. */
 export type HostDiff =
   | { isRepo: false }
@@ -299,6 +301,8 @@ declare module '../native' {
       gitSwitch(id: string, q: { path: string; branch: string; expectedHostKey?: string }): Promise<HostReply<HostWriteResult>>;
       /** the patch of what changed in `path` on a machine (`uncommitted`: against HEAD, `branch`: against the base branch), read-only; refusals carry `code` (`outside_roots`, `read_timed_out`, `host_outdated`, …) */
       gitDiff(id: string, q: { path: string; scope: 'uncommitted' | 'branch' }): Promise<HostReply<HostDiff>>;
+      /** the commits or branches of the repository holding `path` on a machine, or one commit's or comparison's patch; an older Host answers `host_outdated` */
+      gitHistory(id: string, q: HostHistoryQuery): Promise<HostReply<HostHistory>>;
       /** what one turn of a chat changed in `path` on a machine (its Host takes a tree of the folder around each turn): no repository, no usable start of that turn (`baseline: false`), or the patch; an older Host answers `host_outdated` */
       gitTurnDiff(id: string, q: { path: string; turnId: string }): Promise<HostReply<HostTurnDiff>>;
       /** commit the changes in `path` on a machine: every change (`files` null) or only those files (paths relative to the folder), as this Mac's Changes pane does; refusals carry `code` (`outside_roots`, `not_a_repository`, `write_timed_out`, `audit_unavailable`, `host_outdated`, …) */
@@ -336,6 +340,8 @@ declare module '../native' {
       gitSignIn(id: string): Promise<Record<string, 'yes' | 'no' | 'unknown'>>;
       /** this Mac's loopback port that reaches `port` on the machine (a dev server the agent started there); refusals carry `code` (`unknown_machine`, `bad_port`, `forward_failed`) */
       forwardPort(id: string, port: number): Promise<{ localPort: number }>;
+      chatServers(id: string, chatId: string): Promise<import('./previews').PreviewServer[]>;
+      stopChatServer(id: string, chatId: string, server: string): Promise<boolean>;
       /** how the app reaches the machine: `auto`, or pinned to `ssh` or `relay`; refusals carry `code` (`unknown_machine`, `bad_mode`) */
       setPath(id: string, mode: HostPathMode): Promise<void>;
       /** Add by command: a new one-line command for a machine the Mac cannot SSH to (any earlier one is ended); refusals carry `code` (`no_relay`); `retryJoin` instead repeats the join of an allowed machine that did not finish (state `join_failed`), keeping it listed */
@@ -379,6 +385,8 @@ declare module '../native' {
       clients(id: string): Promise<{ clients: { id: string; name: string; kind: string; addedAt: number | null; self: boolean }[] }>;
       /** take a client off the machine; its Host closes its connections at once */
       removeClient(id: string, clientId: string): Promise<unknown>;
+      /** a machine's free disk, and whether its memory is critically short */
+      health(id: string): Promise<{ freeDisk: number | null; memoryCritical: boolean }>;
       /** the last lines of the machine's audit record, newest first */
       audit(id: string): Promise<{ lines: { at: number; kind: string; who: string }[] }>;
       /** the Host's own status now (today's spend, the managed layer) */

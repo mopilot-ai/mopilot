@@ -1,5 +1,6 @@
 // Shared sandboxed documents for agent-authored HTML and compiled canvases, plus local HTML loading.
 
+import { SCROLLS_ITSELF } from '../../shared/framePage.mjs';
 import { absPath, isAbsolutePath } from './paths';
 
 // A visualization is agent-authored HTML. Run it in an opaque-origin sandbox,
@@ -9,7 +10,7 @@ const CDN =
 const CSP = `default-src 'none'; script-src 'unsafe-inline' ${CDN}; style-src 'unsafe-inline' ${CDN}; img-src data: blob: ${CDN}; font-src data: ${CDN}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 
 export function previewDocument(html: string, dark: boolean) {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><script>{${SCROLLS_ITSELF}}</script><style>
     :root { color-scheme: ${dark ? 'dark' : 'light'};
       --background: light-dark(#fff,#1b1b1b); --foreground: light-dark(#202020,#ececec);
       --card: var(--background); --card-foreground: var(--foreground);

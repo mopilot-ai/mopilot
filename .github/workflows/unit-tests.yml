@@ -1,4 +1,6 @@
-# The required pull request check: format, lint, types, headers, file size and the unit tests on a macOS runner.
+# The required pull request check: format, lint, types, headers, file size and the unit tests. A contributor's change runs
+# its related tests on macOS. Main and a maintainer update run the whole suite, split over Linux machines, and the tests
+# that need a real Mac (scripts/mac-only-tests.mjs) on macOS. Job unit-tests is the one result that counts.
 name: unit-tests
 on:
   pull_request:
@@ -10,13 +12,17 @@ permissions:
 concurrency:
   group: unit-tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  # onnxruntime-node's install would fetch the providers for a graphics card on Linux, which nothing here uses
+  ONNXRUNTIME_NODE_INSTALL: skip
 jobs:
-  unit-tests:
-    runs-on: macos-15
-    # Leave time for the complete suite after setup. The unit runner enforces individual test deadlines.
-    timeout-minutes: 120
-    env:
-      NODE_OPTIONS: --max-old-space-size=4096
+  change:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+      update: ${{ steps.update.outputs.update }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,23 +31,39 @@ jobs:
       # what the change is measured against: the pull request's base, else the previous main (the parent when a push
       # created or replaced main, which reports no usable previous commit)
       - name: Base commit
+        id: base
         env:
           CANDIDATE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -n "$CANDIDATE" ] && ! echo "$CANDIDATE" | grep -qE '^0+$' && git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
-            echo "BASE=$CANDIDATE" >> "$GITHUB_ENV"
+            echo "base=$CANDIDATE" >> "$GITHUB_OUTPUT"
           else
-            echo "BASE=$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD)" >> "$GITHUB_ENV"
+            echo "base=$(git rev-parse --verify HEAD^ 2>/dev/null || git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
       # a maintainer update brings in a newer commit of the snapshots branch, which only maintainers push; file size
       # and changed-code coverage were enforced on every file it holds before it was pushed, and here those checks
       # compare against main, where long-existing files look new
       - name: Maintainer update
+        id: update
+        env:
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           if SNAPSHOT=$(git merge-base HEAD refs/remotes/origin/snapshots 2>/dev/null) &&
             ! git merge-base --is-ancestor "$SNAPSHOT" "$BASE"; then
-            echo "UPDATE=1" >> "$GITHUB_ENV"
+            echo "update=1" >> "$GITHUB_OUTPUT"
           fi
+
+  static:
+    needs: change
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BASE: ${{ needs.change.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -59,16 +81,116 @@ jobs:
       - name: Lint ratchet
         run: npm run lint:ratchet -- --base=$BASE
       - name: File size
-        if: env.UPDATE != '1'
+        if: needs.change.outputs.update != '1'
         run: node scripts/file-size.mjs --base=$BASE
       - name: Source headers
         run: npm run module-map -- --check
       - name: Interface text
         run: npm run i18n:check
-      # a maintainer update was measured before it was pushed, so it runs the whole suite instead of the coverage gate
+
+  # a contributor's change, on the system most of the app's features need
+  related:
+    needs: change
+    if: github.event_name == 'pull_request' && needs.change.outputs.update != '1'
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      BASE: ${{ needs.change.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix mobile
       - name: Related tests with 100% changed-code coverage
-        if: github.event_name == 'pull_request' && env.UPDATE != '1'
         run: npm run test:coverage -- --changed=$BASE --related
-      - name: Whole unit suite
-        if: github.event_name != 'pull_request' || env.UPDATE == '1'
+
+  # a maintainer update was measured before it was pushed, so it runs the whole suite instead of the coverage gate; to
+  # add a machine, add its number here
+  suite:
+    needs: change
+    if: github.event_name != 'pull_request' || needs.change.outputs.update == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - name: This machine's part of the unit suite
+        env:
+          UNIT_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: npm test
+
+  # the test files that job suite skips, or checks only in part, on Linux
+  mac:
+    needs: change
+    if: github.event_name != 'pull_request' || needs.change.outputs.update == '1'
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix mobile
+      - name: The tests that need a Mac
+        run: npm run test:coverage -- --report-only $(node scripts/mac-only-tests.mjs --all)
+
+  # The one required result. It always runs: a skipped required check would count as passed, and here a job that was
+  # skipped, cancelled or never started is a failure unless the change does not need it.
+  unit-tests:
+    needs: [change, static, related, suite, mac]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check this change needs passed
+        env:
+          WHOLE: ${{ github.event_name != 'pull_request' || needs.change.outputs.update == '1' }}
+          CHANGE: ${{ needs.change.result }}
+          STATIC: ${{ needs.static.result }}
+          RELATED: ${{ needs.related.result }}
+          SUITE: ${{ needs.suite.result }}
+          MAC: ${{ needs.mac.result }}
+        run: |
+          failed=
+          need() { [ "$2" = success ] || { echo "::error::Job $1: ${2:-no result}"; failed=1; }; }
+          need change "$CHANGE"
+          need static "$STATIC"
+          if [ "$WHOLE" = true ]; then
+            need suite "$SUITE"
+            need mac "$MAC"
+          else
+            need related "$RELATED"
+          fi
+          [ -z "$failed" ]

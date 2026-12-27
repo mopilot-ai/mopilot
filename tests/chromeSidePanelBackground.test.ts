@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask as askBackground, background, FakeWs, handshake, tick } from './support/extension-background/fixture.ts';
 
-const { LAUNCH_AGAIN_MS } = await import('../electron/chrome-extension/src/background.mjs');
+const { LAUNCH_AGAIN_MS } = await import('../electron/chrome-extension/src/hostPairing.mjs');
 
 test('the background passes the panel’s requests to MoPilot and its updates to the panel; the toolbar opens the panel', async () => {
   const { chrome, bg, warn } = await background({ pairing: `mopilot-chrome:1:47615:${'S'.repeat(43)}` });

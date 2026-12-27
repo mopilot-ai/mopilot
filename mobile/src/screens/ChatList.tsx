@@ -1,28 +1,26 @@
-// The Chats home: the chats in white grouped cards (Needs input first, then every other chat in one list under no header, in the order the computer listed them; by project, one card per project of its first ten chats with the rest behind "Show more"), each chat's sub-sessions folded under it, and a card per computer at the bottom; the search field when it is open.
-import { useMemo, useState } from 'react';
+// The Chats home's list (design-v2 6.1): Needs input first, then one section per project (or Working and Done) as flat rows with hairlines, each chat's sub-chats under it, folds for the quiet chats, the late projects and the windows, the search field when it is open, the loading skeleton; the view menu and the computer filter are handed to the page's header.
+import { Fragment, useDeferredValue, useMemo, useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import { ChatRow, type ChatListItem } from '../components/ChatRow';
 import { ChatRowMenu, type RowMenuOwner } from '../components/ChatRowMenu';
-import { useHomeOverlay } from '../components/HomeOverlay';
+import { useHomeOverlay, useHomeView } from '../components/HomeOverlay';
 import { useSearchableList } from '../components/ChatSearch';
+import type { ListStatusStore } from '../listStatus';
+import { useFoundChats, withFound, type Ask } from '../useFoundChats';
 import { LoadMoreChats } from '../components/LoadMoreChats';
-import { FoldCapsule, NestedGuide, SectionHeader } from '../components/SessionRow';
-import { GroupCard, LayoutSwitch, ProjectFoot } from '../components/HomeSections';
-import { Field, useStyles } from '../components/ui';
-import { useMachines } from '../macLink';
-import { useKnownMachines } from '../remote/knownMachines';
+import { FamilyFold, FamilyLine, FoldRow, HOME_EDGE, Separator, SectionTitle, SkeletonRows } from '../components/HomeSections';
+import type { HomeView } from '../components/ViewMenu';
+import { useTranslation } from '../ui/i18n';
+import { useKnownMachines, useListedMachines } from '../remote/knownMachines';
+
 import { haptic } from '../motion';
 import { Enter } from '../components/Motion';
 import { chatChips, chatStateLabel, nestedState } from '../presentation/chatChips';
-import { chatWindow, PROJECT_FIRST, PROJECT_STEP } from '../presentation/chatWindow';
-import { rowProject, sectionByProject, sectionByState } from '../presentation/chatStates';
-import { ComputerCards } from '../components/ComputerCards';
-import { EmptyChats } from '../components/EmptyChats';
-import { emptyStateOn } from '../presentation/emptyStateFlag';
+import { OTHER_KEY, factProject, planHome, quietKey, sharedStarts, type PlanSection } from '../presentation/homePlan';
 import { useNow } from '../remote/useNow';
 import { useTheme } from '../theme';
+import { typo } from '../typography';
 import { useHomeFolds, type HomeFolds } from '../useHomeFolds';
-import { chatV2 } from '../ui/chatFlag';
 
 export function ChatList({
   chats,
@@ -30,17 +28,14 @@ export function ChatList({
   busy,
   open,
   more,
+  find,
+  status,
   offline = false,
   openable = true,
   review,
-  computers,
-  machine,
   folds,
   rowMenu,
-  next,
 }: {
-  /** The next step an empty list teaches, while the computer is connected; absent while no claim can be made about it. */
-  next?: { computer?: string; newChat?: () => void };
   /** What a long press on a row opens its menu with (Pin, Rename, Archive); absent where the chats cannot be acted on now. */
   rowMenu?: RowMenuOwner;
   /** The folds kept above the list; the list keeps its own when absent. */
@@ -52,25 +47,32 @@ export function ChatList({
   open: (id: string) => void;
   /** Present while the computer has chats after the ones shown. */
   more?: { loading: boolean; load: () => void };
+  /** Asks the computer, for a search through the chats that are not loaded; absent while it has none or cannot be asked. */
+  find?: Ask;
+  /** Whether the computer's list is being read: a search is asked again after each read. */
+  status?: ListStatusStore;
   /** The list is the last one read and the computer is away: no state is claimed for any chat. */
   offline?: boolean;
   /** False while the computer is away and not being waited for: the rows say so to a screen reader and open nothing. */
   openable?: boolean;
   /** Opens the quick review of a waiting chat; absent where the chats cannot be answered now, and a waiting row then opens the chat. */
   review?: (id: string) => void;
-  /** Opens the computers' settings from a computer's card. */
-  computers?: () => void;
-  /** A Host's own page, from its card on the home. */
-  machine?: (id: string) => void;
 }) {
-  const styles = useStyles();
   const theme = useTheme();
+  const { t } = useTranslation();
   const now = useNow();
   const search = useSearchableList();
-  const machines = useMachines();
+  // the computers to filter by stay in the menu while the Mac is away, and so does a filter that is on
+  const machines = useListedMachines();
   // the Mac sends no machines while it is away, which is when a Host chat's row names its Host
   const named = useKnownMachines();
-  const [needle, setNeedle] = useState('');
+  const needle = useSyncExternalStore(search.words.subscribe, search.words.get, search.words.get);
+  // every letter plans the whole list again: the list follows when there is time, so typing never waits for it
+  const sought = useDeferredValue(needle);
+  const query = search.open ? sought : '';
+  const searching = query.trim() !== '';
+  const found = useFoundChats(find, query, status);
+  const all = useMemo(() => withFound(chats, found.chats), [chats, found.chats]);
   // the row the menu is for; it stays after the sheet closes so the sheet slides out with its content
   const [held, setHeld] = useState<{ chat: ChatListItem; open: boolean } | null>(null);
   // drawn over the whole screen by the page: the list's own parent is the scroll content, where a sheet would sit at the end of a long list
@@ -82,31 +84,59 @@ export function ChatList({
     [rowMenu, held],
   );
   const inPlace = useHomeOverlay(menu);
-  // closing the search clears it, so it opens empty next time
-  const [wasOpen, setWasOpen] = useState(search.open);
-  if (wasOpen !== search.open) {
-    setWasOpen(search.open);
-    if (!search.open) setNeedle('');
-  }
-  // the folds (sub-sessions under their parent) are the app's when it holds them, so they outlive a chat being opened
+  // the folds (sub-chats under their parent, the windows, the layout) are the app's when it holds them, so they outlive a chat being opened
   const own = useHomeFolds();
-  const { unfolded, setUnfolded, revealed, reveal, layout, setLayout } = folds ?? own;
-  const byProject = layout === 'project';
-  const query = search.open ? needle : '';
-  const groups = useMemo(
-    () => (chats && !byProject ? sectionByState(chats, query, now, offline) : null),
-    [chats, byProject, query, now, offline],
+  const { unfolded, setUnfolded, revealed, reveal, layout, setLayout, computer, setComputer } = folds ?? own;
+  const many = !!machines && machines.length > 1;
+  const names = useMemo(() => new Map((named ?? []).map((m) => [m.id, m.name])), [named]);
+  const plan = useMemo(
+    () =>
+      all
+        ? planHome({
+            chats: all,
+            layout,
+            computer: many ? computer : null,
+            search: query,
+            now,
+            offline,
+            revealed,
+            computerName: many ? (chat) => names.get(chat.hostId ?? 'local') : undefined,
+          })
+        : null,
+    [all, layout, many, computer, query, now, offline, revealed, names],
   );
-  const projects = useMemo(
-    () => (chats && byProject ? sectionByProject(chats, query, now, offline) : null),
-    [chats, byProject, query, now, offline],
+  // the header's view menu: the layout, and with two or more computers the filter
+  const view = useMemo<HomeView | null>(
+    () =>
+      chats?.length
+        ? {
+            layout,
+            chooseLayout: setLayout,
+            computers: many ? machines.map((m) => ({ id: m.id, name: m.name })) : undefined,
+            computer: many ? computer : null,
+            chooseComputer: setComputer,
+          }
+        : null,
+    [chats?.length, layout, setLayout, many, machines, computer, setComputer],
   );
-  const teachEmpty = next && chats?.length === 0 && emptyStateOn();
-  const searching = query.trim() !== '';
-  // `target`: the chat a tap goes to, the row's own unless a sub-session is what waits for you
-  const row = (chat: ChatListItem, nested = false, family: ReturnType<typeof nestedState> = null, target = chat, inProject = false) => {
-    // the rebuilt chat screen opens at its card, so no sheet comes first (D17); the classic one opens the quick review
-    const answerable = !!review && !offline && target.state === 'waiting' && !chatV2();
+  useHomeView(view);
+  /** The quick review goes through the chats that are loaded: one the search found opens as a chat. */
+  const reviewed = (id: string) => !!review && !!chats?.some((chat) => chat.id === id);
+  // `target`: the chat a tap goes to, the row's own unless a sub-chat is what waits for you
+  const row = (
+    chat: ChatListItem,
+    o: {
+      nested?: boolean;
+      family?: ReturnType<typeof nestedState>;
+      parent?: boolean;
+      target?: ChatListItem;
+      /** Listed under Needs input. */
+      needs?: boolean;
+      long?: boolean;
+    },
+  ) => {
+    const target = o.target ?? chat;
+    const answerable = !offline && target.state === 'waiting' && reviewed(target.id);
     return (
       <ChatRow
         key={chat.id}
@@ -114,37 +144,38 @@ export function ChatList({
         now={now}
         offline={offline}
         disabled={!openable}
-        // a waiting chat opens its quick review where one can be answered now; a waiting sub-session too
+        // a waiting chat opens its quick review where one can be answered now; a waiting sub-chat too
         quick={answerable}
-        nested={nested}
-        family={family}
+        nested={o.nested}
+        family={o.family ?? null}
+        parent={o.parent}
         machines={named}
+        longTitle={o.long}
         hold={rowMenu && !offline ? () => (haptic.select(), setHeld({ chat, open: true })) : undefined}
-        // under its project's header the project is not said again
-        subtitle={nested || inProject ? undefined : rowProject((groups ?? projects)!.labelOf(chat))}
-        open={() => (answerable ? review : open)(target.id)}
+        subtitle={o.nested ? undefined : factProject({ layout, needs: !!o.needs, asks: !!chat.ask }, plan?.labelOf(chat))}
+        open={() => (answerable ? review! : open)(target.id)}
       />
     );
   };
-  /** The sub-session a parent's row is waiting through ("A sub-session needs you"): the one a tap should go to; none when the parent waits itself. */
+  /** The sub-chat a parent's row is waiting through ("A sub-chat needs you"): the one a tap should go to; none when the parent waits itself. */
   const waitingChild = (chat: ChatListItem, family: ChatListItem[]) =>
     chatChips(chat, now, offline).state === 'needsYou'
       ? undefined
       : family.find((child) => chatChips(child, now, offline).state === 'needsYou');
-  /** A chat with the sub-sessions it started folded under it behind a count (all shown while searching). */
-  const placed = (chat: ChatListItem, inProject = false) => {
-    const family = (groups ?? projects)?.nested.get(chat.id);
-    if (!family) return row(chat, false, null, chat, inProject);
+  /** A chat with the sub-chats it started folded under it behind a count (all shown while searching). */
+  const placed = (chat: ChatListItem, needs: boolean, long: boolean) => {
+    const family = plan?.nested.get(chat.id);
+    if (!family) return row(chat, { needs, long });
     const shown = searching || unfolded.includes(chat.id);
     const urgent = nestedState(family, now, offline);
     return (
       <View key={chat.id}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-          <View style={{ flex: 1, minWidth: 0 }}>{row(chat, false, urgent, waitingChild(chat, family) ?? chat, inProject)}</View>
-          <FoldCapsule
+        <View>
+          {row(chat, { parent: true, family: urgent, target: waitingChild(chat, family), needs, long })}
+          <FamilyFold
             count={family.length}
             open={shown}
-            state={familyLabel(urgent)}
+            state={urgent ? chatStateLabel(urgent) : null}
             disabled={searching}
             onPress={() => {
               haptic.select();
@@ -152,114 +183,100 @@ export function ChatList({
             }}
           />
         </View>
-        {/* shown sub-sessions fade in, as the baseline's fold does */}
+        {/* shown sub-chats fade in, as the baseline's fold does */}
         {shown && (
-          <NestedGuide>
+          <FamilyLine>
             {family.map((child) => (
-              <Enter key={child.id}>{row(child, true)}</Enter>
+              <Enter key={child.id}>{row(child, { nested: true })}</Enter>
             ))}
-          </NestedGuide>
+          </FamilyLine>
         )}
       </View>
     );
   };
-  const listed = projects
-    ? [...projects.needs, ...projects.projects.flatMap((p) => p.chats)]
-    : groups
-      ? (groups.all ?? [...groups.needs, ...groups.rest])
-      : [];
+  const rows = (list: ChatListItem[], needs: boolean) => {
+    const long = sharedStarts(list);
+    return list.map((chat, i) => (
+      <Fragment key={chat.id}>
+        {i > 0 && <Separator />}
+        {placed(chat, needs, long.has(chat.id))}
+      </Fragment>
+    ));
+  };
+  const toggle = (key: string, on: boolean) => reveal(key, on ? 0 : 1);
+  const titleOf = (s: PlanSection<ChatListItem>) =>
+    s.key === 'needs'
+      ? t('homeList.needsInput')
+      : s.key === 'working'
+        ? t('homeList.working')
+        : s.key === 'done'
+          ? t('homeList.done')
+          : (s.title ?? undefined);
+  const section = (s: PlanSection<ChatListItem>, title = titleOf(s)) => (
+    <View key={s.key}>
+      {title && (
+        <SectionTitle
+          title={title}
+          hint={s.hint}
+          action={s.review && reviewed(s.rows[0].id) ? { label: t('homeList.review'), onPress: () => review!(s.rows[0].id) } : undefined}
+        />
+      )}
+      {rows(s.rows, s.key === 'needs')}
+      {s.quiet && (
+        <>
+          <Separator />
+          <FoldRow
+            label={t('homeList.quiet', { n: s.quiet.count })}
+            of={title}
+            open={s.quiet.open}
+            onPress={() => toggle(quietKey(s.key), s.quiet!.open)}
+          />
+          {s.quiet.open && rows(s.quiet.rows, false)}
+        </>
+      )}
+      {s.foot && (
+        <>
+          <Separator />
+          <FoldRow
+            label={s.foot.kind === 'more' ? t('homeList.showMore', { n: s.foot.count }) : t('homeList.showLess')}
+            of={title}
+            onPress={() => reveal(s.key, s.foot?.kind === 'more' ? s.more : 0)}
+          />
+        </>
+      )}
+    </View>
+  );
+  const none = (words: string) => (
+    <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: HOME_EDGE, paddingTop: 24 }}>{words}</Text>
+  );
   return (
     <View>
-      {(groups || projects) && !!chats?.length && <LayoutSwitch layout={layout} choose={setLayout} />}
-      {search.open && (
-        <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>
-          <Field
-            autoFocus
-            placeholder="Search chats"
-            value={needle}
-            onChangeText={setNeedle}
-            autoCorrect={false}
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
-            style={{ minHeight: 44, paddingVertical: 8, borderRadius: 12, borderWidth: 0, backgroundColor: theme.sunken }}
-          />
-        </View>
-      )}
-      {(!groups && !projects) || (teachEmpty && failed) ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.muted, { paddingHorizontal: 24, paddingTop: 18 }]}>
-          {failed ? 'Could not load chats. Pull down to try again.' : 'Loading chats…'}
-        </Text>
-      ) : teachEmpty ? (
-        <EmptyChats {...next} />
-      ) : chats?.length === 0 ? (
-        <Text style={[styles.muted, { paddingHorizontal: 24, paddingTop: 18 }]}>No recent chats on this computer.</Text>
-      ) : listed.length === 0 ? (
-        <Text style={[styles.muted, { paddingHorizontal: 24, paddingTop: 18 }]}>No chat matches “{query.trim()}”.</Text>
-      ) : projects ? (
+      {!plan && !failed ? (
+        <SkeletonRows />
+      ) : !plan || (failed && chats?.length === 0) ? (
+        none(t('homeList.loadFailed'))
+      ) : plan.listed.length === 0 && !plan.other ? (
+        !found.looking && none(searching ? t('homeList.noMatch') : t('homeList.empty'))
+      ) : (
         <>
-          {projects.needs.length > 0 && (
-            <View style={{ paddingTop: 6 }}>
-              <SectionHeader title="Needs input" />
-              <GroupCard>{projects.needs.map((chat) => placed(chat))}</GroupCard>
+          {plan.sections.map((s) => section(s))}
+          {plan.other && (
+            <View>
+              <Separator />
+              <FoldRow
+                label={t('homeList.otherProjects', { n: plan.other.count })}
+                open={plan.other.open}
+                onPress={() => toggle(OTHER_KEY, plan.other!.open)}
+              />
+              {plan.other.open && plan.other.sections.map((s) => section(s))}
             </View>
           )}
-          {projects.projects.map((section) => {
-            // a project shows its first chats and the rest behind "Show more", so one project cannot fill the list; a search shows every match
-            const window = searching ? null : chatWindow(section.chats, PROJECT_FIRST, PROJECT_STEP, revealed[section.key] ?? 0);
-            const foot = window?.foot;
-            return (
-              <View key={section.key} style={{ paddingTop: 6 }}>
-                <SectionHeader title={section.name} />
-                <GroupCard>
-                  {(window?.visible ?? section.chats).map((chat) => placed(chat, true))}
-                  {foot && (
-                    <ProjectFoot
-                      key="foot"
-                      foot={foot}
-                      project={section.name}
-                      onMore={() => reveal(section.key, window.more)}
-                      onLess={() => reveal(section.key, 0)}
-                    />
-                  )}
-                </GroupCard>
-              </View>
-            );
-          })}
         </>
-      ) : groups?.all ? (
-        // away from the computer no state is claimed: the last list read, as it was
-        <View style={{ paddingTop: 14 }}>
-          <GroupCard>{groups.all.map((chat) => placed(chat))}</GroupCard>
-        </View>
-      ) : (
-        // the branches above leave one of the two layouts
-        groups && (
-          <>
-            {groups.needs.length > 0 && (
-              <View>
-                <SectionHeader title="Needs input" />
-                <GroupCard>{groups.needs.map((chat) => placed(chat))}</GroupCard>
-              </View>
-            )}
-            {groups.rest.length > 0 && (
-              // the other chats have no header of their own: one list, in the order the computer listed them
-              <View style={{ paddingTop: 14 }}>
-                <GroupCard>{groups.rest.map((chat) => placed(chat))}</GroupCard>
-              </View>
-            )}
-          </>
-        )
       )}
-      {more && !!(groups || projects) && (
-        <View style={{ paddingHorizontal: 24 }}>
-          <LoadMoreChats loading={more.loading} disabled={busy} onPress={more.load} />
-        </View>
-      )}
-      <ComputerCards machines={machines} chats={chats} offline={offline} onPress={computers} openMachine={machine} />
+      {found.looking && none(t('homeList.searching'))}
+      {found.more && none(t('homeList.moreMatch'))}
+      {more && !!plan && !found.all && <LoadMoreChats loading={more.loading} disabled={busy} onPress={more.load} />}
       {inPlace}
     </View>
   );
 }
-
-/** A folded family's most urgent state in words, for the count capsule's screen-reader label. */
-const familyLabel = (state: ReturnType<typeof nestedState>) => (state ? chatStateLabel(state) : null);

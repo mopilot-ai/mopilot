@@ -14,7 +14,7 @@ const { createPruner } = require('./worktreePrune.cjs');
 const { createCleanup } = require('./worktreeCleanup.cjs');
 const { removeCheckout } = require('./worktreeRemoval.cjs');
 const { touchesRealRootUnderTest } = require('./realWorktreeRoot.cjs');
-const { worktreeStart, addArgs, restoreBranch, WORKTREE_KEY } = require('./worktreeSource.cjs');
+const { worktreeStart, addArgs, restoreBranch, noteCheckedOut, WORKTREE_KEY } = require('./worktreeSource.cjs');
 const { sparseRequest, branchSparse, recordSparse, narrowWorktree, addFlags } = require('./worktreeSparse.cjs');
 const shellEnv = require('./env.cjs');
 const { NOT_A_REPO, NO_COMMITS } = require('../../shared/worktreeSupport.mjs');
@@ -61,18 +61,19 @@ const codexWorktreeDirs = () => {
 const CODEX_OWNED =
   "The Codex app deletes worktrees in its own worktree folder, even ones a chat is using. Choose another folder in Settings → Git, or leave it empty for MoPilot's own.";
 const CODEX_DELETED = "This chat's worktree was in the Codex app's worktree folder, whose cleanup deleted it. Its branch is kept.";
-/**
- * `p` as the file system names it, for comparing folders: symlinks resolved through its nearest existing folder, and
- * in one case on macOS and Windows, whose disks ignore it.
- */
-function canonical(p, platform = process.platform) {
+/** `p` as the file system names it: symlinks resolved through its nearest existing folder. */
+function resolved(p) {
   let dir = path.resolve(p);
   const rest = [];
   while (!fs.existsSync(dir) && path.dirname(dir) !== dir) {
     rest.unshift(path.basename(dir));
     dir = path.dirname(dir);
   }
-  const real = path.join(fs.realpathSync.native(dir), ...rest);
+  return path.join(fs.realpathSync.native(dir), ...rest);
+}
+/** `p` resolved, for comparing folders: in one case on macOS and Windows, whose disks ignore it. */
+function canonical(p, platform = process.platform) {
+  const real = resolved(p);
   return platform === 'darwin' || platform === 'win32' ? real.toLowerCase() : real;
 }
 /** The Codex app's worktree folder `p` is in (or is), as canonical(), or null. */
@@ -301,12 +302,34 @@ async function listAll(root) {
 }
 
 /**
+ * Where under the worktree root the folder `cwd` of a removed worktree is, or why none can be brought back there. By real
+ * path on both sides: a chat may record its folder with a link in the root resolved.
+ */
+function restorePlace(cwd, root) {
+  const base = rootOf(root);
+  if (!base) return { error: ROOT_NOT_FULL };
+  // brought back there, the Codex app would delete it again
+  if (inCodexWorktrees(base)) return { error: CODEX_OWNED };
+  // one of ours from when worktrees went there (the Codex app's cleanup removed it): say so rather than nothing; the
+  // app's own worktrees (no marker) aren't ours to explain
+  const codex = codexWorktreesOf(cwd);
+  if (codex && readMarker(path.join(codex.dir, codex.rel.split(path.sep)[0]))) return { error: CODEX_DELETED };
+  const rel = path.relative(resolved(base), resolved(cwd));
+  const [id, name, ...rest] = rel.split(path.sep);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !id || !name) return { error: 'Not a MoPilot worktree' };
+  return { base, id, name, rest };
+}
+
+/**
  * Remove a worktree (its branch stays), finishing one a held folder stopped half way (worktreeRemoval.cjs); one adopted in place is refused. The holder
  * folder goes only when nothing else is in it: the marker is dropped and the folder removed if empty, so nothing put beside the checkout is deleted (#3909).
  */
 async function removeWorktree(wt, { io = fs.promises } = {}) {
   // an adopted worktree was made by another tool or by hand: it is used here, never removed from here
   if (touchesRealRootUnderTest(wt.path) || adoptedInfo(wt.path)) return false;
+  // while the folder is there: what it has checked out, and how narrow, for the restore
+  const branch = await noteCheckedOut(wt, git);
+  if (branch) await recordSparse(git, wt.path, branch, false);
   const r = await removeCheckout(wt.path, () => git(['worktree', 'remove', '--force', wt.path], wt.repo), io);
   if (!r.ok && fs.existsSync(wt.path)) return false;
   const holder = path.dirname(wt.path);
@@ -316,6 +339,9 @@ async function removeWorktree(wt, { io = fs.promises } = {}) {
   } catch (error) {
     noteIgnored('read a worktree holder folder', error, ['ENOENT', 'ENOTDIR']);
   }
+  // a holder that stays keeps naming the branch its worktree had
+  const marker = others.length && branch ? readMarker(holder) : null;
+  if (marker) writeAtomic(path.join(holder, MARKER), JSON.stringify({ ...marker, branch }));
   if (!others.length) {
     fs.rmSync(path.join(holder, MARKER), { force: true });
     try {
@@ -336,20 +362,12 @@ async function removeWorktree(wt, { io = fs.promises } = {}) {
  * Nothing to do when it exists.
  * Returns {ok, restored, branch, worktree} or {ok: false, error}.
  */
-async function worktreeRestore(cwd, root, repo, prefix = null) {
+async function restoreNow(cwd, root, repo, prefix) {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { ok: false, error: 'No folder to restore' };
   if (fs.existsSync(cwd)) return { ok: true, restored: false };
-  const base = rootOf(root);
-  if (!base) return { ok: false, error: ROOT_NOT_FULL };
-  // brought back there, the Codex app would delete it again
-  if (inCodexWorktrees(base)) return { ok: false, error: CODEX_OWNED };
-  // one of ours from when worktrees went there (the Codex app's cleanup removed it): say so rather than nothing; the
-  // app's own worktrees (no marker) aren't ours to explain
-  const codex = codexWorktreesOf(cwd);
-  if (codex && readMarker(path.join(codex.dir, codex.rel.split(path.sep)[0]))) return { ok: false, error: CODEX_DELETED };
-  const rel = path.relative(base, cwd);
-  const [id, name, ...rest] = rel.split(path.sep);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !id || !name) return { ok: false, error: 'Not a MoPilot worktree' };
+  const place = restorePlace(cwd, root);
+  if (place.error !== undefined) return { ok: false, error: place.error };
+  const { base, id, name, rest } = place;
   // a chat that doesn't record its project (a Claude Code chat, one from before worktreeOf): the holder's marker names it
   if (typeof repo !== 'string' || !fs.existsSync(repo)) repo = readMarker(path.join(base, id))?.repo;
   if (typeof repo !== 'string' || !fs.existsSync(repo)) return { ok: false, error: 'The project folder is gone' };
@@ -370,6 +388,18 @@ async function worktreeRestore(cwd, root, repo, prefix = null) {
   if (failed) return { ok: false, error: failed.error };
   writeAtomic(path.join(path.dirname(dir), MARKER), JSON.stringify({ repo, branch, createdAt: Date.now() }));
   return { ok: true, restored: true, branch, worktree: dir, path: path.join(dir, ...rest), repo, copy: await copyIgnoredFrom(repo, dir) };
+}
+
+/** Restores under way by folder: a second one (a double click, a send meanwhile) waits, then finds the folder there. */
+const restores = new Map();
+function worktreeRestore(cwd, root, repo, prefix = null) {
+  const next = (restores.get(cwd) ?? Promise.resolve()).then(() => restoreNow(cwd, root, repo, prefix));
+  const over = () => {
+    if (restores.get(cwd) === tail) restores.delete(cwd);
+  };
+  const tail = next.then(over, over);
+  restores.set(cwd, tail);
+  return next;
 }
 
 const envFile = (root) => path.join(root, '.codex', 'environments', 'environment.toml');
@@ -443,6 +473,7 @@ module.exports = {
   rootOf,
   inCodexWorktrees,
   canonical,
+  restorePlace,
   CODEX_OWNED,
   CODEX_DELETED,
   MARKER,

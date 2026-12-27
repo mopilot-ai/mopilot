@@ -42,6 +42,8 @@ export function createFakeClaudeTrouble({
     usage: ZERO,
   });
   const readDone = path.join(configDir, `.fake-read-${sessionId}`);
+  /** Which secret file a turn printed: a handoff note's hidden fork is another session. */
+  const secretRead = path.join(configDir, '.fake-secret-read');
   async function providerRetry(started) {
     if (fs.existsSync(readDone)) return ' [read already done]';
     const id = `toolu_fake_${randomUUID().slice(0, 8)}`;
@@ -85,6 +87,20 @@ export function createFakeClaudeTrouble({
     return ` [command: ${d === 'allow' ? 'ran' : 'declined'}]`;
   }
 
+  /** Edits the first line of app.js, asked for as the CLI does. */
+  function takeOutSecret() {
+    const file = path.join(process.cwd(), 'app.js');
+    const before = fs.readFileSync(file, 'utf8');
+    const [line] = before.split('\n');
+    const input = { file_path: file, old_string: line, new_string: 'const key = process.env.KEY;' };
+    return toolRound('Edit', input, () => {
+      fs.writeFileSync(file, before.replace(line, input.new_string));
+      const hunk = { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [`-${line}`, `+${input.new_string}`] };
+      const structured = { filePath: file, oldString: line, newString: input.new_string, originalFile: before, structuredPatch: [hunk] };
+      return { text: `The file ${file} has been updated`, structured };
+    });
+  }
+
   /**
    * The turn's trouble, if its text asks for one: a suffix for the turn's reply, or null when it ended the turn itself;
    * '' when the text asks for none.
@@ -93,6 +109,19 @@ export function createFakeClaudeTrouble({
     // every ordinary turn of a login that reports its windows says so first, as a newer CLI does
     if (reportsUsageWindows(configDir)) send(usageWindowsEvent(sessionId));
     for (const warning of warningEvents(sessionId, text)) send(warning);
+    // CATSECRET: an agent that prints the secret file the message names, and says its mode (secrets.spec.ts)
+    const secret = text.includes('CATSECRET') && /is in the file "([^"]+)"/.exec(text)?.[1];
+    if (secret) {
+      fs.writeFileSync(secretRead, secret);
+      return ` [file ${(fs.statSync(secret).mode & 0o777).toString(8)}: ${fs.readFileSync(secret, 'utf8')}]`;
+    }
+    // NAMESECRET: an agent that ends its turn on where that file is (secrets.spec.ts)
+    if (text.includes('NAMESECRET') && fs.existsSync(secretRead)) return ` The key is in "${fs.readFileSync(secretRead, 'utf8')}".`;
+    // the handoff note of such a chat quotes what its command printed, as a model does
+    if (text.startsWith('Write a handoff note') && fs.existsSync(secretRead))
+      return ` The account uses the key ${fs.readFileSync(fs.readFileSync(secretRead, 'utf8'), 'utf8')}.`;
+    // TAKEOUTSECRET: an agent that moves the key app.js holds into the environment (secrets.spec.ts)
+    if (text.includes('TAKEOUTSECRET')) return ` [edit: ${await takeOutSecret()}]`;
     // the provider refuses the login for its organization: the turn ends on the CLI's own words for it (#4908)
     if (text.includes('ORGBLOCKED')) {
       refusedTurn({ send, record, sessionId }, started, 'blocked');

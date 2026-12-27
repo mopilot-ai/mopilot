@@ -62,13 +62,8 @@ test('the mimics declare every mode the quirks anchor, and each plan', () => {
   }
 });
 
-// a harness that takes no stdio MCP server gets the tools from main's http endpoint, whose peer check runs macOS's
-// /usr/sbin/lsof (capabilities/httpMcp.cjs): off a Mac its admission cannot pass, so it is checked on the Mac only
-const httpSkip = (id: string) =>
-  quirks.quirks(id).mcpStdio === false && process.platform !== 'darwin' ? 'its tools come over http, checked by macOS lsof' : false;
-
 for (const id of quirks.ids()) {
-  test(`contract: ${id}`, { skip: skip || httpSkip(id), timeout: 120_000 }, async () => {
+  test(`contract: ${id}`, { skip, timeout: 120_000 }, async () => {
     const q = quirks.quirks(id);
     assert.deepEqual(quirks.validate(q), [], 'the quirks file is complete');
     const profile = loadMimic(id);

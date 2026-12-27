@@ -404,3 +404,10 @@ test('the limit counts from the clip’s arrival, reading the chain again includ
   await late;
   assert.deepEqual(f.calls, []);
 });
+
+test('the side panel’s words are written as the vocabulary spells them', async () => {
+  const f = world({ prefs: { dictationEngine: 'credits', dictationVocabulary: [{ term: 'MoPilot', heard: ['hello there'] }] } });
+  assert.deepEqual(await f.d.transcribe({ audio: Buffer.from('a'), mime: 'audio/webm', clip: Buffer.from('a'), keep: false }), {
+    text: 'MoPilot',
+  });
+});

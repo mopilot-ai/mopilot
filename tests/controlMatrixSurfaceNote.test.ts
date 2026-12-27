@@ -250,6 +250,12 @@ test('CM-X14: every harness is told that bot checks and CAPTCHAs are never solve
   // under the name each session sees
   assert.equal(signin.exec(withSignin['Claude Code'])?.[1], 'mcp__mopilot_browser__request_signin');
   assert.equal(signin.exec(withSignin['managed Codex / ACP'])?.[1], 'browser_request_signin');
+  // the user's Chrome has a hand-off tool of its own, and with both shown each is named with its browser
+  assert.equal(signin.exec(surfaceNote(['chrome_navigate', 'chrome_request_signin'], { yourChrome: false }))?.[1], 'chrome_request_signin');
+  assert.match(
+    surfaceNote(['browser_click', 'browser_request_signin', 'chrome_navigate', 'chrome_request_signin'], { yourChrome: false }),
+    /Hand a tab to the user with browser_request_signin \(built-in browser\) or chrome_request_signin \(their Chrome\) \(reason/,
+  );
   // no hand-off tool shown (the older tools, Your Chrome, only apps): the user is asked in chat
   for (const names of [['sage_browser_click'], ['chrome_navigate'], ['desktop_left_click'], ['browser_click']]) {
     const note = surfaceNote(names, { yourChrome: false });

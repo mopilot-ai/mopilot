@@ -144,7 +144,8 @@ test('connecting Bitbucket checks the token with Bitbucket first, then keeps it;
   assert.equal(bitbucket.name, 'Bitbucket');
   assert.equal(bitbucket.host, null);
   assert.equal(bitbucket.user.optional, undefined);
-  assert.match(bitbucket.help, /API token/);
+  assert.match(bitbucket.help, /^Scopes: /);
+  assert.match(bitbucket.link, /^https:\/\/id\.atlassian\.com\//);
   const seen = answer(() => ({ status: 200, text: '{"display_name":"Me Myself"}' }));
   assert.deepEqual(await c.connect({ provider: 'bitbucket', user: ' me@example.com ', token: ` ${TOKEN} ` }), {
     ok: true,
@@ -220,11 +221,15 @@ test('a host kind that names its host or needs a user checks them before the tok
     ok: false,
     error: 'Enter the Gitea host as it appears in its links.',
   });
+  const pasted = await c.connect({ provider: 'fake', host: ' https://Gitea.Acme/owner/repo ', user: 'u', token: TOKEN });
+  assert.deepEqual([pasted.ok, pasted.key], [true, 'gitea.acme']);
   assert.deepEqual(await c.connect({ provider: 'fake', host: 'Gitea.Acme', user: 'u', token: TOKEN }), {
     ok: true,
     key: 'gitea.acme',
     name: 'x',
   });
+  list = [{ id: 'fake', name: 'Fake', supported: true, connection: { ...kind, hostError: 'MoPilot reads acme.' } }];
+  assert.deepEqual(await c.connect({ provider: 'fake', user: 'u', token: TOKEN }), { ok: false, error: 'MoPilot reads acme.' });
   list = [{ id: 'fake', name: 'Fake', supported: true, connection: { ...kind, user: null } }];
   assert.deepEqual(await c.connect({ provider: 'fake', host: 'one.acme', user: 'ignored', token: TOKEN }), {
     ok: true,

@@ -2,11 +2,20 @@
 const { pathToFileURL } = require('node:url');
 const { previewMediaType } = require('../../shared/filePreview.mjs');
 
+/**
+ * The app's window may read a served picture's pixels (to draw notes on a copy): a page shown inside it can load the same
+ * address but does not know this, so for it the picture stays unreadable.
+ */
+const PIXELS_TOKEN = require('node:crypto').randomUUID();
+
 function createAssetHandler(net, isWin) {
   return async (request) => {
     let path;
+    let pixels;
     try {
-      path = decodeURIComponent(new URL(request.url).pathname);
+      const url = new URL(request.url);
+      pixels = url.searchParams.get('pixels') === PIXELS_TOKEN;
+      path = decodeURIComponent(url.pathname);
     } catch {
       return new Response('Invalid file URL', { status: 400 });
     }
@@ -18,6 +27,7 @@ function createAssetHandler(net, isWin) {
       const headers = new Headers(response.headers);
       headers.set('Content-Type', mime);
       headers.set('Cache-Control', 'no-store');
+      if (pixels) headers.set('Access-Control-Allow-Origin', '*');
       return new Response(response.body, { status: response.status, headers });
     } catch {
       return new Response('File is unavailable', { status: 404 });
@@ -25,4 +35,4 @@ function createAssetHandler(net, isWin) {
   };
 }
 
-module.exports = { createAssetHandler };
+module.exports = { createAssetHandler, PIXELS_TOKEN };

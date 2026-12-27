@@ -8,7 +8,7 @@ const refusedPath = '../mobile/src/relayRefused';
 const cryptoPath = '../shared/remote/crypto.mjs';
 const { MobileApp } = await import(appPath);
 const { PAIR_LOST_LINE } = await import(lostPath);
-const { errorLine } = await import(refusedPath);
+const { errorLine, NO_ROOM_LINE } = await import(refusedPath);
 const { RemoteCryptoError } = await import(cryptoPath);
 
 test('the catch-up failure shows its own line; any other error keeps its words', () => {
@@ -21,6 +21,9 @@ test('the catch-up failure shows its own line; any other error keeps its words',
   assert.equal(errorLine(new RemoteCryptoError('gap', 'too many frames are missing')), 'too many frames are missing');
   assert.equal(errorLine(new Error('boom')), 'boom');
   assert.equal(errorLine('nope'), 'Operation failed');
+  // the phone's own store: SQLite's words for a full disk, and the system's
+  for (const words of ['Error code 13: database or disk is full', 'Error code 14: unable to open database file', 'No space left on device'])
+    assert.equal(errorLine(new Error(words)), NO_ROOM_LINE, words);
 });
 
 test('the line offers Retry and Pair again; pairing again removes only that computer', async () => {

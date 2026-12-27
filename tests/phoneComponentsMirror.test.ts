@@ -65,7 +65,7 @@ test('the terminal opens a stream, shows output in order with events that raced 
 });
 
 test('an empty terminal says so, and a gap reopens from the bytes the screen has', async () => {
-  const t = live((m) => (m === 'pty.open' ? { resumed: false, at: 0, truncated: false } : undefined));
+  const t = live((m, p) => (m === 'pty.open' ? { resumed: p.from !== undefined, at: 0, truncated: false } : undefined));
   const { host } = await mount(createElement(Terminal, { runtime: t.runtime, chatId: 'c', back: () => {} }));
   has(host, /No output yet/);
   const stream = opened(t.calls)[0][1].stream;

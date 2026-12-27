@@ -9,6 +9,9 @@ import { chatProxy } from '../harness/adapters/proxy';
 import { native, type CodexItem } from '../lib/native';
 import { errorText, ignoring, noteIgnored } from '../lib/ignored';
 import { withQueued } from '../lib/queued';
+import { withoutCliMark } from '../../shared/cliMark.mjs';
+import { givenSecrets } from '../../shared/secretShape.mjs';
+import { giveSecretsBack } from './secretChips';
 import { dispatchComposerText } from '../lib/composerEvents';
 import type { Attachment, ThreadItem, StatusNoteItem } from './types';
 import { importSource } from '../lib/codexImportSource';
@@ -34,6 +37,7 @@ import { rememberSentImages } from '../lib/sentImages';
 import { nameAtSend } from './nameAtSend';
 import { runtime } from './runtime';
 import { createChatThread, createHostChatThread, startNewChat, type NewChat } from './chatCreation';
+import { endRunOnPick } from './newChatDraft';
 export { createChatThread, createHostChatThread, startNewChat, type NewChat };
 import { onMachineNow } from '../lib/hostChats';
 import { cloudSidebarAccount } from '../lib/cloudSidebarAccount';
@@ -71,9 +75,11 @@ export interface SendOptions {
   /** hidden <sage-handoff> block sent before the text (mid-chat switch) */
   prefix?: string;
   /** status note heading the turn (switch divider) */
-  note?: { kind: string; text: string; handoff?: string };
+  note?: { kind: string; text: string; handoff?: string; receipt?: import('../../shared/model/handoffReceipt').HandoffReceipt };
   /** the user typed it (Claude: sent with origin human); unset for text Sage writes itself */
   human?: boolean;
+  /** a composer's mark: the person typed the text (true), or this part of it */
+  typed?: boolean | string;
   /** Override the follow-up preference: true steers where supported; false explicitly queues. */
   steer?: boolean;
 }
@@ -216,6 +222,7 @@ export async function sendMessage(
       if (error && (!early || onMachine) && (receipt as { waitingFor?: string }).waitingFor !== 'hostRefused')
         toast(`Couldn't send: ${error}${error.includes('kept in the queue') ? '' : ' Your message is kept in the queue.'}`, 'error');
       if (usedReceipt(receipt)) for (const listener of sentListeners) listener(chatId, kind, switchedConfig);
+      if (!threadId) endRunOnPick(s);
       return true;
     })
     .catch((e) => {
@@ -246,7 +253,12 @@ export async function sendOrDraft(chatId: string, text: string, opts: SendOption
  * cases after anything already there, never over it. Text that didn't go out comes back this way; `null` is the new
  * chat's box (the Chrome extension's Try it).
  */
-export function giveBackToComposer(chatId: string | null, text: string, attachments: Attachment[] = [], prepend = false) {
+export function giveBackToComposer(chatId: string | null, marked: string, attachments: Attachment[] = [], prepend = false) {
+  // in the box it is the person's to change and send: it no longer says the command line wrote it, and a secret is a chip
+  const own = withoutCliMark(marked);
+  const given = givenSecrets(own);
+  if (given && chatId) void giveSecretsBack(chatId, given.names);
+  const text = given?.text ?? own;
   if (dispatchComposerText(window, chatId, text, attachments, prepend)) return;
   const key = chatId ?? 'home';
   const draft = get().drafts[key];
@@ -468,6 +480,7 @@ export function removeQueued(threadId: string, qid: string) {
 export function sendQueuedNow(threadId: string, qid: string) {
   return chatProxy.sendNow(threadId, qid);
 }
+export const sendAllQueued = (threadId: string) => chatProxy.sendAllQueued(threadId);
 export const moveQueued = (threadId: string, qid: string, beforeId: string | null) => chatProxy.moveQueued(threadId, qid, beforeId);
 export const pauseQueue = (threadId: string, paused: boolean) => chatProxy.pauseQueue(threadId, paused);
 

@@ -74,11 +74,14 @@ export function ComposerModeChips({
   const running = useStore((s) => (threadId ? !!s.runtime[threadId]?.activeTurnId : false));
   // a message the machine has but the transcript does not show yet sits in the chat's queue as a row (electron/host/remoteSendProjection.cjs)
   const queued = useSessionField(threadId, (s) => s.queue.length > 0);
-  // a basic harness in its own plan mode: the mode picker already says Plan, so the Plan chip beside it would repeat it
-  const planInPicker = useSessionField(threadId, (s) => {
+  // a basic harness in its own plan mode: where the mode picker already says Plan, the Plan chip beside it would repeat it
+  const nativePlan = useSessionField(threadId, (s) => {
     const current = s.acp?.modes?.currentModeId;
-    return !s.pendingSwitch && !!current && s.acp?.anchors?.[current] === 'readOnly';
+    return !s.pendingSwitch && current && s.acp?.anchors?.[current] === 'readOnly' ? current : null;
   });
+  // opencode and Antigravity name that mode Read-only in the picker, so nothing else says Plan is on
+  const planModes = useStore((s) => s.basicHarnesses.find((h) => h.id === basic)?.permissionModes);
+  const planInPicker = !!nativePlan && !planModes?.[nativePlan];
   // a chat on a machine: the agent's own modes and settings as its Host last said them
   const hostModes = useSessionField(threadId, (s) => !!acpModeControl(s.hostAcp));
   const project = useStore((s) => (threadId ? s.threads[threadId]?.cwd : undefined)) ?? '';
@@ -93,7 +96,7 @@ export function ComposerModeChips({
   const hostAnswered = useHostAnswered();
   const listed = useHostMachines();
   const draftHost = useStore((s) => newChatHostPick(s));
-  const restoredId = draftHost?.remembered ? draftHost.id : null;
+  const restoredId = draftHost?.remembered || draftHost?.restored ? draftHost.id : null;
   useEffect(() => {
     if (!hostAllowed || !listed.resolved || listed.registryUnreadable) return;
     const ids = new Set(listed.machines.map((m) => m.id));

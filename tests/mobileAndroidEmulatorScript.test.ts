@@ -36,7 +36,9 @@ test('the build, install and launch steps say what to run first when a tool or t
 });
 
 const toml = 'mobile/node_modules/react-native/gradle/libs.versions.toml';
-test('the pinned SDK platform, build tools and NDK are the ones React Native builds with', { skip: !existsSync(toml) }, () => {
+test('the pinned SDK platform, build tools and NDK are the ones React Native builds with', {
+  skip: !existsSync(toml) && !process.env.CI,
+}, () => {
   const versions = readFileSync(toml, 'utf8');
   const pin = (key: string) => versions.match(new RegExp(`^${key} = "([^"]+)"`, 'm'))?.[1];
   const source = readFileSync(script, 'utf8');

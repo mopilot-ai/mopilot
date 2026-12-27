@@ -3,6 +3,7 @@
 import { fileName } from '../../lib/paths';
 import { isWin } from '../../lib/platform';
 import { useCopyConfirm } from '../../session/copyConfirm';
+import { CopyFace } from '../../session/hiddenCopy';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tokenizeLines, langFromPath } from '../../lib/highlight';
 import { useResolvedDark } from '../markdown/Markdown';
@@ -235,7 +236,7 @@ export function InlineDiff({
   const takesComments = !!commenting;
   const fingerprint = useMemo(() => (commenting ? linesFingerprint(file, commenting) : ''), [file, commenting]);
   const picker = useDiffCommentPicker(fingerprint);
-  const { copied, copy } = useCopyConfirm();
+  const { copied, armed, copy } = useCopyConfirm();
   const dark = useResolvedDark();
   const lang = langFromPath(file.path);
   const body = useMemo(() => file.lines.filter((l) => l.kind !== 'hunk' && l.kind !== 'meta'), [file]);
@@ -367,7 +368,9 @@ export function InlineDiff({
           title="Copy diff"
           onClick={() => copy(file.binary ? diffFileText(file) : body.map(diffLineText).join('\n'), file.path)}
         >
-          {copied === file.path ? <Check size={13} className="copy-check" /> : <Copy size={13} />}
+          <CopyFace asking={armed === file.path}>
+            {copied === file.path ? <Check size={13} className="copy-check" /> : <Copy size={13} />}
+          </CopyFace>
         </button>
       </div>
       {rows}

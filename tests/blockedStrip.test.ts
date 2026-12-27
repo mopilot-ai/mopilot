@@ -21,6 +21,8 @@ let sendAnswer: boolean | Promise<boolean> = true;
 let sendFails: Error | null = null;
 const failures: unknown[] = [];
 mockSource('src/components/ui/icons.tsx', iconStubs(taggedIcon));
+let onMachine = false;
+mockSource('src/lib/hostChats.ts', { onMachineNow: () => onMachine });
 const io: any[] = [];
 let allowResult: any = 'allowed';
 native.browser.allowSiteInChat = async (...a: any[]) => (io.push(['allowSiteInChat', ...a]), allowResult);
@@ -213,6 +215,27 @@ test('I’ll take over on a tab that closed or a turn that ended takes nothing o
     assert.deepEqual(sent, []);
   } finally {
     native.browser.takeOver = took;
+  }
+});
+
+test('I’ll take over on a refused visit opens that site for the user, whatever tab the agent holds; a machine chat takes over', async () => {
+  turn(refusal('browser_navigate', {}, 'The user did not allow https://d.test.', 'site_permission_denied'));
+  const v = await strip();
+  await v.click('I’ll take over');
+  assert.deepEqual(io, []);
+  assert.deepEqual(callsTo('store:openPaneTab'), [['browser', { url: 'https://d.test', ownerChat: 'chat' }]]);
+  assert.equal(v.$('.elsewhere-title')!.textContent, 'Your turn: tell the agent when you’re done');
+  await v.click('Done, continue');
+  assert.deepEqual(io, [], 'nothing was held, so nothing is handed back');
+  assert.deepEqual(sent, [steer('I did that step myself in the browser. Check the page again first, then continue the task.')]);
+  await v.unmount();
+  onMachine = true;
+  try {
+    turn(refusal('browser_navigate', {}, 'The user did not allow https://d.test.', 'site_permission_denied'));
+    await (await strip()).click('I’ll take over');
+    assert.deepEqual(io, [['takeOver', 'chat', null, true]]);
+  } finally {
+    onMachine = false;
   }
 });
 

@@ -1,93 +1,97 @@
-// Settings → Connections → Linear (src/components/pages/settings/LinearConnection.tsx): the user pastes their own key, which goes to main and is never shown again; connected, it shows the key's last four characters and disconnects.
+// Settings → Connectors → Apps → Linear (src/components/pages/settings/LinearConnection.tsx): one short row, the key pasted once in the Connect dialog and sent to main; connected, whose it is and how to use it; Disconnect asks first.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { createElement } from 'react';
-import { render, click, type, flush } from './support/shell-chrome-kit.ts';
+import { render, click, flush } from './support/shell-chrome-kit.ts';
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
+import { alert, button, dialog, disconnect, enter, field, fill, link, opened } from './support/connect-dialog.ts';
 
 const toasts: unknown[][] = [];
 const calls: unknown[][] = [];
-let status = { connected: false, last4: null as string | null };
-let connect: (key: string) => any = async () => ({ ok: true, name: 'Pat' });
+const off = { connected: false, name: null as string | null };
+let status = off;
+let connect: () => any = async () => ({ ok: true, name: 'Pat' });
 let readStatus: () => Promise<typeof status> = async () => status;
-let disconnectImpl: () => Promise<unknown> = async () => ((status = { connected: false, last4: null }), { ok: true });
+let disconnectImpl: () => Promise<unknown> = async () => ((status = off), { ok: true });
 stubStore({ toast: (...a: unknown[]) => toasts.push(a) });
 installNativeStub({
   linear: {
     status: () => readStatus(),
     connect: async (key: string) => {
       calls.push(['connect', key]);
-      const r = await connect(key);
-      if (r.ok) status = { connected: true, last4: key.slice(-4) };
+      const r = await connect();
+      if (r.ok) status = { connected: true, name: r.name };
       return r;
     },
     disconnect: () => (calls.push(['disconnect']), disconnectImpl()),
   },
 });
+await import('../src/lib/native/linear.ts');
 const { LinearConnection } = await import('../src/components/pages/settings/LinearConnection.tsx');
 
-test('pasting a key connects through main; connected shows its last four characters, and Disconnect forgets it', async () => {
+test('a key connects through the dialog; connected says whose it is and how to use it', async () => {
   const v = await render(createElement(LinearConnection));
   await flush();
-  const input = () => v.host.querySelector('input[aria-label="Linear API key"]') as HTMLInputElement;
-  assert.equal(input().type, 'password');
-  await type(input(), ' lin_api_abcd1234 ');
-  await click(v.host.querySelector('.btn.primary'));
-  await flush();
-  assert.deepEqual(calls, [['connect', 'lin_api_abcd1234']]);
+  assert.equal(v.host.textContent, 'LinearStart a chat from an issue.Connect');
+  await click(button('Connect Linear'));
+  assert.equal(field('Personal API key').type, 'password');
+  assert.equal(document.activeElement, field('Personal API key'));
+  assert.equal(link(), 'https://linear.app/settings/account/security');
+  await click(dialog()!.querySelector('a.connect-link'));
+  assert.deepEqual(opened, ['https://linear.app/settings/account/security']);
+  await enter(field('Personal API key'));
+  assert.equal(calls.length, 0);
+  connect = async () => ({ ok: false, error: 'Linear refused the API key.' });
+  await fill({ 'Personal API key': ' lin_api_abcd ' });
+  await enter(field('Personal API key'));
+  assert.equal(alert(), 'Linear refused the API key.');
+  assert.equal(field('Personal API key').value, ' lin_api_abcd ');
+  connect = async () => ({ ok: true, name: 'Pat' });
+  await enter(field('Personal API key'));
+  assert.deepEqual(calls.at(-1), ['connect', 'lin_api_abcd']);
   assert.deepEqual(toasts.at(-1), ['Connected to Linear as Pat', 'success']);
-  assert.match(v.host.textContent ?? '', /API key ending in 1234/);
-  await click(v.host.querySelector('.btn.sm'));
-  await flush();
-  assert.equal(input()?.value, '');
+  assert.equal(dialog(), null);
+  assert.equal(v.host.textContent, 'LinearPat · Type ENG-12 in a new chat’s branch search.Disconnect');
+  await disconnect('Linear');
+  assert.ok(button('Connect Linear'));
   await v.unmount();
 });
 
-test('a key Linear refuses, a connect that throws, and an unnamed account each say so', async () => {
-  for (const [answer, said] of [
-    [async () => ({ ok: false, error: 'Linear refused the API key.' }), ['Linear refused the API key.', 'error']],
-    [async () => Promise.reject(new Error('down')), ["Couldn't connect Linear: down", 'error']],
-    [async () => ({ ok: true, name: '' }), ['Connected to Linear', 'success']],
-  ] as const) {
-    status = { connected: false, last4: null };
-    connect = answer as any;
-    const v = await render(createElement(LinearConnection));
-    await flush();
-    await type(v.host.querySelector('input[aria-label="Linear API key"]'), 'lin_api_k');
-    await click(v.host.querySelector('.btn.primary'));
-    await flush();
-    assert.deepEqual(toasts.at(-1), said);
-    await v.unmount();
-  }
-});
-
-test('a status that can’t be read, Enter to connect, and a disconnect that fails each behave', async () => {
+test('a status that can’t be read, at first or after a change, and a failed disconnect each say so', async () => {
   readStatus = () => Promise.reject(new Error('main is down'));
   const broken = await render(createElement(LinearConnection));
   await flush();
-  assert.deepEqual(toasts.at(-1), ["Couldn't read the Linear connection: main is down", 'error']);
-  assert.equal(broken.host.textContent, '');
-  await broken.unmount();
+  assert.equal(broken.host.querySelector('[role=alert]')?.textContent, 'Couldn’t read this connection: main is down');
+  assert.equal(broken.host.querySelector('.settings-row-title')?.textContent, 'Linear');
   readStatus = async () => status;
-  status = { connected: false, last4: null };
-  connect = async () => ({ ok: true, name: 'Pat' });
+  await click(button('Try again: Linear'));
+  await flush();
+  assert.ok(button('Connect Linear'), 'Try again reads it again');
+  await broken.unmount();
+  status = { connected: true, name: null };
+  readStatus = async () => status;
   const v = await render(createElement(LinearConnection));
   await flush();
-  const input = v.host.querySelector('input[aria-label="Linear API key"]') as HTMLInputElement;
-  // Enter with nothing typed connects nothing
-  const before = calls.length;
-  input.dispatchEvent(new (window as any).KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await flush();
-  assert.equal(calls.length, before);
-  await type(input, 'lin_api_wxyz');
-  input.dispatchEvent(new (window as any).KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await flush();
-  assert.match(v.host.textContent ?? '', /ending in wxyz/);
+  assert.equal(v.host.textContent, 'LinearType ENG-12 in a new chat’s branch search.Disconnect');
   disconnectImpl = () => Promise.reject(new Error('gone'));
-  await click(v.host.querySelector('.btn.sm'));
-  await flush();
+  await disconnect('Linear');
   assert.deepEqual(toasts.at(-1), ["Couldn't disconnect Linear: gone", 'error']);
+  disconnectImpl = async () => ({ ok: true });
+  readStatus = () => Promise.reject(new Error('lost'));
+  await disconnect('Linear');
+  assert.deepEqual(toasts.at(-1), ["Couldn't read the Linear connection: lost", 'error']);
   await v.unmount();
+  for (const settle of ['resolve', 'reject'] as const) {
+    let done = () => {};
+    readStatus = () =>
+      new Promise((resolve, reject) => (done = () => (settle === 'resolve' ? resolve(status) : reject(new Error('late')))));
+    const said = toasts.length;
+    const early = await render(createElement(LinearConnection));
+    await early.unmount();
+    done();
+    await flush();
+    assert.equal(toasts.length, said);
+  }
 });

@@ -1,127 +1,135 @@
-// The catch-up that follows an inbox overflow: immediate the first time, spaced after that, silent unless the reconnect itself fails.
+// The catch-up handler (the walk to a computer far ahead is shown, then the screens read again) and the inbox guard that leaves frames past its bound to the relay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATCH_UP_GAP_MS, catchUpHandler, createCatchUp } from '../mobile/src/inboxCatchUp.ts';
+import { catchUpHandler } from '../mobile/src/inboxCatchUp.ts';
+import { createInboxGuard, frameSize, INBOX_BYTES, INBOX_FRAMES } from '../mobile/src/inboxGuard.ts';
 
-const rig = (delay: number | undefined, reopen: (owner: number) => Promise<unknown> = async () => {}) => {
-  const log: string[] = [];
-  const catchUp = createCatchUp(
-    { delayMs: () => delay },
-    async (owner) => {
-      log.push(`reopen ${owner}`);
-      return reopen(owner);
-    },
-    (error) => log.push(`lost ${error}`),
-    () => 1,
-    async (ms) => {
-      log.push(`sleep ${ms}`);
-    },
-  );
-  return { log, catchUp };
-};
-
-test('the first catch-up reopens at once and a repeat waits the gap first', async () => {
-  const first = rig(0);
-  await first.catchUp(1);
-  assert.deepEqual(first.log, ['reopen 1']);
-  const repeat = rig(undefined);
-  await repeat.catchUp(1);
-  assert.deepEqual(repeat.log, [`sleep ${CATCH_UP_GAP_MS}`, 'reopen 1']);
-});
-
-test('a connection that was replaced meanwhile is left alone', async () => {
-  const { log, catchUp } = rig(0);
-  await catchUp(2);
-  assert.deepEqual(log, []);
-});
-
-test('a connection replaced before the queued recovery microtask never opens a socket', async () => {
-  let generation = 1;
-  const recover = createCatchUp(
-    { delayMs: () => 0 },
-    async () => assert.fail('opened the retired socket'),
-    assert.fail,
-    () => generation,
-  );
-  const work = recover(1);
-  generation++;
-  await work;
-});
-
-test('overlapping recovery triggers use one socket replacement, even before the quiet gap elapses', async () => {
-  let done!: () => void;
-  const gate = new Promise<void>((resolve) => (done = resolve));
-  const { log, catchUp } = rig(undefined, () => gate);
-  const a = catchUp(1);
-  const b = catchUp(1);
-  done();
-  await Promise.all([a, b]);
-  assert.deepEqual(log, [`sleep ${CATCH_UP_GAP_MS}`, 'reopen 1']);
-});
-
-test('an overflow from a replacement socket delivered within its open gets its own paced recovery', async () => {
-  let tripped = false;
-  let opens = 0;
-  const delays: number[] = [];
-  const recover = createCatchUp(
-    { delayMs: () => (opens === 0 ? 0 : undefined), retryOverflow: () => tripped },
-    async () => {
-      tripped = ++opens === 1;
-      if (tripped) void recover(1);
-    },
-    assert.fail,
-    () => 1,
-    async (ms) => void delays.push(ms),
-  );
-  await recover(1);
-  assert.equal(opens, 2);
-  assert.deepEqual(delays, [CATCH_UP_GAP_MS]);
-});
-
-test('only a failed reopen of the current connection is reported, with its message or a fallback', async () => {
-  const named = rig(0, async () => {
-    throw new Error('relay down');
-  });
-  await named.catchUp(1);
-  assert.deepEqual(named.log, ['reopen 1', 'lost relay down']);
-  const bare = rig(0, async () => Promise.reject('nope'));
-  await bare.catchUp(1);
-  assert.deepEqual(bare.log, ['reopen 1', 'lost Connection lost. Reconnecting…']);
-});
-
-test('a reopen that fails after the connection was replaced stays silent', async () => {
-  let current = 1;
-  const log: string[] = [];
-  const catchUp = createCatchUp(
-    { delayMs: () => 0 },
-    async () => {
-      current = 2;
-      throw new Error('late');
-    },
-    (error) => log.push(error),
-    () => current,
-  );
-  await catchUp(1);
-  assert.deepEqual(log, []);
-});
-
-test('the walk handler: a start needs the live connection, an end always clears the flag and only a live done reconnects', () => {
+test('the walk handler: a start needs the chosen computer, an end always clears the flag and only a live done has the screens read again', () => {
   for (const live of [true, false]) {
     const log: string[] = [];
     const handle = catchUpHandler(
       () => live,
       (patch) => log.push(`publish ${patch.catchingUp}`),
-      (line, delay) => log.push(`lost ${line} ${delay}`),
+      () => log.push('again'),
     );
     handle('start');
     handle('failed');
     handle('start');
     handle('done');
-    const lost = 'lost Catching up with your computer… 0';
     assert.deepEqual(
       log,
-      live ? ['publish true', 'publish false', 'publish true', 'publish false', lost] : ['publish false', 'publish false'],
+      live ? ['publish true', 'publish false', 'publish true', 'publish false', 'again'] : ['publish false', 'publish false'],
       live ? 'live' : 'gone',
     );
   }
+});
+
+test('a failed walk clears the flag and does not have the screens read again', () => {
+  const log: string[] = [];
+  const handle = catchUpHandler(
+    () => true,
+    (patch) => log.push(`publish ${patch.catchingUp}`),
+    () => log.push('again'),
+  );
+  handle('start');
+  handle('failed');
+  assert.deepEqual(log, ['publish true', 'publish false']);
+});
+
+test('the guard keeps frames up to the cap, then leaves this one and every later one to the relay', () => {
+  const guard = createInboxGuard(3);
+  assert.deepEqual(
+    [0, 1, 2].map((queued) => guard.admit(queued, queued + 1, () => true)),
+    ['keep', 'keep', 'keep'],
+  );
+  assert.equal(guard.tripped(), false);
+  assert.equal(
+    guard.admit(3, 4, () => true),
+    'leave',
+  );
+  assert.equal(guard.tripped(), true);
+  assert.equal(
+    guard.admit(0, 5, () => true),
+    'leave',
+    'a later frame would skip the counter of the one left',
+  );
+});
+
+test('a relay that does not keep frames until acked makes the overflow final, once', () => {
+  const guard = createInboxGuard(1);
+  assert.equal(
+    guard.admit(0, 1, () => false),
+    'keep',
+  );
+  assert.equal(
+    guard.admit(1, 2, () => false),
+    'lost',
+  );
+  assert.equal(
+    guard.admit(1, 3, () => false),
+    'leave',
+  );
+});
+
+test('a pairing reply with counter zero always goes in, full or not', () => {
+  const guard = createInboxGuard(1);
+  guard.admit(1, 1, () => true);
+  assert.equal(
+    guard.admit(1, 2, () => true),
+    'leave',
+  );
+  assert.equal(
+    guard.admit(5, 0, () => true),
+    'keep',
+  );
+});
+
+test('the byte cap counts what is queued and frees what is taken', () => {
+  const guard = createInboxGuard(100, 10);
+  assert.equal(
+    guard.admit(0, 1, () => true, 6),
+    'keep',
+  );
+  assert.equal(
+    guard.admit(1, 2, () => true, 5),
+    'leave',
+    'six and five bytes pass ten',
+  );
+  guard.reset();
+  guard.taken(6);
+  assert.equal(
+    guard.admit(0, 3, () => true, 5),
+    'keep',
+    'what was read no longer counts',
+  );
+});
+
+test('a new socket lets the relay send again while what is still queued keeps counting; clearing the queue forgets it', () => {
+  const guard = createInboxGuard(100, 10);
+  guard.admit(0, 1, () => true, 8);
+  assert.equal(
+    guard.admit(1, 2, () => true, 8),
+    'leave',
+  );
+  guard.reset();
+  assert.equal(guard.tripped(), false);
+  assert.equal(
+    guard.admit(1, 2, () => true, 8),
+    'leave',
+    'the first frame still holds its bytes',
+  );
+  guard.clear();
+  assert.equal(guard.tripped(), false);
+  assert.equal(
+    guard.admit(0, 1, () => true, 8),
+    'keep',
+  );
+});
+
+test('the frame size is the length of its sealed box, and zero without one', () => {
+  assert.equal(frameSize({ box: 'abcd' }), 4);
+  assert.equal(frameSize({ box: 7 }), 0);
+  assert.equal(frameSize({}), 0);
+  assert.equal(INBOX_FRAMES, 5000);
+  assert.equal(INBOX_BYTES, 32 * 1024 * 1024);
 });

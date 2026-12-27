@@ -409,3 +409,14 @@ test('at start every list still stale is dropped in one write, so a chat nobody 
   new Orchestrator(h.orch.o);
   assert.equal(writes, 1);
 });
+
+test('only a box that asks something tells main the person is asked', () => {
+  const h = orchestration();
+  const asked: string[] = [];
+  h.orch.o.boxAsked = (id: string) => asked.push(id);
+  h.userTurn();
+  h.orch.wrapUp('top', { recap: 'Did it' });
+  assert.deepEqual(asked, []);
+  h.orch.wrapUp('top', { recap: 'Did it', ask: 'Ship it?' });
+  assert.deepEqual(asked, ['top']);
+});

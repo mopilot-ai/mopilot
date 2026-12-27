@@ -17,7 +17,6 @@ import {
   startRemoteHost,
 } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
 const HOME = os.homedir();
@@ -142,22 +141,21 @@ async function openList(page: Page) {
 /** One agent's row in that list (the picker is This Mac's two-level one: the models of the agent pointed at are beside the list). */
 const block = (page: Page, agent: Agent) =>
   page.locator('.hp-row', { has: page.locator('.hp-title', { hasText: new RegExp(`^${AGENT[agent].label}$`, 'i') }) });
-/** Pick the first model of `agent` in the open list. */
+/** Pick the first model of `agent` in the open list, and close the picker (it stays open on the effort, over the switch's chip). */
 const pickModel = async (page: Page, agent: Agent) => {
   await block(page, agent).hover();
   await page.getByRole('menuitemradio').first().click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.popover-layer .effort-pop')).toHaveCount(0);
 };
 
 /** A new chat on the machine's `agent` with its first message, and its reply. */
 async function startOn(page: Page, agent: Agent, text: string) {
   await connectRemote(page, remote, agent === 'fake' ? 'fake' : agent);
   await startRemoteChat(page, AGENT[agent].row, text, false, async () => {
-    // the machine's first ready agent is Claude Code: another one is picked in the new chat's list
-    if (agent === 'codex' || agent === 'fake') {
-      await openList(page);
-      await pickModel(page, agent);
-      await page.keyboard.press('Escape');
-    }
+    // picked in the new chat's list: the local row's own agent may not be on the machine
+    await openList(page);
+    await pickModel(page, agent);
   });
   await expect(main(page)).toContainText(`${AGENT[agent].says}${text}`, { timeout: 120_000 });
   await idle(page);

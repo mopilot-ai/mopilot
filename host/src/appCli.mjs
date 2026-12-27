@@ -209,7 +209,8 @@ export class CliFailure extends Error {
   }
 }
 
-const NOT_RUNNING = 'MoPilot is not running, or its command line is off. Open MoPilot and try again.';
+const NOT_RUNNING =
+  'MoPilot is not running, or its command line tool is not installed or was removed. Open MoPilot and install it in Settings → General.';
 
 /**
  * The app's address and token, from its endpoint file; NOT_RUNNING when there is none or the app that wrote it is gone.
@@ -321,6 +322,8 @@ export function humanText(/** @type {string} */ command, /** @type {any} */ resu
     const rows = result.chats.map((/** @type {any} */ c) => `${c.id}\t${c.state ?? ''}\t${c.title ?? ''}`);
     return [...rows, ...(result.more ? ['(more: use --offset)'] : [])].join('\n');
   }
+  // a new chat: its id alone, so `$(mopilot chat new …)` is the id (the access it got goes to stderr, see `main`)
+  if (command === 'chat.new' && typeof result?.chatId === 'string') return result.chatId;
   // --wait: the reply is what was asked for
   if (command === 'chat.send' && typeof result?.reply === 'string') return result.reply;
   if (typeof result === 'string') return result;
@@ -362,6 +365,14 @@ export async function main({ argv, env, stdout, stderr, stdin = process.stdin, s
       ...(waits && { wait: true }),
     });
     stdout.write(`${json ? JSON.stringify({ ok: true, result }) : humanText(command, result)}\n`);
+    // a script's chat is capped (electron/cli/capStart.cjs): what it got is told on stderr, never in the id on stdout
+    if (!json && command === 'chat.new') {
+      if (typeof result?.access === 'string') stderr.write(`Access: ${result.access}\n`);
+      if (typeof result?.warning === 'string') stderr.write(`${result.warning}\n`);
+    }
+    // so is a harness whose chats could not be read in time: the rows on stdout stay rows
+    if (!json && command === 'chat.list')
+      for (const { harness, error } of result?.unavailable ?? []) stderr.write(`Missing: ${harness} chats (${error})\n`);
     return EXIT.ok;
   } catch (error) {
     const f =

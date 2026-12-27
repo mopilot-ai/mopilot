@@ -94,7 +94,7 @@ function surfaceNote(names, { yourChrome: userChrome, ownChrome = false, naming 
         chrome === 'chrome_' && names.includes('chrome_tabs_context_mcp') && names.includes('chrome_navigate')
           ? ` (start with ${name('chrome_tabs_context_mcp')}, then ${name('chrome_navigate')})`
           : ''
-      }. ${
+      }${chrome === 'chrome_' && names.includes('chrome_browser_script') ? `; for many steps, prefer one ${name('chrome_browser_script')} call` : ''}. ${
         userChrome === 'preferred'
           ? 'The user chose Chrome in Settings: use them for web tasks unless the user means the built-in browser.'
           : 'Use them only when the user means their Chrome.'
@@ -142,9 +142,17 @@ function surfaceNote(names, { yourChrome: userChrome, ownChrome = false, naming 
     lines.push(
       "- Granting an app access to the user's account (an OAuth Allow or Authorize, an app installation) is the user's decision: the browser tools ask them on a card naming the app, in every permission mode. Take the step only when the user asked for that access, and let the card ask.",
     );
-  const signin = pane === 'browser_' && names.includes('browser_request_signin');
+  // the hand-off tool of each browser the session can call it in (a tool the session is not shown is not named)
+  const hand = [
+    ...(pane === 'browser_' && names.includes('browser_request_signin') ? [['built-in browser', 'browser_request_signin']] : []),
+    ...(chrome === 'chrome_' && names.includes('chrome_request_signin') ? [['their Chrome', 'chrome_request_signin']] : []),
+  ];
+  const handWith =
+    hand.length === 1
+      ? `the tab to the user with ${name(hand[0][1])}`
+      : `a tab to the user with ${hand.map(([where, t]) => `${name(t)} (${where})`).join(' or ')}`;
   lines.push(
-    `- ${botCheckNote(signin ? `Hand the tab to the user with ${name('browser_request_signin')} (reason "Complete the CAPTCHA") and end your turn; read the page again when the user is done; in another browser or app, ask the user in chat to complete it.` : 'Ask the user in chat to complete it, then continue.')}`,
+    `- ${botCheckNote(hand.length ? `Hand ${handWith} (reason "Complete the CAPTCHA") and end your turn; read the page again when the user is done; in another browser or app, ask the user in chat to complete it.` : 'Ask the user in chat to complete it, then continue.')}`,
   );
   return `MoPilot's computer and browser tools:\n${lines.join('\n')}\nA tool that refuses says why and what the user can do; don't work around a refusal.`;
 }

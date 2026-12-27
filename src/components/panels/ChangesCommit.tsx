@@ -1,4 +1,4 @@
-// The Changes pane's commit box and per-file ticks: a message and the files left out of the next commit, kept per repository while the pane is open, and the commit itself (every change, or only the ticked files).
+// The Changes pane's commit box and per-file ticks, and the commit itself: every change, or only the ticked files (the draft is commitDrafts.ts's).
 import { useRef, useState } from 'react';
 import { commitFailure } from '../../lib/commitFiles';
 import { busyField, isEnter } from '../../lib/focus';
@@ -7,6 +7,8 @@ import { toast } from '../../store/core';
 import { conflictsSentence } from '../../../shared/gitUnmerged.mjs';
 import type { DiffFile } from '../diff/DiffView';
 import { GitCommitHorizontal } from '../ui/icons';
+import type { CommitDraft } from './commitDrafts';
+import { FinishFooter, type FinishTarget } from './FinishFooter';
 
 /** A file the commit names, as the diff lists it. */
 export type CommitFile = { path: string; oldPath?: string; isCopy?: boolean; isDeleted?: boolean };
@@ -16,38 +18,7 @@ export type RunCommit = (
   files: CommitFile[] | null,
 ) => Promise<{ ok: boolean; stdout: string; stderr: string; refused?: true; warning?: string }>;
 
-/** One repository's draft: its message, and the paths the user unticked (every other file, a new one too, goes in). */
-type Draft = { message: string; left: ReadonlySet<string> };
 const NO_FILES: readonly string[] = [];
-const EMPTY: Draft = { message: '', left: new Set() };
-
-export type CommitDraft = {
-  message: string;
-  /** some file was unticked (listed now or not): the commit names its files, never takes every change */
-  anyLeft: boolean;
-  setMessage: (message: string) => void;
-  included: (path: string) => boolean;
-  toggle: (path: string) => void;
-};
-
-/** The commit draft of the repository at `root`, kept for each repository the pane has shown. */
-export function useCommitDraft(root: string): CommitDraft {
-  const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
-  const draft = drafts.get(root) ?? EMPTY;
-  const update = (change: (d: Draft) => Draft) => setDrafts((all) => new Map(all).set(root, change(all.get(root) ?? EMPTY)));
-  return {
-    message: draft.message,
-    anyLeft: draft.left.size > 0,
-    setMessage: (message) => update((d) => ({ ...d, message })),
-    included: (path) => !draft.left.has(path),
-    toggle: (path) =>
-      update((d) => {
-        const left = new Set(d.left);
-        if (!left.delete(path)) left.add(path);
-        return { ...d, left };
-      }),
-  };
-}
 
 /** A file's tick in the file list: whether the next commit takes it. */
 export function CommitPick({ draft, path, conflicted = false }: { draft: CommitDraft; path: string; conflicted?: boolean }) {
@@ -64,6 +35,16 @@ export function CommitPick({ draft, path, conflicted = false }: { draft: CommitD
   );
 }
 
+/** What a commit takes as things stand: the listed files still ticked, how many, and whether some are left out. A path listed twice (a file turned into a link: its deletion and its addition) is one file, with one tick. */
+function taken(files: DiffFile[], draft: CommitDraft, hidden: number) {
+  const picked = files.filter((f) => draft.included(f.path));
+  const count = new Set(picked.map((f) => f.path)).size;
+  // a file the pane hides is left out, so the commit names the ones it takes
+  const listed = new Set(files.map((f) => f.path)).size + hidden;
+  // an unticked file no longer listed (reverted since) still keeps the commit to the ticked files
+  return { picked, count, listed, some: count < listed || draft.anyLeft() };
+}
+
 /**
  * The message field and Commit button under the file list. With some files unticked the button says how many it
  * commits, and the rest stay uncommitted as they are. `live` says whether the pane still shows this repository when
@@ -76,6 +57,9 @@ export function CommitBox({
   conflicted = NO_FILES,
   live,
   done,
+  finish,
+  commitOnly,
+  hidden = 0,
 }: {
   commit: RunCommit;
   files: DiffFile[];
@@ -84,59 +68,93 @@ export function CommitBox({
   conflicted?: readonly string[];
   live: () => boolean;
   done: () => void;
+  /** this Mac's chat: the one button that follows the branch's standing (FinishFooter.tsx); absent, Commit alone */
+  finish?: FinishTarget;
+  /** why Commit stands alone here, when the button does not know the steps after it (a machine's chat) */
+  commitOnly?: string;
+  /** changed files the pane does not show: they are not committed */
+  hidden?: number;
 }) {
   const [committing, setCommitting] = useState(false);
   const pending = useRef(false);
-  // a path listed twice (a file turned into a link: its deletion and its addition) is one file, with one tick
   const conflicts = conflicted.length;
   const commitable = files.filter((f) => !conflicted.includes(f.path));
-  const listed = [...new Map(commitable.map((f) => [f.path, f])).values()];
-  const picked = commitable.filter((f) => draft.included(f.path));
-  const count = new Set(picked.map((f) => f.path)).size;
-  // an unticked file no longer listed (reverted since) still keeps the commit to the ticked files
-  const some = count < listed.length || draft.anyLeft;
-  const commit = async () => {
-    if (pending.current || !draft.message.trim()) return;
-    if (conflicts > 0) return void toast(`${conflictsSentence(conflicts)}.`, 'error');
-    if (!count) return;
+  const { picked, count, listed, some } = taken(commitable, draft, hidden);
+  const latest = useRef({ commitable, conflicts, hidden });
+  latest.current = { commitable, conflicts, hidden };
+  /**
+   * Commits `message` (the ticked files, or every change); null when it was refused or threw (the user was told). As a
+   * step of the finish button's run (`inRun`) its answer counts wherever the person looks by then, and the run says a failure.
+   */
+  const commitWith = async (message: string, inRun = false) => {
+    if (pending.current || !message.trim()) return null;
+    if (latest.current.conflicts > 0) {
+      toast(`${conflictsSentence(latest.current.conflicts)}.`, 'error');
+      return null;
+    }
+    // the ticks as they are now: a file unticked while a message was being written stays out, also when this pane is gone
+    const now = taken(latest.current.commitable, draft, latest.current.hidden);
+    if (!now.count) return null;
     pending.current = true;
     setCommitting(true);
+    let outcome: Awaited<ReturnType<typeof runCommit>> | null = null;
     try {
       const result = await runCommit(
-        draft.message,
-        some ? picked.map(({ path, oldPath, isCopy, isDeleted }) => ({ path, oldPath, isCopy, isDeleted })) : null,
+        message,
+        now.some ? now.picked.map(({ path, oldPath, isCopy, isDeleted }) => ({ path, oldPath, isCopy, isDeleted })) : null,
       );
-      if (!live()) return;
+      if (!inRun && !live()) return null;
+      outcome = result;
       if (result.ok) {
         if (result.warning) toast(result.warning, 'info');
-        else toast(some ? `Committed ${count === 1 ? '1 file' : `${count} files`}` : 'Committed changes', 'success');
-        draft.setMessage('');
-      } else toast(commitFailure(result), 'error');
+        else toast(now.some ? `Committed ${now.count === 1 ? '1 file' : `${now.count} files`}` : 'Committed changes', 'success');
+        draft.used(message);
+      } else if (!inRun) toast(commitFailure(result), 'error');
     } catch (error) {
-      if (live()) toast(errorText(error), 'error');
+      if (inRun || live()) toast(errorText(error), 'error');
     } finally {
       pending.current = false;
       setCommitting(false);
       done();
     }
+    return outcome;
   };
+  const commit = () => void commitWith(draft.message);
+  const field = (placeholder: string, enter: () => void) => (
+    <input
+      className="text-input"
+      placeholder={placeholder}
+      value={draft.message}
+      {...busyField(committing)}
+      onChange={(e) => draft.setMessage(e.target.value)}
+      onKeyDown={(e) => isEnter(e) && enter()}
+    />
+  );
+  if (finish)
+    return (
+      <FinishFooter
+        target={finish}
+        field={field}
+        draft={draft}
+        picked={picked}
+        listed={listed}
+        some={some}
+        conflicts={conflicts}
+        commit={(message) => commitWith(message, true)}
+        committing={committing}
+        done={done}
+      />
+    );
   return (
     <div className="cp-commit">
-      <input
-        className="text-input"
-        placeholder="Commit message"
-        value={draft.message}
-        {...busyField(committing)}
-        onChange={(e) => draft.setMessage(e.target.value)}
-        onKeyDown={(e) => isEnter(e) && commit()}
-      />
+      {field('Commit message', commit)}
       <button
         className="btn primary sm"
         disabled={committing || !draft.message.trim() || !count || conflicts > 0}
-        title={conflicts > 0 ? conflictsSentence(conflicts) : undefined}
+        title={conflicts > 0 ? conflictsSentence(conflicts) : commitOnly}
         onClick={commit}
       >
-        <GitCommitHorizontal size={14} /> {some ? `Commit ${count} of ${listed.length}` : 'Commit'}
+        <GitCommitHorizontal size={14} /> {some ? `Commit ${count} of ${listed}` : 'Commit'}
       </button>
     </div>
   );

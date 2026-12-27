@@ -10,6 +10,7 @@ import { recorder, runScript, tempDir } from './support/scripts-shared-cli.ts';
 
 const require = createRequire(import.meta.url);
 const fetchScript = await import('../scripts/fetch-auto-route-assets.mjs');
+const { download } = await import('../scripts/download.mjs');
 const { autoRoutePackaging } = await import('../scripts/auto-route/packaging.mjs');
 const parity = await import('../scripts/auto-route/parity.mjs');
 const lgb = require('../electron/autoRoute/squilla/lightgbm.cjs');
@@ -43,12 +44,14 @@ const upstream = {
     },
   ],
 };
-const served = (bodies: Record<string, Buffer>, status = 200) =>
-  recorder(async (url: string) => ({
-    ok: status === 200 && url in bodies,
-    status: url in bodies ? status : 404,
-    arrayBuffer: async () => bodies[url],
-  }));
+/** A server that has `bodies`, asked through the real download; its first `busy` answers are a 503. */
+const served = (bodies: Record<string, Buffer>, busy = 0) => {
+  const fetchImpl = async (url: string) =>
+    busy-- > 0
+      ? { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) }
+      : { ok: url in bodies, status: url in bodies ? 200 : 404, arrayBuffer: async () => bodies[url] };
+  return recorder((url: string, deps: object) => download(url, { ...deps, fetchImpl, wait: async () => {} }));
+};
 
 test('fetch: pinned URLs, verified downloads, reuse of verified files and replacement of bad ones', async () => {
   assert.equal(fetchScript.fileUrl(upstream.files[0], upstream), 'https://media.githubusercontent.com/media/owner/repo/abc/src/plain.bin');
@@ -56,20 +59,31 @@ test('fetch: pinned URLs, verified downloads, reuse of verified files and replac
   assert.match(fetchScript.fileUrl(fetchScript.UPSTREAM.files[0]), /TokenRhythm\/opensquilla\/96ad3e4/);
   const out = tempDir('auto-route-fetch-');
   try {
-    const fetchImpl = served({
-      [fetchScript.fileUrl(upstream.files[0], upstream)]: PLAIN,
-      [fetchScript.fileUrl(upstream.files[1], upstream)]: GZ,
-    });
+    const get = served(
+      {
+        [fetchScript.fileUrl(upstream.files[0], upstream)]: PLAIN,
+        [fetchScript.fileUrl(upstream.files[1], upstream)]: GZ,
+      },
+      1,
+    );
     const log = recorder();
-    assert.equal(await fetchScript.fetchAssets({ out, fetchImpl, log, upstream }), out);
+    assert.equal(await fetchScript.fetchAssets({ out, get, log, upstream }), out);
     assert.deepEqual(fs.readFileSync(path.join(out, 'dir/plain.bin')), PLAIN);
-    assert.equal(log.calls.length, 2);
+    assert.deepEqual(
+      log.calls.map(([line]: any[]) => line.replace(/^.*(HTTP 503)/, '$1')),
+      [
+        'HTTP 503, trying again in 2 s',
+        `auto-route asset dir/plain.bin (${PLAIN.length} bytes) verified`,
+        `auto-route asset model.txt.gz (${GZ.length} bytes) verified`,
+      ],
+      'one busy answer costs a moment, not the package (#6682)',
+    );
     assert.equal(fetchScript.complete(out, upstream), true);
-    await fetchScript.fetchAssets({ out, fetchImpl, log, upstream });
-    assert.equal(fetchImpl.calls.length, 2, 'verified files are not downloaded again');
+    await fetchScript.fetchAssets({ out, get, log, upstream });
+    assert.equal(get.calls.length, 2, 'verified files are not downloaded again');
     fs.writeFileSync(path.join(out, 'dir/plain.bin'), 'tampered');
     assert.equal(fetchScript.complete(out, upstream), false);
-    await fetchScript.fetchAssets({ out, fetchImpl, log, upstream });
+    await fetchScript.fetchAssets({ out, get, log, upstream });
     assert.deepEqual(fs.readFileSync(path.join(out, 'dir/plain.bin')), PLAIN, 'a bad file is replaced');
     assert.equal(fetchScript.complete(scratch('auto-route-empty-'), upstream), false);
   } finally {
@@ -90,7 +104,7 @@ test('fetch: copies from a local folder and refuses wrong sizes, hashes, gzip co
       fetchScript.fetchAssets({ out: scratch('auto-route-x-'), from: scratch('auto-route-none-'), upstream }),
       /dir\/plain\.bin is not in/,
     );
-    await assert.rejects(fetchScript.fetchAssets({ out: scratch('auto-route-y-'), fetchImpl: served({}, 500), upstream }), /HTTP 404/);
+    await assert.rejects(fetchScript.fetchAssets({ out: scratch('auto-route-y-'), get: served({}), upstream }), /HTTP 404/);
     const file = upstream.files[1];
     assert.throws(() => fetchScript.verify(file, Buffer.from('short')), /bytes, expected/);
     assert.throws(() => fetchScript.verify({ ...file, sha256: '0' }, GZ), /SHA-256/);
@@ -147,6 +161,11 @@ test('packaging: fetches into build/vendor/auto-route and keeps only this buildâ
   const win = await autoRoutePackaging({ platform: 'win32', arch: 'x64', fetch });
   assert.equal(dropped(win, `${bin}/win32/x64/DirectML.dll`), false);
   assert.equal(dropped(win, `${bin}/win32/arm64/DirectML.dll`), true);
+  // the router runs on the processor: the providers for a graphics card, which the package's install fetches on Linux x64, stay out
+  const linux = await autoRoutePackaging({ platform: 'linux', arch: 'x64', fetch });
+  for (const kept of ['onnxruntime_binding.node', 'libonnxruntime.so.1']) assert.equal(dropped(linux, `${bin}/linux/x64/${kept}`), false);
+  for (const provider of ['cuda', 'shared', 'tensorrt'])
+    assert.equal(dropped(linux, `${bin}/linux/x64/libonnxruntime_providers_${provider}.so`), true);
   const intelMac = await autoRoutePackaging({ platform: 'darwin', arch: 'x64', fetch });
   assert.equal(dropped(intelMac, `${bin}/darwin/arm64/onnxruntime_binding.node`), true, 'macOS x64 has no build to keep');
 });

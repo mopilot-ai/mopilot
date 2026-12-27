@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { background, FakeWs, tick, until } from './support/extension-background/fixture.ts';
 import { RECONNECT_ALARM } from './support/extension-background/fixture.ts';
 
-const { ASK_AGAIN_MS, ASK_FOR_MS, CLAIM_TRIES, RETRY, askHost } = await import('../electron/chrome-extension/src/background.mjs');
+const { ASK_AGAIN_MS, ASK_FOR_MS, CLAIM_TRIES, RETRY, askHost } = await import('../electron/chrome-extension/src/hostPairing.mjs');
 
 const CLAIM = `mopilot-claim:1:47615:${'c'.repeat(32)}`;
 const PAIRED = `mopilot-chrome:1:47615:${'S'.repeat(43)}`;

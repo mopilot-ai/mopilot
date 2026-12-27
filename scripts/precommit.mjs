@@ -6,7 +6,7 @@
 // When typed files have unstaged edits (partial staging, or another agent working in the same tree), the type
 // check runs on a checkout of the index, so it judges what is being committed.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,59 @@ export const typesChanged = (paths) => paths.some((file) => file.startsWith('"')
 const FIXTURE = /(?:^|\/)\.lint-fixture-[^/]+\//;
 const RATCHETED = /^(?:(?:electron|shared|src|scripts|mobile)\/.*\.(?:[cm]?[jt]s|tsx|css)|biome\.json|lint\/rules\/[^/]+\.grit)$/s;
 
+// Where the hook keeps its own copy of Biome's settings (errorsOnly), inside the tree and ignored by git.
+const STAGED_LINT = 'node_modules/.cache/mopilot/staged-lint';
+
 /** @typedef {(cmd: string, args: string[], inherit?: boolean) => { status: number | null, stdout?: string }} Run */
+
+/**
+ * Biome's settings (biome.json) with its errors alone: every rule set to warn is off, and no GritQL rule runs (each of them
+ * warns). The hook's first step shows errors only, and two warning rules read types, for which Biome first reads the whole
+ * tree: 17 s and 3.7 GB for one file, 0.1 s and 16 MB without them (2026-12-26). The lint ratchet counts every warning.
+ * @param {any} config
+ */
+export function errorsOnly(config) {
+  /** @param {any} linter */
+  const quiet = (linter) => {
+    const rules = Object.entries(linter.rules ?? {}).map(([group, set]) => [
+      group,
+      set && typeof set === 'object'
+        ? Object.fromEntries(Object.entries(set).map(([rule, level]) => [rule, (level?.level ?? level) === 'warn' ? 'off' : level]))
+        : set,
+    ]);
+    return { ...linter, rules: Object.fromEntries(rules) };
+  };
+  const { $schema: _schema, plugins: _plugins, ...rest } = config;
+  return {
+    ...rest,
+    // the ignore file is the tree's, where the hook runs, not one beside this copy
+    vcs: { ...config.vcs, root: '.' },
+    linter: quiet(config.linter),
+    overrides: (config.overrides ?? []).map(({ plugins: _own, ...entry }) =>
+      entry.linter ? { ...entry, linter: quiet(entry.linter) } : entry,
+    ),
+  };
+}
+
+/**
+ * Writes that copy and names it for Biome; nothing where it can't be kept inside the tree (Biome refuses settings from
+ * outside it, and a checkout can borrow another one's node_modules), so Biome then reads biome.json itself.
+ * @param {string} [repoRoot]
+ * @returns {string[]}
+ */
+export function stagedLintArgs(repoRoot = root) {
+  try {
+    const modules = path.join(realpathSync(repoRoot), 'node_modules');
+    if (realpathSync(modules) !== modules) return [];
+    mkdirSync(path.join(repoRoot, STAGED_LINT), { recursive: true });
+    const config = errorsOnly(JSON.parse(readFileSync(path.join(repoRoot, 'biome.json'), 'utf8')));
+    writeFileSync(path.join(repoRoot, STAGED_LINT, 'biome.json'), JSON.stringify(config, null, 2));
+    return [`--config-path=${STAGED_LINT}`];
+  } catch {
+    // no node_modules, or a biome.json being edited: Biome itself says what is wrong
+    return [];
+  }
+}
 
 /**
  * The commands to run for these staged paths, in order, each with what to do when it fails; empty when nothing
@@ -83,9 +135,15 @@ export function plan(staged, dirty = []) {
 }
 
 /**
- * @param {{ run?: Run, log?: (message: string) => void, start?: typeof startHeavyStep, env?: Record<string, string | undefined> }} [deps]
+ * @param {{ run?: Run, log?: (message: string) => void, start?: typeof startHeavyStep, env?: Record<string, string | undefined>, lintArgs?: () => string[] }} [deps]
  */
-export function precommit({ run = defaultRun, log = console.error, start = startHeavyStep, env = process.env } = {}) {
+export function precommit({
+  run = defaultRun,
+  log = console.error,
+  start = startHeavyStep,
+  env = process.env,
+  lintArgs = stagedLintArgs,
+} = {}) {
   const listed = run('git', ['diff', '--cached', '--name-status', '-z', '--diff-filter=ACMRTD']);
   if (listed.status !== 0) return listed.status ?? 1;
   const records = (listed.stdout ?? '').split('\0');
@@ -110,6 +168,9 @@ export function precommit({ run = defaultRun, log = console.error, start = start
   const dirty = [...lines(['diff', '--name-only', '-z']), ...lines(['ls-files', '--others', '--exclude-standard', '-z'])];
   const steps = plan(staged, dirty);
   if (!steps.length) return 0;
+  const lint = steps.find(([, args]) => args[0] === 'biome');
+  // a commit that changes the settings themselves is checked with them as they are
+  if (lint && !staged.includes('biome.json')) lint[1].push(...lintArgs());
   // the checks run inside one slot of the machine's shared budget (test-slots.mjs), below normal priority
   const lease = start(env, { log });
   try {

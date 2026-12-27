@@ -33,11 +33,11 @@ for (const order of ['old-first', 'new-first'] as const) {
       } else {
         loads[1].resolve();
         await current;
-        assert.equal(active, 6);
+        assert.equal(active, 7);
         loads[0].resolve();
         await old;
       }
-      assert.equal(active, 6);
+      assert.equal(active, 7);
     } finally {
       channel.stop();
     }

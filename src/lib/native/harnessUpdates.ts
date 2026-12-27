@@ -40,6 +40,8 @@ declare module '../native' {
       cancelWait(kind: string): Promise<boolean>;
       updateAll(): Promise<{ ok: boolean; error?: string }>;
       cancelAll(): Promise<boolean>;
+      /** The kinds to update by themselves while none of their chats runs. */
+      auto(kinds: string[]): Promise<void>;
       onState(cb: (s: HarnessUpdatesState) => void): () => void;
     };
   }

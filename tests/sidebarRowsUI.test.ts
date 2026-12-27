@@ -365,14 +365,14 @@ test('a linked Cloud task follows its project, and the project plus opens its lo
 });
 
 test('same-named cloud repositories keep their owner labels and toggle their own sessions', async () => {
-  const fork = 'repo:github.com/42binwang/mopilot';
+  const fork = 'repo:github.com/42birdsey/mopilot';
   const original = 'repo:github.com/mopilot-ai/mopilot';
   const tasks = [
     { id: 'task_fork', title: 'Fork task', status: 'pending', environment_id: 'fork' },
     { id: 'task_original', title: 'Original task', status: 'ready', environment_id: 'original' },
   ];
   const environments = [
-    { id: 'fork', label: 'Fork environment', repo: '42binwang/mopilot' },
+    { id: 'fork', label: 'Fork environment', repo: '42birdsey/mopilot' },
     { id: 'original', label: 'Original environment', repo: 'mopilot-ai/mopilot' },
   ];
   reset({
@@ -384,19 +384,19 @@ test('same-named cloud repositories keep their owner labels and toggle their own
   const view = await mountSidebar();
   try {
     const row = (owner: string) => byText(view.host, '.project-row .side-row-label', `mopilot · ${owner}`).closest('.project-row')!;
-    for (const owner of ['42binwang', 'mopilot-ai']) {
+    for (const owner of ['42birdsey', 'mopilot-ai']) {
       assert.equal(row(owner).getAttribute('aria-label'), `mopilot · ${owner}`);
       assert.equal(row(owner).querySelector('.side-row-label')?.getAttribute('title'), `mopilot · ${owner}`);
       assert.ok(row(owner).querySelector('.side-row-label + .host-mark[aria-label="Cloud"] .lucide-cloud'));
       assert.ok(row(owner).querySelector('.host-mark + .project-disclosure'));
     }
-    assert.equal(row('42binwang').getAttribute('aria-expanded'), 'false');
+    assert.equal(row('42birdsey').getAttribute('aria-expanded'), 'false');
     assert.equal(view.$('[data-sidebar-cloud="task_fork"]'), null);
     assert.ok(view.$('[data-sidebar-cloud="task_original"].selected'));
 
-    await key(row('42binwang'), 'Enter');
+    await key(row('42birdsey'), 'Enter');
     assert.equal(getState().collapsedProjects[fork], false);
-    assert.equal(row('42binwang').getAttribute('aria-expanded'), 'true');
+    assert.equal(row('42birdsey').getAttribute('aria-expanded'), 'true');
     assert.ok(view.$('[data-sidebar-cloud="task_fork"] .row-dot.working'));
     await mouse(row('mopilot-ai').querySelector('.project-disclosure')!, 'click');
     assert.equal(getState().collapsedProjects[original], true);
@@ -404,13 +404,13 @@ test('same-named cloud repositories keep their owner labels and toggle their own
     await click(view.$('[data-sidebar-cloud="task_fork"]'));
     assert.deepEqual(getState().route, { name: 'cloud', id: 'task_fork' });
 
-    const alias = 'repo:github.com/42binwang/oss';
+    const alias = 'repo:github.com/42birdsey/oss';
     await update({
       ...getState(),
       cloudTasks: [...tasks, { id: 'task_alias', title: 'Another task', environment_id: 'alias' }],
       cloudSidebar: {
         account: '[null,null]',
-        environments: [...environments, { id: 'alias', label: 'Another env', repo: '42binwang/oss' }],
+        environments: [...environments, { id: 'alias', label: 'Another env', repo: '42birdsey/oss' }],
       },
       prefs: { ...getState().prefs, folderNames: { [alias]: 'mopilot' } },
     });
@@ -418,7 +418,7 @@ test('same-named cloud repositories keep their owner labels and toggle their own
     assert.equal(labels.length, 3);
     assert.equal(new Set(labels).size, 3, 'renaming another repository cannot duplicate the full label');
     await update({ ...getState(), cloudTasks: [], prefs: { ...getState().prefs, pinnedProjects: [fork] } });
-    assert.ok(row('42binwang').querySelector('.host-mark .lucide-cloud'), 'a pinned cloud repository retains its location with no tasks');
+    assert.ok(row('42birdsey').querySelector('.host-mark .lucide-cloud'), 'a pinned cloud repository retains its location with no tasks');
   } finally {
     await view.unmount();
   }

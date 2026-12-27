@@ -52,6 +52,7 @@ export const EMPTY_SESSION: SessionState = Object.freeze({
   ultracode: null,
   remoteControl: null,
   runningElsewhere: false,
+  cutOffTurn: null,
   scheduled: null,
 }) as SessionState;
 

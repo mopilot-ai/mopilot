@@ -1,9 +1,12 @@
 // Selected text, response annotations and diff comments as context around the prompt, the same in the renderer's echo and every harness.
 import { formatDiffComments } from './diffComments.mjs';
+import { formatFileQuotes } from './fileQuotes.mjs';
 
 /** Keep the renderer's message echo and every harness's outgoing context identical. */
-export function withSelections(prompt, selections) {
-  if (!selections.length) return prompt;
+export function withSelections(prompt, all) {
+  if (!all.length) return prompt;
+  const quotes = all.filter((s) => typeof s !== 'string' && s.quote);
+  const selections = all.filter((s) => !quotes.includes(s));
   const diffComments = selections.filter((s) => typeof s !== 'string' && s.diff);
   const annotations = selections.filter((s) => typeof s !== 'string' && !s.diff && (s.annotationId || s.annotation !== undefined));
   const snippets = selections.filter((s) => !annotations.includes(s) && !diffComments.includes(s));
@@ -15,6 +18,7 @@ export function withSelections(prompt, selections) {
     context += `\n# Response annotations:\n<response-annotations>\n${json}\n</response-annotations>\n`;
   }
   context += formatDiffComments(diffComments);
+  context += formatFileQuotes(quotes.map((s) => ({ ...s.quote, text: s.text ?? '' })));
   if (snippets.length) {
     // JSON keeps arbitrary snippet headings and unfinished Markdown from becoming transport boundaries.
     const json = JSON.stringify(snippets.map((s) => (typeof s === 'string' ? s : (s.text ?? '')))).replace(/</g, '\\u003c');

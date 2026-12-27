@@ -179,6 +179,8 @@ class Accounts extends AccountRouting {
     clearTimeout(/** @type {NodeJS.Timeout | undefined} */ (this.changedTimer));
     this.changedTimer = null;
     this.save();
+    // each reading of a login's plan windows is kept for its history (usageHistory.cjs takes one per window every 30 minutes)
+    for (const a of this.state.accounts) if (a.limits && (a.kind || 'chatgpt') === 'chatgpt') this.history?.recordCodex(a.id, a.limits);
     this.broadcast({ type: 'changed', state: this.view() });
   }
   /** Coalesces bursts (usage headers arrive with every model request). */
@@ -193,7 +195,7 @@ class Accounts extends AccountRouting {
     const was = a.status;
     a.status = status;
     a.error = error;
-    if (status === 'expired' && was !== 'expired') this.notice({ kind: 'expired', id: a.id, email: a.email });
+    if (status === 'expired' && was !== 'expired') this.notice({ kind: 'expired', id: a.id, email: this.labelOf(a) });
   }
 
   /* ---------- main app-server plumbing ---------- */
@@ -311,14 +313,7 @@ class Accounts extends AccountRouting {
   candidates(cur) {
     const from = cur ? codexInstance(cur, null) : codexInstance({ id: DEFAULT_ID, kind: 'chatgpt' }, null);
     return this.state.accounts
-      .filter(
-        (a) =>
-          a !== cur &&
-          a.status === 'ok' &&
-          (a.kind || 'chatgpt') === 'chatgpt' &&
-          !this.limited(a) &&
-          sameLane(from, codexInstance(a, null)),
-      )
+      .filter((a) => a !== cur && !this.isPaused(a) && this.healthy(a) && sameLane(from, codexInstance(a, null)))
       .sort((x, y) => (x.limits?.used ?? 0) - (y.limits?.used ?? 0));
   }
 
@@ -361,18 +356,14 @@ class Accounts extends AccountRouting {
       for (const next of this.candidates(cur)) {
         try {
           await this.switchTo(next.id);
-          this.notice({ kind: 'switched', reason, from: cur?.email ?? null, to: next.email, threadId: threadId ?? null });
+          this.notice({ kind: 'switched', reason, from: this.labelOf(cur), to: this.labelOf(next), threadId: threadId ?? null });
           return;
         } catch (error) {
           // this candidate failed: try the next; the exhausted notice follows when none works
           noteIgnored('switch to another Codex account', error);
         }
       }
-      if (this.subscriptions().length > 1 && !this.exhaustedNoticeAt) {
-        this.exhaustedNoticeAt = Date.now();
-        setTimeout(() => (this.exhaustedNoticeAt = 0), 30 * 60_000);
-        this.notice({ kind: 'exhausted' });
-      }
+      if (this.subscriptions().length > 1) this.noticeExhausted(cur);
     } finally {
       this.switching = false;
     }
@@ -547,7 +538,12 @@ class Accounts extends AccountRouting {
       this.#retireLogin(l);
       await this.apply().catch((error) => noteIgnored('use a new Codex sign-in', error));
       if (this.loginEpoch !== l.epoch) return;
-      this.notice({ kind: 'signedIn', email, added: !existing, mismatch: target && target !== acct ? target.email : null });
+      this.notice({
+        kind: 'signedIn',
+        email: this.meta?.get('codex', acct.id)?.name ?? email,
+        added: !existing,
+        mismatch: target && target !== acct ? this.labelOf(target) : null,
+      });
       this.refreshUsage([acct.id], 'now').catch((error) => noteIgnored('read the usage of a new Codex sign-in', error));
     } finally {
       this.#retireLogin(l);
@@ -613,6 +609,11 @@ class Accounts extends AccountRouting {
     // Remove only the captured account: other logins may have committed while logout/cleanup awaited.
     this.state.accounts = this.state.accounts.filter((account) => account !== a);
     this.usageRefresh.forget(id);
+    // a removed login takes what was said about it and its readings with it; the CLI's own login is only signed out, and stays listed
+    if (a.id !== DEFAULT_ID) {
+      this.meta?.forget('codex', id);
+      this.history?.forget('codex', id);
+    }
     if (this.state.active !== null && !this.get(this.state.active)) this.state.active = this.fallbackFor(a)?.id ?? DEFAULT_ID;
     if (this.state.active !== selected && this.active())
       await this.apply().catch((error) => noteIgnored('use an account added during Codex account removal', error));

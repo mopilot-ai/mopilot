@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush, inputText } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
 import { deferred } from './support/async-scenarios';
-import { mount, has, button, chip, tap, typeIn, row } from './support/phone/newchat-kit';
+import { mount, has, button, chip, offers, tap, typeIn, row } from './support/phone/newchat-kit';
 
 const hookPath = '../mobile/src/remote/useMacFolder';
 const sheetPath = '../mobile/src/components/OtherFolderSheet';
@@ -15,12 +15,12 @@ beforeEach(() => forgetMacFolders());
 const SNAP = { phase: 'online', generation: 1, selectedPair: 'p', pairs: [{ pairId: 'p', macId: 'm', name: 'Studio Mac' }], presence: {} };
 const LIST = (p: { path?: string; query?: string }) => {
   if (p.path === '~/.ssh') throw Object.assign(new Error('Pick a folder inside your home folder.'), { code: 'forbidden' });
-  const at = !p.path ? '/Users/du' : p.path.replace(/^~/, '/Users/du');
-  const home = at === '/Users/du';
-  const named = p.query ? [{ name: 'zeta', path: '/Users/du/zeta' }] : [{ name: 'code', path: '/Users/du/code' }];
+  const at = !p.path ? '/Users/jo' : p.path.replace(/^~/, '/Users/jo');
+  const home = at === '/Users/jo';
+  const named = p.query ? [{ name: 'zeta', path: '/Users/jo/zeta' }] : [{ name: 'code', path: '/Users/jo/code' }];
   return {
     path: at,
-    roots: [{ name: 'Home', path: '/Users/du' }],
+    roots: [{ name: 'Home', path: '/Users/jo' }],
     entries: home ? named : [],
     more: home && !p.query,
     ...(home && !p.query ? { total: 240 } : {}),
@@ -48,27 +48,27 @@ test('browsing to a folder starts the chat there, with no project and no worktre
   await tap(chip(screen.host, 'Project'));
   await row('Other folder…');
   assert.match(document.body.textContent!, /Showing 1 of 240\. Find one by name\./);
-  await row('code, /Users/du/code').catch(() => row('code'));
+  await row('code, /Users/jo/code').catch(() => row('code'));
   await row('Use this folder');
   has(screen.host, /code/);
   await typeIn('fix it');
   await tap(button(screen.host, 'Start chat')!);
   const [start] = starts(calls);
-  assert.deepEqual([start.folder, start.projectId, start.worktree], ['/Users/du/code', undefined, undefined]);
-  assert.deepEqual(recentFolders('p'), ['/Users/du/code']);
+  assert.deepEqual([start.folder, start.projectId, start.worktree], ['/Users/jo/code', undefined, undefined]);
+  assert.deepEqual(recentFolders('p'), ['/Users/jo/code']);
 });
 
 test('a Mac without the method shows no project chip when it has no projects', async () => {
   const { runtime } = mac(false);
-  const screen = await mount(runtime, fakeMedia().media, {}, SNAP);
+  await mount(runtime, fakeMedia().media, {}, SNAP);
   await flush();
-  assert.equal(chip(screen.host, 'Project'), undefined);
+  assert.equal(await offers('Project'), false);
 });
 
 test('options can arrive before a pair is selected without exposing a previously paired Mac’s recents', async () => {
   const { runtime } = mac(true);
   runtime.snapshot = () => ({ ...SNAP, selectedPair: null });
-  rememberMacFolder('p', '/Users/du/other-mac');
+  rememberMacFolder('p', '/Users/jo/other-mac');
   const v = await mount(runtime, fakeMedia().media, {}, SNAP);
   await tap(chip(v.host, 'Project'));
   await row('Other folder…');
@@ -125,7 +125,7 @@ test('a pasted path is asked of the Mac first: its refusal is said; one it opens
   assert.deepEqual(v.picked, []);
   await inputText('Paste a path', ' ~/code ');
   await row('Use this path');
-  assert.deepEqual([v.picked, v.closed()], [['/Users/du/code'], 1]);
+  assert.deepEqual([v.picked, v.closed()], [['/Users/jo/code'], 1]);
   await v.done();
 });
 
@@ -145,7 +145,7 @@ test('folder entry handles load failure and the return key', async () => {
   assert.deepEqual(v.picked, [], 'an empty field cannot pick Home');
   await inputText('Paste a path', '~/code');
   await enter();
-  assert.deepEqual(v.picked, ['/Users/du/code']);
+  assert.deepEqual(v.picked, ['/Users/jo/code']);
   await v.done();
 });
 
@@ -155,13 +155,13 @@ test('back from a subfolder returns to the home listing without dismissing the p
       ? LIST(p)
       : {
           ...LIST(p),
-          entries: [{ name: '/Users/du/code', path: '/Users/du/code' }],
+          entries: [{ name: '/Users/jo/code', path: '/Users/jo/code' }],
         },
   );
-  await row('/Users/du/code');
+  await row('/Users/jo/code');
   assert.match(document.body.textContent ?? '', /Use this folder/);
   await row('Back');
-  assert.ok(button(document.body, '/Users/du/code'));
+  assert.ok(button(document.body, '/Users/jo/code'));
   assert.equal(v.closed(), 0);
   assert.deepEqual(v.picked, []);
   await v.done();
@@ -169,7 +169,7 @@ test('back from a subfolder returns to the home listing without dismissing the p
 
 test('dismissing the sheet discards a pasted path whose validation has not answered', async () => {
   const pending = deferred<unknown>();
-  const recent = '/Users/du/recent';
+  const recent = '/Users/jo/recent';
   const v = await sheet([recent], (p) => (p.path === '~/old' ? pending.promise : LIST(p)));
   await inputText('Paste a path', '~/old');
   await row('Use this path');
@@ -191,7 +191,7 @@ test('a newer paste wins if a previous result returns last', async () => {
   await inputText('Paste a path', '~/new');
   await row('Use this path');
   await act(async () => pending.resolve(LIST({ path: '~/old' })));
-  assert.deepEqual([v.picked, v.closed()], [['/Users/du/new'], 1]);
+  assert.deepEqual([v.picked, v.closed()], [['/Users/jo/new'], 1]);
   await v.done();
 });
 
@@ -225,22 +225,22 @@ test('a crowded folder is narrowed by name on the Mac, and another folder starts
   await row('Find');
   assert.match(document.body.textContent!, /zeta/);
   assert.doesNotMatch(document.body.textContent!, /Showing /);
-  await row('zeta, /Users/du/zeta').catch(() => row('zeta'));
+  await row('zeta, /Users/jo/zeta').catch(() => row('zeta'));
   assert.equal(document.querySelector('input[placeholder="Find a folder here"]'), null);
   await v.done();
 });
 
 test('a recent folder is picked at once, and each computer keeps its newest few', async () => {
-  for (let i = 0; i <= RECENT_FOLDERS; i++) rememberMacFolder('p', `/Users/du/${i}`);
-  rememberMacFolder('p', '/Users/du/1');
-  assert.deepEqual(recentFolders('p').slice(0, 2), ['/Users/du/1', `/Users/du/${RECENT_FOLDERS}`]);
+  for (let i = 0; i <= RECENT_FOLDERS; i++) rememberMacFolder('p', `/Users/jo/${i}`);
+  rememberMacFolder('p', '/Users/jo/1');
+  assert.deepEqual(recentFolders('p').slice(0, 2), ['/Users/jo/1', `/Users/jo/${RECENT_FOLDERS}`]);
   assert.equal(recentFolders('p').length, RECENT_FOLDERS);
   assert.deepEqual(recentFolders(null), []);
-  const v = await sheet(['/Users/du/web']);
-  await row('/Users/du/web');
-  assert.deepEqual(v.picked, ['/Users/du/web']);
-  rememberMacFolder(null, '/Users/du/unowned');
-  assert.deepEqual(recentFolders(null), ['/Users/du/unowned']);
-  assert.ok(!recentFolders('p').includes('/Users/du/unowned'));
+  const v = await sheet(['/Users/jo/web']);
+  await row('/Users/jo/web');
+  assert.deepEqual(v.picked, ['/Users/jo/web']);
+  rememberMacFolder(null, '/Users/jo/unowned');
+  assert.deepEqual(recentFolders(null), ['/Users/jo/unowned']);
+  assert.ok(!recentFolders('p').includes('/Users/jo/unowned'));
   await v.done();
 });

@@ -108,6 +108,11 @@
   flex: none;
   color: var(--text-3);
 }
+.sidebar-update-act {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
 .sidebar-update:hover {
   background: var(--row-active);
 }
@@ -206,4 +211,23 @@
 .account-btn-meta::before {
   content: '·';
   margin-right: 6px;
+}
+/* this Mac is low on disk or memory: one quiet line between the chats and the footer. Its room at the sides is padding, as
+   the sidebar's children are at least as wide as it is (motion.css); the x stands over the footer's last button */
+.low-resource-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 0 16px;
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+}
+.low-resource-open {
+  flex: 1;
+  min-height: 26px;
+  text-align: left;
+  color: inherit;
+}
+.low-resource-open:hover {
+  color: var(--text);
 }

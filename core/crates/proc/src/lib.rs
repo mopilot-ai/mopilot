@@ -13,6 +13,8 @@ mod linux;
 mod macos;
 mod routes;
 mod spawn;
+mod usage;
+pub use usage::{usage, Usage};
 #[cfg(windows)]
 mod windows;
 
@@ -54,6 +56,10 @@ pub fn started(pid: i32) -> io::Result<Option<u64>> {
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     return Err(io::Error::new(io::ErrorKind::Unsupported, "no process start on this platform yet"));
 }
+
+/// The file process `pid` runs, by the kernel, for a process this user can open (`caps::executable` reads the other systems').
+#[cfg(windows)]
+pub use windows::executable;
 
 /// One process with its command line, as `ps -o pid=,ppid=,command=` lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]

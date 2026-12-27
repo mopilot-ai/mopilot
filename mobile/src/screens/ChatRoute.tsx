@@ -5,7 +5,7 @@ import { useOutbox } from '../outboxView';
 import { NotificationsCard } from '../push/NotificationsCard';
 import type { PushController, PushUi } from '../push/controller';
 import { Thread } from './Thread';
-import { SubsessionsContext } from '../ui/transcript/Subsessions';
+import { SubsessionsContext } from '../presentation/subchats';
 import { subsessionsOf } from '../useChatTrail';
 
 type ThreadProps = ComponentProps<typeof Thread>;
@@ -18,7 +18,7 @@ export const ChatRoute = memo(function ChatRoute({
   chats,
   fresh = true,
   ...thread
-}: Omit<ThreadProps, 'queued' | 'notify'> & {
+}: Omit<ThreadProps, 'queued' | 'notify' | 'elsewhere' | 'ended'> & {
   pair: string | null | undefined;
   push?: PushController;
   pushUi?: PushUi;
@@ -38,10 +38,13 @@ export const ChatRoute = memo(function ChatRoute({
   // a list not read on this connection (the computer is away, or just back) is the last one read: no state is claimed from it.
   // Read on every draw: whether a running chat has gone quiet depends on the time, not only on the list
   const rows = subsessionsOf(chats, thread.chatId);
-  const children = thread.offline || !fresh ? rows.map((row) => ({ ...row, state: '', waiting: false })) : rows;
+  const known = !thread.offline && fresh;
+  const children = known ? rows : rows.map((row) => ({ ...row, state: '', waiting: false, group: undefined }));
+  const elsewhere = known && !!chats?.some((chat) => chat.id !== thread.chatId && chat.state === 'waiting');
+  const ended = known ? chats?.find((chat) => chat.id === thread.chatId)?.ended : undefined;
   return (
     <SubsessionsContext.Provider value={children}>
-      <Thread {...thread} queued={queued} notify={ask} />
+      <Thread {...thread} queued={queued} notify={ask} elsewhere={elsewhere} ended={ended} />
     </SubsessionsContext.Provider>
   );
 });

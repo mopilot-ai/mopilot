@@ -114,9 +114,9 @@ test('a look lists suggestions in each state, and a tidy-up appends to memory fi
   const dismissed = w.service.suggest(bot.id, 'Dismissed one');
   w.service.dismissSuggestion(bot.id, dismissed.id);
   const started = w.service.suggest(bot.id, 'Started one');
-  w.service.startSuggestion(bot.id, started.id);
+  await w.service.startSuggestion(bot.id, started.id);
   const both = w.service.suggest(bot.id, 'Started then dismissed');
-  w.service.startSuggestion(bot.id, both.id);
+  await w.service.startSuggestion(bot.id, both.id);
   w.service.dismissSuggestion(bot.id, both.id);
   await w.service.runNow(bot.id, 'look');
   const text = JSON.parse(w.sent.at(-1).text);

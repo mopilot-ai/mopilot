@@ -698,7 +698,7 @@ function scriptRuntime(post, init) {
       get: getBrowser,
       getDefault: getBrowser,
       getForUrl: getBrowser,
-      list: () => Promise.resolve([{ id: 'iab', name: 'MoPilot built-in browser' }]),
+      list: () => Promise.resolve([init.browser || { id: 'iab', name: 'MoPilot built-in browser' }]),
     },
   };
 

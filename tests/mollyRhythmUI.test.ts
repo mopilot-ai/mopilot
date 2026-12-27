@@ -3,28 +3,35 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { createElement as h, act } from 'react';
-import { render, click, byText, type, flush } from './support/shell-chrome-kit.ts';
+import { render, click, byText, type, flush, pick } from './support/shell-chrome-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 import type { MollyBot, MollyState } from '../shared/model/molly';
+import { stubBotLeaves } from './support/botLeaves.ts';
+import { popoverStubs } from './support/stubs.ts';
 
 const navigations: any[] = [];
 const toasts: any[] = [];
 const titled: any[] = [];
 const flagsOff = new Set<string>();
+stubBotLeaves(mock);
 mock.module('../src/lib/flags.ts', {
   namedExports: { useFlag: (k: string) => !flagsOff.has(k), useEnabledHarnesses: () => ['codex', 'claude'] },
 });
 mock.module('../src/components/ui/Popover.tsx', {
   namedExports: {
+    ...popoverStubs({ item: 'button', closeOnPick: true }),
     SubMenu: ({ label, children }: any) => h('div', { role: 'group' }, h('span', null, label), children),
-    MenuItem: ({ children, onSelect }: any) => h('button', { type: 'button', onClick: onSelect }, children),
-    // the bot page's header wraps New chat in a tooltip
-    Tooltip: ({ children }: any) => children,
   },
 });
 const linksOpened: string[] = [];
 mock.module('../src/session/open.ts', {
-  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => linksOpened.push(url) },
+  namedExports: {
+    openFile: () => {},
+    openMessagePath: () => {},
+    openLink: (url: string) => linksOpened.push(url),
+    openPath: () => {},
+    openMessageLink: () => {},
+  },
 });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
 mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
@@ -132,30 +139,33 @@ const ok = (b: MollyBot): MollyState => ({ ok: true, dir: '/tmp', bots: [b] });
 
 test('Settings turns look around on, sets how often and its focus, and looks or tidies now', async (t) => {
   const calls: any[] = [];
+  const on = bot({ settings: { ...bot().settings, lookAround: { ...bot().settings.lookAround, on: true } } });
   const { view } = await page(
     t,
-    ok(bot()),
+    ok(on),
     {
-      settings: async (...a: any[]) => (calls.push(['settings', ...a]), bot()),
+      settings: async (...a: any[]) => (calls.push(['settings', ...a]), on),
       runNow: async (...a: any[]) => (calls.push(['run', ...a]), run({})),
     },
     'settings',
   );
   const root = view.host;
   assert.match(root.textContent ?? '', /on weekdays from 8:00 to 20:00/);
-  const boxes = root.querySelectorAll('input[type=checkbox]');
-  await click(boxes[0]);
-  await choose(root.querySelector('#bot-look-every'), '2');
-  await type(root.querySelector('#bot-look-focus'), 'Failing CI');
-  await click(byText(root, 'Save focus'));
+  const switches = () => root.querySelectorAll('button[role=switch]');
+  await click(root.querySelector('button[aria-label="How often"]'));
+  await click(byText(root, 'Every 2 hours'));
+  const focus = root.querySelector('input[aria-label="Look for"]');
+  await type(focus, 'Failing CI');
+  await act(async () => focus!.dispatchEvent(new (globalThis as any).window.FocusEvent('focusout', { bubbles: true })));
   await click(byText(root, 'Look now'));
-  await click(boxes[1]);
+  await click(switches()[0]);
+  await click(switches()[1]);
   await click(byText(root, 'Tidy now'));
   assert.deepEqual(calls, [
-    ['settings', 'b1', { lookAround: { on: true } }],
     ['settings', 'b1', { lookAround: { everyHours: 2 } }],
     ['settings', 'b1', { lookAround: { focus: 'Failing CI' } }],
     ['run', 'b1', 'look'],
+    ['settings', 'b1', { lookAround: { on: false } }],
     ['settings', 'b1', { tidyUp: { on: false } }],
     ['run', 'b1', 'tidy'],
   ]);
@@ -185,11 +195,11 @@ test('a running run disables its button, a failed call is told, and every-day lo
     'settings',
   );
   const root = view.host;
-  assert.match(root.textContent ?? '', /suggests next steps, from 9:00 to 17:00/);
+  assert.match(root.textContent ?? '', /Suggests next steps from 9:00 to 17:00/);
   assert.equal((byText(root, 'Look now') as HTMLButtonElement).disabled, true);
   assert.equal((byText(root, 'Tidy now') as HTMLButtonElement).disabled, true);
-  assert.match(root.querySelector('#bot-look-every')!.textContent ?? '', /Every hour/);
-  await click(root.querySelectorAll('input[type=checkbox]')[0]);
+  assert.match(root.querySelector('button[aria-label="How often"]')!.textContent ?? '', /Every hour/);
+  await click(root.querySelectorAll('button[role=switch]')[0]);
   assert.match(String(toasts.at(-1)?.[0]), /Could not change look around: nope/);
 });
 
@@ -291,7 +301,7 @@ test('Settings sets what the bot does with requests and who can ask, and shows a
   const state: MollyState = { ok: true, dir: '/tmp', bots: [bot()], sources: { github: null, linear: 'Linear is not connected.' } };
   const { view } = await page(t, state, { settings: async (...a: any[]) => (calls.push(a), bot()) }, 'settings');
   const root = view.host;
-  assert.match(root.textContent ?? '', /"\/molly \.\.\."/);
+  assert.match(root.textContent ?? '', /Start a comment with "\/molly"/);
   assert.match(root.textContent ?? '', /linear: Linear is not connected\./);
   assert.doesNotMatch(root.textContent ?? '', /github:/);
   await choose(root.querySelector('#bot-ask-mode'), 'on');
@@ -402,15 +412,15 @@ test('New bot: a template fills the name and purpose left empty and is sent; a w
   const root = view.host;
   assert.match(root.textContent ?? '', /New bot/);
   assert.equal((byText(root, 'Create the bot') as HTMLButtonElement).disabled, true);
-  await choose(root.querySelector('#new-bot-template'), 'pr-review');
+  await pick(root, 'Start from', 'Pull request review');
   assert.match(root.textContent ?? '', /Reviews pull requests[^]*It watches pull requests waiting on your review/);
   await click(byText(root, 'Create Pull request review'));
-  assert.deepEqual(calls.at(-1), { template: 'pr-review' });
+  assert.deepEqual(calls.at(-1), { template: 'pr-review', permission: 'default' });
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b9' });
   await type(root.querySelector('#first-bot-name'), 'Bad');
   await type(root.querySelector('#first-bot-purpose'), 'Mine');
   await click(byText(root, 'Create Bad'));
-  assert.deepEqual(calls.at(-1), { name: 'Bad', purpose: 'Mine', template: 'pr-review' });
+  assert.deepEqual(calls.at(-1), { name: 'Bad', purpose: 'Mine', template: 'pr-review', permission: 'default' });
   assert.match(String(toasts.at(-1)?.[0]), /Could not create the bot: taken/);
   const first = await render(h(NewBot, { first: true }));
   assert.match(first.host.textContent ?? '', /Meet your first bot/);
@@ -448,11 +458,9 @@ test('Settings: a bot is given gateway servers and its event automations are lis
     'settings',
   );
   const root = view.host;
-  assert.match(root.textContent ?? '', /Sentry ready[^]*Vercel off/);
-  assert.match(root.textContent ?? '', /github: ci_failed · Look at CI/);
-  const tools = [...root.querySelectorAll('label')]
-    .filter((l) => /Sentry|Vercel/.test(l.textContent ?? ''))
-    .map((l) => l.querySelector('input')!);
+  assert.match(root.textContent ?? '', /Sentry\s*ready[^]*Vercel\s*off/);
+  assert.match(root.textContent ?? '', /github: ci_failed\s*Look at CI/);
+  const tools = ['Sentry', 'Vercel'].map((name) => root.querySelector(`button[role=switch][aria-label="${name}"]`));
   await click(tools[0]);
   await click(tools[1]);
   const removes = [...root.querySelectorAll('button')].filter((x) => x.textContent === 'Remove');
@@ -478,7 +486,7 @@ test('Settings: a bot is given gateway servers and its event automations are lis
 
 test('Settings with no gateway servers says where to add one, and a bot with no automations says so', async (t) => {
   const { view } = await page(t, ok(bot()), {}, 'settings');
-  assert.match(view.host.textContent ?? '', /No MCP servers yet[^]*None yet\./);
+  assert.match(view.host.textContent ?? '', /No servers yet[^]*None yet\./);
 });
 
 test('with requests and Slack off, Settings shows neither card; with only requests on, no Slack card', async (t) => {

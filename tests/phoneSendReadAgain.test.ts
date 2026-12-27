@@ -10,27 +10,42 @@ const { Thread } = await import(threadPath);
 const g = globalThis as any;
 
 async function play(serve: (asked: number, reads: number) => number) {
+  // The scroll reports below say the content is 3000 to 3600 points tall and the reader is 1800 down it. A phone reports that only when
+  // that much is mounted, and the tail mounts 1.3 screens by estimate (800 points of window: about 21 rows); so the window is as tall as
+  // the content the reports describe, and the rows the reader sees (records 175 to 190) are mounted as they would be on the phone.
+  const tall = g.__phoneHeight;
+  g.__phoneHeight = 3600;
+  try {
+    return await playOn(serve);
+  } finally {
+    g.__phoneHeight = tall;
+  }
+}
+
+async function playOn(serve: (asked: number, reads: number) => number) {
   g.__scrolledTo = [];
   g.__scrolledToEnd = [];
   const asked: number[] = [];
   const listeners = { current: (_e: any) => {} };
   const record = Array.from({ length: 200 }, (_, i) => ({ id: `r${i}`, role: i % 2 ? 'assistant' : 'user', text: `record ${i} end` }));
   let reads = 0;
+  // the chat is at rest when you send, and your message starts the turn that then waits for you
+  let turn = 'completed';
   const runtime: any = {
     snapshot: () => ({ selectedPair: 'p', generation: 1 }),
     onEvent: (f: any) => ((listeners.current = f), () => {}),
     request: async (method: string, p: any) => {
       if (method !== 'chat.follow') return {};
       asked.push(p.items);
-      // how many rows of the record this answer holds, and the turn is still pending: a live row
+      // how many rows of the record this answer holds, and while the turn is pending a live row
       const n = serve(p.items, reads++);
       return {
         rev: 1 + reads,
         feedSeq: 0,
-        session: { turn: 'awaitingUser', cards: [] },
+        session: { turn, cards: [] },
         itemsShape: 'items',
         history: record.slice(-n),
-        items: [{ id: 'live-1', type: 'agentMessage', text: 'waiting for you' }],
+        items: turn === 'completed' ? [] : [{ id: 'live-1', type: 'agentMessage', text: 'waiting for you' }],
       };
     },
   };
@@ -64,6 +79,7 @@ async function play(serve: (asked: number, reads: number) => number) {
   draft = 'hello there';
   await render();
   await click('Send message');
+  turn = 'awaitingUser';
   await report(2400);
   // the sent bubble lands and the room under it arrives: the pin places the message, and a reserve is kept under it
   await act(async () => ev().onContentSizeChange(0, 3100));

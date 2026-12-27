@@ -225,8 +225,13 @@ export function Mini() {
                 : checking && !usable
                   ? 'Checking harnesses…'
                   : !usable
-                    ? 'Sign in to a harness to start chatting.'
+                    ? 'No agent is ready.'
                     : 'What can I help with?'}
+              {ready && !checking && !usable && (
+                <button type="button" className="btn-pill" onClick={() => navigate({ name: 'settings', section: 'harnesses' })}>
+                  Set up an agent
+                </button>
+              )}
             </div>
           )}
           <div className="quick-chat-compose" data-composer-chat={threadId ?? ''}>

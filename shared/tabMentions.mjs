@@ -6,7 +6,10 @@
 //     tab mention link (docs/tab-claiming-chrome.md: plugin://browser@openai-bundled?mention=tab-v1&
 //     source=extension&browserId=…&tabId=…&title=…&url=…); a Chrome tab without a browser id is text.
 //   'text': plain words with the tab's title and URL (Claude Code, ACP harnesses).
-// An in-app tab is the same in every style: its title, URL and the tabId the browser_* tools take.
+// An in-app tab is the same in every style: its title, URL and the tabId the browser_* tools take. So is a Chrome tab the user
+// picked for the chat ("Chrome tab" in the composer): the chat has it already, so it names the ids its Chrome tools take, which
+// main checks as the message goes out (withHeldTabs). In a chat that has not started, whose tab an older extension can't hold, the
+// token stands for one the user picks once the message is sent (LATER_TAB).
 
 import { wellFormedUriText } from './uriText.mjs';
 
@@ -18,15 +21,20 @@ const enc = (s) => encodeURIComponent(s).replace(/[()]/g, (c) => '%' + c.charCod
 /** A title as markdown link text: brackets and backslashes escaped, whitespace on one line. */
 const linkText = (t) => t.replace(/[\\[\]]/g, '\\$&').replace(/\s+/g, ' ');
 
+/** The token for a Chrome tab the user picks after sending: the connected extension holds none for a chat not started yet, so its agent asks for it. */
+export const LATER_TAB = `[Chrome tab](${SCHEME}chrome?pick=1)`;
+
 /**
- * The composer token for a tab: `[Title](mopilot-tab://chrome?tabId=…&url=…&browserId=…)`.
- * @param {{ where: 'app' | 'chrome', title: string, url: string, tabId?: string | null, browserId?: string | null }} tab
+ * The composer token for a tab: `[Title](mopilot-tab://chrome?tabId=…&url=…&browserId=…)`. `held`: the browser host's id of a
+ * Chrome tab the chat has.
+ * @param {{ where: 'app' | 'chrome', title: string, url: string, tabId?: string | null, browserId?: string | null, held?: string | null }} tab
  */
 export function tabToken(tab) {
   const query = [
     ['tabId', tab.tabId],
     ['url', tab.url],
     ['browserId', tab.browserId],
+    ['held', tab.held],
   ]
     .filter(([, v]) => v)
     .map(([k, v]) => `${k}=${enc(String(v))}`)
@@ -66,6 +74,8 @@ export function tabMentions(text) {
           url: p.url ?? '',
           tabId: p.tabId ?? null,
           browserId: p.browserId ?? null,
+          held: p.held ?? null,
+          later: p.pick === '1',
           native: !!m[3],
           start: m.index,
           end: m.index + m[0].length,
@@ -77,14 +87,39 @@ export function tabMentions(text) {
   });
 }
 
-/** How one tab reads to a harness. */
-function serialize(m, style) {
+/** How one tab reads to a harness. Its page chose its title, so a title can't close the quotes it stands in. */
+function serialize(mention, style) {
+  const m = { ...mention, title: mention.title.replace(/[“”]/g, "'") };
   const url = m.url ? ` <${m.url}>` : '';
   if (m.where === 'app')
     return `the built-in browser tab “${m.title}”${url}${m.tabId ? ` (tabId "${m.tabId}" for the browser_* tools)` : ''}`;
+  if (m.later) return 'a tab I have open in Chrome (ask me for it with chrome_request_tab)';
+  if (m.held && m.tabId) {
+    // which of the two a Codex thread has depends on how MoPilot serves Chrome to it (capabilities/browser/chromeControl.cjs codexChromeRoute)
+    const plugin = style === 'codex-browser-plugin' ? `, or providerTabId "${m.held}" in the Browser plugin's tabs.list` : '';
+    return `the open tab “${m.title}”${url} in my Chrome (tabId ${m.tabId} for the chrome_* tools${plugin})`;
+  }
   if (style === 'codex-browser-plugin' && m.browserId && m.tabId)
     return `[${linkText(m.title)}](${PLUGIN}?mention=tab-v1&source=extension&browserId=${enc(m.browserId)}&tabId=${enc(m.tabId)}&title=${enc(wellFormedUriText(m.title))}&url=${enc(m.url)})`;
   return `the open tab “${m.title}”${url} in my Chrome`;
+}
+
+/**
+ * The prompt with the tabs the user picked checked as it is sent. `heldNow` gives the browser host's id of one the chat still has; without one its token keeps the
+ * title and address alone, so no harness is told of ids that are not the chat's.
+ * @param {string} prompt
+ * @param {(m: import('./tabMentions.mjs').TabMention) => string | null} heldNow
+ */
+export function withHeldTabs(prompt, heldNow) {
+  let out = '';
+  let at = 0;
+  for (const m of tabMentions(prompt)) {
+    const held = m.held && heldNow(m);
+    if (held === m.held) continue;
+    out += prompt.slice(at, m.start) + tabToken({ where: m.where, title: m.title, url: m.url, ...(held ? { tabId: m.tabId, held } : {}) });
+    at = m.end;
+  }
+  return at ? out + prompt.slice(at) : prompt;
 }
 
 /**

@@ -46,7 +46,7 @@ function world(t: any) {
   };
   const read = (p: string) => handlers.get('fs:readImageDataUrl')({}, p);
   const image = (p: string) => ({ kind: 'image', path: p, name: 'p.png' });
-  return { dir, root, pictures, paste, read, image };
+  return { dir, root, pictures, paste, read, image, handlers };
 }
 
 test('a sent paste is copied once per content into the chat folder, 0600; other attachments are untouched', async (t) => {
@@ -322,4 +322,20 @@ test('a failed send leaves the durable path in the queued item, so a retry after
   await w.paste('data:image/png;base64,Ym8=');
   assert.equal(fs.existsSync(file), false);
   assert.match(await w.read(item.attachments[0].path), /^data:image\/png/);
+});
+
+test('the app keeps a large pasted text with its chat as it keeps a picture: a real paste, the wired keeper, the chat folder', async (t) => {
+  const w = world(t);
+  const file = await w.handlers.get('fs:savePastedText')({}, 'the whole log');
+  assert.equal(path.dirname(file), path.join(w.dir, 'pasted-text'));
+  const live: any = { controller: {}, chatDeletion: {}, chats: { records: new Map() }, codex: {} };
+  const pictures = wireChatPictures({ live, userData: w.dir });
+  const chip = { kind: 'file', path: file, name: 'pasted-text.txt', bytes: 13 };
+  const mine = path.join(w.dir, 'mine.txt');
+  fs.writeFileSync(mine, 'x');
+  assert.equal(pictures.wants([chip]), true);
+  assert.equal(pictures.wants([{ kind: 'file', path: mine, name: 'mine.txt' }]), false);
+  const [sent] = await pictures.keep('chat-1', [chip]);
+  assert.ok(sent.path.startsWith(w.root));
+  assert.equal(fs.readFileSync(sent.path, 'utf8'), 'the whole log');
 });

@@ -18,6 +18,7 @@ const { RemoteChannel } = require('./channel.cjs');
 const { createPairConfirm } = require('./pairApproval.cjs');
 const { createPushBridge } = require('./pushBridge.cjs');
 const { createActivityBridge } = require('./activityBridge.cjs');
+const { needsOpen, onHold } = require('../session/needsYou.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
 const { LOCK_TRIAGE_FLAG } = require('../../shared/remote/pushSettings.mjs');
 const { PushTitles } = require('./pushTitles.cjs');
@@ -32,7 +33,7 @@ const DEFAULT_RELAY_URL = endpoints?.RELAY_URL ?? null;
  * @param {object} o
  * @param {string} o.userData
  * @param {{ mopilot?: { relayToken(force?: boolean): Promise<string | null>, relayRefusal?: 'disabled' | null }, computerUse?: { broker?: any }, notifier?: { onBanner: unknown, onCatchUp: unknown, onSettled: unknown, idleMs(): number | null, getKinds(): Record<string, boolean> } | null, controller?: { state?: any }, chats?: { records: Map<string, any> }, codex?: { chatName?(chatId: string): string | null | undefined } | null, momoPushBody?: (chatId: string) => string, momoPushBodyOn?: () => boolean, lockScreen?: { raised(chatId: string, cardId: string | undefined): void, seal(o: { pairId: string, ref: string, chatId: string, cardId: string, chatTitle: string, titles: boolean }): string | null } }} o.live
- * @param {{ powerMonitor?: Parameters<typeof watchRelayPower>[0]['powerMonitor'], isOnline?: () => boolean }} [o.power] sleep, wake and network signals from main (electron/remote/relayPower.cjs)
+ * @param {{ powerMonitor?: Parameters<typeof watchRelayPower>[0]['powerMonitor'], isOnline?: () => boolean, dark?: () => Promise<boolean | null> }} [o.power] sleep, wake and network signals from main (electron/remote/relayPower.cjs)
  * @param {() => boolean} [o.flagOn]
  * @param {() => string | null} [o.chatId] the chat the pairing card is put in; none means a pairing can't be confirmed (Settings supplies it)
  * @param {{ isEncryptionAvailable(): boolean, encryptString(s: string): Buffer, decryptString(b: Buffer): string }} [o.safeStorage] Electron's, from main
@@ -66,11 +67,19 @@ function openRemote({
   let owner = null;
   let revision = 0;
   let closed = false;
+  /** @type {(() => void) | null} */
+  let unfollow = null;
   const url = () => relayUrl ?? managedEndpoint('relay') ?? process.env.MOPILOT_RELAY_URL ?? DEFAULT_RELAY_URL;
   // what the Mac's chats are doing, for a phone's Live Activity: counts and kinds from the session store (every harness), a title only as a sealed blob
   const sessions = live.controller?.state;
   const activity = createActivityBridge({
-    state: sessions ?? null,
+    // a chat holding a step only the user finishes (a sign-in handed to them) still waits for them once its turn has ended
+    state: sessions
+      ? {
+          all: () => sessions.all(),
+          get: (/** @type {string} */ id) => (needsOpen(live, id) ? { turn: 'awaitingUser' } : sessions.get(id)),
+        }
+      : null,
     owns: (chatId) => {
       // only asked for chats the session store has, so the app's chat records exist
       const record = /** @type {any} */ (live.chats).records.get(chatId);
@@ -81,7 +90,7 @@ function openRemote({
   });
 
   const watching = power
-    ? watchRelayPower({ powerMonitor: power.powerMonitor, isOnline: power.isOnline, relay: () => running?.relay ?? null })
+    ? watchRelayPower({ powerMonitor: power.powerMonitor, isOnline: power.isOnline, dark: power.dark, relay: () => running?.relay ?? null })
     : null;
 
   // A switch or owner change retires one stack; terminal close also prevents future reconciliation.
@@ -131,6 +140,7 @@ function openRemote({
       },
       refused: () => live.mopilot?.relayRefusal ?? null,
       createSocket,
+      resend: true,
     });
     const presence = createPhonePresence(relay);
     const pairing = new PairingService({
@@ -259,6 +269,8 @@ function openRemote({
           } else {
             running = next;
             owner = key;
+            // before its first words: a connection made in a dark wake says that the Mac sleeps
+            if (watching) next.relay.setPresence(watching.presence());
             next.relay.start();
             onChannel(next.channel);
           }
@@ -273,12 +285,14 @@ function openRemote({
     /** Terminal shutdown: no late startup, token or sync can restart it; the files stay. */
     close() {
       closed = true;
+      unfollow?.();
       watching?.stop();
       retire();
     },
   };
-  // each change of a chat's turn is a reason to tell the paired phones (chained onto the store's publish, as the Host's patch log is)
+  // each change of a chat's turn, or of what it holds for the user, is a reason to tell the paired phones (chained onto the store's publish, as the Host's patch log is)
   if (sessions) {
+    unfollow = onHold(live, () => activity.changed());
     const publish = sessions.publish;
     sessions.publish = (/** @type {any} */ p) => {
       if (p?.patch && Object.hasOwn(p.patch, 'turn')) activity.changed();

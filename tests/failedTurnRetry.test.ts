@@ -93,7 +93,7 @@ test('only the latest failed turn in an idle chat can Retry; current and histori
   assert.equal(failedTurnForRetry({ turns: [], activeTurnId: null }, 't1'), null);
   assert.equal(await retryFailedTurn('missing', 't1'), false);
   assert.equal(await retryFailedTurn('c1', 'older'), false);
-  for (const status of ['inProgress', 'interrupted', 'completed']) {
+  for (const status of ['inProgress', 'completed']) {
     f.state.runtime.c1.turns[0].status = status;
     assert.equal(await retryFailedTurn('c1', 't1'), false);
   }
@@ -111,6 +111,22 @@ test('only the latest failed turn in an idle chat can Retry; current and histori
   assert.equal(await retryFailedTurn('c1', 't1'), false);
   assert.equal(await retryFailedTurn('c1', 't2'), true);
   assert.deepEqual(f.sends, [['c1', 'hello', [], { human: true, retryAtRevision: 7 }]]);
+});
+
+test("a turn the app's own quit cut off can be sent again on every harness, unless the agent had begun or its person stopped it", async () => {
+  // an ACP turn read back has a made-up end; main says it was the one running when the app went away
+  const cut = { ...failed('at-u1'), status: 'interrupted', completedAt: 0, durationMs: 0 };
+  reset();
+  f.state.runtime.c1 = runtime(cut);
+  assert.equal(await retryFailedTurn('c1', 'at-u1'), false, 'an end of its own: its person stopped it');
+  f.session.cutOffTurn = 'other';
+  assert.equal(await retryFailedTurn('c1', 'at-u1'), false);
+  f.session.cutOffTurn = 'u1';
+  assert.equal(await retryFailedTurn('c1', 'at-u1'), true);
+  assert.deepEqual(f.sends, [['c1', 'hello', [], { human: true, retryAtRevision: 7 }]]);
+  // with work of the agent's in it, sending it again could repeat that work
+  f.state.runtime.c1 = runtime({ ...cut, items: [...cut.items, { type: 'agentMessage', id: 'a', text: 'I began' } as any] });
+  assert.equal(await retryFailedTurn('c1', 'at-u1'), false);
 });
 
 test('no original message sends nothing; attachments and text are sent without an interrupt', async () => {
@@ -353,5 +369,18 @@ test('Retry of a machine chat read from its saved history fetches the pictures b
     assert.equal(await retryFailedTurn('c1', 't1'), false);
     assert.deepEqual(f.sends, []);
     assert.match(f.toasts.at(-1)[1], /could not be saved/);
+  }
+});
+
+test('a turn cut off by quitting, with only its message, can be sent again; one that did work or has an end cannot', async () => {
+  for (const [patch, ok] of [
+    [{ status: 'interrupted' }, true],
+    [{ status: 'interrupted', completedAt: 5 }, false],
+    [{ status: 'interrupted', durationMs: 5 }, false],
+    [{ status: 'interrupted', items: [user([{ type: 'text', text: 'hello' }]), { type: 'commandExecution', id: 'c' }] }, false],
+  ] as const) {
+    reset();
+    Object.assign(f.state.runtime.c1.turns[0], patch);
+    assert.equal(await retryFailedTurn('c1', 't1'), ok);
   }
 });

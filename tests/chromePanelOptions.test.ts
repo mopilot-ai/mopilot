@@ -72,7 +72,6 @@ const ACP_CATALOG = {
     ],
   },
 };
-
 function world(
   o: {
     codex?: any;
@@ -104,6 +103,7 @@ function world(
     controller: { state: new Map(o.state ?? []), ref: (id: string) => ({ key: `key-${id}` }) },
     acpAdmission: { list: () => [{ id: 'gemini', catalog: ACP_CATALOG }, { id: 'bare' }] },
     acpHost: {
+      emitEvent: () => {},
       setConfigOption: async (...a: any[]) => calls.push(['setConfigOption', ...a]),
       setMode: async (...a: any[]) => calls.push(['setMode', ...a]),
     },

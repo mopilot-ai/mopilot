@@ -247,3 +247,15 @@ test('question reply renders summary and answer inside one bubble with an escape
   assert.equal(host.querySelector('script') === null, true);
   assert.equal(host.querySelector('.user-bubble')?.lastChild?.textContent, 'Answer');
 });
+
+test('inline Markdown is drawn in the question, the options and their descriptions; the answer is the agent’s own string', async () => {
+  const card = await mount([
+    { id: 'q', question: 'Run `a` **now**?', options: [{ label: '*Yes* ~~no~~', description: 'see [docs](https://x.example)' }] },
+  ]);
+  const shown = (name: string) => card.host.querySelector(name)!.innerHTML;
+  assert.equal(shown('.question-title'), 'Run <code>a</code> <strong>now</strong>?');
+  assert.equal(shown('.question-option-label'), '<em>Yes</em> <del>no</del>');
+  assert.equal(shown('.question-option-desc'), 'see docs');
+  await card.click(card.tiles()[0]);
+  assert.deepEqual(card.replies, [['request', { answers: { q: { answers: ['*Yes* ~~no~~'] } } }]]);
+});

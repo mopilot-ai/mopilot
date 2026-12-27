@@ -101,11 +101,22 @@ test('chat order offers Date created beside Last updated and Manual order', asyn
 
 test('set_setting refuses a key off the list, prototype names and invalid values before any card', async () => {
   const t = setup();
-  for (const key of ['permission', 'browserChannel', 'keybindings', 'constructor', '__proto__'])
+  // the setting that lets Full access go along when a chat switches by itself is the user's alone (Settings, General)
+  for (const key of ['keepFullAccessOnAutoSwitch', 'permission', 'browserChannel', 'keybindings', 'constructor', '__proto__'])
     assert.equal((await t.call('set_setting', { key, value: 'x' })).error.code, 'not_allowed', key);
   assert.equal((await t.call('set_setting', { key: 'theme', value: 'purple' })).error.code, 'bad_args');
   assert.equal((await t.call('set_setting', { key: 'wrapCode', value: 'yes' })).error.code, 'bad_args');
   assert.equal((await t.call('set_setting', { key: 'theme', value: true })).error.code, 'bad_args');
+  assert.deepEqual(t.asked, []);
+  assert.deepEqual(t.prefs, {});
+});
+
+test('set_setting refuses the command line’s install choice: it is main’s own, not a setting', async () => {
+  const t = setup({ prefs: {} });
+  for (const key of ['cliInstalled', 'cli.enabled', 'installed', 'cli-installed']) {
+    assert.match((await t.call('set_setting', { key, value: true })).error.code, /^(bad_args|not_allowed)$/, key);
+    assert.match((await t.call('get_settings', { keys: [key] })).error.code, /^(bad_args|not_allowed)$/, key);
+  }
   assert.deepEqual(t.asked, []);
   assert.deepEqual(t.prefs, {});
 });

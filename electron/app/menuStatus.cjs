@@ -8,6 +8,7 @@ const { versionOf } = require('../capabilities/browser/chromePanelEpoch.cjs');
 const { folderRules } = require('./lockScreenFolder.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { appChatTitles } = require('./chatTitles.cjs');
+const { masked } = require('../platform/hidePrivate.cjs');
 const { menuStatusItems } = require('./menuStatusItems.cjs');
 
 const FLAG = 'app.menuStatus';
@@ -89,7 +90,7 @@ function createMenuStatus({
 
   function titleOf(/** @type {string} */ chatId) {
     const known = live.controller.chatTitle(chatId) || live.codex?.chatName?.(chatId) || names.get(chatId);
-    if (known) return known;
+    if (known) return masked(known);
     ask(chatId);
     return t('Untitled chat');
   }
@@ -192,7 +193,8 @@ function createMenuStatus({
     if (!panel) return { needs, running };
     for (const chatId of live.controller.state.all()) {
       const s = live.controller.state.get(chatId);
-      const handoffs = s.turn === 'running' ? panel.waitingCards(chatId).length : 0;
+      // a tab handed to the user outlives the turn that handed it over
+      const handoffs = panel.waitingCards(chatId).length;
       const waiting = s.turn === 'awaitingUser' || s.approvals.length || s.questions.length || handoffs;
       // MoMo's chats and ones main no longer knows stay out
       if ((!waiting && s.turn !== 'running') || !panel.reachable(chatId)) continue;

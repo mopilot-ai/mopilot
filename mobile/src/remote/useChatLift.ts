@@ -1,4 +1,4 @@
-// The last row travels with the keyboard frame by frame (#5686): the keyboard's own height, read on the UI thread, moves the offset of a reader at the end in the same frame the app's frame lifts (`KeyboardLift` in ui.tsx).
+// The last row travels with the keyboard frame by frame (#5686): the keyboard's own height, read on the UI thread, moves the offset of a reader at the end in the same frame the app's frame lifts (`KeyboardLift` in ui.tsx). It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type ComponentRef, type MutableRefObject, useCallback, useMemo, useRef } from 'react';
 import { Platform, type ScrollView } from 'react-native';
 import {

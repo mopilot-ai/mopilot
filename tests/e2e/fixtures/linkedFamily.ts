@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, type Harness } from './app';
 import { openHarnessList } from './harnessPicker';
+import { goToChat } from './sidebar';
 
 export const BRIEF =
   'This independent linked task belongs to the user’s current request. Preserve its assigned scope and report its own result to the parent session.';
@@ -64,7 +65,7 @@ export async function startStandbyChild(page: Page, harness: Harness, title: str
 
 export const childRow = (page: Page) => sidebar(page).locator('.thread-row.linked-child').first();
 /** From a child's chat: back to the chat it was opened from. */
-export const backToParent = (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).click();
+export const backToParent = (page: Page) => goToChat(page, page.getByRole('button', { name: 'Back', exact: true }));
 
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop', exact: true });
 
@@ -85,15 +86,21 @@ export async function holdOnApproval(page: Page) {
 
 /** From the child's own chat: it messages its parent. */
 export async function childMessagesParent(page: Page, text: string) {
-  await childRow(page).click();
+  await goToChat(page, childRow(page));
   await send(page, `CUCALL send_message ${JSON.stringify({ to: 'parent', message: text })}`);
 }
 
-/** The open chat runs a turn of its own that lasts (SLOW waits for an interrupt), not one steered into the turn before. */
-export async function runSlow(page: Page) {
+/**
+ * The open chat runs a turn of its own that lasts (SLOW waits for an interrupt), not one steered into the turn before. The
+ * agent's log says when it began: the message is on screen, beside a Stop button, also while it waits in the queue behind
+ * the turn the app started with a child's report (#6643).
+ */
+export async function runSlow(page: Page, harness: Harness) {
   await untilIdle(page);
   await send(page, 'keep working SLOW');
-  await expect(transcript(page).getByText('keep working SLOW', { exact: true }).first()).toBeVisible();
+  // `includes`: a list of the linked sessions goes ahead of the text when the chat hasn't seen it (rosterStatus.cjs)
+  const began = (e: any) => e.kind === 'turn' && e.text.includes('keep working SLOW');
+  await expect.poll(() => harness.claudeLog().some(began), { timeout: 30_000 }).toBe(true);
   await expect(stop(page)).toBeVisible();
 }
 
@@ -101,8 +108,8 @@ export async function runSlow(page: Page) {
  * The open chat runs a long turn (SLOW waits for an interrupt) and its user switched the harness meanwhile: the switch
  * is pending, so the chat cannot take a steer and a message from another session waits in its queue tray.
  */
-export async function holdOnSwitch(page: Page) {
-  await runSlow(page);
+export async function holdOnSwitch(page: Page, harness: Harness) {
+  await runSlow(page, harness);
   await openHarnessList(page);
   await page.locator('.hp-harnesses .hp-row', { hasText: 'Codex' }).click();
   // nothing in the chat is at risk: the pick switches at once (the sheet shows only when something is)

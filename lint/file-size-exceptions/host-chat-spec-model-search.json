@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/e2e/host-chat.spec.ts": {
+      "maxLines": 520,
+      "reason": "The machine picker's model search is photographed on the same resident fake Host and fake ssh this spec already builds (registry seed, forwarded socket, the Kimi target); a second spec would repeat that whole rig for one test, so the test sits beside the machine composer pick tests it shares the rig with."
+    }
+  }
+}

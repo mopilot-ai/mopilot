@@ -173,6 +173,8 @@ test('the view keeps its end in sight when it is laid out again, as when the key
 
 test('a long thread follows without drawing the chat for every report', async () => {
   const t = await open();
+  // the first report fills the pages above the end, once
+  await t.scroll(1400);
   const before = document.querySelectorAll('span').length;
   for (let i = 0; i < 200; i++) await t.scroll(1400);
   assert.equal(t.latest(), null);

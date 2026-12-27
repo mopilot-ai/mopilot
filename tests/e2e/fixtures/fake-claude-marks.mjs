@@ -10,3 +10,7 @@ export function holdWhileMarked(dir, name) {
   const deadline = Date.now() + 15_000;
   while (marked(dir, name) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 }
+
+/** Presents a "LATEPLAN" plan five seconds in, so a test can queue a message while the turn still plans. */
+export const planWhenReady = (text, present) =>
+  new Promise((r) => setTimeout(r, text.includes('LATEPLAN') ? 5000 : 0)).then(() => present(text));

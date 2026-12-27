@@ -11,6 +11,7 @@ const calls: string[] = [];
 const copied: string[] = [];
 installNativeStub({ harnessRuns: { find: async () => false } });
 stubStore({
+  toastFailure: () => () => {},
   connect: async () => undefined,
   toast: () => undefined,
   useStore: (sel: (s: any) => unknown) => sel({ prefs: { codeFontSize: 12 } }),

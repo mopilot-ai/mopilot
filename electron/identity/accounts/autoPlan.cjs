@@ -36,7 +36,8 @@ class AccountAutoPlan extends AccountTokens {
     const hook = this.autoPlan;
     const act = this.active();
     if (!hook?.on() || !hook.threaded() || !this.relay || !act || act.kind !== 'apiKey' || act.id === DEFAULT_ID) return null;
-    const plans = this.subscriptions().filter((a) => this.healthy(a));
+    // a login the user paused from automatic switching never takes new chats for Auto, though the ones on it keep running
+    const plans = this.subscriptions().filter((a) => this.healthy(a) && !this.isPaused(a));
     return plans.sort((x, y) => usedOf(x) - usedOf(y))[0] ?? null;
   }
   /**

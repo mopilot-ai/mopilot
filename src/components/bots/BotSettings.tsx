@@ -1,133 +1,145 @@
-// One bot's settings: its name and purpose, the harness and permission its chats start on, look around and the nightly memory tidy-up (each with Run now), requests from outside and its own Slack app, its tools and event automations, Pause, and Delete (its home folder stays).
+// One bot's Settings, built like MoPilot's own Settings pages (their rows, switches and menus) and saved at once, with no Save button: its name and purpose, agent and model, permission, look around, the memory tidy-up, tools, its folder, and Pause and Delete last.
+import { ignoring } from '../../lib/ignored';
 import { useState } from 'react';
 import { native } from '../../lib/native';
 import { useEnabledHarnesses, useFlag } from '../../lib/flags';
 import { harnessKindLabel } from '../../harness/defaultHarness';
 import { navigate } from '../../store/panes';
+import { useStore } from '../../store/core';
+import { admittedBasics } from '../../harness/launch';
+import { abbreviateHome } from '../../lib/paths';
+import { openPath } from '../../session/open';
+import { useBotModels } from './useBotModels';
+import { nativeFamily } from '../../harness/nativeFamily';
 import type { MollyBot } from '../../../shared/model/molly';
+import { Group, Row, Select } from '../pages/settings/Controls';
 import { mollyCall } from './useMolly';
-import { Card } from './parts';
-import s from './bots.module.css';
+import { TextRow } from './SettingRows';
+import { BotPermission } from './BotPermission';
+import { atWork } from './parts';
 import { Rhythms } from './BotRhythms';
 import { AskSettings } from './BotAsks';
 import { BotSlack } from './BotSlack';
 import { BotTools } from './BotTools';
 import { BotHooks } from './BotHooks';
+import s from './bots.module.css';
 
-const PERMISSIONS = [
-  ['read-only', 'Read-only'],
-  ['default', 'Ask for approval'],
-  ['auto-review', 'Auto-review'],
-  ['full-access', 'Full access'],
-] as const;
+/** What the Agent row says under it: where its Home Chat is going, or why it stays. */
+const agentLine = (bot: MollyBot) =>
+  bot.homeMove?.error
+    ? `Its Home Chat stays on its agent: ${bot.homeMove.error}`
+    : bot.homeMove?.pending
+      ? 'Its Home Chat moves at its next message.'
+      : 'Its chats run on this agent.';
 
 export function BotSettings({ bot }: { bot: MollyBot }) {
   const enabled = useEnabledHarnesses();
   const asksOn = useFlag('molly.asks');
   const slackOn = useFlag('molly.slack');
-  const [name, setName] = useState(bot.name);
-  const [purpose, setPurpose] = useState(bot.purpose);
-  const [harness, setHarness] = useState(bot.harness);
-  const [permission, setPermission] = useState(bot.permission);
-  const [busy, setBusy] = useState(false);
+  const basics = useStore((st) => st.basicHarnesses);
+  const family = nativeFamily(bot.harness);
+  const models = useBotModels(family ?? 'claude');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const options = [...new Set([bot.harness, ...enabled])];
-  const save = async () => {
-    setBusy(true);
-    try {
-      await mollyCall(() => native.molly.update(bot.id, { name, purpose, harness, permission }), 'Could not save the bot');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const pause = async () => {
-    setBusy(true);
-    try {
-      await mollyCall(
-        () => native.molly.update(bot.id, { paused: !bot.paused }),
-        bot.paused ? 'Could not resume it' : 'Could not pause it',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [busy, setBusy] = useState(false);
+  const kinds = [...new Set([bot.harness, ...enabled, ...admittedBasics(basics ?? []).map((b) => `acp:${b.id}`)])];
+  const update = (patch: Parameters<typeof native.molly.update>[1], failed: string) =>
+    mollyCall(() => native.molly.update(bot.id, patch), failed);
   const remove = async () => {
     setBusy(true);
     try {
       await mollyCall(() => native.molly.remove(bot.id), 'Could not delete the bot');
       navigate({ name: 'bots' });
+    } catch {
+      // mollyCall showed why; the bot is still here
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className={s.column}>
-      <Card
-        title="The bot"
-        meta={
-          <>
-            Its home folder stays on disk: <code>{bot.home}</code>
-          </>
-        }
-      >
-        <div className={s.field}>
-          <label htmlFor="bot-name">Name</label>
-          <input id="bot-name" className={s.input} value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className={s.field}>
-          <label htmlFor="bot-purpose">Purpose</label>
-          <input id="bot-purpose" className={s.input} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
-        </div>
-        <div className={s.field}>
-          <label htmlFor="bot-harness">Harness and model</label>
-          <select id="bot-harness" className={s.select} value={harness} onChange={(e) => setHarness(e.target.value)}>
-            {options.map((option) => (
-              <option key={option} value={option}>
-                {harnessKindLabel(option as never)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={s.field}>
-          <label htmlFor="bot-permission">Permission for its chats</label>
-          <select id="bot-permission" className={s.select} value={permission} onChange={(e) => setPermission(e.target.value)}>
-            {PERMISSIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={s.actions}>
-          <button type="button" className={`${s.button} ${s.primary}`} disabled={busy || !name.trim()} onClick={() => void save()}>
-            Save
-          </button>
-          <button type="button" className={s.button} disabled={busy} onClick={() => void pause()}>
-            {bot.paused ? 'Resume' : 'Pause'}
-          </button>
-        </div>
-      </Card>
+      <Group>
+        <TextRow title="Name" value={bot.name} required max={60} onSave={(name) => update({ name }, 'Could not rename the bot')} />
+        <TextRow title="Purpose" value={bot.purpose} max={300} onSave={(purpose) => update({ purpose }, 'Could not change its purpose')} />
+        <Row title="Agent" desc={agentLine(bot)}>
+          <Select
+            label="Agent"
+            value={bot.harness}
+            options={kinds.map((value) => ({ value, label: harnessKindLabel(value as never) }))}
+            onChange={(harness) => void update({ harness }, 'Could not change its agent').catch(ignoring('change the bot agent'))}
+          />
+        </Row>
+        {family ? (
+          <Row title="Model">
+            <Select
+              label="Model"
+              value={bot.model ?? ''}
+              options={[{ value: '', label: 'Default' }, ...models.map((m) => ({ value: m.id, label: m.label }))]}
+              onChange={(model) =>
+                void update({ model: model || null }, 'Could not change its model').catch(ignoring('change the bot model'))
+              }
+            />
+          </Row>
+        ) : null}
+        <Row title="Permission" desc="Where its chats start.">
+          <BotPermission
+            value={bot.permission}
+            harness={bot.harness}
+            onChange={(permission) =>
+              void update({ permission }, 'Could not change its permission').catch(ignoring('change the bot permission'))
+            }
+          />
+        </Row>
+      </Group>
       <Rhythms bot={bot} />
       {asksOn || slackOn ? <AskSettings bot={bot} /> : null}
       {slackOn ? <BotSlack bot={bot} /> : null}
-      <BotTools bot={bot} />
+      <BotTools bot={bot} automations={asksOn} />
       {asksOn ? <BotHooks bot={bot} /> : null}
-      <Card title="Delete" meta="Its items and waits go with it. Its home folder, SOUL.md and MEMORY.md stay.">
-        {confirmDelete ? (
-          <div className={s.actions}>
-            <button type="button" className={`${s.button} ${s.danger}`} disabled={busy} onClick={() => void remove()}>
-              Delete {bot.name}
-            </button>
-            <button type="button" className={s.button} onClick={() => setConfirmDelete(false)}>
-              Keep it
-            </button>
-          </div>
-        ) : (
-          <button type="button" className={s.button} onClick={() => setConfirmDelete(true)}>
-            Delete {bot.name}
+      <Group>
+        <Row title="Folder" desc={abbreviateHome(bot.home)}>
+          <button className="btn-pill" onClick={() => openPath(bot.home)}>
+            Open
           </button>
-        )}
-      </Card>
+        </Row>
+        <Row
+          title={bot.paused ? 'Resume' : 'Pause'}
+          desc={bot.paused ? 'Its reminders, schedules and runs start again.' : 'Its reminders, schedules and runs wait until you resume.'}
+        >
+          <button
+            className="btn-pill"
+            onClick={() =>
+              void update({ paused: !bot.paused }, bot.paused ? 'Could not resume it' : 'Could not pause it').catch(
+                ignoring('pause or resume the bot'),
+              )
+            }
+          >
+            {bot.paused ? 'Resume' : 'Pause'}
+          </button>
+        </Row>
+        <Row
+          title={`Delete ${bot.name}`}
+          desc={
+            confirmDelete && atWork(bot)
+              ? 'It is working: that stops. Its chats go to Archived chats.'
+              : 'Its chats go to Archived chats. Its folder stays.'
+          }
+        >
+          {confirmDelete ? (
+            <>
+              <button className="btn-pill soft" onClick={() => setConfirmDelete(false)}>
+                Keep it
+              </button>
+              <button className="btn-pill danger" disabled={busy} onClick={() => void remove()}>
+                Delete
+              </button>
+            </>
+          ) : (
+            <button className="btn-pill" onClick={() => setConfirmDelete(true)}>
+              Delete…
+            </button>
+          )}
+        </Row>
+      </Group>
     </div>
   );
 }

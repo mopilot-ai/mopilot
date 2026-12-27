@@ -74,7 +74,8 @@ test('terminal and browser retain local keys; other focus scopes do not acquire 
   assert.equal(resolveShortcut('⇧F3', {}, 'browser', 'win32')?.id, 'browser-find-previous');
   assert.equal(resolveShortcut('⇧⌘G', {}, 'app', 'win32')?.id, 'open-changes', 'the review tab keeps its key outside the page');
   assert.equal(resolveShortcut('⌘G', {}), null);
-  assert.equal(resolveShortcut('⇧⌘T', {}), null);
+  // a closed tab comes back with the key every browser uses, from the page or the shell in it too
+  for (const scope of ['app', 'browser', 'terminal'] as const) assert.equal(resolveShortcut('⇧⌘T', {}, scope)?.id, 'reopen-tab', scope);
 });
 test('physical key matching includes keypad keys and Windows Super independently from Control', () => {
   const press = (code: string, key: string, mods: object = {}, mac = true) =>

@@ -26,15 +26,20 @@ const empty = (): ChatMaps => ({
   chatRewoundAt: {},
   chatFallback: {},
   chatAutoRoutes: {},
+  chatSnooze: {},
+  chatLimited: {},
+  chatMoved: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
   chatProject: {},
+  chatSection: {},
   claudeArchived: {},
   claudeChats: {},
   chatNotes: {},
   chatConfig: {},
   navigationBookmarks: {},
+  readingPlaces: {},
   chatForkOf: {},
   momoChats: {},
   botChats: {},
@@ -65,6 +70,7 @@ test('snapshot construction matches sparse incremental maps for every field and 
         config: { model: 'm' },
         notes: [{ id: 'note' }],
         navigationBookmarks: ['turn'],
+        readingPlace: { message: 'm1', offset: 4, last: 'm2' },
         forkOf: 'source',
         momo: 'main',
         bot: 'molly',
@@ -74,6 +80,8 @@ test('snapshot construction matches sparse incremental maps for every field and 
         rewoundAt: 8,
         fallback,
         autoRoutes,
+        snooze: { until: 5_000, at: 1_000, back: null },
+        limited: { at: 2_000, resetsAt: 9_000 },
       },
       segments,
     ),
@@ -88,6 +96,8 @@ test('snapshot construction matches sparse incremental maps for every field and 
       initialTitle: 42 as unknown as string,
       rewoundAt: 'invalid' as unknown as number,
       autoRoutes: 'invalid' as unknown as Record<string, never>,
+      snooze: 'invalid' as unknown as null,
+      limited: 7 as unknown as null,
     }),
   };
   const snapshot = { chats, newer: ['claude:2'] };
@@ -97,12 +107,21 @@ test('snapshot construction matches sparse incremental maps for every field and 
   assert.deepEqual(maps.pinned, { 'cx-1': true });
   assert.deepEqual(maps.claudeArchived, { 'cx-1': 0, 'claude:2': 7 });
   assert.deepEqual(maps.navigationBookmarks, { 'cx-1': ['turn'] });
+  assert.deepEqual(maps.readingPlaces, { 'cx-1': { message: 'm1', offset: 4, last: 'm2' } });
   // the chat a fork was made from (#1941)
   assert.deepEqual(maps.chatForkOf, { 'cx-1': 'source' });
   assert.deepEqual(maps.chatInitialTitles, { 'cx-1': 'Login timing' });
   assert.deepEqual(maps.chatRewoundAt, { 'cx-1': 8 });
   assert.deepEqual(maps.chatFallback, { 'cx-1': fallback });
   assert.deepEqual(maps.chatAutoRoutes, { 'cx-1': autoRoutes });
+  // main's snooze and usage limit: a malformed record is no snooze and no limit, and a chat back from a snooze keeps why
+  assert.deepEqual(maps.chatSnooze, { 'cx-1': { until: 5_000, at: 1_000, back: null } });
+  assert.deepEqual(maps.chatLimited, { 'cx-1': { at: 2_000, resetsAt: 9_000 } });
+  assert.deepEqual(applyChat(maps, 'cx-1', view({ snooze: { until: null, at: 6_000, back: 'approval' } })).chatSnooze, {
+    'cx-1': { until: null, at: 6_000, back: 'approval' },
+  });
+  assert.deepEqual(applyChat(maps, 'cx-1', view({ snooze: null, limited: null })).chatSnooze, {});
+  assert.deepEqual(applyChat(maps, 'cx-1', view({ limited: null })).chatLimited, {});
   assert.deepEqual(applyChat(maps, 'cx-1', view({ autoRoutes: {} })).chatAutoRoutes, {});
   assert.deepEqual(applyChat(maps, 'cx-1', view({ autoRoutes: null })).chatAutoRoutes, {});
   for (const rewoundAt of [0, -1, NaN, Infinity, null]) assert.deepEqual(applyChat(maps, 'cx-1', view({ rewoundAt })).chatRewoundAt, {});

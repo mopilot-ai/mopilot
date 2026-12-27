@@ -71,6 +71,10 @@ Finished turns already keep their object identity across updates (`patchTurn` re
 5. The renderer re-renders what changed. A background chat's delta commits nothing in another chat's turns or in the sidebar beyond its own row.
 6. Measure before and after. Every phase's PR carries the benchmark's numbers for its scenario, from the shared runner in `scripts/perf-bench/`.
 
+### Imported usage
+
+The usage imported from sessions run outside MoPilot (`electron/ledger/importStore.cjs`) grows with a person's whole history, so no question and no press costs that much. It is kept in pieces read one at a time with other work between them; its requests are indexed by local day (keyed by the time zone too), so a question touches its days only; a press with nothing new reads the manifest and writes nothing; a Claude Code transcript that was only appended to (same file, larger, same first and last 16 KiB before the place) is read on from its last whole line. An import saves what is finished every half minute, newest transcripts first, and stops at once at quit, at Stop and when the request log is switched off. A history is said not to be whole until a run read everything it found: after a stop, a transcript or folder that could not be read, or a folder with sessions left in it gone. A single-file store that cannot be moved into the pieces (no room) stays and is read beside them. A MoPilot that keeps one file never looks into the pieces: it shows no imported usage until its own import, which a later MoPilot merges in.
+
 ## Design
 
 ### D1. Probes and benchmark
@@ -130,6 +134,10 @@ Change contract. Invariant: a store update that changes only thread A's active t
 
 A hidden or minimized app window gets the batcher's 50 ms tick and already runs the renderer's 50 ms fallback timer. It also skips the reveal animation: `arrival.tsx` shows a hidden window's text at once, and resumes pacing when the window is shown again, so a background window never spends frames on animation nobody sees. A visible window without focus is not in the background: someone may be watching it while typing in another app, so it keeps the 16 ms tick and the paced reveal (an earlier version treated a blurred window as hidden, and its text arrived in 20 Hz clumps). Browser `WebContentsView`s keep `backgroundThrottling: false`, which they need for control.
 
+### D7. Nothing is read for nobody
+
+Work that repeats rests while nobody can see its result and nothing changed, and reads at once when that ends. A closed side pane runs no git, reads no file and no command output (`src/lib/paneClosed.ts`); its state, drafts and editors stay, so opening it reads once. One exception: a file tab inside a chat's worktree is still read (every 30 seconds, every 2 while a turn runs), because the text it showed decides whether it moves to the main copy once the worktree is removed. The pull request monitor's sweep leaves archived and deleted chats with nothing owed, keeps a merged pull request's last answer for good and a closed one's for an hour, and tells windows only what differs (`electron/session/prRest.cjs`). A sidebar row's poll asks GitHub about "no pull request", closed and merged every ten minutes, while the branch is still read each minute (`src/lib/pullRequestRest.ts`). An idle chat's servers are looked for every 30 seconds once three looks changed nothing (`shared/chatServers.mjs`). A person's action never waits for a rest.
+
 ### Paced reveal
 
 The reveal follows Claude Desktop's streaming text (its claude.ai renderer, read from the shipped bundle). `TextPacer` (`textPacer.ts`) shows a reply in steps of about 22 characters, spaced so the text that has arrived shows over about 550 ms: the step interval is `clamp(25, 550 × 22 / backlog, 150)` ms, and a backlog beyond what the fastest steps show in that time is caught up within 75 ms. A steady 550 ms lag turns bursty deltas into an even flow; draining each burst at once, as the earlier pacer did, made the reveal stop and go. A finished reply shows the rest within about 600 ms, a step every 25 ms, so it neither trails on nor jumps in large blocks. Each step ends where its Markdown is complete (`streamCut.ts`): never inside emphasis, a code span, a link, `$$` math, a directive, a table header without its delimiter line, a line of block markers alone, or a word that may still grow into a link, so nothing shown changes form, remounts and fades in again (the flicker). At most 600 characters wait for a construct to close, and a reply that pauses for a second (a slow model, a turn kept open) shows what it held back as if it had finished. Each word of a step fades in over 400 ms, 2.5 ms per character after the step began, at most 150 ms later (`rehypeWords.ts`); the long overlapping fades hide where the steps meet. The fade is a Web Animation started at the word's moment on the document timeline (`stepFade.ts`, as Claude Desktop's delta-fade is), not a CSS animation: Markdown that only a later line decides (a list turned loose by an indented code block, a setext underline) mounts the word again, and the new element carries on the fade where it was instead of starting it over.
@@ -137,6 +145,13 @@ The reveal follows Claude Desktop's streaming text (its claude.ai renderer, read
 ### Not in this round
 
 Moving the adapters' parsing into `utilityProcess` workers, as Claude Desktop does for its heavy work, is a candidate for a later round only if D1 shows line parsing and forwarding dominating the main loop after D2 and D3. The ChatGPT client's chunked, acknowledged IPC solves large payloads, not token rate; MoPilot's large payloads (history pages, diffs) are rarer and are measured by D1 before anything is built for them.
+
+### Claude's session list and parent links
+
+What is read from another program's file is kept while that file's stat (size, mtime, ctime, inode) is the same, in memory and in a 0600 file of the data folder (`electron/platform/statCache.cjs`); a missing, damaged or other-key file means reading everything. A pass of the Claude session list (`electron/harness/claude/sessionRows.cjs`) stats every transcript and asks the SDK only about the changed ones; the SDK's full listing is used with nothing kept, for more than 100 changes, and where only its own rules decide (a transcript continued in another one, a folder name that does not lead back to its folder). Search takes its rows from the same pass. The row file holds only the fields of the rows, never a row with a saved secret's value, and it is checked again each time a value is saved. A title or prompt cut short that ends in the start of such a value counts as holding it, and an answer that may come from a read that failed is not kept. Claude desktop's parent links keep ids only. `tests/claudeSessionRows.test.ts` holds the kept rows to the SDK's own listing, so an SDK update that reads transcripts differently fails there. When that listing names a session no transcript here explains, nothing is kept and the next pass is the SDK's again: a chat never drops out of the list because this process looks in fewer places.
+
+Usage by chat in Estimated cost (`electron/ledger/chatUsage.cjs`) is added up only when that page asks, never by the
+summary that the composer also reads, and a day file is parsed again only when its size or time changed.
 
 ## Harness coverage
 
@@ -163,6 +178,10 @@ Each phase is one PR stack with focused unit tests and the benchmark numbers for
 | 3 | D3 and the store's batch entry | Store commits per second grow with frame rate, not token rate, for every family and for mixed chats; event order unit tests pass for every adapter |
 | 4 | D4 and D6 | A background chat's deltas cause no commit in the active thread's unrelated `TurnView`s or in other Priority cards (React profiler assertion in a unit test); frame interval target met with 4 chats |
 | 5 | D5 | CPU profile shows segmentation cost proportional to appended text; two streaming replies share the cache |
+
+## Start and quit
+
+What holds for a window's start and a quit, whatever the harness. A window asks its first questions at once, with every change listener in place before the first, and applies the answers in one fixed order (`src/store/boot.ts`); no answer waits for a program to be started. A library only some people need (the MCP SDK) loads in the function that connects, signs in or serves, and a release's smoke launch makes one connection (`electron/app/smokeMcp.cjs`). A window gets a switched chat's hand-overs without their text: the text stays in main, opening the chat asks for it, and a segment the window writes back gets its own again (`electron/platform/handoffTexts.cjs`). A confirmed quit hides the windows before anything it still has to wait for; a restart to update, and a quit that waits for an install, keep them.
 
 ## Guards
 

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { native } from '../../lib/native';
 import { copyText } from '../../session/clipboard';
 import { errorText } from '../../lib/ignored';
-import { toast } from '../../store/core';
+import { toast, toastFailure } from '../../store/core';
 import { useVersionOf, type HarnessVersionInfo } from '../../harness/harnessUpdates';
 import { runTransport, useHarnessRuns } from '../../session/harness/harnessRuns';
 import { TermView } from '../panels/TerminalPanel';
@@ -67,7 +67,11 @@ export function UpdatePill({ u }: { u: HarnessUpdate }) {
     );
   if (v.state === 'waiting')
     return (
-      <button type="button" className="btn-pill hver-pill" onClick={() => void native.harnessUpdates.cancelWait(kind)}>
+      <button
+        type="button"
+        className="btn-pill hver-pill"
+        onClick={() => void native.harnessUpdates.cancelWait(kind).catch(toastFailure("Couldn't cancel"))}
+      >
         Waiting for {v.waitingFor} {v.waitingFor === 1 ? 'chat' : 'chats'} · Cancel
       </button>
     );
@@ -129,7 +133,11 @@ export function UpdateFlow({ u }: { u: HarnessUpdate }) {
       {running && (
         <div className="install-foot">
           {run.stopped ? <span role="status">Stopping…</span> : <UpdateProgressNote retrying={!!v.retrying} elapsedMs={elapsedMs} />}
-          <button type="button" className="btn-pill" onClick={() => void native.harnessRuns.stop(run.id)}>
+          <button
+            type="button"
+            className="btn-pill"
+            onClick={() => void native.harnessRuns.stop(run.id).catch(toastFailure("Couldn't stop it"))}
+          >
             Stop
           </button>
         </div>

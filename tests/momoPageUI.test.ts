@@ -226,6 +226,25 @@ test('another MoMo chat on the Chat tab, with the way back; failures are said', 
   await settle();
   assert.equal(failed.host.querySelector('[role=alert]')!.textContent, 'MoMo is not available for this account.');
   assert.equal(failed.host.querySelector('.empty'), null, 'no “getting ready” under a failure');
+  const press = (label: string) => click([...failed.host.querySelectorAll('button')].find((b) => b.textContent === label)!);
+  assert.doesNotMatch(failed.host.textContent!, /Set up an agent/, 'not a fault the agents page can fix');
+  mainChat = async () => {
+    throw new Error('No harness can run MoMo now: install one or sign in.');
+  };
+  await press('Try again');
+  await settle();
+  calls.length = 0;
+  await press('Set up an agent');
+  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'harnesses' }]);
+  const retry = deferred<any>();
+  mainChat = () => retry.promise;
+  await press('Try again');
+  await settle();
+  assert.doesNotMatch(failed.host.textContent!, /Try again/, 'the old failure is gone while it retries');
+  await act(async () => retry.resolve({ chatId: 'm1', warning: null }));
+  await settle();
+  assert.equal(failed.host.querySelector('[data-thread]')!.getAttribute('data-thread'), 'm1');
+  assert.doesNotMatch(failed.host.textContent!, /Try again/);
   await failed.unmount();
 });
 

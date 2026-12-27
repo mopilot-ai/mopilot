@@ -5,6 +5,7 @@ import { Menu, MenuItem, Tooltip, useAnchor } from '../ui/Popover';
 import { ChevronRight, Ellipsis, Settings2, SquarePen } from '../ui/icons';
 import { HostMark } from '../ui/HostMark';
 import { ConnectionColorMenu } from './ConnectionColorMenu';
+import { MachineMuteItem } from './MuteMenuItem';
 import { machineRoute } from '../../lib/connectionsRoute';
 import { useStore, set as setState, get as getState, toast } from '../../store/core';
 import { visibleChats } from '../../store/split';
@@ -21,13 +22,17 @@ import { ignoring } from '../../lib/ignored';
 import { native } from '../../lib/native';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
 import { isOwnChat } from '../../lib/botChats';
+import { useAbsentChats, useHiddenMachines } from '../../session/listedChats';
+import { machineEntry } from '../../lib/machineFilter';
 import { useSidebarLineage } from '../../session/harness/claude/desktopLineage';
 import { type MachineGroupData, TRUNCATED_NOTE, machineGroups } from './machineGroupData';
-import { ThreadRow } from './ThreadRow';
+import { DraggableChat, ThreadRow } from './ThreadRow';
 import { ChildRows } from './ChildRows';
 import { MachineChatRow } from './MachineChatRow';
 import { NativeSessionRow } from './NativeSessionRow';
 import { useRequiredChats } from './useRequiredChats';
+import { sectionOfChat } from '../../lib/chatSections';
+import { EMPTY_MAP, EMPTY_SECTIONS } from './SidebarSections';
 import { WindowFoot } from './WindowFoot';
 import { chatWindow } from './chatWindow';
 import type { HarnessKind } from '../../harness/adapter';
@@ -54,16 +59,28 @@ export function useMachineGroups(): MachineGroupData[] {
   const deletions = useSyncExternalStore(deletionVisibility.subscribe, deletionVisibility.snapshot);
   const { indexes, answered } = useHostChatIndex(() => visibleChats(getState()));
   const nativeIndexes = useNativeIndex();
-  const roots = familiesOf(v, listed, threads, momoChats, botChats, 'activity').roots;
+  const hiddenMachines = useHiddenMachines();
+  // a snoozed chat is in the Snoozed row, not its machine's group
+  const absent = useAbsentChats(v);
+  const allRoots = familiesOf(v, listed, threads, momoChats, botChats, 'activity', undefined, absent).roots;
+  // a chat filed in a section is listed there, not under its machine (lib/chatSections.ts)
+  const sections = useStore((s) => s.prefs.sidebarSections ?? EMPTY_SECTIONS);
+  const chatSection = useStore((s) => s.chatSection ?? EMPTY_MAP);
+  const roots = useMemo(() => allRoots.filter((id) => !sectionOfChat(sections, chatSection, id)), [allRoots, sections, chatSection]);
   return useMemo(() => {
     const gone = new Set(archived.map((t) => t.id));
-    return machineGroups({
+    // MoMo's chats are in no list of chats (a Host does not list them; this is the rule on this side too)
+    const hidden = (id: string) =>
+      !!claudeArchived[id] || gone.has(id) || isOwnChat(momoChats, botChats, id) || (deletions >= 0 && deletionVisibility.has(id));
+    // the machines that had a chat moved into a section: one left with no rows says so
+    const filedOn = new Set(
+      allRoots.filter((id) => sectionOfChat(sections, chatSection, id) && !hidden(id)).map((id) => owners.get(id) ?? ''),
+    );
+    const groups = machineGroups({
       roots,
       threads,
       ownerOf: (id) => owners.get(id) ?? '',
-      // MoMo's chats are in no list of chats (a Host does not list them; this is the rule on this side too)
-      hidden: (id) =>
-        !!claudeArchived[id] || gone.has(id) || isOwnChat(momoChats, botChats, id) || (deletions >= 0 && deletionVisibility.has(id)),
+      hidden,
       // a failed read after an answer keeps the owners it had: only before the first answer is nothing known
       ownersKnown: status !== 'unknown',
       machines,
@@ -73,8 +90,19 @@ export function useMachineGroups(): MachineGroupData[] {
       native: nativeIndexes,
       harnessLabel: nativeFamilyLabel,
     });
+    // a machine the person hid in the sidebar's filter has no group
+    // a hidden group stays only for its chats on screen, the only ones of it left in the roots
+    return groups.flatMap((group) => {
+      const g = group.empty && filedOn.has(group.id) ? { ...group, allFiled: true } : group;
+      if (!hiddenMachines.includes(machineEntry(g.id))) return [g];
+      const rows = g.rows.filter((r) => r.kind === 'thread');
+      return rows.length ? [{ ...g, rows, note: null, loading: false, truncated: false, nativeNotes: [], nativeFailed: false }] : [];
+    });
   }, [
+    allRoots,
     roots,
+    sections,
+    chatSection,
     threads,
     momoChats,
     botChats,
@@ -87,6 +115,7 @@ export function useMachineGroups(): MachineGroupData[] {
     indexes,
     answered,
     nativeIndexes,
+    hiddenMachines,
   ]);
 }
 
@@ -191,7 +220,7 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
             )}
           </div>
         )}
-        {group.empty && <div className="side-row empty-note">No chats</div>}
+        {group.empty && <div className="side-row empty-note">{group.allFiled ? 'All chats are in sections' : 'No chats'}</div>}
         {group.nativeFailed && (
           <div className="side-row empty-note machine-note native-failed">
             Couldn't read sessions on {group.name}.{' '}
@@ -207,7 +236,10 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
         {visible.map((row) =>
           row.kind === 'thread' ? (
             <Fragment key={row.key}>
-              <ThreadRow thread={row.thread} active={row.key === activeThread} nestedView="list" projectHostId={group.id || undefined} />
+              {/* draggable into a section; machine rows keep their own order, so a row takes no drop */}
+              <DraggableChat id={row.key} orderKey="" ids={[]}>
+                <ThreadRow thread={row.thread} active={row.key === activeThread} nestedView="list" projectHostId={group.id || undefined} />
+              </DraggableChat>
               <ChildRows
                 parentId={row.key}
                 activeThread={activeThread}
@@ -243,6 +275,7 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
             Manage connection
           </MenuItem>
           <ConnectionColorMenu machineId={group.id} />
+          <MachineMuteItem machineId={group.id} name={group.name} icon />
         </Menu>
       )}
     </div>

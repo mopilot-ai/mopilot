@@ -64,7 +64,7 @@ function InstalledRow({ h }: { h: BasicHarness }) {
         {(h.state === 'signin' || waiting) && methods && signInButtons(true)}
         {h.state === 'unsupported' && u && <UpdatePill u={u} />}
         {h.state === 'signin' && !methods && (
-          <button type="button" className="btn-pill primary" onClick={() => void recheckBasic(h.id)}>
+          <button type="button" className="btn-pill primary" onClick={() => void recheckBasic(h.id, true)}>
             Re-check
           </button>
         )}
@@ -101,7 +101,7 @@ function InstalledRow({ h }: { h: BasicHarness }) {
             footer={<HarnessVersionLine kind={kind} label={h.label} binary={{ bin: h.bin, manual: manual ?? null }} version={false} />}
           />
           <div className="basic-row-foot">
-            <button className="btn-pill" disabled={h.state === 'checking'} onClick={() => recheckBasic(h.id)}>
+            <button className="btn-pill" disabled={h.state === 'checking'} onClick={() => recheckBasic(h.id, true)}>
               Re-check
             </button>
           </div>
@@ -197,7 +197,7 @@ export function OtherHarnesses({ harnessId }: { harnessId?: string }) {
           title="Available to install"
           desc="Run a command here or in your own terminal. MoPilot picks the harness up once it's installed."
           action={
-            <button className="btn-pill" onClick={() => recheckBasic()}>
+            <button className="btn-pill" onClick={() => recheckBasic(undefined, true)}>
               Re-check
             </button>
           }

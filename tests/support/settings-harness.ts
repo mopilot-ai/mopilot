@@ -1,6 +1,7 @@
 // Shared fixture for the Settings, Accounts and related component tests: stubs the store, the
 // native bridge and heavy child components, and offers small DOM helpers. Call setup() once per
 // test file, before anything imports the units under test.
+import { platformStub } from './platform-stub.ts';
 import { remoteControlStubs } from './remote-control-stubs.ts';
 import { popoverStubs } from './settings-popover-stubs.ts';
 import { resolvedEnvironment } from './environment.ts';
@@ -74,6 +75,8 @@ export function defaultState(): any {
     route: { name: 'settings', section: 'general' },
     archived: [],
     savedProjects: [],
+    threads: {},
+    worktreeOf: {},
     userAgent: 'codex/1.2.3 (mac)',
     codexHome: '/Users/me/.codex',
     codexBin: null,
@@ -99,6 +102,9 @@ export function resetCtl() {
     // Connections' Keep this Mac reachable group subscribes to main's state
     'alwaysOn.onChanged': () => () => {},
     // Settings → Connections' optional connectors and Quick Actions: none offered unless a test says otherwise
+    // no names, pauses or usage readings kept
+    'accountMeta.list': {},
+    'accountMeta.history': {},
     'plugins.builtin.list': [],
     'app.quickActions.status': { state: 'unavailable', installed: 0, total: 3 },
     'automation.list': { tasks: [], errors: [] },
@@ -114,6 +120,7 @@ export function resetCtl() {
     flags: { superagent: false } as Record<string, boolean>,
     update: { status: 'idle', version: '1.0.0' },
     mopilotUser: null,
+    mopilotService: true,
     dictationEngine: 'chatgpt',
     status: {} as Record<string, any>,
     harnessAccounts: {} as Record<string, any>,
@@ -141,6 +148,8 @@ const respond = (key: string, args: any[]) => {
   const r = responses[key];
   // a subscription no test scripted answers as the bridge's does: with its unsubscribe
   if (r === undefined && /\.on[A-Z]\w*$/.test(key)) return () => undefined;
+  // Settings renders the MCP servers group on every page; a test that doesn't care about it gets an empty list
+  if (r === undefined && key === 'gateway.list') return Promise.resolve({ ok: true, state: 'ok', servers: [] });
   return typeof r === 'function' ? r(...args) : Promise.resolve(r);
 };
 /** native.x.y(...) records ["x.y", ...args] and returns responses["x.y"]; it names no platform (src/lib/platform's default). */
@@ -148,8 +157,8 @@ export const native: any = new Proxy(
   {},
   {
     get: (_, ns: string) =>
-      ns === 'platform'
-        ? undefined
+      ns === 'platform' || ns === 'mopilotService'
+        ? { mopilotService: ctl.mopilotService as boolean }[ns as string]
         : new Proxy(
             {},
             {
@@ -238,10 +247,11 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
     deleteThread: record('deleteThread', async () => {
       if (ctl.deleteError) throw ctl.deleteError;
     }),
-    threadTitle: (t: any) => t.title ?? 'Untitled',
+    threadTitle: (t: any) => t.title ?? t.name ?? (t.preview || 'Untitled'),
     toast: record('toast'),
     toastFailure: (what: string) => (e: any) => calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
-    projectForThread: (t: any, projects: any[]) => projects.find((p) => t.cwd && t.cwd.startsWith(p.roots[0].path)) ?? null,
+    projectForThread: (t: any, projects: any[]) =>
+      projects.find((p) => p.id === t.projectId) ?? projects.find((p) => t.cwd && t.cwd.startsWith(p.roots[0].path)) ?? null,
     switchAccount: record('switchAccount'),
     addAccount: record('addAccount'),
     cancelAccountLogin: record('cancelAccountLogin'),
@@ -270,14 +280,7 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
   };
   installNativeStub(native);
   m('lib/hostChats.ts', { hostOfChatNow: () => '' }), m('store/hostAgent.ts', { hostAgentOf: () => '' }); // every chat here is this Mac's
-  m('lib/platform.ts', {
-    platform: platform.isWin ? 'win32' : 'darwin',
-    isMac: platform.isMac ?? true,
-    isWin: platform.isWin ?? false,
-    shortcutLabel: (k: string) => `[${k}]`,
-    modKey: (e: { metaKey: boolean }) => e.metaKey,
-    revealLabel: () => (platform.isWin ? 'Show in Explorer' : 'Show in Finder'),
-  });
+  m('lib/platform.ts', platformStub(platform));
   m('components/markdown/Markdown.tsx', {
     useResolvedDark: () => ctl.dark,
     // Settings → About renders a ready update's What's new as Markdown
@@ -379,7 +382,7 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
       return ctl.dictationEngine;
     },
   });
-  m('lib/mopilot.ts', { useMoPilot: () => ({ user: ctl.mopilotUser }) });
+  m('lib/mopilot.ts', { useMoPilot: () => ({ user: ctl.mopilotUser, ...ctl.mopilot }), isMoPilotKnown: () => ctl.mopilotKnown ?? true });
   m('components/pages/MoPilotSettings.tsx', { PrivacySettings: stub('PrivacySettings') });
   m('components/pages/settings/RemoteControl.tsx', remoteControlStubs(stub));
   m('components/pages/settings/OtherHarnesses.tsx', { OtherHarnesses: stub('OtherHarnesses') });

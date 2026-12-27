@@ -171,7 +171,7 @@ function permissionIpcRig() {
     flags: { isEnabled: () => enabled },
     chats: fakeChats(),
     controller: fakeController(),
-    sessions: { patch: () => {} },
+    sessions: { patch: () => {}, get: () => ({}) },
     userData: dir,
     packaged: false,
     broadcast: (...args: any[]) => broadcasts.push(args),

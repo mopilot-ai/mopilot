@@ -1,6 +1,7 @@
 // A chat as Markdown: the app's Share and Copy (src/session/transcript.ts) and a referenced chat's snapshot, built in the window (src/session/chatReference.ts) or in main for Chrome's side panel (electron/app/chromePanelMentions.cjs).
 import { prettyCommand, parseUserText } from './userText.mjs';
 import { stripDirectives } from './codexDirectives.mjs';
+import { quoteLines } from './fileQuotes.mjs';
 
 /** A fenced code block one backtick longer than any backtick run in `body`, so the body cannot close it. */
 function fence(/** @type {string} */ lang, /** @type {string} */ body) {
@@ -24,7 +25,7 @@ export function transcriptMarkdown(title, turns, label = () => 'Assistant') {
       if (it.type === 'statusNote' && it.kind === 'switch') {
         out.push(`_${it.text}_`, '');
       } else if (it.type === 'userMessage') {
-        const { text, annotations, chromeTab } = parseUserText(
+        const { text, annotations, quotes, chromeTab, viaCli } = parseUserText(
           (it.content ?? [])
             .filter((/** @type {any} */ c) => c.type === 'text')
             .map((/** @type {any} */ c) => c.text)
@@ -32,9 +33,11 @@ export function transcriptMarkdown(title, turns, label = () => 'Assistant') {
         );
         out.push('## User', '');
         for (const a of annotations) out.push(a.text.replace(/^/gm, '> '), '', ...(a.annotation ? [a.annotation, ''] : []));
+        for (const q of quotes ?? []) out.push(`Quoted from \`${q.path}\` lines ${quoteLines(q)}`, '', ...fence('', q.text), '');
         if (text) out.push(text, '');
         // the page it was sent from, in Chrome's side panel
         if (chromeTab) out.push(`_Chrome tab: ${chromeTab}_`, '');
+        if (viaCli) out.push('_Sent from the command line_', '');
       } else if (it.type === 'agentMessage' && it.text?.trim()) {
         out.push(
           it.phase === 'final_answer' ? `## ${name}` : `### ${name} (progress)`,

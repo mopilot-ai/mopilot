@@ -1,7 +1,7 @@
 // Fake runtime, registration and handlers shared by the push controller tests.
 import { DEFAULT_PREFS } from '../../../mobile/src/push/prefs';
 import { createPushController } from '../../../mobile/src/push/controller';
-import { ConnectionCancelled } from '../../../mobile/src/reconnect';
+import { ConnectionCancelled } from '../../../mobile/src/linkErrors';
 
 export const defer = <T = void>(): any => {
   let resolve!: (v: T) => void, reject!: (e: Error) => void;
@@ -21,6 +21,7 @@ export function controllerRig(
     liveActivity?: any;
     registration?: any;
     directMomo?: Parameters<typeof createPushController>[0]['directMomo'];
+    knownChats?: Parameters<typeof createPushController>[0]['knownChats'];
     direct?: any;
   } = {},
 ) {
@@ -39,6 +40,8 @@ export function controllerRig(
   const handlers: any = {};
   const gates: Record<string, Promise<void> | undefined> = {};
   const connectFail = { on: false };
+  /** The computers that are not there: one that is not on screen refuses at once. */
+  const away = new Set<string>();
   /** Connections a newer one replaces: each throws what the runtime throws, and when `online` the replacing connection has finished by then. */
   const cancels = { left: 0, online: true };
   const clock = { t: 1_000_000 };
@@ -61,9 +64,11 @@ export function controllerRig(
       state.selectedPair = pair;
       state.phase = 'online';
     },
-    request: async (m: string, params?: { limit?: number; offset?: number }) => {
+    request: async (m: string, params?: { limit?: number; offset?: number }, pair: string = state.selectedPair) => {
+      if (away.has(pair)) throw new Error('Connect to a computer first');
+      await gates[pair];
       if (reply.use) return calls.push(`${m}:${params?.offset ?? 0}+${params?.limit ?? 0}`), reply.value;
-      const all = [...(chats[state.selectedPair] ?? []).map((id) => ({ id })), { id: 5 }];
+      const all = [...(chats[pair] ?? []).map((id) => ({ id })), { id: 5 }];
       // the Mac's pages: `limit` rows from `offset`, and whether more follow
       const from = params?.offset ?? 0;
       const limit = params?.limit ?? all.length;
@@ -91,6 +96,7 @@ export function controllerRig(
   const ctl = createPushController({
     runtime,
     directMomo: over.directMomo,
+    knownChats: over.knownChats,
     prefs: {
       read: async () => {
         await prefsBox.readGate;
@@ -158,6 +164,7 @@ export function controllerRig(
     reply,
     prefsBox,
     connectFail,
+    away,
     cancels,
     clock,
     setStep: (s: any) => (step = s),

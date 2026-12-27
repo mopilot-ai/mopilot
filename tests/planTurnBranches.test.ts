@@ -28,6 +28,7 @@ const controller = () => {
 test('sessionPlanOf reads the permission, the session plan marker, and tolerates a partial controller', () => {
   assert.equal(sessionPlanOf(undefined, 'acp:x'), false);
   assert.equal(sessionPlanOf({ permission: 'plan' }, 'acp:x'), true);
+  assert.equal(sessionPlanOf({ permission: 'plan', plan: false }, 'codex'), false, 'switched off since its last turn');
   const marker = { mode: 'plan' };
   assert.equal(
     sessionPlanOf({ acp: { modes: { currentModeId: 'plan' } } }, 'acp:x', () => marker),
@@ -133,4 +134,27 @@ test('applyClaudePlan moves the running turn and clears queued plan flags when p
   const entering = controller();
   applyClaudePlan(entering, 'c', {}, { permission: 'default', queue: [] }, 'plan', false);
   assert.deepEqual(entering.calls.at(-1), ['patch', 'c', { permission: 'plan', plan: true }]);
+});
+
+test("applyAcpPlan: the user's pick of the plan mode turns Plan on even when the agent is in it already", () => {
+  const marker = { mode: 'plan' };
+  const inPlan = { modes: { currentModeId: 'plan' } };
+  const asking = { modes: { currentModeId: 'default' } };
+  const patched = (before: any, reported: any) => {
+    const c = controller();
+    applyAcpPlan(c as any, 'c', { acp: before, plan: false, queue: [] } as any, reported, marker, false);
+    return c.calls;
+  };
+  const has = (calls: any[]) => JSON.stringify(calls);
+  assert.match(has(patched(inPlan, { ...inPlan, planPicked: 'plan' })), /"plan":true/);
+  assert.doesNotMatch(has(patched(inPlan, inPlan)), /"plan":true/, 'a usage update moves nothing');
+  assert.doesNotMatch(has(patched(asking, { ...asking, planPicked: 'plan' })), /"plan":true/);
+  assert.doesNotMatch(has(patched(inPlan, { ...inPlan, planPicked: 'plan' })), /planPicked/, 'the flag stays out of the chat');
+  assert.doesNotMatch(has(patched(inPlan, { ...inPlan, planPicked: 'model' })), /"plan":true/, 'a model pick says nothing about Plan');
+  // an agent whose plan mode is a config option: the pick of that option
+  const option = { configOption: 'mode', value: 'plan' };
+  const config = { configOptions: [{ id: 'mode', currentValue: 'plan' }] };
+  const c = controller();
+  applyAcpPlan(c as any, 'c', { acp: config, plan: false, queue: [] } as any, { ...config, planPicked: 'mode' }, option, false);
+  assert.match(has(c.calls), /"plan":true/);
 });

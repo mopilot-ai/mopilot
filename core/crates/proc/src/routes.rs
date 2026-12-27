@@ -1,6 +1,7 @@
 //! The proc crate's core routes: `proc.table`, every process as JSON `[pid, ppid, pgid]` rows (the rows
 //! electron/platform/processTree.cjs reads from `ps`), `proc.commands`, every process as `[pid, ppid, command, executable]` (the rows
 //! electron/harness/claude/presence.cjs reads from `ps`), `proc.pressure`, the kernel's pressure level or `null`, and
+//! `proc.usage`, every process with its memory and CPU time (electron/platform/resourceUsage.cjs),
 //! `proc.started`, when one process started in Unix milliseconds or `null` (electron/platform/processIdentity.cjs
 //! processStart), `proc.kill`, a process tree ended children first (electron/platform/winbin.cjs killTree on Windows, for taskkill),
 //! `proc.contain`, a child's tree held in a Windows Job Object (spawnGroup; the payload is its pid and when it was
@@ -145,6 +146,24 @@ fn rows_json(rows: &[Process]) -> String {
     format!("[{}]", body.join(","))
 }
 
+/// `proc.usage`: every process as `[pid, ppid, pgid, bytes, cpu_ms]`; one this user can't read holds 0 and 0.
+fn usage(_: &[u8]) -> Result<Vec<u8>, String> {
+    usage_reply(crate::table())
+}
+
+fn usage_reply(table: io::Result<Vec<Process>>) -> Result<Vec<u8>, String> {
+    let rows = table.map_err(|e| format!("read the process table: {e}"))?;
+    let body: Vec<String> = rows
+        .iter()
+        .map(|p| {
+            let held = crate::usage(p.pid).unwrap_or_default();
+            format!("[{},{},{},{},{}]", p.pid, p.ppid, p.pgid, held.bytes, held.cpu_ms)
+        })
+        .collect();
+    Ok(format!("[{}]", body.join(",")).into_bytes())
+}
+
+inventory::submit! { Route { name: "proc.usage", handler: usage } }
 inventory::submit! { Route { name: "proc.table", handler: table } }
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 inventory::submit! { Route { name: "proc.identities", handler: identities } }
@@ -191,6 +210,17 @@ mod tests {
         assert!(now.abs_diff(own) < 3_600_000, "{own} against {now}");
         assert_eq!(dispatch::dispatch("proc.started", i32::MAX.to_string().as_bytes()), Ok(b"null".to_vec()));
         assert_eq!(dispatch::dispatch("proc.started", b"nope"), Err("proc routes take a pid".into()));
+    }
+
+    #[test]
+    fn usage_rows_list_this_process_with_its_memory() {
+        let rows = String::from_utf8(dispatch::dispatch("proc.usage", b"").expect("usage")).expect("utf-8");
+        let own = rows.split("],").find(|row| row.trim_start_matches('[').starts_with(&format!("{},", std::process::id())));
+        let fields: Vec<&str> = own.expect("own row").trim_matches(['[', ']']).split(',').collect();
+        assert_eq!(fields.len(), 5, "{rows}");
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        assert_ne!(fields[3], "0");
+        assert_eq!(usage_reply(Err(io::Error::other("not now"))), Err("read the process table: not now".into()));
     }
 
     #[test]

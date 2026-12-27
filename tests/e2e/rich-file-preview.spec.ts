@@ -3,8 +3,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Locator } from '@playwright/test';
 import { test, expect, sendAppCommand } from './fixtures/app';
 import { writePreviewFiles } from '../fixtures/previewFiles';
+
+/** The word a double click picks at the start of a preview's text: text shown to be read can be selected, to copy it. */
+async function pickedWord(text: Locator) {
+  await text.dblclick({ position: { x: 14, y: 12 } });
+  return text.evaluate(() => window.getSelection()?.toString().trim());
+}
 
 for (const family of [
   { label: 'Codex', harnesses: 'codex', acp: {} },
@@ -12,8 +19,6 @@ for (const family of [
   { label: 'ACP', harnesses: 'none', acp: { kimi: { resume: true } } },
 ] as const)
   test.describe(`rich files on ${family.label}`, () => {
-    // ACP admission needs the macOS-only sage-mcp bridge; the selector routes this complete matrix to macOS.
-    if (family.label === 'ACP') test.skip(process.platform !== 'darwin', 'the ACP case requires the macOS bridge');
     test.use({ harnesses: family.harnesses, acp: family.acp, seed: { uiState: { prefs: { fontSize: 24, zoomLevel: 0 } } } });
     test('previews documents, sheets, HTML, media and images with recovery and narrow layout', async ({ page, harness }, testInfo) => {
       test.setTimeout(120_000);
@@ -66,6 +71,10 @@ for (const family of [
       await page.getByRole('button', { name: 'Next page', exact: true }).click();
       await expect(page.getByText('Page 2 of 2', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await expect(page.getByText('Page 2 of 2', { exact: true })).toBeVisible();
       await expect
         .poll(() =>
           page.locator('.pdf-page-scroll').evaluate((el) => {
@@ -74,7 +83,11 @@ for (const family of [
           }),
         )
         .toBeGreaterThan(0);
+      const pageWidth = () =>
+        page.locator('.pdf-page-scroll').evaluate((el) => (el.querySelector('canvas, img') as HTMLElement).getBoundingClientRect().width);
+      const fitted = await pageWidth();
       await page.getByLabel('PDF zoom', { exact: true }).selectOption('1.5');
+      await expect.poll(pageWidth).toBeGreaterThan(fitted * 1.3);
       await expect(
         page.getByRole('img', { name: 'PDF page 2', exact: true }).or(page.locator('canvas[aria-label="PDF page 2"]')),
       ).toBeVisible();
@@ -85,6 +98,7 @@ for (const family of [
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await summaryNode!.evaluate((el) => el.isConnected)).toBe(true);
       await expect(page.locator('.pdf-page-text')).toHaveAttribute('open', '');
+      expect(await pickedWord(page.locator('.pdf-page-text p'))).toBe('Second');
       await open('cjk.pdf');
       await page.locator('.pdf-page-text summary').click();
       await expect(page.locator('.pdf-page-text')).toContainText('東京');
@@ -125,9 +139,11 @@ for (const family of [
         await open(name);
         await expect(page.locator('.file-legacy-preview')).toContainText('Text preview');
         await expect(page.locator('.file-legacy-preview pre')).not.toBeEmpty();
+        expect(await pickedWord(page.locator('.file-legacy-preview .preview-notice'))).toBe('Text');
       }
       await open('table.csv');
       await expect(page.getByRole('table')).toContainText('Hello, world');
+      expect(await pickedWord(page.getByRole('cell', { name: 'Hello, world', exact: true }))).toBe('Hello');
       await expect(page.getByRole('table')).toContainText('<script>unsafe()</script>');
       await page.getByRole('button', { name: 'View source', exact: true }).click();
       await expect(page.locator('.file-preview')).toContainText('Name,Value');

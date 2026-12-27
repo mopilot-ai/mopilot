@@ -7,6 +7,7 @@ import { native } from '../../../lib/native';
 import { useEffectOn } from '../../../lib/effects';
 import type { AccessComputer, AccessHostState, AccessLogLine, AccessScopes } from '../../../lib/native/computerAccess';
 import { errorText } from '../../../lib/ignored';
+import { isEnter } from '../../../lib/focus';
 import { copyText } from '../../../session/clipboard';
 import { toast, toastFailure } from '../../../store/core';
 import { answerTaken } from '../../../store/answerRetired';
@@ -166,7 +167,13 @@ function ThisMac({ host, act }: { host: AccessHostState; act: Act }) {
     >
       {host.problem ? (
         <Row title="Computer access settings can't be read" desc={`${host.problem}. Reset removes every paired device and starts over.`}>
-          <button className="btn-pill danger" onClick={() => void act('reset Computer access', () => native.computerAccess.reset())}>
+          <button
+            className="btn-pill danger"
+            onClick={() => {
+              if (window.confirm('Remove every paired device and start over?'))
+                void act('reset Computer access', () => native.computerAccess.reset());
+            }}
+          >
             Reset
           </button>
         </Row>
@@ -324,6 +331,19 @@ function OtherComputers({ computers, act }: { computers: AccessComputer[]; act: 
   const [code, setCode] = useState<string | null>(null);
   // the outcome reaches every window: only the one that started this pairing says it
   const pairing = useRef(false);
+  // one code at a time: a second press while the first is being read would pair twice
+  const connecting = useRef(false);
+  const connect = async () => {
+    if (!draft.trim() || connecting.current) return;
+    connecting.current = true;
+    await act('connect to that computer', async () => {
+      const r = await native.computerAccess.pair(draft.trim());
+      pairing.current = true;
+      setCode(r.code);
+      setDraft('');
+    });
+    connecting.current = false;
+  };
   useEffect(
     () =>
       native.computerAccess.onPaired((r) => {
@@ -354,19 +374,9 @@ function OtherComputers({ computers, act }: { computers: AccessComputer[]; act: 
           aria-label="Pairing code from the other computer"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => isEnter(e) && void connect()}
         />
-        <button
-          className="btn-pill"
-          disabled={!draft.trim()}
-          onClick={() =>
-            void act('connect to that computer', async () => {
-              const r = await native.computerAccess.pair(draft.trim());
-              pairing.current = true;
-              setCode(r.code);
-              setDraft('');
-            })
-          }
-        >
+        <button className="btn-pill" disabled={!draft.trim()} onClick={() => void connect()}>
           Connect
         </button>
       </div>

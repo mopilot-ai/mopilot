@@ -1,0 +1,15 @@
+/* The side pane's pinned tabs, and the line that shows where a dragged tab goes. */
+/* a pinned tab is its icon alone (its name is its label and tooltip) */
+.tb-tab.pinned {
+  width: auto;
+  padding: 0 7px;
+}
+.tb-tab-drop-line {
+  position: fixed;
+  z-index: 1000;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}

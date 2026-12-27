@@ -59,7 +59,8 @@ export function path(o: { enrolled?: boolean; macFails?: any } = {}) {
   const changed = () => listeners.forEach((f) => f());
   cards.subscribe(changed);
   const enrolls: any[] = [];
-  const phones = createPhoneHosts({
+  let connected = false;
+  const phones: ReturnType<typeof createPhoneHosts> = createPhoneHosts({
     prim,
     vault: {
       getHosts: async () => stored,
@@ -71,13 +72,13 @@ export function path(o: { enrolled?: boolean; macFails?: any } = {}) {
       },
       getIdentity: async () => ({ ed: prim.edKeypair() }),
     } as any,
-    // the relay takes a credential but no Host is on it: a session opened here ends at once
+    // the relay takes a credential but no Host is on it, and says so of every frame: a session opened here ends at once
     lane: () => ({
-      connect: async () => undefined,
+      connect: async () => void (connected = true),
       request: async () => undefined,
-      send: async () => undefined,
-      close: () => undefined,
-      connected: () => false,
+      send: async (frame: any) => queueMicrotask(() => phones.absent(frame.pair)),
+      close: () => void (connected = false),
+      connected: () => connected,
     }),
     macEnroll: async (id: string, p: any) => {
       enrolls.push([id, p]);
@@ -104,7 +105,7 @@ export function path(o: { enrolled?: boolean; macFails?: any } = {}) {
 }
 
 export const mounted: any[] = [];
-export async function open(o: { direct: any; snap?: any; machines?: unknown | null; home?: boolean; chats?: unknown[] }) {
+export async function open(o: { direct: any; snap?: any; machines?: unknown | null; home?: boolean; chats?: unknown[]; layout?: unknown }) {
   for (const old of mounted.splice(0)) await act(async () => old.root.unmount()), old.host.remove();
   const away = o.machines === null;
   const s = scripted(
@@ -124,7 +125,9 @@ export async function open(o: { direct: any; snap?: any; machines?: unknown | nu
   document.body.append(host);
   const root = createRoot(host);
   mounted.push({ root, host });
-  await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime })));
+  await act(async () =>
+    root.render(createElement(MobileApp, { runtime: s.runtime, ...(o.layout ? { homeLayout: o.layout } : {}) } as any)),
+  );
   await flush();
   if (o.home) return host;
   await click('Settings');

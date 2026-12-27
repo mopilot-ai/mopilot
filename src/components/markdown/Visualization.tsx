@@ -8,6 +8,7 @@ import { useFileMenu } from '../ui/FileMenu';
 import { useStore } from '../../store/core';
 import { loadVisualization, previewDocument, type LoadedVisualization } from '../../lib/visualization';
 import { useLocalAssets } from '../../lib/previewAssets';
+import { NO_FOCUS } from '../../../shared/framePage.mjs';
 
 export function Visualization({ path, mode, title, cwd }: { path?: string; mode?: string; title?: string; cwd?: string | null }) {
   const resolved = path ? absPath(path, cwd) : '';
@@ -64,7 +65,7 @@ export function Visualization({ path, mode, title, cwd }: { path?: string; mode?
 /** Keep the executable frame and its loading/error fallback behind one render boundary. */
 export function VisualizationContent({ srcDoc, title, status }: { srcDoc?: string; title: string; status: string }) {
   return srcDoc ? (
-    <iframe title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+    <iframe title={title} sandbox="allow-scripts" allow={NO_FOCUS} referrerPolicy="no-referrer" srcDoc={srcDoc} />
   ) : (
     <span className="md-visualization-status" role="status">
       {status}

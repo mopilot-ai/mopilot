@@ -9,6 +9,18 @@ const { segmentKey } = require('../../platform/segmentOwner.cjs');
 const { chatOfOwner } = require('../../capabilities/contract/session.cjs');
 const { isolateOptions, confineTools, withoutMachineRules } = require('./isolation.cjs');
 const { denyManaged } = require('./gatewayNative.cjs');
+const { gatewayGroupOf } = require('../../gateway/tools.cjs');
+const { keepAlive } = require('./tasks.cjs');
+
+/**
+ * Whether this idle process is to be started again because the gateway offers its chat a tool it doesn't have: the tools
+ * of an in-process server are fixed when the CLI starts, so a server added, switched on or signed in since (Settings ›
+ * Connectors › MCP servers) is there from the chat's next turn only this way. A tool that went is refused at its call and
+ * restarts nothing, so a server that comes and goes costs one start. Work that would end with the process (a background
+ * command, an open card, Claude in Chrome's pages) is left to finish: a later turn takes the change.
+ */
+const lacksNewTools = (/** @type {any} */ s) =>
+  !s.busy && !s.unpersisted && s.lacksTools?.() === true && !s.perms.size && !keepAlive(s.tasks, s.sched) && !s.chrome?.holdsPages();
 
 /**
  * After each of the agent's own tool calls, the reminder of its task list when one is due
@@ -79,8 +91,15 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
       // and, when it may start sessions, how to start, offer or propose one (capabilities/contract/sessionsNote.cjs)
       instructions: withSessionsNote(surfaceNote(shown, { yourChrome, ownChrome: !!s.nativeChrome, naming }), shown, naming),
     });
-    if (injected.servers.length) s.sageTools = injected.tools;
-    else tools.sessions.end(s.toolKey);
+    if (injected.servers.length) {
+      s.sageTools = injected.tools;
+      s.lacksTools = () =>
+        tools.registry
+          .list({ chatId: chatOfOwner(owner.chatId) })
+          .some(
+            (/** @type {{ name: string }} */ t) => gatewayGroupOf(t.name) !== null && !injected.tools.has(`mcp__${serverName}__${t.name}`),
+          );
+    } else tools.sessions.end(s.toolKey);
     if (injected.servers.length && shown.includes('update_task_list'))
       remindOfList(options, () => tools.listReminder?.(opts.chatId || chatOfProcess()));
   }
@@ -119,4 +138,4 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
   }
 }
 
-module.exports = { prepareSessionTools };
+module.exports = { prepareSessionTools, lacksNewTools };

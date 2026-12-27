@@ -60,6 +60,10 @@ export function registerController() {
     delegates(o.onInterrupt, h.one('Registry').abortChat, ['c', 'seg'], ['c', 'stopped', 'seg']);
     // the crash also retired the turn's (chat, turn) tokens (turnTokens.cjs)
     assert.deepEqual(calls(h.one('Registry').turns.retire).at(-1), ['c']);
+    // and the Registry heard that its let-go runs, so that the next turn's calls wait for it
+    const [going, done] = calls(h.one('Registry').turns.lettingGo).at(-1);
+    assert.equal(going, 'c');
+    assert.equal(await done, undefined);
     const notifier = h.mod('platform/notify.cjs').registerNotify.mock.calls[0].result;
     delegates(o.notify, notifier.notify, ['k', 'c', {}]);
     delegates(o.retract, notifier.retract, ['c']);

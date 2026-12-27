@@ -8,18 +8,20 @@
  * @param o.codex () => the Codex account pool, or null: its pinChat(threadId, id) is the relay's per-thread pin
  * @param o.claude ClaudeTurns: its `own` map and setOwn() hold the login main starts the chat's turns on
  * @param [o.activateSelection] Also activate the committed segment's selection; account-only callers keep live settings.
- * @returns the SwitchRunner's `putAccount`
+ * @returns the SwitchRunner's `putAccount`; `from` is the thread the new one takes the place of
  */
 function switchAccount({ chats, codex, claude, activateSelection = false }) {
   /** How each first-tier harness holds a chat's account; `account` null: the chat's own pin there, if any. */
   const PUT = {
     // the relay knows the chat by its Codex thread; a thread the chat had before keeps its own pin
-    codex: (_chatId, nativeId, account) => {
+    codex: (_chatId, nativeId, account, from) => {
       const pool = codex();
-      if (!account || !pool) return;
+      // a thread that takes another's place (a moved chat's) keeps the account the person put that one on
+      const id = account ?? pool?.state?.chatPins?.[from];
+      if (!id || !pool) return;
       // pinChat drops a pin to an account it doesn't have; the user is told instead
-      if (!pool.get(account)) throw new Error('that account was removed');
-      pool.pinChat(nativeId, account);
+      if (!pool.get(id)) throw new Error('that account was removed');
+      pool.pinChat(nativeId, id);
     },
     claude: (chatId, _nativeId, account) => {
       const pin = chats.record(chatId)?.meta?.account;
@@ -30,7 +32,8 @@ function switchAccount({ chats, codex, claude, activateSelection = false }) {
       claude.setOwn(chatId, { model: config?.model ?? null, effort: config?.effort ?? null, account: id ?? own?.account ?? null });
     },
   };
-  const put = ({ chatId, harness, nativeId, account }) => void PUT[harness]?.(chatId, nativeId, account);
+  /** @param {{ chatId: string, harness: string, nativeId: string, account: string | null, from?: string }} o */
+  const put = ({ chatId, harness, nativeId, account, from }) => void PUT[harness]?.(chatId, nativeId, account, from);
   // Each adapter owns how its choice joins the segment write.
   const PREPARE = {
     codex: (nativeId) => {

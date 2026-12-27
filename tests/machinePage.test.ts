@@ -8,7 +8,7 @@ import { mockSource } from './support/stubs.ts';
 import { installNative } from '../src/lib/native.ts';
 
 const toasts: string[] = [];
-mockSource('src/store/core.ts', { toast: (m: string) => void toasts.push(m) });
+mockSource('src/store/core.ts', { toast: (m: string) => void toasts.push(m), toastFailure: () => undefined });
 mockSource('src/lib/flags.ts', { useFlag: () => true, isEnabled: () => true, harnessEnabled: () => true, useEnabledHarnesses: () => [] });
 
 const DOC = {

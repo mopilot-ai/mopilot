@@ -50,6 +50,19 @@ test('a kept read that left the cache meanwhile is read again outside it, and on
   assert.equal(asked, 3);
 });
 
+test('main itself and a part of a switched chat (a page with no limit) ask for every turn, and a page of a chat does not', async () => {
+  const asks: any[] = [];
+  const worker = { read: async (req: any) => (asks.push(req), { read: await read(), kept: false }) };
+  const transcripts = createTranscripts(state, worker);
+  await transcripts.turns(SID, { limit: 20 });
+  await transcripts.turns(SID, {});
+  await transcripts.allTurns(SID);
+  assert.deepEqual(
+    asks.map((req) => req.every),
+    [false, true, true],
+  );
+});
+
 test('a kept read is not handed back after it failed: the read again does not ask the cache', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-kept-'));
   const file = path.join(dir, 'chat.jsonl');

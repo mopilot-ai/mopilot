@@ -318,3 +318,30 @@ test("Claude Code's categories group under plain names, keep what they were repo
   assert.deepEqual(plainCategories(estimatedCategories(60, 100, 20)), estimatedCategories(60, 100, 20));
   assert.deepEqual(TONES, ['instructions', 'tools', 'memory', 'skills', 'conversation', 'other']);
 });
+
+test('a snapshot keeps the prompt cache stamp and the sizes of the compactions its chat shows, the newest twenty', async () => {
+  const { emptySnapshot, withCache, withCompaction } = await import('../shared/contextSnapshot.mjs');
+  const s0 = emptySnapshot('o', 1);
+  const s1 = withCache(s0, 5, 100);
+  assert.deepEqual(s1.cache, { at: 5, ttlMs: 100 });
+  // the blocks of one reply repeat its usage: the same request
+  assert.equal(withCache(s1, 5, 100), s1);
+  assert.equal(withCache(s1, 1500, 100), s1);
+  assert.deepEqual(withCache(s1, 10_000, 100).cache, { at: 10_000, ttlMs: 100 });
+  assert.deepEqual(withCache(s1, 6, 200).cache, { at: 6, ttlMs: 200 });
+  const a = withCompaction(s0, { id: 'a', before: 10, auto: true });
+  assert.deepEqual(a.compactions, [{ id: 'a', before: 10, after: null, auto: true }]);
+  // a later report for the row fills what it left out and keeps what it had
+  const b = withCompaction(a, { id: 'a', after: 3 });
+  assert.deepEqual(b.compactions, [{ id: 'a', before: 10, after: 3, auto: true }]);
+  assert.deepEqual(withCompaction(b, { id: 'a' }).compactions, [{ id: 'a', before: 10, after: 3, auto: true }]);
+  // the summary line's id joins the row and stays when a later report leaves it out
+  const sv = withCompaction(b, { id: 'a', saved: 'S' });
+  assert.deepEqual(sv.compactions, [{ id: 'a', saved: 'S', before: 10, after: 3, auto: true }]);
+  assert.deepEqual(withCompaction(sv, { id: 'a', after: 4 }).compactions, [{ id: 'a', saved: 'S', before: 10, after: 4, auto: true }]);
+  assert.deepEqual(withCompaction(s0, { id: 'x', before: -1, after: 'n' }).compactions, [{ id: 'x', before: null, after: null }]);
+  let s = s0;
+  for (let i = 0; i < 25; i++) s = withCompaction(s, { id: `c${i}`, before: i });
+  assert.equal(s.compactions?.length, 20);
+  assert.equal(s.compactions?.[0].id, 'c5');
+});

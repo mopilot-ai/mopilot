@@ -24,9 +24,9 @@ const tmp = (t: any) => {
 
 test('the key is made once with ssh-keygen (no passphrase, owner-only) and kept; a half-made pair is made again', async (t) => {
   const home = tmp(t);
-  const k = await ensureKey({ home, comment: 'mopilot@Du s Mac' });
+  const k = await ensureKey({ home, comment: 'mopilot@Jo s Mac' });
   assert.equal(k.file, path.join(home, '.ssh', KEY_NAME));
-  assert.match(k.pub, /^ssh-ed25519 \S+ mopilot@Du-s-Mac$/);
+  assert.match(k.pub, /^ssh-ed25519 \S+ mopilot@Jo-s-Mac$/);
   assert.equal(fs.statSync(k.file).mode & 0o777, 0o600);
   // no passphrase: ssh-keygen reads the public half back from the private one without asking
   assert.equal(spawnSync('ssh-keygen', ['-y', '-P', '', '-f', k.file]).status, 0);

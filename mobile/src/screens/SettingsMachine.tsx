@@ -8,25 +8,27 @@ import { Icon } from '../components/Icon';
 import { MachineApprovals } from '../components/MachineApprovals';
 import { chatsOn, MachineChats } from '../components/MachineChats';
 import type { ChatListItem } from '../components/ChatRow';
-import { SheetFrame } from '../components/SheetFrame';
+import { SettingsFrame } from '../components/SettingsFrame';
 import { useMacLink } from '../macLink';
 import { canSetUpDirect, reachLabel } from '../remote/reach';
 import { useDirect, useDirectWatch } from '../remote/useDirect';
 import { agentLine, type Machine, type MachineTone } from '../remote/machines';
 import { useMachineUpdate } from '../remote/machineUpdate';
 import { useTheme } from '../theme';
-import { useHardwareBack } from '../useHardwareBack';
+import { useLargeText } from '../useLargeText';
 import { typo } from '../typography';
-import { supportV2 } from '../ui/support/adapters';
-import { MachineScreen } from '../ui/support/screens';
+import { stateWord } from './settingsWords';
 
-/** The colour of a machine's state, from the Mac's tone: green when it is fine, amber when it needs something, gray when it is away. */
+/** The state dot beside a Host's words. */
+const DOT = 6;
+
+/** The colour of a machine's state dot: grey, never green or amber; the Mac's words say whether it is fine, needs something or is away. */
 export function useToneColor() {
   const theme = useTheme();
-  return (tone: MachineTone) => (tone === 'ok' ? theme.ok : tone === 'warn' ? theme.warn : theme.ink3);
+  return (tone: MachineTone) => (tone === 'off' ? theme.ink3 : theme.ink2);
 }
 
-/** A Host's glyph with its tone dot, as a Mac's laptop carries its own. */
+/** A Host's glyph with its state dot (grey: the words beside it say the state). */
 export function MachineGlyph({ tone }: { tone: MachineTone }) {
   const theme = useTheme();
   const color = useToneColor();
@@ -36,7 +38,15 @@ export function MachineGlyph({ tone }: { tone: MachineTone }) {
       <View
         accessibilityElementsHidden
         importantForAccessibility="no"
-        style={{ position: 'absolute', right: -3, bottom: -2, width: 8, aspectRatio: 1, borderRadius: 4, backgroundColor: color(tone) }}
+        style={{
+          position: 'absolute',
+          right: -3,
+          bottom: -2,
+          width: DOT,
+          aspectRatio: 1,
+          borderRadius: DOT / 2,
+          backgroundColor: color(tone),
+        }}
       />
     </View>
   );
@@ -65,13 +75,12 @@ type MachineProps = {
   chats?: { list: ChatListItem[] | null; open: (chatId: string) => void };
   /** Opens New chat on this machine; offered only while the phone follows machine chats itself. */
   newChat?: () => void;
+  /** The checklist page and the connection log, one tap from every computer. */
+  troubleshoot?: () => void;
+  log?: () => void;
 };
 
-/** The new machine page behind the phone v2 flag, else the page below. */
-export const SettingsMachine = (props: MachineProps) => (supportV2() ? <MachineScreen {...props} /> : <ClassicMachine {...props} />);
-
-function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps) {
-  useHardwareBack(back);
+export function SettingsMachine({ machine, back, runtime, chats, newChat, troubleshoot, log }: MachineProps) {
   const theme = useTheme();
   const color = useToneColor();
   const mac = useMacLink();
@@ -90,21 +99,27 @@ function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps
   const down = machine.directDown === true && enrolled;
   const word = reachLabel(reach, mac.name, down);
   const [confirming, setConfirming] = useState(false);
+  const large = useLargeText();
   const update = useMachineUpdate(runtime, machine);
   // the Mac listing the machine as up is what makes a repair possible: it introduces the phone to the Host again
   const macUp = mac.online && machine.status === 'online';
   return (
-    <SheetFrame title={machine.name} onClose={back} back>
+    <SettingsFrame title={machine.name} back={back}>
       <Group>
         <GroupItem
           title="Status"
+          // the word stays at the right; the rest of the Mac's line ("No answer · seen 2 h ago") goes under the name where it can wrap;
+          // at large text the whole line goes under the name, as the value of any row does
+          detail={large ? machine.line : machine.line.includes(' · ') ? machine.line.slice(machine.line.indexOf(' · ') + 3) : undefined}
           trailing={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
-              <View style={{ width: 8, aspectRatio: 1, borderRadius: 4, backgroundColor: color(machine.tone) }} />
-              <Text numberOfLines={2} style={{ ...typo.callout, color: theme.ink2, flexShrink: 1 }}>
-                {machine.line}
-              </Text>
-            </View>
+            large ? undefined : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+                <View style={{ width: DOT, aspectRatio: 1, borderRadius: DOT / 2, backgroundColor: color(machine.tone) }} />
+                <Text numberOfLines={1} style={{ ...typo.callout, color: theme.ink2, flexShrink: 1 }}>
+                  {stateWord(machine.line)}
+                </Text>
+              </View>
+            )
           }
         />
         {word !== null && <GroupItem key="reach" title="Reach" value={word} detail={down ? downLine(machine.name, macUp) : undefined} />}
@@ -155,6 +170,12 @@ function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps
         </Group>
       )}
       <AgentsGroup machine={machine} />
+      {(troubleshoot || log) && (
+        <Group>
+          {troubleshoot && <GroupItem key="troubleshoot" title="Troubleshoot" end="chevron" onPress={troubleshoot} />}
+          {log && <GroupItem key="log" title="Connection log" end="chevron" onPress={log} />}
+        </Group>
+      )}
       {direct && enrolled && (
         <>
           {confirming && (
@@ -181,6 +202,6 @@ function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps
         </>
       )}
       <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16 }}>Change this machine on your Mac.</Text>
-    </SheetFrame>
+    </SettingsFrame>
   );
 }

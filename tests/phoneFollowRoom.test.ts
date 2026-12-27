@@ -299,32 +299,19 @@ test('the composer gives back its height before the list grows and a slide begin
   delete g.__phoneKeyboardHeight;
 });
 
-test('the view grows after the send by more than the keyboard and the composer give back (the Changes chip goes away): the room follows it, and the pinned message rests at its place, not short of it', async () => {
+test('the view grows after the send by more than the keyboard and the composer give back (a line above it goes away): the room follows it, and the pinned message rests at its place, not short of it', async () => {
   const target = 2000 - PIN_INSET;
   const growth = { extra: 0 };
   const p = await probe(growth);
-  await p.layout(552); // a Changes chip of 48 sits above the composer: the view is 600 − 48
+  await p.layout(552); // a line of 48 sits above the composer: the view is 600 − 48
   await p.report(1448, 2000, 552);
   await p.pin(); // measured at the send: 552
   await p.grow(2100);
   await p.grow(target + 552);
   assert.equal(p.out().reserve, target + 552);
-  await p.layout(600); // the send hides the chip: the view grows by 48
+  await p.layout(600); // the send takes the line away: the view grows by 48
   assert.equal(p.out().reserve, target + 600, 'the room follows the view, the send’s measure is only its floor');
   assert.equal(Math.max(target + 100, p.out().reserve) - 600, target, 'at rest the view reaches exactly the pin');
-});
-
-test('the Changes chip above the composer is part of what a send gives back: the room made at the send already holds it, so its going away cannot clamp the pin', async () => {
-  const target = 2000 - PIN_INSET;
-  const growth = { extra: 0, chip: 48 };
-  const p = await probe(growth);
-  await p.layout(552);
-  await p.report(1448, 2000, 552);
-  await p.pin(); // measured at the send: 552 + the chip's 48
-  growth.chip = 0; // the send starts the turn: the chip goes
-  await p.grow(2100);
-  await p.grow(target + 600);
-  assert.equal(p.out().reserve, target + 600, 'made for the view the chip gives back to, before the view has grown');
 });
 
 test('rows replaced under the room (a read again after a reconnect, the saved rows giving way to the Mac’s) never leave a blank view: the view goes to where the rows now end, with no tap on the arrow', async () => {

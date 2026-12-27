@@ -34,7 +34,9 @@ export function registerQuickChatCases() {
     assert.deepEqual(await opening, { ok: true });
     assert.deepEqual(main.webContents.on_('app:command'), [['open-chat', 'q1']]);
     assert.equal(mini.visible, false);
+    mini.show();
     assert.deepEqual(await from('quick-chat:settings', 'voice'), { ok: true });
+    assert.equal(mini.visible, false, 'the floating window does not cover the Settings it opened');
     assert.deepEqual(await from('quick-chat:settings', 5), { ok: true });
     assert.deepEqual(main.webContents.on_('app:command').slice(1), [
       ['settings', 'voice'],

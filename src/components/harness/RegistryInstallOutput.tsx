@@ -1,4 +1,5 @@
 // A registry package install's shared main-owned log and Stop action, available again after closing Settings.
+import { toastFailure } from '../../store/core';
 import { useState } from 'react';
 import { native } from '../../lib/native';
 import { runTransport, useRunOf } from '../../session/harness/harnessRuns';
@@ -25,7 +26,10 @@ export function RegistryInstallOutput({ id }: { id: string }) {
       <div className="install-foot">
         {running && run.stopped && <span role="status">Stopping…</span>}
         {running ? (
-          <button className="btn-pill" onClick={() => void native.harnessRuns.stop(run.id)}>
+          <button
+            className="btn-pill"
+            onClick={() => void native.harnessRuns.stop(run.id).catch(toastFailure("Couldn't stop the install"))}
+          >
             Stop
           </button>
         ) : (

@@ -22,6 +22,9 @@ declare module '../native' {
       take(surface: string): Promise<SavedTerminals | null>;
       /** The window's tabs for `surface` now. */
       save(surface: string, record: SavedTerminals): void;
+      /** Bytes of the lines kept for stopped terminals (earlier runs, closed windows), and letting them go. */
+      stoppedBytes(): Promise<number>;
+      clearStopped(): Promise<void>;
     };
   }
 }

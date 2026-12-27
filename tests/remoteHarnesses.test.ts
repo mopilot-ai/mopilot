@@ -102,6 +102,7 @@ function world(usageIdentity?: any, o: { prefs?: any; host?: any } = {}) {
     sources: {},
     projectsFile: projectsFileOf(scratch),
     home: scratch,
+    cwdOf: async () => null,
     prefs: () => ({ projectlessFolder: path.join(scratch, 'chats'), ...o.prefs }),
     usable: async () => true,
     starter: {

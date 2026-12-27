@@ -842,7 +842,8 @@ test('setup: the background desktop_app_* tools register with the desktop tools 
     assert.equal(await r.handlers.get('computer:forget')!({}, 'c1'), true);
     assert.equal(r.runtime.apps.sessions.has('c1'), false);
     assert.equal(r.runtime.apps.locks.size, 0);
-    // the other direction: full-screen input refuses an app another chat works in in the background
+    // the other direction: full-screen input waits for an app another chat works in in the background, here only 20 ms
+    r.runtime.cu.queue.ms = 20;
     for (const c of ['c1', 'c2']) r.runtime.grants.grant(c, { bundleId: 'com.apple.Notes', name: 'Notes' }, 'full', 'chat');
     await r.registry.invoke('c2', 's2', 'desktop_app_screenshot', { app: 'Notes' });
     assert.equal((await r.registry.invoke('c2', 's2', 'desktop_app_click', { app: 'Notes', element_index: 1 })).ok, true);
@@ -850,8 +851,7 @@ test('setup: the background desktop_app_* tools register with the desktop tools 
     const blocked = r.invoke('desktop_left_click', { coordinate: [0, 0] });
     await r.answer('computerTakeover', { decision: 'allow' });
     const refused = await blocked;
-    assert.equal(refused.ok, false);
-    assert.equal(refused.error.code, 'busy');
+    assert.deepEqual([refused.ok, refused.error.code], [false, 'busy']);
     assert.match(refused.error.message, /Another chat is working in Notes in the background/);
     assert.equal(r.runtime.cu.controlling, null);
     // once c2 lets go, c1 takes the screen

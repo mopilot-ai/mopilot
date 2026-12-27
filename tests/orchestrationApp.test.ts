@@ -87,6 +87,11 @@ test('start approvals carry the real parent harness and abort signal; no broker 
   ]);
   f.live.notifier = null;
   assert.equal(f.orch.o.notifyOffer('top', 'A task'), undefined);
+  // a wrap-up box that asks brings a snoozed chat back as a question does
+  const woken: unknown[] = [];
+  f.live.attention = { wake: (...args: unknown[]) => woken.push(args) };
+  f.orch.o.boxAsked('top');
+  assert.deepEqual(woken, [['top', 'question']]);
 });
 
 test('real notes and inherited options are wired without UI, and archived linked input is rejected before dispatch', async (t) => {
@@ -338,4 +343,13 @@ test('harness "auto" reads a lapsed sign-in and spent credits from the identity 
   // no registry yet: nothing lapsed
   f.live.identity = undefined;
   assert.equal(f.orch.o.lapsed('codex'), false);
+});
+
+test('a bot’s new worker is linked to its item through the bot service, and nothing happens without one', (t) => {
+  const linked: unknown[][] = [];
+  const f = fixture(t, {});
+  f.orch.o.workerStarted('top', 'w1', 3);
+  f.live.molly = { linkWorker: (...a: unknown[]) => linked.push(a) };
+  f.orch.o.workerStarted('top', 'w1', 3);
+  assert.deepEqual(linked, [['top', 'w1', 3]]);
 });

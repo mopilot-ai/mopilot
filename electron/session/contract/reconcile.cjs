@@ -12,6 +12,9 @@ const { matchesSource } = require('./route.cjs');
 /** A writer that has been silent this long has probably quit without finishing its turn. */
 const SILENT_MS = 60_000;
 
+/** Why a message main was asked to send stays with its sender: two programs writing one session branch it. */
+const RUNS_ELSEWHERE = 'This chat is running in another app. Send your message when it is done there.';
+
 /** A Codex turn read from disk that is still going (the app-server reads another client's open turn as interrupted with no end). */
 const codexUnfinished = (t) =>
   !!t && (t.status === 'inProgress' || (t.status === 'interrupted' && t.completedAt == null && t.durationMs == null));
@@ -53,6 +56,35 @@ function claudeTailRunning(lines) {
   return false;
 }
 
+/** Whether a user record is a person's (or a chat's) prompt, which starts a turn: not a tool's result, nor the CLI's own bookkeeping. */
+const isPrompt = (d) =>
+  d.type === 'user' &&
+  !d.isSidechain &&
+  !d.isMeta &&
+  !d.isCompactSummary &&
+  !isTaskNotification(d) &&
+  !isInterrupt(d) &&
+  !contentBlocks(d.message?.content).some((b) => b.type === 'tool_result');
+
+/** The prompt the end of a Claude transcript belongs to, by its record's uuid: read further back while the end holds none (a long turn). */
+function claudeTailPrompt(file, bytes = 256 * 1024, max = 16 * 1024 * 1024) {
+  let want = bytes / 4;
+  do {
+    want *= 4;
+    const lines = tailLines(file, want);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let d;
+      try {
+        d = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      if (isPrompt(d)) return typeof d.uuid === 'string' ? d.uuid : null;
+    }
+  } while (want < max && want < sizeOf(file));
+  return null;
+}
+
 /**
  * The last whole lines of a file, read from `bytes` before its end. A window that starts inside a line leaves that
  * piece out, and one with no whole line (a last record bigger than it, such as a screenshot) is doubled, up to `max`.
@@ -79,6 +111,7 @@ function tailLines(file, bytes = 256 * 1024, max = 16 * 1024 * 1024) {
     return [];
   }
 }
+const sizeOf = (file) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 const mtimeOf = (file) => {
   try {
     return fs.statSync(file).mtimeMs;
@@ -181,4 +214,14 @@ class ExternalWrites {
   }
 }
 
-module.exports = { ExternalWrites, codexUnfinished, claudeTailRunning, tailLines, localTurnRunning, SILENT_MS };
+module.exports = {
+  ExternalWrites,
+  codexUnfinished,
+  claudeTailRunning,
+  claudeTailPrompt,
+  mtimeOf,
+  tailLines,
+  localTurnRunning,
+  SILENT_MS,
+  RUNS_ELSEWHERE,
+};

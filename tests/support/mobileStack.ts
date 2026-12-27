@@ -11,7 +11,6 @@ import { hmac } from '@noble/hashes/hmac';
 import '../../shared/acpStop.mjs';
 import { createPhonePrimitives } from '../../shared/remote/phonePrimitives.mjs';
 import { createPhoneVault } from '../../shared/remote/phoneVault.mjs';
-import * as E from '../../shared/remote/envelope.mjs';
 import { loadConfig } from '../../relay/src/config.mjs';
 import { createVerifier } from '../../relay/src/auth.mjs';
 import { createRelay } from '../../relay/src/server.mjs';
@@ -20,6 +19,9 @@ import { makeDb, makeKeys } from './relayKit.ts';
 import { fakeOps } from './remote-kit.ts';
 import { fakeSafe, fs, tempDir } from './remoteKit.ts';
 import { memoryStorage } from './mobileStackStorage.ts';
+import { native, sodium } from './mobileStackSodium.ts';
+import { lifecycleSeam, linkClockSeam, type NetType, type PhoneEnv } from './mobileStackEnv.ts';
+import { faultySocket, linkHooks, newGate, newLink, passGate } from './phoneLinkFaults.ts';
 
 const require = createRequire(import.meta.url);
 const { openRemote } = require('../../electron/remote/runtime.cjs');
@@ -28,7 +30,6 @@ const { gateRemote } = require('../../electron/remote/gate.cjs');
 const { dropSharedLedgers } = require('../../electron/remote/sendLedger.cjs');
 const { openPhoneItems } = require('../../electron/app/chromePanelPhones.cjs');
 const { rowsOf, olderRowsOf } = require('../../electron/capabilities/browser/chromePanelLive.cjs');
-const native = require('../../electron/platform/sodiumPrimitives.cjs').createSodiumPrimitives();
 
 /** Waits (real sockets and disk) until the condition holds. */
 export async function until(cond: () => unknown, what = 'condition', ms = 8000) {
@@ -60,8 +61,9 @@ export async function startRelay() {
   const pushed: any[] = [];
   const logs: [string, object][] = [];
   const durable = new DurableStore((fn: any) => db.transaction(fn));
-  const make = () =>
-    createRelay({
+  const faults = { ackDelayMs: 0 };
+  const make = () => {
+    const made = createRelay({
       config,
       db,
       verifier: createVerifier({ ...config.auth, publicKeyPem: keys.publicPem }),
@@ -69,6 +71,14 @@ export async function startRelay() {
       log: (event: string, data: object) => logs.push([event, data]),
       durable,
     });
+    // the receipt for a stored frame is the relay's answer to its sender: a slow one is a loaded relay
+    const send = made.hub.send.bind(made.hub);
+    made.hub.send = async (conn: any, m: any) => {
+      if (m?.t === 'ack' && faults.ackDelayMs) await sleep(faults.ackDelayMs);
+      return send(conn, m);
+    };
+    return made;
+  };
   let server = make();
   const port = await server.listen(0, '127.0.0.1');
   closers.push(() => server.close());
@@ -86,6 +96,15 @@ export async function startRelay() {
       server = make();
       await server.listen(port, '127.0.0.1');
     },
+    /** A deploy: the relay finishes what it is handling, closes every socket with 1012 (restarting) and is back after `downMs`; the mailbox stays. */
+    async deploy(downMs = 0) {
+      await server.shutdown({ graceMs: 1000 });
+      if (downMs) await sleep(downMs);
+      server = make();
+      await server.listen(port, '127.0.0.1');
+    },
+    /** From now on the relay answers each stored frame's sender this much later (0 clears it). */
+    slowAck: (ms: number) => void (faults.ackDelayMs = ms),
     pushed,
     /** What the relay logged: errors and revocations. */
     logs,
@@ -144,6 +163,7 @@ export async function startMac(
   const userData = o.userData ?? tempDir();
   const safe = o.safe ?? fakeSafe();
   const confirms: any[] = [];
+  const dials = { refuseUntil: 0, sockets: [] as WebSocket[], count: 0 };
   const fake = fakeOps(o.ops);
   const live: any = {
     mopilot: { relayToken: () => relay.keys.sign(userId, deviceId) },
@@ -177,7 +197,13 @@ export async function startMac(
     fs,
     // the relay the phone is made with, so a pairing's relay is the one it expects; the socket goes to the local relay either way
     relayUrl: TEST_RELAY,
-    createSocket: (_url: string, headers: Record<string, string>) => new WebSocket(relay.wsUrl, { headers }),
+    createSocket: (_url: string, headers: Record<string, string>) => {
+      dials.count++;
+      // a Mac held off dials a port nothing listens on, so its client backs off the way it does when the relay is unreachable
+      const ws = new WebSocket(Date.now() < dials.refuseUntil ? 'ws://127.0.0.1:1/v1/ws' : relay.wsUrl, { headers });
+      dials.sockets.push(ws);
+      return ws;
+    },
     scope: () => JSON.stringify([userId, deviceId]),
     optedIn: () => true,
     flagOn: () => true,
@@ -214,38 +240,34 @@ export async function startMac(
       return begun.qr as string;
     },
     stop: () => remote.close(),
+    /** How many times the Mac dialed the relay. */
+    dials: () => dials.count,
+    /** The Mac cannot reach the relay for `ms` (its socket drops now and its dials fail, so its own backoff grows toward its 10 s cap). */
+    holdOff(ms: number) {
+      dials.refuseUntil = Date.now() + ms;
+      for (const ws of dials.sockets.splice(0)) ws.terminate();
+    },
+    /** The Mac's line dies without a word: what it sends from now on is lost. The answer ends that connection. */
+    deadLine() {
+      const ws = dials.sockets.at(-1) as WebSocket;
+      ws.send = () => undefined;
+      return () => ws.terminate();
+    },
+    /** The app quits and starts again after `downMs`: the files and the keychain stay, everything in memory (chat cursors, send ledgers, the service) is new. */
+    async restart(downMs = 0): Promise<any> {
+      await remote.close();
+      if (downMs) await sleep(downMs);
+      return startMac(relay, { ...o, userData, safe });
+    },
   };
 }
 
 // ---- the phone ----
 
-type PhoneEnv = {
-  id: string;
-  userId: string;
-  relay: Relay;
-  storage: ReturnType<typeof memoryStorage>;
-  foreground: Set<(awayMs?: number) => void>;
-  sockets: WebSocket[];
-  refreshes: number;
-  /** When set, the next sockets the phone opens fail (the phone is offline). */
-  offline: boolean;
-  /** The phone's sockets that are half open now: what it sends is lost and what the relay says never reaches it, with no close on either side. */
-  silent: WeakSet<object>;
-  /** The type of every message the phone sent the relay, in order. */
-  sent: string[];
-  /** The phone's network listeners (mobile/src/platform/network.ts). */
-  network: Set<() => void>;
-  /** When set, the receipts the phone sends for delivered frames are lost on the way. */
-  dropAcks: boolean;
-  /** The receipts the phone sent the relay, by counter. */
-  acked: number[];
-  /** How many times the phone tried to open the relay socket. */
-  opened: number;
-  /** Bytes the phone's relay sockets received and sent, text frames as they went over the wire. */
-  bytes: { in: number; out: number };
-};
 let current: PhoneEnv | null = null;
 const byDevice = new Map<string, PhoneEnv>();
+/** The phones that run, by device: a new phone takes the place of an earlier test's phone of the same id, which must not go on dialling in its name. */
+const running = new Map<string, { storage: unknown; end: () => void }>();
 let signInLock: Promise<unknown> = Promise.resolve();
 
 export { memoryStorage };
@@ -256,56 +278,14 @@ export const vaultOf = (storage: ReturnType<typeof memoryStorage>, o: { txReserv
 export const savedOutbox = (storage: ReturnType<typeof memoryStorage>): Promise<{ user: string; items: any[] } | null> =>
   vaultOf(storage).getOutbox();
 
-const sodium = {
-  randombytes_buf: native.randomBytes,
-  crypto_sign_keypair: () => {
-    const p = native.edKeypair();
-    return { publicKey: p.pk, privateKey: p.sk };
-  },
-  crypto_sign_detached: (msg: Uint8Array, sk: Uint8Array) => native.edSign(sk, msg),
-  crypto_sign_verify_detached: (sig: Uint8Array, msg: Uint8Array, pk: Uint8Array) => native.edVerify(pk, msg, sig),
-  crypto_aead_xchacha20poly1305_ietf_encrypt: (plain: Uint8Array, aad: string, _n: null, nonce: Uint8Array, key: Uint8Array) =>
-    native.aeadSeal(key, nonce, plain, E.utf8(aad)),
-  crypto_aead_xchacha20poly1305_ietf_decrypt: (_n: null, box: Uint8Array, aad: string, nonce: Uint8Array, key: Uint8Array) => {
-    const value = native.aeadOpen(key, nonce, box, E.utf8(aad));
-    if (value === null) throw new Error('[react-native-libsodium][crypto_aead_xchacha20poly1305_ietf_decrypt] failed');
-    return value;
-  },
-};
-
 /** The device a signed token names (the platform seams are module-level, so the token tells which phone calls). */
 const deviceOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).did as string;
 
 mock.module('../../mobile/src/platform/crypto.ts', {
   namedExports: { phonePrimitives: () => createPhonePrimitives(sodium, { x25519, sha256, hmac }) },
 });
-mock.module('../../mobile/src/platform/lifecycle.ts', {
-  namedExports: {
-    isActive: () => true,
-    onForeground: (listener: () => void, _laterMs?: number, onNetwork?: () => void) => {
-      const env = current!;
-      env.foreground.add(listener);
-      if (onNetwork) env.network.add(onNetwork);
-      return () => {
-        env.foreground.delete(listener);
-        if (onNetwork) env.network.delete(onNetwork);
-      };
-    },
-  },
-});
-// the phone's own reconnect pacing, shortened so a scenario sees several attempts in a moment
-const phoneTiming = { baseMs: 30, capMs: 120, jitter: 0, minGapMs: 20 };
-mock.module('../../mobile/src/platform/reconnectTiming.ts', { namedExports: { reconnectTiming: phoneTiming } });
-/** Runs `work` with the phone's reconnect pacing changed (the reconnector reads it on every wait), then puts the usual one back. */
-export async function withPhoneTiming<T>(change: Partial<typeof phoneTiming>, work: () => Promise<T>): Promise<T> {
-  const saved = { ...phoneTiming };
-  Object.assign(phoneTiming, change);
-  try {
-    return await work();
-  } finally {
-    Object.assign(phoneTiming, saved);
-  }
-}
+mock.module('../../mobile/src/platform/lifecycle.ts', { namedExports: lifecycleSeam(() => current!) });
+mock.module('../../mobile/src/linkClock.ts', { namedExports: linkClockSeam(() => current!) });
 mock.module('../../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => current!.storage } });
 mock.module('../../mobile/src/platform/socket.ts', {
   namedExports: {
@@ -318,30 +298,7 @@ mock.module('../../mobile/src/platform/socket.ts', {
       const lane = url.includes('as=hostlink')
         ? `${env.relay.wsUrl}${env.relay.wsUrl.includes('?') ? '&' : '?'}as=hostlink`
         : env.relay.wsUrl;
-      const ws = new WebSocket(lane, { headers: { authorization: `Bearer ${token}` } });
-      const send = ws.send.bind(ws) as (...a: any[]) => void;
-      ws.on('message', (data) => void (env.bytes.in += (data as Buffer).length));
-      // a half-open socket hears nothing: the handler the phone sets is not called while the test holds the line
-      const setHandler = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ws), 'onmessage')!.set!;
-      Object.defineProperty(ws, 'onmessage', {
-        configurable: true,
-        set: (fn: (e: unknown) => void) => setHandler.call(ws, (e: unknown) => (env.silent.has(ws) ? undefined : fn(e))),
-      });
-      (ws as any).send = (data: string, ...rest: any[]) => {
-        const m = JSON.parse(data);
-        env.sent.push(m.t);
-        if (env.silent.has(ws)) return undefined;
-        if (m.t === 'ack') {
-          if (env.dropAcks) return undefined;
-          env.acked.push(m.ctr);
-        }
-        env.bytes.out += Buffer.byteLength(data);
-        return send(data, ...rest);
-      };
-      // a socket the test cuts (the OS killing the app, a lost network) may report a reset after its owner stopped listening
-      ws.on('error', () => undefined);
-      env.sockets.push(ws);
-      return ws;
+      return faultySocket(env, () => new WebSocket(lane, { headers: { authorization: `Bearer ${token}` } }));
     },
   },
 });
@@ -358,7 +315,7 @@ mock.module('../../mobile/src/platform/auth.ts', {
       const deviceId = env.id;
       byDevice.set(deviceId, env);
       return {
-        user: { id: env.userId, name: 'Du', email: 'du@example.com' },
+        user: { id: env.userId, name: 'Jo', email: 'jo@example.com' },
         deviceId,
         refreshToken: `refresh:${deviceId}:${++signedIn}`,
         accessToken: await env.relay.keys.sign(env.userId, deviceId, { kind: 'phone', aud: 'desktop' }),
@@ -369,11 +326,13 @@ mock.module('../../mobile/src/platform/auth.ts', {
     relayToken: async (accessToken: string) => {
       const claims = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString());
       const env = byDevice.get(claims.did)!;
-      return { token: await env.relay.keys.sign(env.userId, claims.did, { kind: 'phone' }), expires_in: 600 };
+      await passGate(env.mint);
+      return { token: await env.relay.keys.sign(env.userId, claims.did, { kind: 'phone', ttlS: env.tokenTtl }), expires_in: env.tokenTtl };
     },
     refresh: async (token: string) => {
       const deviceId = token.split(':')[1];
       const env = byDevice.get(deviceId)!;
+      await passGate(env.refresh);
       env.refreshes++;
       return {
         access_token: await env.relay.keys.sign(env.userId, deviceId, { kind: 'phone', aud: 'desktop' }),
@@ -409,6 +368,8 @@ export async function startPhone(
     relayUrl?: string;
     /** The host-chat flag the app hands the runtime (mobile/src/remote/hostChatFlag.ts). */
     hostChat?: object;
+    /** Lifetime in seconds of the relay tokens the account service mints for this phone (a short one makes the renewal timer fire at once). */
+    tokenTtl?: number;
   } = {},
 ) {
   const env: PhoneEnv = {
@@ -418,16 +379,26 @@ export async function startPhone(
     storage: o.storage ?? memoryStorage(),
     foreground: new Set(),
     sockets: [],
+    link: newLink(),
+    mint: newGate(),
+    refresh: newGate(),
+    tokenTtl: o.tokenTtl ?? 600,
+    closes: [],
     refreshes: 0,
     offline: false,
     silent: new WeakSet(),
     sent: [],
     network: new Set(),
+    background: new Set(),
+    net: 'wifi',
+    slept: 0,
     dropAcks: false,
     acked: [],
     opened: 0,
     bytes: { in: 0, out: 0 },
   };
+  const before = running.get(env.id);
+  if (before && before.storage !== env.storage) before.end();
   byDevice.set(env.id, env);
   const previous = signInLock;
   let release!: () => void;
@@ -438,6 +409,7 @@ export async function startPhone(
     const runtime = o.relayUrl
       ? createMobileRuntime(o.relayUrl, o.relayUrl.startsWith('ws:'), o.hostChat)
       : createMobileRuntime(TEST_RELAY);
+    running.set(env.id, { storage: env.storage, end: () => runtime.disconnect() });
     closers.push(
       runtime.subscribe(() => undefined),
       () => runtime.disconnect(),
@@ -463,13 +435,21 @@ export async function startPhone(
       ask: (method: string, params: Record<string, unknown> = {}) => runtime.request(method, params) as Promise<any>,
       eventsOf: (ev: string) => events.filter((e) => e.ev === ev),
       /** Scans the QR and waits until the pair is committed. */
-      async pair(qr: string, name = 'Du’s iPhone') {
+      async pair(qr: string, name = 'Jo’s iPhone') {
         current = env;
         await runtime.pair(qr, name);
         return phone;
       },
       /** Brings the app back to the foreground (what the OS does when the user opens it). */
-      foreground: (awayMs?: number) => env.foreground.forEach((fn) => (fn as (ms?: number) => void)(awayMs)),
+      foreground: (awayMs = 0) => env.foreground.forEach((fn) => fn(awayMs)),
+      /** The user leaves the app, which goes on running for now. */
+      background: () => env.background.forEach((fn) => fn()),
+      /** The user leaves the app for `ms` and comes back: the OS suspended it, so none of its timers ran and its clock is that much further. */
+      leaveFor(ms: number) {
+        phone.background();
+        env.slept += ms;
+        phone.foreground(ms);
+      },
       /** The phone loses the network: open sockets drop and new ones fail until it returns. */
       goOffline() {
         env.offline = true;
@@ -482,8 +462,19 @@ export async function startPhone(
       halfOpen() {
         for (const ws of env.sockets) env.silent.add(ws);
       },
-      /** The OS reports a network change (Wi-Fi to cellular). */
-      networkChanged: () => env.network.forEach((fn) => fn()),
+      /** The OS reports the network the phone is on now: `net`, or the other one of Wi-Fi and cellular. */
+      networkChanged(net: NetType = env.net === 'wifi' ? 'cellular' : 'wifi') {
+        env.net = net;
+        env.network.forEach((fn) => fn(net));
+      },
+      /** The path to the relay: `delay`, `bandwidth`, `stall`/`release`, `blackholeNew`, `clear` (phoneLinkFaults.ts). */
+      link: linkHooks(env),
+      /** The account service's relay-token call: `delayMs`, `failNext` and how many times it was `calls`ed. */
+      mint: env.mint,
+      /** The account service's refresh call, same shape. */
+      refresh: env.refresh,
+      /** The close code of each phone socket that closed so far (1012 is a relay deploy, 1006 a path that just ended). */
+      closes: () => env.closes,
     };
     return phone;
   } finally {

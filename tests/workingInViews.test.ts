@@ -2,45 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { rig } from './support/working-in-views-rig.ts';
 
 const require = createRequire(import.meta.url);
 const { WorkingInViews, openWith, THUMB_EVERY_MS, PERMISSION_TTL_MS, THUMB_SIDES } = require('../electron/capabilities/workingInViews.cjs');
 
 const nextTask = () => new Promise((resolve) => setImmediate(resolve));
-
-function rig(o: any = {}) {
-  let now = 1000;
-  const calls: any[] = [];
-  const helper = {
-    permissionStatus: async () => {
-      calls.push(['permissions']);
-      if (o.permThrows) throw new Error('down');
-      return { screenRecording: o.screen ?? true };
-    },
-    resolveApps: async (q: string[]) => {
-      calls.push(['resolve', q]);
-      return 'resolved' in o
-        ? o.resolved
-        : { apps: [{ query: q[0], app: { bundleId: 'com.apple.TextEdit', name: 'TextEdit', running: true, pid: 42 } }] };
-    },
-    call: async (method: string, params: any, opts: any) => {
-      calls.push([method, params, opts]);
-      if (o.shotThrows) throw new Error('nope');
-      return 'shot' in o ? o.shot : { jpeg: 'SlBH', mimeType: 'image/jpeg' };
-    },
-  };
-  const opened: any[] = [];
-  const v = new WorkingInViews({
-    helper,
-    enabled: () => o.enabled ?? true,
-    now: () => now,
-    open: async (args: string[]) => {
-      if (o.openThrows) throw new Error('no app');
-      opened.push(args);
-    },
-  });
-  return { v, helper, calls, opened, tick: (ms: number) => (now += ms) };
-}
 
 test('thumbnail: a small capture of the app through the helper, at most one a second per chat and app', async () => {
   const r = rig();
@@ -78,7 +45,7 @@ test('thumbnail: a small capture of the app through the helper, at most one a se
   assert.equal(r.calls.filter((c) => c[0] === 'app.screenshot').length, 5);
 });
 
-test('thumbnail: the opened live view is a larger capture with its own once-a-second throttle (#2045)', async () => {
+test('thumbnail: the opened live view is a larger capture with its own throttle, twice a second (#2045)', async () => {
   const r = rig();
   const shots = () => r.calls.filter((c) => c[0] === 'app.screenshot');
   await r.v.thumbnail('c1', 'TextEdit', 't1', 'large');
@@ -87,16 +54,20 @@ test('thumbnail: the opened live view is a larger capture with its own once-a-se
   // the card's thumbnail inside the same second is its own capture, at the card's size
   await r.v.thumbnail('c1', 'TextEdit', 't1', 'card');
   assert.equal(shots()[1][1].maxSide, THUMB_SIDES.card);
-  // within the second each size answers from its own cache; an unknown size is the card's
-  r.tick(THUMB_EVERY_MS - 1);
+  // sooner than its pace each size answers from its own cache; an unknown size is the card's
+  r.tick(499);
   await r.v.thumbnail('c1', 'TextEdit', 't1', 'large');
   await r.v.thumbnail('c1', 'TextEdit', 't1', 'huge');
   assert.equal(shots().length, 2);
-  // at the second's end: a new capture per size
+  // half a second: the live view's next capture, while the card waits for its second
   r.tick(1);
   await r.v.thumbnail('c1', 'TextEdit', 't1', 'large');
+  await r.v.thumbnail('c1', 'TextEdit', 't1', 'card');
   assert.equal(shots().length, 3);
   assert.equal(shots()[2][1].maxSide, THUMB_SIDES.large);
+  r.tick(THUMB_EVERY_MS - 500);
+  await r.v.thumbnail('c1', 'TextEdit', 't1', 'card');
+  assert.equal(shots().length, 4);
 });
 
 test('thumbnail: a card capture and a large one in flight together each settle with their own picture, in either order', async () => {

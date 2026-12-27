@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { act, createElement, type ComponentType } from 'react';
 import { native } from '../../src/lib/native.ts';
+import { setDocked } from '../../src/lib/docked.ts';
 import { appCss } from './app-css.ts';
 import { fakeNative } from './ports/native.ts';
 import { click, flush, render, press } from './shell-chrome-kit.ts';
@@ -228,6 +229,28 @@ export function titleBarLayoutTests({
     } finally {
       await unmount();
       sheet.remove();
+    }
+  });
+
+  test('docked as the computer-use panel, the title bar has the chat’s title and menu, and no button for a panel beside it', async () => {
+    reset({ paneFull: true, diffPanel: { open: true }, prefs: { bottomPanelControl: true }, sidebarOpen: true });
+    const { host, unmount } = await render(createElement(TitleBar));
+    const buttons = () =>
+      [...host.querySelectorAll<HTMLButtonElement>('button[aria-label]')]
+        .filter((b) => !b.closest('[hidden]') && !b.classList.contains('tb-folder'))
+        .map((b) => b.getAttribute('aria-label'));
+    try {
+      const before = buttons();
+      assert.ok(before.includes('Toggle sidebar') && !!host.querySelector('.tb-tabs'), String(before));
+      await act(async () => setDocked(true));
+      assert.deepEqual(buttons(), ['Back', 'Forward', 'Chat actions']);
+      assert.equal(host.querySelector('.tb-tabs'), null);
+      assert.equal(host.querySelector<HTMLElement>('.titlebar-main')!.style.right, '0px', 'the title has the whole width');
+      await act(async () => setDocked(false));
+      assert.deepEqual(buttons(), before);
+    } finally {
+      setDocked(false);
+      await unmount();
     }
   });
 }

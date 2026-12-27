@@ -18,8 +18,8 @@ import { claudeFakes } from './electron-main-claude.ts';
 import { mainProcesses } from './electron-main-processes.ts';
 import { fixtureProfile, mainMigrations } from './electron-main-migrations.ts';
 import { mainTransports } from './electron-main-transports.ts';
-import { mainChatStoreModule } from './electron-main-chat-store.ts';
-import { fakeSession, fakeTray } from './electron-main-shell.ts';
+import { mainChatStoreModule, mainRunLedgerModule } from './electron-main-chat-store.ts';
+import { fakeClipboard, fakeSession, fakeTray } from './electron-main-shell.ts';
 import { TitleBarWindow, ZoomableContents, batchOf } from './fake-window-chrome.ts';
 
 const require = createRequire(import.meta.url);
@@ -173,18 +173,12 @@ export async function loadMain(cfg: Config = {}) {
     isFocused() {
       return this.focused;
     }
-    isVisible() {
-      return this.visible;
-    }
+    isVisible = () => this.visible;
     isDestroyed() {
       return this.destroyed;
     }
-    isMinimized() {
-      return this.minimized;
-    }
-    isMaximized() {
-      return this.maximized;
-    }
+    isMinimized = () => this.minimized;
+    isMaximized = () => this.maximized;
     maximize() {
       this.maximized = true;
     }
@@ -248,7 +242,11 @@ export async function loadMain(cfg: Config = {}) {
   const electron: any = {
     app,
     BrowserWindow,
-    webContents: { getAllWebContents: () => allContents, fromId: (id: number) => allContents.find((w) => w.id === id) ?? null },
+    webContents: {
+      getAllWebContents: () => allContents,
+      getFocusedWebContents: () => ui.focused?.webContents ?? null,
+      fromId: (id: number) => allContents.find((w) => w.id === id) ?? null,
+    },
     utilityProcess: { fork: fn(() => ({ forked: true })) },
     safeStorage: { isEncryptionAvailable: () => false },
     ipcMain,
@@ -260,7 +258,7 @@ export async function loadMain(cfg: Config = {}) {
       setApplicationMenu: fn(),
     },
     nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false, themeSource: 'system' }),
-    clipboard: { writeText: fn() },
+    ...fakeClipboard(),
     Notification: class {},
     protocol: { registerSchemesAsPrivileged: fn(), handle: fn() },
     net: { fetch: fn(async () => ({ ok: true, status: 200, json: async () => [] })), isOnline: () => true },
@@ -308,6 +306,7 @@ export async function loadMain(cfg: Config = {}) {
     // host.cjs (the agent's browser tabs) checks a page with assertCdpTarget before it joins a chat's tabs
     'electron/capabilities/browser/cdp.cjs': { PanelBrowser: cls('PanelBrowser'), PARTITION: 'persist:browser', assertCdpTarget: fn() },
     // pane tabs as main-owned views (their own tests: browserViews.test.ts)
+    'electron/capabilities/browser/viewIpc.cjs': { registerViewIpc: fn() },
     'electron/capabilities/browser/views.cjs': {
       PaneViews: cls('PaneViews', () => ({
         create: fn(() => ({ wc: { id: 77, session: 'ses' }, keep: false })),
@@ -316,7 +315,6 @@ export async function loadMain(cfg: Config = {}) {
         entryOf: fn(() => null),
         windowOf: fn(() => null),
       })),
-      registerViewIpc: fn(),
       isViewTab: fn(() => false),
     },
     // the browser memory guard's worker (its own tests: browserMemoryGuard.test.ts)
@@ -372,7 +370,7 @@ export async function loadMain(cfg: Config = {}) {
       Registry: cls('Registry', () => ({
         list: fn(() => []),
         setTurnThread: fn(),
-        turns: { retire: fn(), retireTurn: fn(), onRetire: fn(() => () => {}), ridden: fn(() => true) },
+        turns: { retire: fn(), retireTurn: fn(), lettingGo: fn(), onRetire: fn(() => () => {}), ridden: fn(() => true) },
       })),
       OperationLog: cls('OperationLog'),
     },
@@ -482,7 +480,7 @@ export async function loadMain(cfg: Config = {}) {
         sync: resolved(),
       })),
     },
-    'electron/platform/runLedger.cjs': { RunLedger: cls('RunLedger', () => ({ list: resolved([{ scheduledFor: 2 }]) })) },
+    'electron/platform/runLedger.cjs': mainRunLedgerModule(fn, cls),
     'electron/platform/nativeSchedulers.cjs': {
       codexApp: fn((o: any) => stub({ opts: o, runs: fn(() => [{ scheduledFor: 3 }, { scheduledFor: 1 }]) })),
       claudeDesktop: fn(() => stub({ desktop: true })),
@@ -505,7 +503,7 @@ export async function loadMain(cfg: Config = {}) {
     'electron/platform/git.cjs': { register: fn(), worktreeAdd: fn(), runScript: fn() },
     'electron/platform/notify.cjs': { registerNotify: fn((_ipc: any, o: any) => stub({ opts: o })) },
     'electron/platform/projects.cjs': { ProjectsStore: cls('ProjectsStore'), registerProjects: fn() },
-    'electron/platform/pty.cjs': { register: fn(), killAll: fn() },
+    'electron/platform/pty.cjs': { register: fn(), killAll: fn(), runningIn: fn(() => false) },
     'electron/platform/scheduler.cjs': {
       Scheduler: cls('Scheduler', () => ({ skew: 0, now: fn(() => 1000) })),
       nextRun: fn((rule: string, after: Date) => ({ rule, after })),

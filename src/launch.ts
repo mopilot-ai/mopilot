@@ -3,6 +3,7 @@
 import './lib/nativeInstall';
 import { native } from './lib/native';
 import { installLanguage } from './lib/i18n';
+import { followMomoAccess } from './lib/momoAccess';
 import './styles/tokens.css';
 import './styles/app/base.css';
 import './styles/app/main.css';
@@ -27,7 +28,9 @@ export async function launch(
 ) {
   try {
     await ready();
-    await language();
+    // main has both answers by now, so asking them together costs one round trip. The second puts MoMo's row, for an
+    // account that has it, in the app's first frame: coming later, it moved the rows under it down
+    await Promise.all([language(), followMomoAccess()]);
     await load();
   } catch (error) {
     console.error('[startup] could not open the app', error);

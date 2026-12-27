@@ -17,13 +17,13 @@ import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
-import { FAKE_SSH, FAKE_SSH_BIN } from './fixtures/fakeSsh';
+import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 import { AGENT_LABEL, pickMachineModel, testHostUsageRing } from './fixtures/hostComposer';
 import { selectCompletedReply } from './fixtures/replySelection';
 import { parseUserText } from '../../shared/userText.mjs';
 
-// a basic harness is admitted only with sage-mcp, which builds only on macOS (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-chat-e2e-')));
 const FOLDER = path.join(ROOT, 'projects/app');
@@ -235,10 +235,10 @@ test('a chat starts on the machine, streams its reply, stops, and has a permissi
   await composer(page).fill('');
   // the machine's folder opens nothing on this Mac: the chat menu keeps Open in as in a chat here, but its one item is greyed and says where the folder is
   await page.getByRole('button', { name: 'Chat actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Move to right pane' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Open changes' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Open in', exact: true }).hover();
   await expect(page.getByRole('menuitem', { name: /^Open folder/ })).toBeDisabled();
-  await page.getByRole('menuitem', { name: 'Move to right pane' }).hover();
+  await page.getByRole('menuitem', { name: 'Open changes' }).hover();
   await shootBoth(page, harness.app, 'host-chat-menu');
   await page.keyboard.press('Escape');
 
@@ -307,7 +307,6 @@ test('the app restarts while the machine runs a turn, and the chat catches up; t
   await expect(stop(page)).toBeVisible({ timeout: 45_000 });
   await stop(page).click();
   await expect(stop(page)).toHaveCount(0, { timeout: 30_000 });
-
   // the machine drops: a message is kept and shown as waiting, then sent once when the machine is back
   fs.writeFileSync(OFFLINE, '');
   await send(page, 'while away');
@@ -320,7 +319,8 @@ test('the app restarts while the machine runs a turn, and the chat catches up; t
   // once the machine reads offline the chat says so in one line, its permission mode is shown as not changeable, and the summary panel names the machine instead of reading this Mac's branch and changes
   // (the strip says what the machine's row says, "box · Offline · …", with the row's Check again: audit chat:C21)
   await expect(page.locator('.host-away-strip .fa-title')).toContainText('box · Offline', { timeout: 120_000 });
-  await expect(page.locator('.host-away-strip').getByRole('button', { name: 'Check again' })).toBeVisible();
+  await page.locator('.host-away-strip').getByRole('button', { name: 'Check again' }).click();
+  await expect(page.locator('.host-away-strip')).toContainText('Waiting for device');
   await expect(page.locator('.host-mode-chip')).toHaveText('Set on box');
   await expect(page.locator('.host-mode-chip')).toBeDisabled();
   await expect(page.locator('.machine-folder-note')).toHaveText("Branch and changes aren't available while box is offline.");
@@ -368,6 +368,21 @@ test.describe('a card nobody answers', () => {
 });
 
 testHostUsageRing(test, { pickTarget, send, calls, releaseFile: CONTEXT_RELEASE });
+
+test("the machine picker's search finds a model of any agent there and a star pins it to Favorites", async ({ harness }) => {
+  const page = harness.page;
+  await pickTarget(page);
+  await openHarnessList(page);
+  const field = page.getByRole('combobox', { name: 'Search models' });
+  await expect(field).toBeFocused();
+  await field.fill('remote other');
+  await expect(page.locator('.mp-model')).toHaveCount(3);
+  await shootBoth(page, harness.app, 'host-search-results');
+  await page.getByRole('button', { name: 'Add to favorites: claude Remote other' }).click();
+  await field.fill('');
+  await expect(page.locator('.mp-model')).toHaveCount(1);
+  await shootBoth(page, harness.app, 'host-search-favorites');
+});
 
 for (const agent of ['kimi', 'claude', 'codex']) {
   test(`machine composer picks ${agent} model and effort for new and started chats`, async ({ harness }) => {

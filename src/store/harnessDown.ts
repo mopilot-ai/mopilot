@@ -1,6 +1,7 @@
 // Whether the harness a chat's next message goes to is down for this window, and how to bring it back.
 import type { HarnessFamily } from '../harness/family';
 import type { AppState } from './state';
+import { DOWN_NOW } from './downNow';
 import { restartCodex } from './connection';
 
 /**
@@ -11,9 +12,9 @@ import { restartCodex } from './connection';
  * down between messages; their failures show on the turn that hit them.
  */
 export const HARNESS_DOWN: Record<HarnessFamily, { down: (s: AppState) => boolean; restart: (() => Promise<void>) | null }> = {
-  codex: { down: (s) => s.conn === 'error', restart: restartCodex },
-  claude: { down: () => false, restart: null },
-  acp: { down: () => false, restart: null },
+  codex: { down: DOWN_NOW.codex, restart: restartCodex },
+  claude: { down: DOWN_NOW.claude, restart: null },
+  acp: { down: DOWN_NOW.acp, restart: null },
   // a terminal chat's agent is started from its own view, which says when it exited
-  terminal: { down: () => false, restart: null },
+  terminal: { down: DOWN_NOW.terminal, restart: null },
 };

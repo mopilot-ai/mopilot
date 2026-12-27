@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '../../store/core';
 import type { PrDraft } from '../../lib/native/prMonitor';
-import { errorText } from '../../lib/ignored';
+import { errorText, noteIgnored } from '../../lib/ignored';
 import { busyField, imeComposing } from '../../lib/focus';
 import type { PrMonitorApi } from '../thread/usePrMonitor';
 
@@ -18,11 +18,14 @@ export function PrCreateForm({
   api,
   unavailable = false,
   onClose,
+  write,
 }: {
   chatId: string;
   api: PrMonitorApi;
   unavailable?: boolean;
   onClose: () => void;
+  /** writes the title and description from the branch's work (the chat's own provider); they fill the form, editable, unless the user typed first */
+  write?: () => Promise<{ title: string; body: string } | null>;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [title, setTitle] = useState('');
@@ -32,6 +35,12 @@ export function PrCreateForm({
   // gh could not create it here and GitHub's form opened instead: why, kept on screen
   const [opened, setOpened] = useState('');
   const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
+  // a field the user typed in is theirs: the written text never replaces it
+  const typed = useRef({ title: false, body: false });
+  // read when the draft arrives, so a caller's new function each render does not read the draft again
+  const writer = useRef(write);
+  writer.current = write;
   const input = useRef<HTMLInputElement>(null);
   const life = useRef({ live: false, read: 0, writing: false });
   const load = useCallback(async () => {
@@ -46,6 +55,20 @@ export function PrCreateForm({
       setTitle(value.title);
       setBody(value.body);
       setBase(value.base);
+      if (writer.current) {
+        setWriting(true);
+        // nothing written (or a throw) leaves today's text, taken from the commits
+        const text = await writer.current().catch((e) => {
+          noteIgnored('write the pull request text', e);
+          return null;
+        });
+        if (!owner.live || owner.read !== read) return;
+        setWriting(false);
+        if (text) {
+          if (!typed.current.title) setTitle(text.title);
+          if (!typed.current.body) setBody(text.body);
+        }
+      }
     } catch (e) {
       if (owner.live && owner.read === read) setError(errorText(e));
     }
@@ -114,7 +137,10 @@ export function PrCreateForm({
             {...busyField(busy)}
             ref={input}
             className="text-input"
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              typed.current.title = true;
+              setTitle(e.target.value);
+            }}
           />
           <textarea
             aria-label="Pull request description"
@@ -122,8 +148,11 @@ export function PrCreateForm({
             value={body}
             rows={5}
             {...busyField(busy)}
-            className="text-input"
-            onChange={(e) => setBody(e.target.value)}
+            className="text-area"
+            onChange={(e) => {
+              typed.current.body = true;
+              setBody(e.target.value);
+            }}
           />
           <input
             aria-label="Base branch"
@@ -143,6 +172,11 @@ export function PrCreateForm({
             Reading the branch…
           </p>
         )
+      )}
+      {writing && (
+        <p className="summary-hint" role="status">
+          Writing the title and description…
+        </p>
       )}
       {opened && (
         <p className="summary-hint" role="status">
@@ -164,7 +198,7 @@ export function PrCreateForm({
           Cancel
         </button>
         {draft ? (
-          <button type="submit" className="btn-pill" disabled={unavailable || busy || !title.trim()}>
+          <button type="submit" className="btn-pill" disabled={unavailable || busy || writing || !title.trim()}>
             {busy ? 'Creating…' : 'Create pull request'}
           </button>
         ) : (

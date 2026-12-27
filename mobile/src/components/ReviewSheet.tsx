@@ -1,10 +1,17 @@
 // The Needs-you quick review: the cards one waiting chat asks, answered in a native sheet over the list, so several chats can be cleared without opening each. Only what the computer offers can be chosen; nothing here widens a permission.
+import { radii } from '../ui/ds/tokens';
+import { useEffect } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import type { MobileRuntime } from '../contracts';
 import { asksForChanges, cardKey, RequestCard } from './RequestCard';
+import { ApprovalCard, isApproval } from './ApprovalCard';
 import { Notice } from './Notice';
-import { Button, ErrorLine, useStyles } from './ui';
+import { ErrorLine, useStyles } from './ui';
+import { GlassButton } from '../ui/ds/Glass';
+import { Icon } from './Icon';
+import { Tap } from '../ui/ds/Tap';
+import { advanceDelay } from './approvalCardModel';
 import { unconfirmedNotice } from '../remote/unconfirmed';
 import { useChatCards } from '../remote/useChatCards';
 import { useTheme } from '../theme';
@@ -12,6 +19,28 @@ import { useHardwareBack } from '../useHardwareBack';
 import { typo } from '../typography';
 import { useKeyboardLift } from '../useKeyboardLift';
 import { useLargeText } from '../useLargeText';
+
+/** A 48 pt pill at the foot of the walk: on the fill, or in ink when it is the one next step. */
+function FooterButton({ title, onPress, primary = false }: { title: string; onPress: () => void; primary?: boolean }) {
+  const theme = useTheme();
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={{
+        flex: 1,
+        minHeight: 48,
+        borderRadius: radii.floating,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: primary ? theme.btn : theme.fill,
+      }}
+    >
+      <Text style={{ ...typo.calloutSemibold, color: primary ? theme.btnInk : theme.ink }}>{title}</Text>
+    </Tap>
+  );
+}
 
 export function ReviewSheet({
   runtime,
@@ -47,28 +76,39 @@ export function ReviewSheet({
   const lift = useKeyboardLift();
   // the sheet's own padding when no keyboard is up, else the keyboard's reach
   const ride = useAnimatedStyle(() => ({ paddingBottom: Math.max(lift.value, 28) }));
+  // an answered chat moves the walk on by itself (after an answer elsewhere, long enough to read it); the last chat waits for "Done"
+  const delay = review.loaded && next ? advanceDelay(review.waiting, Object.values(review.receipts)) : null;
+  useEffect(() => {
+    if (delay === null || !next) return;
+    const timer = setTimeout(next, delay);
+    return () => clearTimeout(timer);
+  }, [delay, next]);
   const footer = (
     <View style={{ gap: 8 }}>
       {review.waiting === 0 &&
         review.loaded &&
-        (next ? <Button title="Next chat" onPress={next} /> : <Button title="Done" onPress={close} />)}
-      <View style={styles.row}>
-        {!!review.error && <Button secondary title="Try again" onPress={review.reload} />}
-        <Button secondary title="Open chat" onPress={openChat} />
-        {review.waiting > 0 && <Button secondary title={next ? 'Later' : 'Close'} onPress={next ?? close} />}
+        (next ? <FooterButton primary title="Next chat" onPress={next} /> : <FooterButton primary title="Done" onPress={close} />)}
+      <View style={{ flexDirection: large ? 'column' : 'row', gap: 8 }}>
+        {!!review.error && <FooterButton title="Try again" onPress={review.reload} />}
+        <FooterButton title="Open chat" onPress={openChat} />
+        {review.waiting > 0 && <FooterButton title={next ? 'Later' : 'Close'} onPress={next ?? close} />}
       </View>
     </View>
   );
   return (
     // a native form sheet over the list holds it (its grabber and swipe down are the system's)
-    <Animated.View style={[{ flex: 1, paddingHorizontal: 16, paddingTop: 18, gap: 10, backgroundColor: theme.surface }, ride]}>
-      <View>
-        <Text accessibilityRole="header" numberOfLines={2} style={{ ...typo.bodySemibold, color: theme.ink }}>
+    <Animated.View style={[{ flex: 1, paddingHorizontal: 16, paddingTop: 12, gap: 16, backgroundColor: theme.bg }, ride]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <GlassButton label="Close review" onPress={close}>
+          <Icon name="xmark" glyph="✕" size={20} />
+        </GlassButton>
+        {!!position && <Text style={{ ...typo.subheadSemibold, color: theme.ink2, paddingRight: 12 }}>{position}</Text>}
+      </View>
+      <View style={{ gap: 4 }}>
+        {!!subtitle && <Text style={{ ...typo.footnoteSemibold, color: theme.ink2 }}>{subtitle}</Text>}
+        <Text accessibilityRole="header" numberOfLines={3} style={{ ...typo.title2Semibold, color: theme.ink }}>
           {title}
         </Text>
-        {!!(subtitle || position) && (
-          <Text style={{ ...typo.caption, color: theme.ink3 }}>{[position, subtitle].filter(Boolean).join(' · ')}</Text>
-        )}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ gap: 14 }}>
         {!review.loaded && !review.error && (
@@ -79,19 +119,24 @@ export function ReviewSheet({
         {review.loaded && review.cards.length === 0 && <Text style={styles.muted}>Nothing is waiting for you in this chat now.</Text>}
         <ErrorLine text={review.error ?? review.answerError} />
         {review.unconfirmed && <Notice {...unconfirmedNotice('answer')} />}
-        {review.cards.map((card) => (
-          <RequestCard
-            key={cardKey(card)}
-            bare
-            card={card}
-            receipt={review.receipts[cardKey(card)] ?? null}
-            answer={(key, values) =>
-              askChanges && asksForChanges(card, key)
-                ? (askChanges(cardKey(card)), Promise.resolve(false))
-                : review.answer(card, key, values)
-            }
-          />
-        ))}
+        {review.cards.map((card) =>
+          isApproval(card) && card.where !== 'mac-only' && !review.receipts[cardKey(card)] ? (
+            // an approval is the same card as in the chat; "Deny with comment" opens the chat, where the words are typed
+            <ApprovalCard key={cardKey(card)} card={card} answer={(key) => review.answer(card, key, {})} comment={openChat} />
+          ) : (
+            <RequestCard
+              key={cardKey(card)}
+              card={card}
+              chatId={chatId}
+              receipt={review.receipts[cardKey(card)] ?? null}
+              answer={(key, values) =>
+                askChanges && asksForChanges(card, key)
+                  ? (askChanges(cardKey(card)), Promise.resolve(false))
+                  : review.answer(card, key, values)
+              }
+            />
+          ),
+        )}
         {large && footer}
       </ScrollView>
       {!large && footer}

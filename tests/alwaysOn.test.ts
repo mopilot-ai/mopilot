@@ -13,7 +13,7 @@ test('every switch is off by default and nothing is touched: no login item, bloc
   r.alwaysOn.watchWindows();
   r.makeWindow().emit('closed');
   r.alwaysOn.sync();
-  assert.deepEqual(r.alwaysOn.get().prefs, { keepRunning: false, loginItem: false, preventSleep: false, offered: false });
+  assert.deepEqual(r.alwaysOn.get().prefs, { keepRunning: false, loginItem: false, preventSleep: false, offered: false, awake: 'phone' });
   assert.equal(r.alwaysOn.active, false);
   assert.deepEqual(r.log, []);
   assert.equal(r.remote.listeners(), 0);
@@ -27,7 +27,7 @@ test('the switches persist, ignore unknown keys and non-booleans, and a failed s
   const s = r.alwaysOn.set({ keepRunning: true, preventSleep: 'yes', other: true });
   assert.deepEqual(
     s.prefs,
-    { keepRunning: true, loginItem: false, preventSleep: false, offered: true },
+    { keepRunning: true, loginItem: false, preventSleep: false, offered: true, awake: 'phone' },
     'a switch the person moved counts as their choice',
   );
   assert.deepEqual(JSON.parse(fs.readFileSync(r.file, 'utf8')), s.prefs);
@@ -37,6 +37,7 @@ test('the switches persist, ignore unknown keys and non-booleans, and a failed s
     loginItem: false,
     preventSleep: false,
     offered: true,
+    awake: 'phone',
   });
   r.alwaysOn.set(undefined as any);
   fs.rmSync(r.file);

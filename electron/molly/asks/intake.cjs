@@ -14,7 +14,7 @@ const REPLY_MAX = 6000;
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**
- * @param {{ need: () => any, sync: () => any, enabled: () => boolean, requireBot: (id: string) => any, botChats: any,
+ * @param {{ need: () => any, sync: () => any, hold: (work: () => Promise<any>) => Promise<any>, enabled: () => boolean, requireBot: (id: string) => any, botChats: any,
  *           setSettings: (botId: string, patch: object) => any, broadcast: (channel: string) => void, newId: () => string,
  *           onError: (e: Error) => void, sources: Record<string, any>, sourceOn?: (name: string) => boolean }} o the sources (`read` for one
  *           read on a timer, or messages pushed as they come, with `push`) and whether each is turned on
@@ -22,6 +22,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 function createAskIntake({
   need,
   sync,
+  hold,
   enabled,
   requireBot,
   botChats,
@@ -43,6 +44,8 @@ function createAskIntake({
     if (seen.includes(n.id)) return 0;
     let woke = 0;
     for (const bot of watching(s)) {
+      // words from outside never wake a chat that acts without asking: at Full access an automation waits for the owner to lower it
+      if (bot.permission === 'full-access') continue;
       for (const automation of matching(bot.settings.events, n)) {
         const { chatId } = await botChats.ensureHome(bot);
         await botChats.tell(chatId, eventPrompt(automation, n), `${n.source}: ${n.event}`);
@@ -208,7 +211,7 @@ function createAskIntake({
   };
 
   function start() {
-    const timer = setInterval(() => void poll().catch(onError), ASK_POLL_MS);
+    const timer = setInterval(() => void hold(poll).catch(onError), ASK_POLL_MS);
     timer.unref?.();
     return () => clearInterval(timer);
   }

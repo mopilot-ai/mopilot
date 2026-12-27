@@ -324,10 +324,10 @@ function hasOtherFirstTier(current: HarnessKind, s: AppState): boolean {
 }
 
 /** Opens a chat's composer picker when mounted; otherwise navigates to the chat first so another chat's picker is never opened. */
-function openChatPicker(chatId: string, detail?: { harness?: boolean }) {
+export function openChatPicker(chatId: string, detail?: { harness?: boolean }) {
   if (dispatchComposerCommand('open-model-picker', { chatId, detail })) return;
-  void import('./panes').then(({ navigate }) => {
-    navigate(isMomoChat(get().momoChats, chatId) ? { name: 'momo', tab: 'chat', chatId } : { name: 'thread', id: chatId });
+  void Promise.all([import('./panes'), import('../lib/botChatRoute')]).then(([{ navigate }, { chatRoute }]) => {
+    navigate(isMomoChat(get().momoChats, chatId) ? { name: 'momo', tab: 'chat', chatId } : chatRoute(chatId));
     setTimeout(() => dispatchComposerCommand('open-model-picker', { chatId, detail }), 0);
   }, toastFailure("Couldn't open chat"));
 }

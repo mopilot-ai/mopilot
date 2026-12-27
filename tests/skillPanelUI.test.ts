@@ -5,7 +5,7 @@ import { fakeStore, markdownStub, one, settle } from './support/shell-panels-kit
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
 
-const store = fakeStore({});
+const store = fakeStore({ prefs: {} });
 type Pending = { resolve: (v: string | null) => void; reject: (e: unknown) => void };
 const reads = new Map<string, Pending>();
 const calls: unknown[][] = [];
@@ -128,5 +128,15 @@ test('copy path and reveal report success and failure with toasts', async () => 
     ['toast', "Couldn't copy: denied", 'error'],
     ['toast', "Couldn't show SKILL.md: gone", 'error'],
   ]);
+  await act(() => root.unmount());
+});
+
+test('while private details are hidden, a skill path with a home folder name is asked about first', async () => {
+  store.set({ prefs: { hidePrivateDetails: true } });
+  const before = calls.length;
+  const { host, root } = await mount('/Users/annlee/skills/x/SKILL.md');
+  await act(() => one(host, '[aria-label="Copy skill path"]').click());
+  assert.equal(calls.length, before);
+  assert.equal(one(host, '[aria-label="Copy with hidden details"]').textContent, 'Copy with hidden details');
   await act(() => root.unmount());
 });

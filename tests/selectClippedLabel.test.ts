@@ -46,8 +46,8 @@ test('the select button is capped and only its label shrinks, ellipsized on one 
   assert.equal(label.overflow, 'hidden');
   assert.equal(label['text-overflow'], 'ellipsis');
   assert.equal(label['white-space'], 'nowrap');
-  // the row keeps its text column shrinkable beside the control
-  assert.equal(decls('.settings-row-text')['min-width'], '0');
+  // the row's words shrink beside the control, but never to a column of single words: from 220px on the control goes under them
+  assert.equal(decls('.settings-row-text')['min-width'], 'min(220px, 100%)');
 });
 
 test('titleIfClipped titles the host with the full text only while it overflows', () => {

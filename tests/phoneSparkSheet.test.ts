@@ -1,13 +1,11 @@
-// The baseline's spark (twelve rays, spinning only when asked and never under Reduce Motion) and the floating picker sheet (scrim, ✕ or ‹, hardware back).
+// The floating picker sheet: scrim, ✕ or ‹, hardware back, grabber, corners.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
 
-const sparkPath = '../mobile/src/components/Spark';
 const sheetPath = '../mobile/src/components/BottomSheet';
 const themePath = '../mobile/src/theme';
 const motionPath = '../mobile/src/motion';
-const { Spark, RAYS } = await import(sparkPath);
 const { BottomSheet, DISMISS_AT, DISMISS_VELOCITY, pulled, dismisses } = await import(sheetPath);
 const { light, dark } = await import(themePath);
 const { spring } = await import(motionPath);
@@ -32,52 +30,6 @@ const styled = (host: HTMLElement) => [...host.querySelectorAll('[data-style]')]
 (globalThis as any).__phonePlatform = 'android';
 const listeners = () => ((globalThis as any).__phoneBackListeners ??= []) as Array<() => boolean>;
 
-test('the spark draws twelve orange rays, long and short in turn, scaled to its size and hidden from a screen reader', async () => {
-  assert.deepEqual(
-    RAYS.map((r: any) => r.reach),
-    [9.5, 7, 9.5, 7, 9.5, 7, 9.5, 7, 9.5, 7, 9.5, 7],
-  );
-  const r = await render(createElement(Spark, { size: 48 }));
-  const box = styled(r.host)[0];
-  assert.equal(style(box).width, 48);
-  const bars = styled(r.host).filter((n) => style(n).backgroundColor);
-  assert.equal(bars.length, 12);
-  assert.ok(bars.every((b) => style(b).backgroundColor === light.orange));
-  // at twice the 24-unit square: a long ray is (9.5 - 2.2 + 2.2) × 2 wide, a short one (7 - 2.2 + 2.2) × 2
-  assert.equal(style(bars[0]).width, 19);
-  assert.equal(style(bars[1]).width, 14);
-  const turns = styled(r.host)
-    .filter((n) => style(n).transform)
-    .map((n) => style(n).transform[0].rotate);
-  assert.deepEqual(
-    turns,
-    RAYS.map((x: any) => `${x.angle}deg`),
-  );
-  await r.done();
-});
-
-test('the spark spins only when asked, takes a colour, and stays still under Reduce Motion', async () => {
-  const spinning = await render(createElement(Spark, { spin: true, color: '#123456' }));
-  const box = style(styled(spinning.host)[0]);
-  assert.equal(box.animationDuration, 1100);
-  assert.equal(box.animationIterationCount, 'infinite');
-  assert.equal(box.width, 22, 'the default size');
-  assert.ok(
-    styled(spinning.host)
-      .filter((n) => style(n).backgroundColor)
-      .every((b) => style(b).backgroundColor === '#123456'),
-  );
-  await spinning.done();
-  (globalThis as any).__phoneReduceMotion = true;
-  try {
-    const still = await render(createElement(Spark, { spin: true }));
-    assert.equal(style(styled(still.host)[0]).animationName, undefined);
-    await still.done();
-  } finally {
-    delete (globalThis as any).__phoneReduceMotion;
-  }
-});
-
 const g = globalThis as any;
 const timings = () => (g.__phoneTimings ?? []) as { to: number; config: any }[];
 const later = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
@@ -98,9 +50,11 @@ test('a closed sheet draws nothing and listens for no back button; open, the scr
   assert.equal(g.__keyboardDismissed, dismissed + 1, 'opening the sheet puts the keyboard away');
   assert.match(r.host.textContent!, /Select model/);
   assert.match(r.host.textContent!, /Opus/);
-  const card = styled(r.host).find((n) => style(n).borderRadius === 40)!;
-  assert.equal(style(card).backgroundColor, light.bg);
+  const card = styled(r.host).find((n) => style(n).borderTopLeftRadius === 36)!;
+  assert.equal(style(card).backgroundColor, light.sheet);
   assert.equal(style(card).marginHorizontal, 8);
+  assert.equal(style(card).marginBottom, 8);
+  assert.equal(style(card).borderTopRightRadius, 36);
   assert.equal(card.dataset.entering, undefined, 'no spring entering: it overshot by ~110 pt on the iPhone');
   assert.equal(style(card).transform[0].translateY, 10000, 'off screen until measured');
   g.__phoneTimings = [];
@@ -111,7 +65,7 @@ test('a closed sheet draws nothing and listens for no back button; open, the scr
     [{ to: 1, config: spring.baseline, spring: true }],
     'one rise on the sheet spring (critical: it does not overshoot), however often the card is measured again',
   );
-  assert.equal(style(scrimOf(r.host, 'rgba(0,0,0,0.28)')).backgroundColor, 'rgba(0,0,0,0.28)');
+  assert.equal(style(scrimOf(r.host, light.scrim)).backgroundColor, light.scrim, 'the page dims to 40 %');
   await act(async () => (r.host.querySelector('button[aria-label="Dismiss"]') as HTMLElement).click());
   await act(async () => (r.host.querySelector('button[aria-label="Close"]') as HTMLElement).click());
   assert.equal(listeners().length, before + 1);
@@ -238,13 +192,45 @@ test('content at its top is pulled by the same pan as the header, with no dead z
   await r.done();
 });
 
-test('a sheet that is also a page of choices draws its grabber bar above the header', async () => {
-  const r = await render(sheetOf(true, { grabber: true }));
+test('the card draws a 58 × 4 grabber 6 pt under its top edge', async () => {
+  const r = await render(sheetOf(true));
   await measure(300);
-  assert.ok(
-    styled(r.host).some((n) => style(n).width === 36 && style(n).height === 5),
-    'the 36 × 5 bar',
-  );
+  const bar = styled(r.host).find((n) => style(n).width === 58 && style(n).height === 4)!;
+  assert.ok(bar, 'the 58 × 4 bar');
+  assert.equal(style(bar).top, 6);
+  await r.done();
+});
+
+test('the card stops 8 pt under the safe top, its bottom corners follow the screen, and its content scrolls with 20 pt inset', async () => {
+  g.__safeAreaInsets = { top: 59, bottom: 34, left: 0, right: 0 };
+  try {
+    const r = await render(sheetOf(true));
+    await measure(300);
+    const card = styled(r.host).find((n) => style(n).borderTopLeftRadius === 36)!;
+    // the mock window is 390 x 800, which no iPhone is: square bottom corners
+    assert.equal(style(card).borderBottomLeftRadius, 36);
+    assert.equal(style(card).maxHeight, 800 - 59 - 16);
+    assert.equal(style(card).flexShrink, 1, 'a card that is too tall shrinks and its content scrolls');
+    assert.ok(
+      styled(r.host).some((n) => style(n).paddingTop === 59 + 8),
+      'the overlay keeps the card under the safe top plus 8',
+    );
+    // the scroll view's content, where the groups sit, is inset 20 at the sides and 20 under the last group
+    assert.deepEqual(
+      [g.__scrollEvents.contentContainerStyle.paddingHorizontal, g.__scrollEvents.contentContainerStyle.paddingBottom],
+      [20, 20],
+    );
+    await r.done();
+  } finally {
+    delete g.__safeAreaInsets;
+  }
+});
+
+test('a sheet that changes page (Model to Effort) moves to its new height in one spring motion, not a jump', async () => {
+  const r = await render(sheetOf(true));
+  await measure(300);
+  const card = () => styled(r.host).find((n) => n.dataset.layout);
+  assert.equal(card()!.dataset.layout, 'LinearTransition');
   await r.done();
 });
 
@@ -274,11 +260,11 @@ test('a sheet page reached from another goes back with ‹ and the back button, 
     assert.equal(r.host.querySelector('button[aria-label="Close"]'), null);
     await act(async () => (r.host.querySelector('button[aria-label="Back"]') as HTMLElement).click());
     await act(async () => void listeners().at(-1)!());
-    const card = styled(r.host).find((n) => style(n).borderRadius === 40)!;
-    assert.equal(style(card).backgroundColor, dark.bg);
+    const card = styled(r.host).find((n) => style(n).borderTopLeftRadius === 36)!;
+    assert.equal(style(card).backgroundColor, dark.sheet);
     await measure(200);
     assert.deepEqual(timings(), [], 'Reduce Motion: no rise');
-    assert.ok(scrimOf(r.host, 'rgba(0,0,0,0.5)'));
+    assert.ok(scrimOf(r.host, dark.scrim));
     await act(async () => (r.host.querySelector('button[aria-label="Dismiss"]') as HTMLElement).click());
     assert.deepEqual([backs, closes], [2, 1]);
     await r.done();

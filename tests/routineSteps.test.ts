@@ -79,12 +79,32 @@ test('stepsOfCall: actions keep anchors and their page, never refs or tab ids; r
     duration: 5,
   });
   assert.deepEqual(S.stepsOfCall('browser_computer', { action: 'wait' }, anchors, null)[0].args, { action: 'wait', duration: 1 });
+  // a wait that ends on the page keeps its condition, and its limit: none given is the tool's own ten seconds
+  assert.deepEqual(S.stepsOfCall('browser_computer', { action: 'wait', until_text: 'Placed', duration: 20 }, anchors, null)[0].args, {
+    action: 'wait',
+    until_text: 'Placed',
+    duration: 20,
+  });
+  assert.deepEqual(S.stepsOfCall('browser_computer', { action: 'wait', until_text_gone: 'Saving' }, anchors, null)[0].args, {
+    action: 'wait',
+    until_text_gone: 'Saving',
+  });
+  assert.deepEqual(S.stepsOfCall('browser_computer', { action: 'wait', until_url: '' }, anchors, null)[0].args, {
+    action: 'wait',
+    duration: 1,
+  });
   assert.deepEqual(S.stepsOfCall('browser_computer', { action: 'screenshot' }, anchors, null), []);
   assert.deepEqual(S.stepsOfCall('browser_read_page', { filter: 'interactive' }, anchors, null), []);
   assert.deepEqual(S.stepsOfCall('browser_tabs_close', { tabId: '1' }, anchors, null), []);
   // drags, uploads, tab switches and hand-offs can't be replayed: kept as such, so a replay hands off there
   assert.equal(S.stepsOfCall('browser_computer', { action: 'left_click_drag', coordinate: [1, 2] }, anchors, null)[0].unsupported, true);
-  for (const tool of ['browser_file_upload', 'browser_tabs_select', 'browser_request_signin', 'browser_preview_start'])
+  for (const tool of [
+    'browser_file_upload',
+    'browser_tabs_select',
+    'browser_request_signin',
+    'browser_preview_start',
+    'chrome_request_tab',
+  ])
     assert.deepEqual(S.stepsOfCall(tool, { tabId: '1' }, anchors, null), [{ tool, args: {}, unsupported: true }]);
 });
 
@@ -216,6 +236,8 @@ test('describeStep and targetName: one readable line per step', () => {
   assert.equal(S.describeStep({ tool: 'browser_navigate', args: { url: 'https://a.test/' } }), 'navigate https://a.test/');
   assert.equal(S.describeStep({ tool: 'browser_tabs_create', args: {} }), 'tabs_create ');
   assert.equal(S.describeStep({ tool: 'browser_script', args: {} }), 'script');
+  assert.equal(S.describeStep({ tool: 'chrome_browser_script', args: {} }), 'script');
+  assert.equal(S.baseOf('chrome_browser_script'), 'browser_script');
   assert.equal(
     S.targetName({
       target: {
@@ -237,7 +259,8 @@ test('stepsOfCall: a form fill that named no element keeps no anchor', () => {
 
 test("chrome_* tools record as the browser_* tool each runs, keeping their own name (in step with chromeTools.cjs's TOOLS)", () => {
   const { TOOLS, PREFIX } = createRequire(import.meta.url)('../electron/capabilities/browser/chromeTools.cjs');
-  for (const [name, t] of Object.entries<any>(TOOLS)) assert.equal(S.baseOf(`${PREFIX}${name}`), t.via ?? 'browser_batch', name);
+  for (const [name, t] of Object.entries<any>(TOOLS))
+    assert.equal(S.baseOf(`${PREFIX}${name}`), t.via ?? (t.own ? `browser_${name}` : 'browser_batch'), name);
   assert.equal(S.baseOf('browser_navigate'), 'browser_navigate');
   assert.equal(S.prefixOf('chrome_computer'), 'chrome_');
   assert.equal(S.prefixOf('browser_computer'), 'browser_');
@@ -275,6 +298,7 @@ test('reads a task rests on are steps that yield data; parts count from 1', () =
   assert.equal(S.yieldsData({ tool: 'browser_get_page_text', args: {}, reads: true }), true);
   assert.equal(S.yieldsData({ tool: 'browser_script', args: {} }), true);
   assert.equal(S.yieldsData({ tool: 'chrome_javascript_tool', args: {} }), true);
+  assert.equal(S.yieldsData({ tool: 'chrome_browser_script', args: {} }), true);
   assert.equal(S.yieldsData({ tool: 'browser_navigate', args: {} }), false);
   assert.equal(S.partOf({}), 1);
   assert.equal(S.partOf({ part: 2 }), 2);

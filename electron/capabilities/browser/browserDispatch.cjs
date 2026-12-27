@@ -3,6 +3,7 @@ const { ToolError } = require('../contract/registry.cjs');
 const { untilHung } = require('./pageHang.cjs');
 const { unresponsiveNote } = require('../../../shared/browserNotice.mjs');
 const { assertBrowserDispatch, waitForCredentialDocument } = require('./credentialDocument.cjs');
+const { acted } = require('./pageProblems.cjs');
 
 // A crashed page answers nothing but the way back to a page: a command that needs its renderer fails at once with
 // "crashed, reload it" (for every harness: MoPilot's own browser_* tools and the Codex plugin's CDP calls alike),
@@ -46,6 +47,20 @@ function dispatch(wc, method, params, sessionId, onDispatch) {
   return sent;
 }
 
+/** The commands an agent acts on a page with, a new size or color scheme for it included. JavaScript it wrote runs with the user's gesture (pageExec.cjs); a look at the page does not. */
+const ACTS =
+  /^(Input\.|DOM\.setFileInputFiles$|WebMCP\.invokeTool$|Page\.(navigate|navigateToHistoryEntry|reload|handleJavaScriptDialog)$|Emulation\.((set|clear)DeviceMetricsOverride|setEmulatedMedia)$)/;
+
+/** The page agent's ops (pageAgent.cjs) that act on the page; the others look at it. */
+const ACTING_OPS = /^(scrollTo|formInput|focus|select|credentialFocus)$/;
+
+/** The page agent runs `op` in `tab` next: when it acts on the page, what the page does from here on is the action's, as after a command of ACTS. */
+function noteOp(tab, op, args) {
+  const scrolls = op === 'locate' && args.scroll !== false;
+  const submits = op === 'credentialCheck' && args.submit;
+  if (scrolls || submits || ACTING_OPS.test(op)) acted(tab);
+}
+
 /** Send on a Tab; callers outside a credential request retain the ordinary action and renderer checks. */
 async function sendTabCommand(tab, method, params, sessionId, onDispatch) {
   assertBrowserDispatch(tab.backend);
@@ -57,10 +72,14 @@ async function sendTabCommand(tab, method, params, sessionId, onDispatch) {
     untilHung(
       tab.host.o.hang,
       tab.backend,
-      () => dispatch(tab.backend, method, params, sessionId, onDispatch),
+      () => {
+        // what the page does from here on is the action's (pageProblems.cjs)
+        if (ACTS.test(method) || params.userGesture) acted(tab);
+        return dispatch(tab.backend, method, params, sessionId, onDispatch);
+      },
       () => new ToolError(unresponsiveNote(tab.id), 'page_unresponsive'),
     ),
   ).catch(crashedMidCommand(tab.backend));
 }
 
-module.exports = { sendTabCommand, rendererGone, refuseCrashed, crashedMidCommand };
+module.exports = { noteOp, sendTabCommand, rendererGone, refuseCrashed, crashedMidCommand };

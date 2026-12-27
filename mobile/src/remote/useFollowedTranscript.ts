@@ -6,12 +6,13 @@ import type { ThreadStore } from './threadStore';
 import { markChat, markSendEvent } from '../launchTrace';
 import { createFollowFeed } from '../presentation/followFeed';
 import { watchFor } from '../presentation/liveWatchDevice';
-import { COMPUTER_CHANGED, FOLLOW_ROWS, followRequest } from '../presentation/follow';
+import { COMPUTER_CHANGED, FOLLOW_ROWS, followRequest, holdFollow } from '../presentation/follow';
 import type { PagedChatCache } from './pageCache';
 import type { useEarlier } from './useEarlier';
 import { forgetIfGone, isGone } from './useChatRows';
 import { unlessGone } from './useGoneChat';
 import { useReconnecting } from './useReconnecting';
+import { useRelinked } from './relinked';
 
 export function useFollowedTranscript({
   base,
@@ -48,15 +49,18 @@ export function useFollowedTranscript({
   );
   const [sentOn, setSentOn] = useState<typeof link | null>(null);
   const threadRef = useRef<{ owner: string; value: Thread } | null>(null);
-  const { lost, reconnecting, connected, failed } = useReconnecting();
+  const { lost, connected, failed } = useReconnecting();
   const [refresh, setRefresh] = useState<() => void>(() => () => undefined);
   const onScreen = useRef(0);
   useEffect(() => {
-    if (threadRef.current?.owner !== transcriptOwner) threadRef.current = null;
+    // the same chat over another connection keeps what is being answered in it (a plan put away stays away, a field being typed in stays the same field)
+    if (threadRef.current?.owner !== transcriptOwner) {
+      threadRef.current = null;
+      resetCards.current();
+    }
     store.set(store.get()?.owner === transcriptOwner ? store.get() : null);
     setError(null);
     connected();
-    resetCards.current();
     // while the computer is away nothing is followed; it is read again from the start when the computer is back
     if (offline) return;
     const current = () => {
@@ -68,10 +72,10 @@ export function useFollowedTranscript({
     const feed = createFollowFeed({
       held: () => (threadRef.current?.owner === transcriptOwner ? threadRef.current.value : null),
       // a read again covers the rows on screen, so what was paged back above the first snapshot is part of it
-      read: () => {
+      read: (have) => {
         markChat('follow-sent');
         if (!current()) return Promise.reject(new Error(COMPUTER_CHANGED));
-        return followRequest(runtime, chatId, 'chat.follow', Math.max(FOLLOW_ROWS, onScreen.current)).then(
+        return followRequest(runtime, chatId, 'chat.follow', Math.max(FOLLOW_ROWS, onScreen.current), have).then(
           (answer) => (markChat('follow-answered'), answer),
         );
       },
@@ -109,14 +113,12 @@ export function useFollowedTranscript({
       },
     });
     setRefresh(() => feed.refresh);
+    const letGo = holdFollow(runtime, chatId);
     feed.start();
     setSentOn(link);
     return () => {
       feed.stop();
-      if (!current()) return;
-      void followRequest(runtime, chatId, 'chat.unfollow').catch(() => {
-        /* Cleanup is best effort after the view is retired. */
-      });
+      letGo();
     };
   }, [
     runtime,
@@ -135,5 +137,7 @@ export function useFollowedTranscript({
     store,
   ]);
 
-  return { transcriptOwner, link, followSent: !offline && sentOn === link, lost, reconnecting, refresh, onScreen };
+  useRelinked(runtime, refresh);
+
+  return { transcriptOwner, link, followSent: !offline && sentOn === link, lost, refresh, onScreen };
 }

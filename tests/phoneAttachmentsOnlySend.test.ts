@@ -62,7 +62,7 @@ test('before chat.follow answers, the composer can send a ready photo without wo
   );
   try {
     assert.ok(v.host.querySelector('[aria-label="Message this chat"]'));
-    assert.equal(sendButton()?.disabled, true);
+    assert.equal(sendButton(), null, 'nothing to send: the mic has the place');
     await click('Add to session');
     await click('Photos');
     assert.equal(sendButton()?.disabled, false, 'the uploaded photo can be sent before the history arrives');
@@ -74,7 +74,7 @@ test('before chat.follow answers, the composer can send a ready photo without wo
     await act(async () => following.resolve(turn('idle')));
     await flush();
     assert.ok(v.host.querySelector('[aria-label="Message this chat"]'));
-    assert.equal(sendButton()?.disabled, true, 'the sent attachment was cleared');
+    assert.equal(sendButton(), null, 'the sent attachment was cleared');
   } finally {
     following.resolve(turn('idle'));
     await v.done();
@@ -84,18 +84,17 @@ test('before chat.follow answers, the composer can send a ready photo without wo
 test('a chat with a photo attached and no words enables Send and sends the photo alone; with nothing at all it stays off', async () => {
   const sent: any[] = [];
   const v = await mount(chat('idle', sent));
-  assert.equal(sendButton()?.disabled ?? true, true, 'nothing typed, nothing attached');
+  assert.equal(sendButton(), null, 'nothing typed, nothing attached');
   await click('Add to session');
   await click('Photos');
   assert.equal(sendButton()?.disabled, false, 'the photo is ready');
-  await click('Send message');
-  assert.deepEqual(sent, [['c', '', ['0123456789abcdef']]]);
-  await click('Send message');
-  assert.equal(sent.length, 1, 'the attachments left with the message, so a second press has nothing to send');
-  // A native press already dispatched before disabling must also find no content to enqueue.
   const button = sendButton()!;
   const propsKey = Object.keys(button).find((key) => key.startsWith('__reactProps'))!;
-  await act(async () => (button as any)[propsKey].onClick());
+  await click('Send message');
+  assert.deepEqual(sent, [['c', '', ['0123456789abcdef']]]);
+  assert.equal(sendButton(), null, 'the attachments left with the message, and Send with them');
+  // a press already on its way when it left finds nothing to send either
+  await act(async () => (button as any)[propsKey]?.onClick());
   assert.equal(sent.length, 1, 'the send handler independently refuses an empty message');
   await v.done();
 });
@@ -199,10 +198,10 @@ test('the Mac takes attachments without words, while a Host rejects unsupported 
   }
 });
 
-test('New chat starts from a photo alone on this Mac: Start is grey with nothing, ready with a photo, and the start carries the photo with no words', async () => {
+test('New chat starts from a photo alone on this Mac: Start comes with the photo, and the start carries it with no words', async () => {
   const { runtime, calls } = scripted((m) => (m === 'chat.start' ? { chatId: 'claude:new' } : undefined));
   const { host } = await mountNewChat(runtime, fakeMedia().media);
-  assert.equal(button(host, 'Start chat')!.disabled, true);
+  assert.equal(button(host, 'Start chat'), undefined);
   await attach('Photo library');
   assert.equal(button(host, 'Start chat')!.disabled, false);
   await click('Start chat');
@@ -216,18 +215,33 @@ test('a queued message of pictures without words says how many pictures, unless 
   const items = [
     { ...base, id: 'a', images: 1 },
     { ...base, id: 'b', images: 2 },
-    { ...base, id: 'c', images: 2, attachments: ['x', 'y', 'z'] },
+    { ...base, id: 'c', images: 2, attachments: ['x', 'y'] },
   ];
   const v = await mount(
     createElement(QueuedMessages, {
       items,
       cancel: () => {},
       retry: () => {},
-      picturesFor: (id: string) => (id === 'c' ? ['data:image/png;base64,aGVsbG8='] : undefined),
+      picturesFor: (id: string) => (id === 'c' ? ['data:image/png;base64,aGVsbG8=', 'data:image/png;base64,aGk='] : undefined),
     }),
   );
   assert.match(v.host.textContent!, /1 picture(?!s)/);
   assert.match(v.host.textContent!, /2 pictures/);
-  assert.match(v.host.textContent!, /3 attachments/, 'shown pictures leave the files label for the rest');
+  assert.doesNotMatch(v.host.textContent!, /attachment/, 'the pictures themselves are there: no bubble only to count them');
+  await v.done();
+});
+
+test('a waiting message with pictures and other files and no words still names the files', async () => {
+  const item = { id: 'c', chatId: 'c', text: '', attachments: ['a1', 'a2', 'a3'], images: 1, status: 'queued', createdAt: 0 };
+  const v = await mount(
+    createElement(QueuedMessages, {
+      items: [item],
+      cancel: () => {},
+      retry: () => {},
+      picturesFor: () => ['data:image/png;base64,aGVsbG8='],
+    }),
+  );
+  assert.match(v.host.textContent!, /2 attachments/, 'the two that have no tile');
+  assert.doesNotMatch(v.host.textContent!, /picture/);
   await v.done();
 });

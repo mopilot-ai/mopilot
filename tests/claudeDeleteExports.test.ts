@@ -10,6 +10,8 @@ import { inertClockPort } from './support/ports/clock.ts';
 test('Claude module exports the real delete helper and registers no window delete channel with inert dependencies', async () => {
   const calls: string[] = [];
   const forkBoundaries: any[] = [];
+  const accountOptions: any[] = [];
+  const scheduleOptions: any[] = [];
   const state = {
     sessions: new Map(),
     retiring: new Map(),
@@ -24,10 +26,10 @@ test('Claude module exports the real delete helper and registers no window delet
   const factories: Record<string, unknown> = {
     './delete.cjs': { createDeleteSession },
     './isolation.cjs': { apartSetters: () => ({}) },
-    './linkedFork.cjs': {
-      createLinkedClaudeFork: (options: any) => {
-        forkBoundaries.push(options);
-        return async (id: string, cwd: string) => ({ id, cwd, sdk: await options.sdk() });
+    './folderMoves.cjs': {
+      folderMoves: (options: any, findTranscript: unknown) => {
+        forkBoundaries.push({ ...options, findTranscript });
+        return { forkLinkedSession: async (id: string, cwd: string) => ({ id, cwd, sdk: await options.sdk() }) };
       },
     },
     './forks.cjs': { createForks: () => ({ register: () => {}, claim: () => {}, setChatNames: () => {} }) },
@@ -50,7 +52,10 @@ test('Claude module exports the real delete helper and registers no window delet
     './governor.cjs': { createClaudeGovernor: () => ({}) },
     './warm.cjs': { createWarm: () => ({}) },
     './queries.cjs': { createQueries: () => ({}) },
-    './usageSchedule.cjs': { createUsageSchedule: () => ({}), loginAccounts: () => ({}) },
+    './usageSchedule.cjs': {
+      createUsageSchedule: (o: any) => (scheduleOptions.push(o), { forget: (id: string) => calls.push(`schedule-forget:${id}`) }),
+      loginAccounts: () => ({}),
+    },
     './resets.cjs': { registerIpc: () => {} },
     './catalog.cjs': { createCatalog: () => ({}) },
     './chromeSessions.cjs': { createChromeSessions: () => ({}) },
@@ -58,7 +63,13 @@ test('Claude module exports the real delete helper and registers no window delet
     './identityApi.cjs': { createIdentityApi: () => ({}) },
     './cliLoginRead.cjs': { readCliLogin: async () => {} },
     './designLogin.cjs': { createDesignLogin: () => ({}) },
-    './accounts.cjs': { ClaudeAccounts: class {} },
+    './accounts.cjs': {
+      ClaudeAccounts: class {
+        constructor(o: any) {
+          accountOptions.push(o);
+        }
+      },
+    },
     '../../platform/ports/paths.cjs': { paths: { userData: () => '/in-memory-only' } },
     '../../platform/ports/openExternal.cjs': { openExternal: () => {} },
     './transcriptEdits.cjs': {},
@@ -103,4 +114,28 @@ test('Claude module exports the real delete helper and registers no window delet
   assert.equal(harness.routeProcesses.sessions(), state.sessions);
   await harness.routeProcesses.retire('claude:route');
   assert.equal(calls.at(-1), 'retire:claude:route');
+
+  // what the user said about a login and the readings kept for it follow the login: a removed one takes both, a reading goes to the history
+  // with no notes given (a Host's harness has none) nothing is kept and nothing fails
+  calls.length = 0;
+  accountOptions[0].forgotten('b');
+  scheduleOptions[0].onReading('b', [], 1);
+  assert.deepEqual(calls, ['schedule-forget:b']);
+  const told: unknown[][] = [];
+  const dirs: string[] = [];
+  const notes = {
+    meta: { forget: (...a: unknown[]) => told.push(['meta', ...a]) },
+    history: { forget: (...a: unknown[]) => told.push(['history', ...a]), record: (...a: unknown[]) => told.push(['record', ...a]) },
+  };
+  const noted = module.exports.createClaudeHarness({ accountNotes: (dir: string) => (dirs.push(dir), notes) });
+  noted.register({ handle: () => {} }, () => {});
+  accountOptions.at(-1).forgotten('c');
+  scheduleOptions.at(-1).onReading('c', [{ label: '5h', usedPercent: 4 }], 9);
+  assert.deepEqual(told, [
+    ['meta', 'claude', 'c'],
+    ['history', 'claude', 'c'],
+    ['record', 'claude', 'c', [{ label: '5h', usedPercent: 4 }], 9],
+  ]);
+  // the notes are opened once, in the app's data folder
+  assert.deepEqual(dirs, ['/in-memory-only']);
 });

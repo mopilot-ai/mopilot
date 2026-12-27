@@ -18,7 +18,9 @@ const textOf = (content) =>
 const errorText = (error) => String(error?.message ?? error);
 
 /**
- * @typedef {{ kind: 'text', id: string, text: string } | { kind: 'step', call: any }} Part
+ * `live`: the words of a message from `from` on are still being written (the Host has not recorded them); `key` is the name the stream calls that message by.
+ * @typedef {{ kind: 'text', id: string, text: string, live?: { key: string, from: number } }} Words
+ * @typedef {Words | { kind: 'step', call: any }} Part
  * @typedef {{ turnId: string, user: { text: string, clientId?: string } | null, parts: Part[], ended: null | { status: string, error: string | null, quota: boolean }, note?: string }} Turn
  */
 
@@ -40,6 +42,32 @@ export function createThreadRows() {
       events.push({ ev: 'turn.state', status: 'inProgress', turnId, started: true });
     }
     return turn;
+  }
+
+  /** @param {Words} part */
+  const messageItem = (part) => ({ id: part.id, type: 'agentMessage', text: part.text });
+
+  /** Adds words at the end of a turn: to the message it ends on, or as a new one. @param {Turn} turn @param {string} text @param {any[]} events @returns {Words} the message */
+  function say(turn, text, events) {
+    const last = turn.parts.at(-1);
+    if (last?.kind === 'text') {
+      last.text += text;
+      events.push({ ev: 'items.delta', itemId: last.id, field: 'text', text });
+      return last;
+    }
+    /** @type {Words} */
+    const part = { kind: 'text', id: `a-${turn.turnId}-${turn.parts.length}`, text };
+    turn.parts.push(part);
+    events.push({ ev: 'items.append', items: [messageItem(part)] });
+    return part;
+  }
+
+  /** The message whose words the stream calls `key`, while it is being written. @param {Turn} turn @param {string | undefined} key */
+  const writing = (turn, key) => turn.parts.find((p) => p.kind === 'text' && p.live !== undefined && p.live.key === key);
+
+  /** The call a saved step stands for, without its output: the phone words it as it did while the call ran. @param {any} step @param {boolean} failed */
+  function callOf({ aggregatedOutput: _output, ...call }, failed) {
+    return { ...call, status: failed ? 'failed' : 'completed' };
   }
 
   /** The finished turns' rows. @param {Turn} turn */
@@ -68,6 +96,7 @@ export function createThreadRows() {
       rows.push({
         role: 'step',
         text: String(part.call.title ?? '') || 'Activity',
+        call: callOf(step, failed),
         kind: KIND[/** @type {keyof typeof KIND} */ (part.call.kind)] ?? 'other',
         ms: null,
         id: part.call.toolCallId,
@@ -86,7 +115,7 @@ export function createThreadRows() {
     const items = [];
     if (turn.user) items.push(userItem(turn, turn.user));
     for (const part of turn.parts) {
-      if (part.kind === 'text') items.push({ id: part.id, type: 'agentMessage', text: part.text });
+      if (part.kind === 'text') items.push(messageItem(part));
       else {
         const step = stepOf(part.call);
         if (step) items.push({ id: part.call.toolCallId, ...step });
@@ -106,9 +135,10 @@ export function createThreadRows() {
   return {
     /**
      * Applies one transcript record (shared/host/fold.mjs `recordOf`).
-     * @param {any} rec @returns {any[]} the feed events the phone's Thread applies, without their sequence numbers
+     * @param {any} rec @param {string} [settles] the words under way (`stream`) this record is the finished message of
+     * @returns {any[]} the feed events the phone's Thread applies, without their sequence numbers
      */
-    push(rec) {
+    push(rec, settles) {
       /** @type {any[]} */
       const events = [];
       if (typeof rec?.turnId !== 'string') return events;
@@ -144,14 +174,16 @@ export function createThreadRows() {
         typeof update.content?.text === 'string' &&
         !update._meta?.claudeCode?.parentToolUseId
       ) {
-        const last = turn.parts.at(-1);
-        if (last?.kind === 'text') {
-          last.text += update.content.text;
-          events.push({ ev: 'items.delta', itemId: last.id, field: 'text', text: update.content.text });
-        } else {
-          const part = { kind: /** @type {const} */ ('text'), id: `a-${turn.turnId}-${turn.parts.length}`, text: update.content.text };
-          turn.parts.push(part);
-          events.push({ ev: 'items.append', items: [{ id: part.id, type: 'agentMessage', text: part.text }] });
+        const part = writing(turn, settles);
+        if (part?.kind !== 'text' || !part.live) say(turn, update.content.text, events);
+        else {
+          // the words are on the page already: only where the record says something else (the start of a long message was never sent) is it told again
+          const text = part.text.slice(0, part.live.from) + update.content.text;
+          part.live = undefined;
+          if (text !== part.text) {
+            part.text = text;
+            events.push({ ev: 'items.replace', items: [messageItem(part)] });
+          }
         }
       } else if (isToolUpdate(update)) {
         const held = turn.parts.find((p) => p.kind === 'step' && p.call.toolCallId === update.toolCallId);
@@ -162,6 +194,34 @@ export function createThreadRows() {
         if (step) events.push({ ev: 'items.replace', items: [{ id: call.toolCallId, ...step }] });
       }
       return events;
+    },
+    /**
+     * Words of a message the Host is still writing. They stand where the finished message will stand and under the id it will have, so nothing on the page changes place when it is recorded.
+     * @param {string} turnId @param {string} key the name the stream calls the message by @param {string} text @returns {any[]} feed events, as `push` returns them
+     */
+    stream(turnId, key, text) {
+      /** @type {any[]} */
+      const events = [];
+      const part = say(turnOf(turnId, events), text, events);
+      if (part.live?.key !== key) part.live = { key, from: part.text.length - text.length };
+      return events;
+    },
+    /**
+     * Takes words under way out again: those of one message, or all (a new read of the stream says which there are now).
+     * @param {string} [key] @returns {Map<string, string>} the words, by the name the stream calls their message by
+     */
+    lift(key) {
+      /** @type {Map<string, string>} */
+      const words = new Map();
+      for (const turn of turns)
+        turn.parts = turn.parts.filter((part) => {
+          if (part.kind !== 'text' || !part.live || (key !== undefined && part.live.key !== key)) return true;
+          words.set(part.live.key, part.text.slice(part.live.from));
+          part.text = part.text.slice(0, part.live.from);
+          part.live = undefined;
+          return part.text !== '';
+        });
+      return words;
     },
     /** What `chat.follow` answers with, besides the Host's own numbers: finished turns as rows, the running one as items. */
     snapshot() {

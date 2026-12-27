@@ -2,21 +2,30 @@
 const { goalHolds } = require('../../session/goalStatus.cjs');
 const { fs } = require('../../platform/ports/fs.cjs');
 const path = require('node:path');
-const { PrMonitor } = require('../../session/prMonitor.cjs');
+const { PrMonitor, NO_FOLDER, SWEEP_MS } = require('../../session/prMonitor.cjs');
 const { providerOfUrl } = require('../../platform/codeHost/index.cjs');
+const { isDirectory } = require('../../platform/directoryReads.cjs');
 const { writeAtomic } = require('../../platform/fsutil.cjs');
 const { ownerOf } = require('../../platform/segmentOwner.cjs');
 const { killedReason } = require('../../../shared/killSwitch.cjs');
 const { parseKind } = require('../../../shared/harnessKind.mjs');
+const { byFamily } = require('../../session/contract/route.cjs');
 const { guardInput } = require('../../session/contract/inputGuard.cjs');
 const { registerPrStack } = require('./prStack.cjs');
 const { registerPrActions } = require('./prActions.cjs');
+const { registerFinishFlow } = require('./finishFlow.cjs');
 const { registerPrSource } = require('./prSource.cjs');
 const { registerCodePages } = require('./codePages.cjs');
 const { attachReviewAutoFix } = require('../reviewAutoFix.cjs');
 const { addHook } = require('../../session/hookChain.cjs');
 const { authoredInput } = require('../../session/authoredInput.cjs');
 const { machineMonitor, NOT_BY_LINK } = require('../../host/prMonitorMachine.cjs');
+
+/**
+ * What a chat without a named folder says about it: false, it is gone (the others look it up on this disk), or null, not
+ * known now (Codex names it itself, and an app-server that does not answer says nothing).
+ */
+const NAMELESS = { claude: false, codex: null, acp: false, terminal: false };
 
 /** Production entrypoint discovered by ipcModules; dependencies are injectable for focused unit tests. */
 function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEnabled, readState }) {
@@ -37,6 +46,11 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
   const exists = (id) => live.chats.records.has(id);
   // a chat on a Host: its follow-ups go through its machine's send route, and on another machine its folder is there too
   const machine = machineMonitor(live, () => app.getPath('home'));
+  /** The native session a chat runs on, from memory: `scope` also asks for the logins. */
+  const session = (id) => {
+    const { kind, id: native } = controller.ref(id);
+    return `${kind}:${native}`;
+  };
   const scope = (id) => {
     const ref = controller.ref(id);
     const family = parseKind(ref.kind)?.family;
@@ -80,8 +94,16 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     },
     save: (rows) => writeAtomic(file, JSON.stringify(rows)),
     exists,
+    archived: (id) => live.chats.records.get(id)?.meta.archived != null,
     scope,
+    session,
     blocked,
+    // a chat on another machine is read from a folder of this Mac, which is always there
+    hasFolder: async (id) => {
+      if (machine.away(id)) return true;
+      const cwd = await live.peerRuntime.projectOf(id);
+      return cwd ? isDirectory(cwd) : byFamily(NAMELESS, controller.ref(id).kind);
+    },
     read: (url, comments, id, current) => {
       // the folder is read before joining the queue (a slow transcript read holds up no other chat's GitHub read)
       const remote = machine.away(id);
@@ -90,7 +112,7 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
         const host = providerOfUrl(url);
         const cwd = remote ? machine.folder(host) : await folder;
         if (!current()) throw new Error('PR monitoring context changed');
-        if (!cwd) throw new Error('The chat has no working folder. Open it and choose a project before monitoring.');
+        if (!cwd) throw new Error(NO_FOLDER);
         const pr = await host.readPullRequest(run, cwd, url, comments);
         if (pr.state !== 'OPEN') return { ...pr, parents: [] };
         if (!current()) throw new Error('PR monitoring context changed');
@@ -151,6 +173,7 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     changed: (id) => broadcastAll('prMonitor:changed', id),
   });
   live.prMonitor = monitor;
+  if (live.chats) addHook(live.chats, 'onChange', (/** @type {string} */ id) => void monitor.chatChanged(id));
   const before = controller.beforeDispatch;
   const beforeDispatch = async (event) => {
     const automatic = dispatches.get(event.item.id);
@@ -174,9 +197,11 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
   };
   registerPrStack(ipcMain, { live, monitor, run, scope, validWindow, github });
   registerPrSource(ipcMain, { run, validWindow, github });
+  registerFinishFlow(ipcMain, { live, run, validWindow, readState });
   registerCodePages(ipcMain, { app, run, validWindow, github, isFlagEnabled });
   ipcMain.handle('prMonitor:snapshot', (event, id) => {
     validWindow(event);
+    void monitor.wanted(id);
     return monitor.snapshot(id);
   });
   const configure = (id, patch, owner = null) => {
@@ -255,7 +280,7 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
       },
     });
   }
-  const timer = setInterval(() => void monitor.tick(), 60_000);
+  const timer = setInterval(() => void monitor.tick(), SWEEP_MS);
   timer.unref();
   void monitor.tick();
   app.once('will-quit', () => {

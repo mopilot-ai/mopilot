@@ -29,6 +29,8 @@ test('output in a running chat does not move it above a chat started later', asy
     sidebar.locator('.project-group [data-sidebar-chat]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-sidebar-chat')));
   const send = async (id: string, text: string) => {
     await row(id).click();
+    // the row is marked at once and the chat is drawn after it (src/lib/shownThread.ts): until then the message field is the last chat's
+    await expect(page.locator(`.thread-view[data-thread-id="${id}"]`)).toBeVisible();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByText(`fake-codex: ${text}`, { exact: true })).toBeVisible();

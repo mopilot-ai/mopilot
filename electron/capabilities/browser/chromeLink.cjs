@@ -12,6 +12,8 @@ const validReceipt = (id) => typeof id === 'string' && id.length > 0 && id.lengt
 const KEEPS_TAB = 'target_closed';
 const retiredMembership = () => new ToolError('This Chrome tab membership was retired. List this chat’s tabs again.', 'bad_target');
 
+/** A request id the extension names (the one MoPilot gave it). */
+const validRequest = (/** @type {unknown} */ id) => typeof id === 'string' && id.length > 0 && id.length <= 64;
 const linkGone = () =>
   new ToolError(
     "Your Chrome disconnected from this chat. Call the tool again to reconnect (Chrome asks if it needs the user's approval).",
@@ -20,8 +22,11 @@ const linkGone = () =>
 
 /** One chat's connection to the extension: its tabs, commands in flight and events. */
 class ChromeLink extends EventEmitter {
-  /** @param {string} chatId @param {any} ws a WsConnection @param {number} commandMs */
-  constructor(chatId, ws, commandMs, { memberships = false } = {}) {
+  /**
+   * @param {string} chatId @param {any} ws a WsConnection @param {number} commandMs
+   * @param {{ memberships?: boolean, capabilities?: string[] }} [o]
+   */
+  constructor(chatId, ws, commandMs, { memberships = false, capabilities = [] } = {}) {
     super();
     this.chatId = chatId;
     this.ws = ws;
@@ -34,6 +39,8 @@ class ChromeLink extends EventEmitter {
     /** tab id -> what took it from the chat ('closed', 'canceled_by_user', 'removed_from_group'), until it is reported again */
     this.lost = new Map();
     this.membershipReceipts = memberships;
+    /** what the extension on the other end reported having (chromeExtensionTransport.cjs); the Playwright Extension reports none */
+    this.capabilities = capabilities;
     this.memberships = new Map();
     this.tabSequence = 0;
     this.tabVersions = new Map();
@@ -54,6 +61,11 @@ class ChromeLink extends EventEmitter {
 
   get open() {
     return !this.closed && this.ws.open;
+  }
+
+  /** Whether the extension on the other end has the capability. */
+  can(/** @type {string} */ name) {
+    return this.capabilities.includes(name);
   }
 
   #message(text) {
@@ -118,6 +130,30 @@ class ChromeLink extends EventEmitter {
         // MoPilot's own extension: a download the chat's agent started in its tab (chrome-extension/src/downloads.mjs)
         const d = params[0];
         if (d && Number.isInteger(d.tabId) && Number.isInteger(d.id)) this.emit('download', d);
+        break;
+      }
+      case 'share.answered': {
+        // the user picked a tab in the extension's own page (shareRequests.mjs): only its id and the one-use grant reach MoPilot
+        const a = params[0];
+        if (
+          validRequest(a?.request) &&
+          Number.isSafeInteger(a?.id) &&
+          a.id >= 0 &&
+          typeof a.grant === 'string' &&
+          /^[\da-f-]{36}$/.test(a.grant)
+        )
+          this.emit('share', {
+            kind: 'answered',
+            request: a.request,
+            id: a.id,
+            grant: a.grant,
+          });
+        break;
+      }
+      case 'share.closed': {
+        const a = params[0];
+        if (validRequest(a?.request))
+          this.emit('share', { kind: 'closed', request: a.request, how: a.how === 'declined' ? 'declined' : 'closed' });
         break;
       }
       case 'chrome.debugger.onDetach': {

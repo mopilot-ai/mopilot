@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "mobile/src/ui/i18n/locales/en.ts": {
+      "maxLines": 512,
+      "reason": "This is the English locale's merge root: each UI package (composerUi, momoHome, now firstRun) adds one import and one re-export line for its own modular sub-catalog file. The words themselves stay split out; only the two wiring lines land here. The reply renderer (P6) adds four message and perf strings here: its code block labels and the About switch."
+    },
+    "mobile/src/ui/i18n/locales/zh-Hans.ts": {
+      "maxLines": 512,
+      "reason": "Simplified Chinese counterpart of en.ts's merge root; grows by the same two wiring lines per package (see mobile/src/ui/i18n/locales/en.ts's exception). The reply renderer (P6) adds four message and perf strings here: its code block labels and the About switch."
+    }
+  }
+}

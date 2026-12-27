@@ -30,6 +30,10 @@ function createPathTunnel({ ssh, relay = () => null, mode = () => 'auto' }) {
   let state = 'offline';
   let reason = '';
   let refs = 0;
+  /** Bumped by `close`: a lease taken before it no longer counts, so its late release cannot drive `refs` below the leases taken after. */
+  let era = 0;
+  /** The app is quitting: no path is leased again. */
+  let ended = false;
   /** @type {Map<Tunnel, { lease: { release(): void }, off: () => void }>} */
   const held = new Map();
   /** @type {Set<(ok: boolean) => void>} */
@@ -75,7 +79,7 @@ function createPathTunnel({ ssh, relay = () => null, mode = () => 'auto' }) {
 
   /** Holds a lease on each tunnel in use now and lets go of the rest. */
   function sync() {
-    const want = refs > 0 ? usable() : [];
+    const want = refs > 0 && !ended ? usable() : [];
     for (const [t, h] of [...held]) {
       if (want.includes(t)) continue;
       h.off();
@@ -113,12 +117,14 @@ function createPathTunnel({ ssh, relay = () => null, mode = () => 'auto' }) {
     sync,
     acquire() {
       refs++;
+      const mine = era;
       let released = false;
       let settle = /** @type {(ok: boolean) => void} */ (/** @type {any} */ (null));
       const ready = new Promise((resolve) => {
         settle = (ok) => (waiting.delete(settle), resolve(ok));
       });
-      waiting.add(settle);
+      if (ended) settle(false);
+      else waiting.add(settle);
       if (refs === 1) sync();
       else if (state === 'online') settle(true);
       const self = this;
@@ -132,7 +138,7 @@ function createPathTunnel({ ssh, relay = () => null, mode = () => 'auto' }) {
           if (released) return;
           released = true;
           settle(false);
-          if (--refs === 0) sync();
+          if (mine === era && --refs === 0) sync();
         },
       };
     },
@@ -142,9 +148,15 @@ function createPathTunnel({ ssh, relay = () => null, mode = () => 'auto' }) {
     },
     /** Lets go of every path whoever still holds a lease (Host access was lost, the app is quitting). */
     close() {
+      era++;
       refs = 0;
       for (const settle of [...waiting]) settle(false);
       sync();
+    },
+    /** The app is quitting: like `close`, and final. A lease asked for later settles false at once and takes no path. */
+    end() {
+      ended = true;
+      this.close();
     },
     get leases() {
       return refs;

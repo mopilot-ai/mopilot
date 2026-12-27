@@ -181,6 +181,17 @@ export interface BrowserPageDialog {
   frame?: string;
 }
 
+/**
+ * What "Chrome tab" in the composer came to (electron/capabilities/browser/chromeTabPick.cjs): the picked tab, `later` when the user picks it once
+ * their new chat's message is sent, `open` when its page was open already, or why none can be picked. Nothing set: the user picked none.
+ */
+export interface ChromePick {
+  tab?: { id: number; hostId: string; title: string; site: string; url: string };
+  later?: true;
+  open?: true;
+  why?: 'off' | 'none' | 'setup' | 'closed' | 'update' | 'other' | 'first' | 'failed';
+}
+
 /** One of a chat's browser tabs as the pane shows it while an agent drives it (main's agentTabs.cjs). */
 /** How the pane lays out a tab's page: shown, painted behind the pane (not visible or interactive), or not laid out. */
 export type PaneLayer = 'front' | 'back' | 'none';
@@ -196,6 +207,8 @@ export interface BrowserViewState {
   zoom: number;
   /** the zoom fits the pane's width (electron/capabilities/browser/pageZoom.cjs), not one the user chose for the site */
   zoomAuto?: boolean;
+  /** the page's profile or storage, told while there are named profiles */
+  partition?: string;
 }
 
 /** A page event of a view, as a <webview> would fire it, with the page's state after it ('closed': the page went). */
@@ -213,7 +226,15 @@ export interface BrowserViewApi {
    */
   bind(
     paneId: string,
-    req: { chatId?: string | null; chat?: string | null; tabKey?: string | null; url?: string; partition?: string },
+    req: {
+      chatId?: string | null;
+      chat?: string | null;
+      /** the chat whose storage choice a new page takes (a tab of no chat of its own shows in one) */
+      storageChat?: string | null;
+      tabKey?: string | null;
+      url?: string;
+      partition?: string;
+    },
   ): Promise<{ id: number; state: BrowserViewState } | { closed: true } | null>;
   /** Where this window shows the page, in CSS pixels; null hides it. */
   bounds(id: number, rect: { x: number; y: number; width: number; height: number } | null): Promise<boolean>;

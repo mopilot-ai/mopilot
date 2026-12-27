@@ -31,13 +31,14 @@ export function useRecheck(check: (say: Say) => Promise<unknown>, still: string)
     run(async () => {
       let spoke = false;
       const from = row.settled();
-      row.say(null);
+      // a check can take a while: the row says it is looking until it has an answer
+      row.say({ error: false, text: 'Checking…' });
       await check((text, kind) => {
         spoke = true;
         row.say({ error: kind === 'error', text });
       });
       // a row that moved on (found, signed in) says so itself
-      if (!spoke && row.settled() === from) row.say({ error: false, text: still });
+      if (!spoke) row.say(row.settled() === from ? { error: false, text: still } : null);
     });
 }
 

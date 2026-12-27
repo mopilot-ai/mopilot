@@ -60,6 +60,8 @@ const cases: [string, Args, string, string][] = [
   ['resize_window', { width: 800, height: 600 }, 'Resized the page to 800×600', 'Resizing the page to 800×600'],
   ['file_upload', {}, 'Uploaded 1 file', 'Uploading 1 file'],
   ['upload_image', {}, 'Uploaded an image', 'Uploading an image'],
+  ['request_signin', { tabId: 42 }, 'Handed the tab to you', 'Handing the tab to you'],
+  ['request_tab', { reason: 'the draft' }, 'Asked you to share a tab', 'Asking you to share a tab'],
   ['handle_dialog', { accept: false }, 'Dismissed a dialog', 'Dismissing a dialog'],
   ['gif_creator', { action: 'export', tabId: 42 }, 'Saved a recording of the page', 'Saving a recording of the page'],
   [
@@ -67,6 +69,12 @@ const cases: [string, Args, string, string][] = [
     { actions: [{ name: 'find' }, { name: 'computer', input: { action: 'screenshot' } }] },
     'Found, captured page in 2 steps',
     'Finding, capturing page in 2 steps',
+  ],
+  [
+    'browser_script',
+    { code: "await tab.goto('https://example.com/a');\nawait tab.getByRole('button', { name: 'Go' }).click();" },
+    'Opened example.com and 1 more step',
+    'Opening example.com and 1 more step',
   ],
   // the devtools group (G5, #3571)
   ['vitals', { tabId: 42 }, 'Measured the page’s Web Vitals', 'Measuring the page’s Web Vitals'],
@@ -102,6 +110,23 @@ test('CM-Z: every own Chrome Registry tool has the same action narration on each
   }
   for (const item of [mcp('browser_navigate', { url: 'stop' }), mcp('navigate', { url: 'stop' }, '', 'mopilot_browser')])
     assert.equal(controlStep(item)?.done, 'Stopped loading the page');
+});
+
+test('CM-Z41: a Chrome script reads as the in-app one does, its code is the source, and a program with no known step names Chrome', () => {
+  for (const wrap of Object.values(wrappers)) {
+    const code = "await tab.goto('https://example.com/a');";
+    assert.deepEqual(controlSource(wrap('browser_script', { code })), { code, lang: 'javascript' });
+    assert.equal(controlSource(wrap('browser_script', { code: 1 })), null);
+    const odd = controlStep(wrap('browser_script', { code: 'await helper(); await other();' }));
+    assert.deepEqual(odd, { surface: 'browser', done: 'Ran a Chrome script (2 steps)', doing: 'Running a Chrome script (2 steps)' });
+    assert.equal(ownBrowserTool(wrap('browser_script', { code })), null, 'Chrome is never an in-app permission target');
+    assert.deepEqual(ownChromeTool(wrap('browser_script', { code })), { name: 'browser_script', failed: false });
+  }
+  // the in-app browser's own script keeps its wording
+  assert.equal(
+    controlStep(mcp('browser_script', { code: 'await helper(); await other();' }, '', 'mopilot_browser'))?.done,
+    'Ran a browser script (2 steps)',
+  );
 });
 
 test('CM-Z: own Chrome scripts, malformed arguments, failures and screenshots share the same projection', () => {

@@ -113,8 +113,6 @@ async function menusAndPreview() {
   assert.ok(named('Chat Native companion'));
   await tap('File src/file11.ts');
   assert.match(field().value, /@src\/file11\.ts/);
-  assert.ok(named('Minimize keyboard'));
-  look();
   await tap('Add to session');
   await tap('Photos');
   await tap('View native-pattern.png');
@@ -143,10 +141,12 @@ async function mountEntry() {
 // the journey runs only before a release: it is walked through the production app on every change (#6079)
 test('the native composer journey walks the production screens and finds every word it taps or waits for', async () => {
   let close = await mountEntry();
-  await tap('New session');
+  await tap('Start a new chat');
+  await tap('New chat');
   await tap('Project');
   await tap('Native project');
   await menusAndPreview();
+  await tap('New chat');
   await tap('Agent');
   await tap('Codex');
   await type('/native-skill');

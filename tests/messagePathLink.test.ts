@@ -159,3 +159,9 @@ test('a link whose file appears gets the menu on the element it already was', as
   delete answers['later.md'];
   await v.unmount();
 });
+
+test('a link with a hover card of its own has no tooltip over it', async () => {
+  const v = await showLink('https://github.com/a/b/pull/1');
+  assert.equal(v.$('a')!.title, '');
+  await v.unmount();
+});

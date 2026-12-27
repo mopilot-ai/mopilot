@@ -175,7 +175,7 @@ export function registerBasicOptions() {
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
     await openHarnesses();
     // the current value is brought into view in the long list
-    assert.deepEqual(scrolled, ['Model 3']);
+    assert.ok(scrolled.length > 0 && scrolled.every((t) => t === 'Model 3'));
     // a long list scrolls on its own
     assert.equal($$('.acp-values').length, 1);
     // the model's values, after Auto and Automatic

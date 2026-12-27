@@ -88,6 +88,8 @@ function emptySession() {
     remoteControl: null,
     /** another app is running a turn on the chat (electron/session/contract/reconcile.cjs) */
     runningElsewhere: false,
+    /** the turn MoPilot was running here when it last quit or crashed (electron/session/cutOffTurns.cjs): its key, or null */
+    cutOffTurn: null,
     /** the chat is a scheduled task's run: {unattended, computer (may it control apps), onApproval: 'wait' | 'skip'} */
     scheduled: null,
   };

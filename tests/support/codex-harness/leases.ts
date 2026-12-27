@@ -282,7 +282,8 @@ export function registerLeasesCases() {
     assert.equal(await a.stopTurn('t'), 'pending');
     assert.deepEqual(
       server.methods().filter((m: string) => m.startsWith('t')),
-      ['thread/resume', 'thread/goal/set', 'turn/interrupt'],
+      // its folder is read before it is resumed: the folder decides the thread's worktree variables
+      ['thread/read', 'thread/resume', 'thread/goal/set', 'turn/interrupt'],
     );
     assert.deepEqual(
       of('toast').map((x) => [x.e.level, x.e.text]),

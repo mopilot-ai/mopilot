@@ -22,6 +22,12 @@ test('becameDownload: noted already; an abort waits for its download; anything e
   assert.equal(await becameDownload(wc, FILE, 'net::ERR_BLOCKED_BY_CLIENT'), true);
   // a later failure of another kind is a failure, whatever the page downloaded before
   assert.equal(await becameDownload(wc, FILE, 'net::ERR_CONNECTION_REFUSED'), false);
+  // loadURL's own answer for a download, which comes before the session says one started
+  const early = {};
+  const loading = becameDownload(early, FILE, `ERR_FAILED (-2) loading '${FILE}'`, 1000);
+  noteDownload(early, [FILE]);
+  assert.equal(await loading, true);
+  assert.equal(await becameDownload({}, FILE, 'ERR_FAILED (-2) loading', 5), false, 'a failed load with no download');
   // a cancelled download's ERR_BLOCKED_BY_CLIENT waits for nothing
   assert.equal(await becameDownload({}, FILE, 'net::ERR_BLOCKED_BY_CLIENT'), false);
   // the same address however it is written

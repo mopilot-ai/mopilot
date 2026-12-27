@@ -1,9 +1,6 @@
 // The phone's library, camera and microphone behind one small interface, so screens and tests never touch the native modules.
-import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import * as MediaLibrary from 'expo-media-library/legacy';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { AudioModule, RecordingPresets, setAudioModeAsync } from 'expo-audio';
 import { File } from 'expo-file-system';
 import type { Picked } from '../remote/upload';
@@ -13,9 +10,6 @@ import { perf } from '../perfLog';
 import { prepareVideo, removeCopy, Stopped } from './videoPrep';
 
 export type Voice = { base64: string; mime: 'audio/wav' };
-/** What the app may read of the photo library: all of it, only the photos the person shared with the app, or none. */
-export type LibraryAccess = 'full' | 'limited' | 'denied';
-export type RecentPhoto = { id: string; uri: string };
 /** What the library picker gave back: every chosen photo or video that could be read, in the order it was chosen, and the reason for each one that could not. */
 export type Chosen = { picked: Picked[]; refused: string[]; cancelled?: boolean };
 /** What the sheet says while a video is made smaller: which video of how many, and how far (0 to 1) the export of it is. */
@@ -27,19 +21,7 @@ export type PrepHooks = {
   /** The picker has handed the choice over: how many of the items are videos (they are now being read or made smaller). */
   handed?: (pick: { videos: number }) => void;
 };
-/** The photos the Add to session strip shows; `denied` always comes with no photos. */
-export type Recent = { access: LibraryAccess; photos: RecentPhoto[] };
-/** How many recent photos the strip loads. */
-export const RECENT_PHOTOS = 30;
-/** The longest side of a photo sent from the library: a 48 MP photo stays far below the Mac's 20 MB file limit. */
-export const LONG_SIDE = 2048;
 export interface Media {
-  /** The newest photos for the strip. Asks for access the first time only; a refusal, or a platform without it, is `denied` and never throws. */
-  recent(): Promise<Recent>;
-  /** Opens the system's picker for the photos a Limited-access person shares with the app. */
-  manageLimited(): Promise<void>;
-  /** Reads the chosen library photos as JPEG; one that cannot be read rejects with the reason. */
-  photos(ids: string[]): Promise<Picked[]>;
   /** The system's file picker: any number of files, empty when the person cancels. */
   files(): Promise<Picked[]>;
   /** The system's photo and video picker, for up to `room` items; nothing chosen (a cancel, or a picker already open) is empty, and it needs no permission. */
@@ -133,11 +115,6 @@ const inOrder = <T>(work: () => Promise<T>): Promise<T> => {
   return result;
 };
 
-/** Library photos are read on iOS only: Android's system picker needs no permission and the store build asks for no storage access. */
-const libraryAvailable = () => Platform.OS === 'ios';
-const accessOf = (p: MediaLibrary.PermissionResponse): LibraryAccess =>
-  !p.granted ? 'denied' : p.accessPrivileges === 'limited' ? 'limited' : 'full';
-
 /** iOS shows one system picker at a time. A tap while one is open (a double tap, or the other button) is dropped, not queued, so no second picker pops up after the first closes. */
 let picking = false;
 const onePicker = async <T>(open: () => Promise<T>, none: T): Promise<T> => {
@@ -151,44 +128,6 @@ const onePicker = async <T>(open: () => Promise<T>, none: T): Promise<T> => {
 };
 
 export const nativeMedia: Media = {
-  async recent() {
-    if (!libraryAvailable()) return { access: 'denied', photos: [] };
-    try {
-      let permission = await MediaLibrary.getPermissionsAsync(false, ['photo']);
-      if (!permission.granted && permission.canAskAgain) permission = await MediaLibrary.requestPermissionsAsync(false, ['photo']);
-      const access = accessOf(permission);
-      if (access === 'denied') return { access, photos: [] };
-      const page = await MediaLibrary.getAssetsAsync({
-        first: RECENT_PHOTOS,
-        mediaType: 'photo',
-        sortBy: [['creationTime', false]],
-      });
-      return { access, photos: page.assets.map((a) => ({ id: a.id, uri: a.uri })) };
-    } catch {
-      // a library that cannot be read leaves the sheet with Camera and Photos, as a refusal does
-      return { access: 'denied', photos: [] };
-    }
-  },
-  async manageLimited() {
-    await MediaLibrary.presentPermissionsPickerAsync(['photo']);
-  },
-  async photos(ids) {
-    const out: Picked[] = [];
-    for (const id of ids) {
-      const info = await MediaLibrary.getAssetInfoAsync(id);
-      const source = info.localUri ?? info.uri;
-      const long = Math.max(info.width, info.height);
-      // re-encoded as JPEG even when small: iOS keeps HEIC, which the Mac's models do not read
-      const shot = await manipulateAsync(
-        source,
-        long > LONG_SIDE ? [{ resize: info.width >= info.height ? { width: LONG_SIDE } : { height: LONG_SIDE } }] : [],
-        { format: SaveFormat.JPEG, compress: 0.8, base64: true },
-      );
-      if (!shot.base64) throw new Error('That photo could not be read.');
-      out.push({ name: `${info.filename.replace(/\.[^.]*$/, '') || 'photo'}.jpg`, mime: 'image/jpeg', base64: shot.base64, uri: shot.uri });
-    }
-    return out;
-  },
   async files() {
     const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
     if (result.canceled) return [];

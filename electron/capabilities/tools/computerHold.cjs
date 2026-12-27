@@ -38,6 +38,8 @@ class ComputerHold {
       // the helper may have stopped; control is released with it
       noteIgnored('release desktop control in the helper', error);
     }
+    // a chat waiting for the Mac may take it now that the helper let go
+    this.queue.wake();
   }
 
   /**
@@ -49,6 +51,7 @@ class ComputerHold {
     const cu = this;
     cu.controlling = null;
     if (chatId) this.takeover.end(chatId, helperError({ reason: 'helper_stopped' }));
+    this.queue.wake();
   }
 
   /**

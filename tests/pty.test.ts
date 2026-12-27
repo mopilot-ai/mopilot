@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { waitFor } from './support/waitFor.ts';
 
 const require = createRequire(import.meta.url);
 const pty = require('../electron/platform/pty.cjs');
@@ -136,4 +137,33 @@ test('pause and resume stop and restart reading a pty, and ignore ids that are n
   pty.resume('t4');
   await exit;
   assert.match(out.join(''), /after-pause/);
+});
+
+test('a window’s terminal tells what it prints and remembers the chat each command was typed from', async (t) => {
+  if (process.platform === 'win32') return;
+  const handlers = new Map<string, any>();
+  const listeners = new Map<string, any>();
+  pty.register({ handle: (n: string, f: any) => handlers.set(n, f), on: (n: string, f: any) => listeners.set(n, f) });
+  const sender = { id: 4242, send: () => {}, isDestroyed: () => false, on: () => {}, once: () => {} };
+  let chat: string | null = null;
+  let printed = '';
+  pty.observe({ shownChat: () => chat, output: (d: string) => (printed += d) });
+  t.after(() => {
+    pty.observe({});
+    pty.killAll();
+  });
+  await handlers.get('platform:pty:spawn')({ sender }, 'one', { command: ['/bin/cat'] });
+  const write = (data: string) => listeners.get('platform:pty:write')({ sender }, 'one', data);
+  write('a\r');
+  chat = 'c';
+  write('b');
+  write('hello\r');
+  const entry = pty.list().find((p: any) => p.key === 'wc4242:one');
+  assert.ok(entry.pid > 0);
+  assert.deepEqual(
+    entry.enters.map((e: any) => e.chatId),
+    ['c'],
+  );
+  await waitFor(() => printed.includes('hello'), 'what was typed to come back');
+  assert.match(printed, /hello/);
 });

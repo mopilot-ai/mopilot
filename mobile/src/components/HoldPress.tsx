@@ -32,7 +32,8 @@ export function HoldPress({
   style: StyleProp<ViewStyle>;
   /** The label's colour: the fill is drawn in it, faint, so it reads on the light and the dark button alike. */
   fill: string;
-  captionStyle: StyleProp<TextStyle>;
+  /** Absent: the label already says to hold (a 44 pt button has no room for a caption), and a short tap only sets the weight. */
+  captionStyle?: StyleProp<TextStyle>;
   /** What a short tap shows ("Hold to allow"). */
   hint: string;
   children: ReactNode;
@@ -104,7 +105,7 @@ export function HoldPress({
       />
       <View pointerEvents="none" style={{ alignItems: 'center' }}>
         {children}
-        <Text style={[captionStyle, hinted && typo.caption2Semibold]}>{hinted ? hint : 'Hold to confirm'}</Text>
+        {captionStyle ? <Text style={[captionStyle, hinted && typo.caption2Semibold]}>{hinted ? hint : 'Hold to confirm'}</Text> : null}
       </View>
     </Tap>
   );

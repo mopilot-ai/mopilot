@@ -30,8 +30,8 @@ const live = {
   items: [{ role: 'assistant', text: 'Fresh from the Mac' }],
 };
 
-async function open(cache: boolean, release: { done?: (v: unknown) => void } = {}) {
-  forgetRows();
+async function open(cache: boolean, release: { done?: (v: unknown) => void } = {}, keep = false) {
+  if (!keep) forgetRows();
   if (cache) rememberRows(draftKey('u', 'p', 'c1'), [{ key: 'old', role: 'assistant', text: 'Cached earlier answer' }]);
   const s = scripted(
     (m) =>
@@ -115,6 +115,9 @@ test('the sealed cache round-trips, is bound to its key, and holds no plain text
   assert.deepEqual(await cache.load('bad'), []);
   await cache.save('a', []);
   assert.deepEqual(await cache.load('a'), [], 'a chat with no rows keeps no old ones');
+  const quoting = { ...row(1, 'words'), quoted: [{ file: 'main.ts', lines: '3' }] };
+  await cache.save('q', [quoting, { ...row(2, 'more'), quoted: 'x' as never }]);
+  assert.deepEqual(await cache.load('q'), [quoting, row(2, 'more')], 'what a message quotes is kept, and only that');
 });
 
 test('the cache is bounded: rows, text and chats', async () => {
@@ -463,4 +466,24 @@ test('without a history key the chat has no rows to paint and keeps none', async
   assert.deepEqual(seen, { rows: [], changes: null });
   await act(async () => root.unmount());
   host.remove();
+});
+
+test('a message that quotes something is painted from the kept copy with its quote, so nothing joins it when the computer answers', async () => {
+  const quoting = { role: 'user', text: 'Tidy this up', id: 'u1', quoted: [{ file: 'main.ts', lines: '12-14', text: 'const a = 1;' }] };
+  (live.items as object[]).unshift(quoting);
+  try {
+    const second: { done?: (v: unknown) => void } = {};
+    const two = await open(false, second);
+    second.done?.(live);
+    await flush();
+    assert.match(two.host.textContent!, /main\.ts · Lines 12-14/);
+    await act(async () => two.root.unmount());
+    two.host.remove();
+    const kept = await open(false, {}, true);
+    assert.match(kept.host.textContent!, /main\.ts · Lines 12-14const a = 1;Tidy this up/, 'before the computer says a word');
+    await act(async () => kept.root.unmount());
+    kept.host.remove();
+  } finally {
+    (live.items as object[]).shift();
+  }
 });

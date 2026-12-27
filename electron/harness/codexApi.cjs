@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { CodexLeases, runsOnThreadSettings } = require('./codexLeases.cjs');
 const { turnsOrEmpty } = require('./codexUnrecorded.cjs');
 const { guardSend } = require('../session/contract/inputGuard.cjs');
+const { codexNotInstalled } = require('../../shared/codexStart.mjs');
 
 /** The calls a window may make by name (`codex:api`, CodexAdapter.api). */
 const CODEX_API = new Set([
@@ -159,6 +160,13 @@ class CodexApi extends CodexLeases {
    */
   threadList(p = {}) {
     return this.request('thread/list', p);
+  }
+  /**
+   * Whether Codex isn't installed, by the interface's own rule: the last start found no binary it could run.
+   * @this {CodexAdapter}
+   */
+  notInstalled() {
+    return codexNotInstalled(this.server.startError);
   }
   /**
    * Threads whose content matches (titles come from threadList with a searchTerm).

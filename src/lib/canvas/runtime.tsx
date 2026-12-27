@@ -53,6 +53,14 @@ export function canvasRuntime(host: Window, root: HTMLElement, input: { id: stri
     environment.restore(data.state, data.revision, data.acknowledged);
   };
   host.addEventListener('message', restore);
+  // a plain <a href> would navigate the preview's own frame away from the canvas: it opens as the SDK's Link does
+  const followLink = (event: MouseEvent) => {
+    const href = (event.target as Element | null)?.closest?.('a[href]')?.getAttribute('href');
+    if (event.defaultPrevented || !href || href.startsWith('#')) return;
+    event.preventDefault();
+    publish({ type: 'link', href });
+  };
+  host.document.addEventListener('click', followLink);
   class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
     state = { failed: false };
     static getDerivedStateFromError() {
@@ -104,6 +112,7 @@ export function canvasRuntime(host: Window, root: HTMLElement, input: { id: stri
       host.removeEventListener('error', notice);
       host.removeEventListener('unhandledrejection', notice);
       host.removeEventListener('message', restore);
+      host.document.removeEventListener('click', followLink);
     },
   };
 }

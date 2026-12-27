@@ -64,18 +64,18 @@ test('a card answered on the Mac says so, keeps its place after the Mac takes it
     () => new Error('That request was already answered.'),
   );
   await click('Yes');
-  assert.match(s.host.textContent!, /Answered on your Mac/);
+  assert.match(s.host.textContent!, /Answered on your computer/);
   assert.doesNotMatch(s.host.textContent!, /already answered/);
   assert.ok(![...s.host.querySelectorAll('button')].some((b) => b.textContent === 'Yes'));
   // the Mac's update removes the card; the note stays so the user is not left wondering
   await s.emit({ ev: 'session.patch', rev: 2, patch: { cards: [] } });
   assert.match(s.host.textContent!, /Run it\?/);
-  assert.match(s.host.textContent!, /Answered on your Mac/);
+  assert.match(s.host.textContent!, /Answered on your computer/);
   // the next message ends the notes
   s.setDraft('Go on');
   await act(async () => s.root.render(s.render()));
   await click('Send');
-  assert.doesNotMatch(s.host.textContent!, /Answered on your Mac/);
+  assert.doesNotMatch(s.host.textContent!, /Answered on your computer/);
   // a new card is its own thing
   await s.emit({
     ev: 'session.patch',
@@ -94,7 +94,7 @@ test('a refusal that is not "answered" still shows as an error and the card stay
   );
   await click('Yes');
   assert.match(s.host.textContent!, /Allow this from your Mac\./);
-  assert.doesNotMatch(s.host.textContent!, /Answered on your Mac/);
+  assert.doesNotMatch(s.host.textContent!, /Answered on your computer/);
   assert.ok([...s.host.querySelectorAll('button')].some((b) => b.textContent === 'Yes'));
   await act(async () => s.root.unmount());
   s.host.remove();
@@ -106,7 +106,7 @@ test('a plan card shows the plan to read, approves it, or asks for changes and t
   assert.match(s.host.textContent!, /Saved as plan\.md/);
   assert.doesNotMatch(s.host.textContent!, /Only the start/);
   assert.ok(![...s.host.querySelectorAll('button')].some((b) => b.textContent === 'Deny'));
-  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat');
+  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message');
   await click('Ask for changes');
   assert.deepEqual(s.calls.at(-1), ['card.answer', { chatId: 'c', cardId: 'p1', rev: 1, key: 'deny', values: {} }]);
   assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'What should change in the plan?');
@@ -114,7 +114,7 @@ test('a plan card shows the plan to read, approves it, or asks for changes and t
   s.setDraft('Use a pill');
   await act(async () => s.root.render(s.render()));
   await click('Send');
-  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat');
+  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message');
   await act(async () => s.root.unmount());
   s.host.remove();
 });
@@ -125,12 +125,12 @@ test('approving a plan sends the approve key and does not wait for feedback; a r
   assert.deepEqual(s.calls.at(-1)?.[1].key, 'once');
   // an accepted answer keeps the card shut until the Mac takes it down: a second tap cannot read as "answered elsewhere"
   assert.ok([...s.host.querySelectorAll('button')].filter((b) => b.textContent === 'Approve plan').every((b) => b.disabled));
-  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat');
+  assert.equal((s.host.querySelector('input') as HTMLInputElement).placeholder, 'Message');
   await act(async () => s.root.unmount());
   s.host.remove();
   const other = await mount([{ ...PLAN, id: 'p2' }], () => new Error('Finish this on your Mac.'));
   await click('Ask for changes');
-  assert.equal((other.host.querySelector('input') as HTMLInputElement).placeholder, 'Message this chat');
+  assert.equal((other.host.querySelector('input') as HTMLInputElement).placeholder, 'Message');
   assert.match(other.host.textContent!, /Finish this on your Mac/);
   await act(async () => other.root.unmount());
   other.host.remove();
@@ -153,7 +153,7 @@ test('a long plan is marked as clipped; an empty or missing plan says to read it
   bare.host.remove();
 });
 
-test('a chat row shows its state chip and its agent and opens the chat', async () => {
+test('a chat row shows what the chat waits for, reads out its state and its agent, and opens the chat', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -179,13 +179,13 @@ test('a chat row shows its state chip and its agent and opens the chat', async (
   assert.match(text, /Fix build/);
   assert.match(text, /Waiting for you/);
   assert.match(text, /Fix buildWaiting for you(?!C)/, 'the agent is not drawn in the row');
-  assert.match(text, /Untitled chatDone(?!X)/);
+  assert.match(text, /New chatOld$/, 'a finished turn is a dot, not a word');
   assert.doesNotMatch(text, /Claude Code|Codex/, 'and not a name');
-  assert.equal(host.querySelector('button[aria-label="Open chat Untitled chat"]')?.getAttribute('aria-valuetext'), 'Done, Codex');
+  assert.equal(host.querySelector('button[aria-label="Open chat New chat"]')?.getAttribute('aria-valuetext'), 'Done, Codex');
   assert.doesNotMatch(text, /Idle/, 'an idle chat says nothing of its state in the line');
   assert.equal(host.querySelector('button[aria-label="Open chat Old"]')?.getAttribute('aria-valuetext'), 'Idle');
   assert.ok(host.querySelector('button[aria-label="Open chat Fix build"]'));
-  await act(async () => (host.querySelector('button[aria-label="Open chat Untitled chat"]') as HTMLElement).click());
+  await act(async () => (host.querySelector('button[aria-label="Open chat New chat"]') as HTMLElement).click());
   assert.deepEqual(opened, ['b']);
   await act(async () => root.unmount());
   host.remove();
@@ -208,7 +208,7 @@ test('a card with questions, fields, detail and a link hides all of them once it
     assert.match(s.host.textContent!, text);
   await click('Go');
   assert.match(s.host.textContent!, /Need input/);
-  assert.match(s.host.textContent!, /Answered on your Mac/);
+  assert.match(s.host.textContent!, /Answered on your computer/);
   for (const text of [/Some detail/, /Finish this request/, /Which one\?/, /Name/, /example\.test/])
     assert.doesNotMatch(s.host.textContent!, text);
   await act(async () => s.root.unmount());

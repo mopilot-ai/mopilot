@@ -1,4 +1,4 @@
-// A chat left while its turn ran opens on its saved rows with the working line, not a finished "Worked" (#5714): the saved rows keep the turn state.
+// A chat left while its turn ran opens on its saved rows as still working, not as finished (#5714): the saved rows keep the turn state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
@@ -15,6 +15,7 @@ const KEY = JSON.stringify(['u', 'p', 'c']);
 const rows = [
   { key: 'you', role: 'user', text: 'build it' },
   { key: 'run:s', role: 'step', text: 'Ran 2 commands' },
+  { key: 'said', role: 'assistant', text: 'Two done.' },
 ];
 
 async function open(answer: string, rowCache?: unknown, offline = false) {
@@ -45,9 +46,12 @@ async function open(answer: string, rowCache?: unknown, offline = false) {
   await act(async () => root.render(createElement(Thread, { ...props, offline })));
   await flush();
   return {
-    worked: () => !!host.querySelector('[aria-label^="Worked"]'),
-    // the line under the turn: "Thinking…" while it works, "Worked …" once it is over
-    working: () => [...host.querySelectorAll('[aria-label]')].some((e) => /^Thinking/.test(e.getAttribute('aria-label') ?? '')),
+    // under a turn that is over its reply can be copied; under one that runs the agent thinks (once its last words have been still for a moment)
+    worked: () => !!host.querySelector('[aria-label="Copy reply"]'),
+    working: async () => {
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 2100))));
+      return !!host.querySelector('[aria-label="Thinking"]');
+    },
     goOffline: async () => {
       await act(async () => root.render(createElement(Thread, { ...props, offline: true })));
       await flush();
@@ -68,13 +72,13 @@ test('rows left mid-turn open with no finished line, and the Mac’s answer sett
   rememberRows(KEY, rows, null, true);
   const chat = await open('idle');
   assert.equal(chat.worked(), false, 'a turn still under way is not drawn as finished');
-  assert.equal(chat.working(), true, 'it is drawn as working');
+  assert.equal(await chat.working(), true, 'it is drawn as working');
   await chat.answer();
-  assert.equal(chat.working(), false, 'the Mac says it ended');
+  assert.equal(await chat.working(), false, 'the Mac says it ended');
   await chat.done();
 });
 
-test('rows left after the turn ended open with the finished line', async () => {
+test('rows left after the turn ended open as finished', async () => {
   forgetRows();
   rememberRows(KEY, rows);
   assert.equal(recentWorking(KEY), false);
@@ -119,7 +123,7 @@ test('with no Mac to ask, saved rows are not claimed to be running', async () =>
   forgetRows();
   rememberRows(KEY, rows, null, true);
   const chat = await open('idle', undefined, true);
-  assert.equal(chat.working(), false);
+  assert.equal(await chat.working(), false);
   assert.equal(chat.worked(), true);
   assert.equal(recentWorking(KEY), true, 'what was kept is left as it was');
   await chat.done();

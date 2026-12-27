@@ -196,6 +196,8 @@ function wrapUp(orch, chatId, a) {
   });
   // a turn that is closing is not reminded of its list
   orch.listReminder?.kept(chatId);
+  // the box's question is for the person: a snoozed chat comes back for it
+  if (ask) orch.o.boxAsked?.(chatId);
   const shown = boxed({ ask, actions });
   // the box ends the turn (the registry passes endsTurn on to the harness, and the text says it to any harness)
   return {

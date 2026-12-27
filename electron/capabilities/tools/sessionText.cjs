@@ -2,12 +2,13 @@
 // line per user message, agent message or tool call, the same for every harness because the turns are the shared peer
 // transcript's (session/peerTranscript.cjs).
 const { clip: clipMarked } = require('../../../shared/clippedText.mjs');
+const { handedOver } = require('../../../shared/secretShape.mjs');
 
 const LINE_CAP = 2000;
 const SNIPPET = 80;
 
 /** A line held to `n` characters, its cut marked with how much it left out. */
-const clip = (s, n = LINE_CAP) => clipMarked(s, n);
+const clip = (s, n = LINE_CAP) => clipMarked(handedOver(s), n);
 const textOf = (content) =>
   (Array.isArray(content) ? content : [])
     .filter((c) => c?.type === 'text' && typeof c.text === 'string')

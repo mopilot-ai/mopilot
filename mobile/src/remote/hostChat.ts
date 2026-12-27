@@ -4,6 +4,7 @@ import { createPhoneChats } from '../../../shared/remote/phoneChats.mjs';
 import type { createPhoneHosts } from '../../../shared/remote/phoneHosts.mjs';
 import type { MobileRuntime } from '../contracts';
 import { createOutbox, sendActions, sendLost, type QueuedSend } from '../outbox';
+import { createOutboxStore } from '../outboxStore';
 import { runsOnLine } from '../../../shared/runsOn.mjs';
 import { cardTargetOn } from './cardTargetFlag';
 import { CARD_ANSWERED } from '../../../shared/remote/cardAnswered.mjs';
@@ -11,20 +12,12 @@ import { answeredState, failureState, type createCardStore, type ShownCard } fro
 import { FORM_CHOICES, formCard, formContent, formOf } from './hostForm';
 import { hostControls } from './hostControls';
 import { createHostSync } from './hostSync';
+import { notSent, pathLost } from './hostRefused';
 import { createStartedChats, type StartedStore } from './startedChats';
 
 type Phones = ReturnType<typeof createPhoneHosts>;
 // biome-ignore lint/suspicious/noExplicitAny: feed events are the Thread's own loose records (presentation/thread.ts)
 type FeedEvent = any;
-
-/**
- * A send that did not reach the machine, or whose answer did not come back, and may be sent again under its key. The outbox reads an error that carries a
- * code as the machine's own answer, so a lost path is thrown as the connection closing, which it sends again.
- */
-const reachFailure = (error: unknown) => {
-  const code = (error as { code?: string } | null)?.code;
-  return code === 'unreachable' || code === 'timeout';
-};
 
 export const MACHINE_AWAY = (name: string) => `Will send when ${name} is back`;
 
@@ -75,6 +68,9 @@ export function threadCards(shown: ShownCard[], chatId: string, machineName: str
 export const uuidOf = (hex: string) =>
   `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${'89ab'[hex.charCodeAt(16) % 4]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 
+/** The owner written with the messages that wait for a machine: the vault they are in is the account's own. */
+const KEPT_FOR = 'machines';
+
 /** What a chat is called until the machine names it. */
 const titleOf = (text: string) => text.trim().split('\n')[0].slice(0, 80);
 
@@ -93,8 +89,12 @@ export function createHostChatKit(o: {
   newId: () => string;
   now?: () => number;
   changed: () => void;
+  /** A chat of the machine began or stopped being followed. */
+  held?: (machineId: string) => void;
   /** Where the chats the phone started are kept between runs (the sealed vault): by machine, what the Host took. */
   store?: StartedStore;
+  /** Where the messages that wait for a machine are kept between runs (the sealed vault of the signed-in account). */
+  waiting?: ReturnType<Parameters<typeof createOutboxStore>[0]['vault']>;
   /** Runs `fn` after `ms` and says how to cancel it (the clock the phone asks a Host again for titles by). */
   later?: (fn: () => void, ms: number) => () => void;
 }) {
@@ -119,23 +119,81 @@ export function createHostChatKit(o: {
     hostKeyOf: (machineId: string) => o.phones().hostKeyOf(machineId),
     emit: (chatId: string, event: FeedEvent) => feed.forEach((fn) => fn({ ...event, chatId })),
     cardsMoved,
+    held: o.held,
   });
   const clock = o.now ?? Date.now;
   const started = createStartedChats({ store: o.store });
-  const runs = new Map<string, () => void>();
-  /** The chats being started, as the messages they begin with: shown from the tap, gone once the machine took them, Not sent if it did not. */
-  const starts = new Map<string, QueuedSend>();
+  type Begun = { chatId: string; startId: string; harness: string };
+  const wireName = (harness: string) => (isHostFamily(harness) ? harness : `acp:${harness}`);
+  /** The chat is one this phone started there: known from the tap, called what it was asked until the machine names it. */
+  const remember = (machineId: string, begun: Begun, text: string, at = clock()) =>
+    started.set(begun.chatId, {
+      chatId: begun.chatId,
+      machineId,
+      title: titleOf(text),
+      at,
+      harness: wireName(begun.harness),
+    });
+  /** Starts the chat on the machine itself with its first message; the chat is then known as one that runs there. */
+  async function start(machineId: string, begun: Begun, input: { text: string; cwd?: string }) {
+    await chats.start(machineId, {
+      chatId: begun.chatId,
+      startId: begun.startId,
+      harness: wireName(begun.harness),
+      text: input.text,
+      human: true,
+      ...(input.cwd ? { cwd: input.cwd } : {}),
+    });
+    remember(machineId, begun, input.text);
+    started.keep(machineId);
+    o.changed();
+    return begun.chatId;
+  }
   let queued: QueuedSend[] = [];
+  /** The start of a chat that a message in the queue is; its send id is the start's. */
+  const begunBy = (item: QueuedSend): Begun | null =>
+    item.start ? { chatId: item.chatId, startId: item.id, harness: item.start.harness } : null;
+  let known: string[] = [];
+  const kept = createOutboxStore({
+    vault: () => o.waiting,
+    // the vault holds them for the signed-in account only
+    user: () => KEPT_FOR,
+    pairIds: () => known,
+    items: () => queued,
+    restore: (items) => {
+      for (const item of items) {
+        const begun = begunBy(item);
+        // its chat is on the home again, as it was before the app closed
+        if (begun) remember(item.pairId, begun, item.text, item.at);
+      }
+      outbox.restore(items);
+    },
+    clear: () => outbox.clear(),
+    repeats: true,
+  });
+  if (!o.waiting) kept.markRestored();
   const outbox = createOutbox({
-    online: (machineId) => o.phones().enrolled(machineId) && o.phones().reachable(machineId) !== false,
-    ready: async () => true,
+    // nothing goes before what waited since the last run is back, or a later message would pass an earlier one
+    online: (machineId) => kept.restored() && o.phones().enrolled(machineId) && o.phones().link(machineId) !== 'down',
+    // the session first: what is lost or refused before it is open never left the phone
+    ready: async (machineId) => {
+      try {
+        await o.phones().session(machineId);
+        return true;
+      } catch (error) {
+        throw notSent(error);
+      }
+    },
     // the Host answers a repeated key once
     idempotent: () => true,
     send: async (item) => {
+      const first = begunBy(item);
       try {
+        if (first) return await start(item.pairId, first, { text: item.text, cwd: item.start?.cwd });
         return await chats.send(item.pairId, { chatId: item.chatId, text: item.text, sendId: item.id });
       } catch (error) {
-        throw reachFailure(error) ? new Error('Connection closed') : error;
+        // a start is one request however often it is made, so whatever refused it, the same one may be sent again
+        throw first ? notSent(error) : pathLost(error);
       }
     },
     lost: sendLost,
@@ -143,6 +201,7 @@ export function createHostChatKit(o: {
     now: clock,
     onChange: (items) => {
       queued = items;
+      kept.persist(items);
       o.changed();
     },
   });
@@ -150,7 +209,7 @@ export function createHostChatKit(o: {
     session: (machineId) => o.phones().session(machineId),
     enrolled: (machineId) => o.phones().enrolled(machineId),
     started,
-    starting: () => new Set([...starts.values()].map((i) => i.chatId)),
+    starting: () => new Set(queued.filter((item) => item.start).map((item) => item.chatId)),
     clock,
     changed: o.changed,
     later: o.later,
@@ -158,7 +217,7 @@ export function createHostChatKit(o: {
   return {
     chats,
     outbox,
-    items: () => [...queued, ...starts.values()],
+    items: () => queued,
     /** Tries the queued messages of a machine again (the path came back). */
     flush(machineId: string) {
       if (queued.some((i) => i.pairId === machineId)) void outbox.flush(machineId);
@@ -168,85 +227,23 @@ export function createHostChatKit(o: {
      * so a start whose answer was lost does not make a second chat.
      */
     begin: (harness: string) => ({ chatId: `${appIdPrefix(harness)}${uuidOf(o.newId())}`, startId: o.newId(), harness }),
-    /** Starts the chat on the machine itself with its first message; the chat is then known as one that runs there. @param {string} machineId */
-    async start(machineId: string, begun: { chatId: string; startId: string; harness: string }, input: { text: string; cwd?: string }) {
-      await chats.start(machineId, {
-        chatId: begun.chatId,
-        startId: begun.startId,
-        harness: isHostFamily(begun.harness) ? begun.harness : `acp:${begun.harness}`,
-        text: input.text,
-        human: true,
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-      });
-      started.set(begun.chatId, {
-        chatId: begun.chatId,
-        machineId,
-        title: titleOf(input.text),
-        at: clock(),
-        harness: isHostFamily(begun.harness) ? begun.harness : `acp:${begun.harness}`,
-      });
-      started.keep(machineId);
-      o.changed();
-      return begun.chatId;
-    },
+    start,
     /**
-     * Starts the chat and returns at once: its first message shows in the chat from now as sending, and the machine's answer settles it (gone when
-     * it took it, Not sent with the reason and Retry when it did not; a retry is the same start, under the same key).
-     * @param {string} machineId
+     * Starts the chat and returns at once: its first message is in the chat from now on as any message is. It waits for a machine that is away, holds
+     * back what is typed after it, is gone once the machine took it, and says why it was not sent when it was refused (Retry is the same start).
      */
-    launch(machineId: string, begun: { chatId: string; startId: string; harness: string }, input: { text: string; cwd?: string }) {
-      const item: QueuedSend = {
-        id: begun.startId,
-        pairId: machineId,
-        chatId: begun.chatId,
-        text: input.text,
-        attachments: [],
-        at: clock(),
-        status: 'sending',
-        error: null,
-      };
-      const run = () => {
-        starts.set(item.id, { ...item, status: 'sending', error: null });
-        o.changed();
-        // a start that fails is the message's own state: it is read from the list, not thrown
-        this.start(machineId, begun, input)
-          .then(
-            () => void starts.delete(item.id),
-            (error: unknown) =>
-              void starts.set(item.id, {
-                ...item,
-                status: 'failed',
-                error: error instanceof Error ? error.message : String(error),
-                attempted: true,
-              }),
-          )
-          .finally(() => o.changed());
-      };
-      started.set(begun.chatId, {
-        chatId: begun.chatId,
-        machineId,
-        title: titleOf(input.text),
-        at: clock(),
-        harness: isHostFamily(begun.harness) ? begun.harness : `acp:${begun.harness}`,
-      });
-      runs.set(item.id, run);
-      run();
+    launch(machineId: string, begun: Begun, input: { text: string; cwd?: string }) {
+      remember(machineId, begun, input.text);
+      const first = { harness: begun.harness, ...(input.cwd ? { cwd: input.cwd } : {}) };
+      outbox.add({ pairId: machineId, chatId: begun.chatId, text: input.text, attachments: [], start: first }, [], begun.startId);
       return begun.chatId;
     },
-    starts: {
-      /** Sends a start the machine did not take again. @param {string} id */
-      retry(id: string) {
-        if (starts.get(id)?.status !== 'failed') return false;
-        runs.get(id)?.();
-        return true;
-      },
-      /** Drops a start the machine did not take. @param {string} id */
-      cancel(id: string) {
-        if (starts.get(id)?.status !== 'failed') return false;
-        starts.delete(id);
-        o.changed();
-        return true;
-      },
+    /** The account signed out: what was typed, started or set under it is not the next one's. */
+    forget() {
+      kept.forget();
+      started.clear();
+      this.held.moving.clear();
+      this.held.permits.clear();
     },
     /** What a chat the phone started is called until the machine names it: the first line of what it was asked. @param {string} chatId */
     titleOf: (chatId: string) => started.get(chatId)?.title,
@@ -267,10 +264,17 @@ export function createHostChatKit(o: {
     },
     /** Reads the Host's own list of its chats for a machine (see hostSync.ts); says whether the Host answered. @param {string} machineId */
     sync: hostSync.sync,
-    /** Puts back the chats this phone started before the app closed, for the machines it is still enrolled with. @param {string[]} machineIds */
+    /** Puts back the chats this phone started, and the messages that waited, before the app closed, for the machines it is still enrolled with. @param {string[]} machineIds */
     async restore(machineIds: string[]) {
       await started.restore(machineIds);
+      if (!kept.restored()) {
+        known = machineIds;
+        // with no machine there is nothing to put back; what is saved stays as it is
+        if (machineIds.length) await kept.restore(KEPT_FOR);
+        else kept.markRestored();
+      }
       o.changed();
+      for (const machineId of machineIds) this.flush(machineId);
     },
     cards: o.cards,
     /** Cards belonging to the enrolled Host now, regardless of how they arrived. */
@@ -397,9 +401,8 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
       const chatId = String((params as { chatId?: unknown }).chatId);
       switch (method) {
         case 'chat.follow': {
-          // what the Host waits on is read first, so a card that is up shows with the chat
-          await phones.refresh(machineId);
-          const snap = await kit.chats.follow(machineId, chatId);
+          // what the Host waits on is read with it, so a card that is up shows with the chat
+          const [snap] = await Promise.all([kit.chats.follow(machineId, chatId), phones.refresh(machineId)]);
           rev = snap.rev;
           return { ...snap, session: { ...snap.session, cards: cardsOf(chatId) } };
         }
@@ -474,9 +477,10 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
       if (attachments.length || pictures.length) throw new Error(`Pictures and files are not sent to ${machineName} from the phone yet.`);
       return kit.outbox.add({ pairId: machineId, chatId, text, attachments: [] });
     },
-    cancelSend: (id) => kit.starts.cancel(id) || kit.outbox.cancel(id) || base.cancelSend(id),
+    cancelSend: (id) => kit.outbox.cancel(id) || base.cancelSend(id),
+    holdSend: (id, on) => kit.outbox.hold(id, on) || base.holdSend(id, on),
     editSend: (id, text) => kit.outbox.edit(id, text) || base.editSend(id, text),
-    retrySend: (id) => kit.starts.retry(id) || kit.outbox.retry(id) || base.retrySend(id),
+    retrySend: (id) => kit.outbox.retry(id) || base.retrySend(id),
   };
 }
 

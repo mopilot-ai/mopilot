@@ -106,7 +106,8 @@ test('section labels rename inline and can be removed', async () => {
   await key(view.$('.side-section-input'), 'Escape');
   assert.equal(getState().renamingSection, null);
 
-  await click(view.$('[aria-label="Remove section"]'));
+  await click(view.$('[aria-label="Section actions"]'));
+  await click(byText(view.$('[data-menu]'), 'button', 'Remove section'));
   assert.deepEqual(getState().prefs.sidebarSections, [{ id: 's2', name: 'Other' }]);
   assert.deepEqual(getState().prefs.projectSection, {});
   await view.unmount();

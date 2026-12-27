@@ -9,6 +9,7 @@ const MAPS = [
   'unread',
   'worktreeOf',
   'chatProject',
+  'chatSection',
   'claudeArchived',
   'claudeChats',
   'chatNotes',
@@ -16,7 +17,11 @@ const MAPS = [
   'chatInitialTitles',
   'chatFallback',
   'chatAutoRoutes',
+  'chatSnooze',
+  'chatLimited',
+  'chatMoved',
   'navigationBookmarks',
+  'readingPlaces',
   'segments',
 ] as const;
 

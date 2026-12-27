@@ -36,6 +36,8 @@ stubStore({
   toast: (...args: any[]) => notices.push(args),
   useStore: (sel: (s: any) => unknown) => sel({ authoredInputs }),
 });
+// a Chrome tab picked for a deleted message goes back to the user (tests/composerChromeTab.test.ts)
+mock.module('../src/lib/tabChips.ts', { namedExports: { tabChipsEdited: (...a: unknown[]) => calls.push(['chips', ...a]) } });
 // copying confirms only after the write (src/session/clipboard.ts, tests/clipboard.test.ts)
 mock.module('../src/session/clipboard.ts', {
   namedExports: { copyText: (t: string, done: unknown) => calls.push(['copy', t, done]) },
@@ -129,6 +131,7 @@ test('an empty queue renders nothing; each message is its own row with the glyph
   assert.deepEqual(calls, [
     ['steer', 'chat', 'm2'],
     ['remove', 'chat', 'm2'],
+    ['chips', 'Second', ''],
   ]);
 });
 

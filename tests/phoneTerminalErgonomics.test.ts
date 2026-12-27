@@ -84,6 +84,23 @@ test('a hold that is never released stops by itself, a new hold restarts the bea
   mounted.length = 0;
 });
 
+test('a key held while the computer goes away stops, and starts no new run by itself', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const sent: string[] = [];
+  const write = (d: string) => void sent.push(d);
+  const { host, root } = await mount(createElement(TerminalInput, { write }));
+  await act(async () => button(host, '↑').__press.onLongPress());
+  mock.timers.tick(REPEAT_EVERY_MS);
+  assert.equal(sent.length, 2);
+  await act(async () => root.render(createElement(TerminalInput, { write, away: true })));
+  mock.timers.tick(REPEAT_EVERY_MS * 3);
+  assert.equal(sent.length, 2);
+  assert.equal(button(host, '↑').disabled, true);
+  await act(async () => root.render(createElement(TerminalInput, { write })));
+  mock.timers.tick(REPEAT_EVERY_MS * 3);
+  assert.equal(sent.length, 2);
+});
+
 test('pinching resizes by the ratio of the distances, inside the limits', () => {
   assert.deepEqual([MIN_FONT, BASE_FONT, MAX_FONT], [9, 12, 20]);
   assert.equal(pinchedSize(12, 100, 150), 18);

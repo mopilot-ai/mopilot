@@ -2,10 +2,12 @@
   "layer": "L1",
   "public": [
     "core.cjs",
+    "chatServersRun.cjs",
     "managedPolicy.cjs",
     "coreFraming.cjs",
     "llmRoute.cjs",
     "loopbackHttp.cjs",
+    "mcpApps.cjs",
     "notifyPush.cjs",
     "claudeHistory.cjs",
     "claudeTranscriptRead.cjs",
@@ -37,6 +39,7 @@
     "chatRecord.cjs",
     "browserEnv.cjs",
     "claudeHome.cjs",
+    "statCache.cjs",
     "ports/clock.cjs",
     "ports/openExternal.cjs",
     "ports/paths.cjs",
@@ -46,6 +49,7 @@
     "processTree.cjs",
     "processIdentity.cjs",
     "winbin.cjs",
+    "endsWithProcess.cjs",
     "secretFile.cjs",
     "encryptedStore.cjs",
     "sealedFile.cjs",
@@ -55,6 +59,8 @@
     "writeTextAtomic.cjs",
     "listenLoopback.cjs",
     "loopbackListener.cjs",
+    "windowsTools.cjs",
+    "authenticode.cjs",
     "checkedStore.cjs",
     "storedDisplay.cjs",
     "gitParse.cjs",
@@ -86,7 +92,8 @@
     "transcriptWriter.cjs",
     "turnDiffCache.cjs",
     "turnDiffStore.cjs",
-    "userTools.cjs"
+    "userTools.cjs",
+    "ownAttachmentRead.cjs"
   ],
   "mayImport": [
     "L0"

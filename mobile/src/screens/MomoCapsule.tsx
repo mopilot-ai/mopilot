@@ -4,6 +4,7 @@ import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
 import type { MomoStatus } from '../momo/stateContract';
+import { radii } from '../ui/ds/tokens';
 
 /** The capsule under MoMo's name: what the Mac says, else the connection's own word; never a guess. */
 export const statusWord = (status: MomoStatus | null, online: boolean): { text: string; on: boolean } => {
@@ -37,12 +38,12 @@ export function StatusCapsule({
         marginTop: 2,
         paddingHorizontal: 9,
         paddingVertical: 2,
-        borderRadius: 10,
-        backgroundColor: word.on ? theme.okSoft : theme.sunken,
+        borderRadius: radii.tile,
+        backgroundColor: theme.sunken,
       }}
     >
-      {!paused && <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: word.on ? theme.ok : theme.ink3 }} />}
-      <Text style={{ ...typo.captionSemibold, color: word.on ? theme.ok : theme.ink2 }}>{word.text}</Text>
+      {!paused && <View style={{ width: 7, height: 7, borderRadius: radii.pill, backgroundColor: word.on ? theme.accent : theme.ink3 }} />}
+      <Text style={{ ...typo.captionSemibold, color: word.on ? theme.ink : theme.ink2 }}>{word.text}</Text>
     </Tap>
   );
 }

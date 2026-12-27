@@ -91,9 +91,7 @@ for (const family of ['codex', 'claude', 'acp'] as const) {
     });
     test('opening, reading and finishing preserve readable text at the pane width', async ({ page, harness }) => {
       // needs a Mac, so the PR check runs this spec on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-      if (family === 'acp')
-        test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-      await page.setViewportSize({ width: 1024, height: 682 });
+      if (family === 'acp') await page.setViewportSize({ width: 1024, height: 682 });
       await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
       await holdReply(harness);
       const call = (name: string, args: object) =>

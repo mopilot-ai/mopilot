@@ -51,6 +51,8 @@ export function ThreadPullRequestBadge({
   // ends, so a long history is not read again for each delta (a running chat's whole history was).
   const version = useStore((s) => historyVersion(s.threads?.[threadId]?.updatedAt ?? updatedAt, nativeId, s.runtime?.[threadId]?.turns));
   const [result, setResult] = useState<{ id: string; cwd: string; nativeId: string; pr: ThreadPullRequest | null } | null>(null);
+  const cameBack = useRef(-Infinity);
+  const owed = useRef(false);
   // the inputs of the last read, to name what changed for the performance probe
   const last = useRef<Record<string, unknown> | null>(null);
   // read again when the chat's turns change, when Codex (re)connects, and when the row comes on screen
@@ -77,7 +79,8 @@ export function ThreadPullRequestBadge({
       noteBadgeRead(trigger);
       try {
         // a read GitHub couldn't answer (a rate limit, no connection) keeps the last full answer, as the PR inbox does
-        const pr = lastGoodChat(await readPullRequest(threadId, cwd, true, version));
+        // the poll leaves a branch without a PR, and a closed or merged one, to rest; every other cause reads it
+        const pr = lastGoodChat(await readPullRequest(threadId, cwd, trigger === 'poll' ? 'poll' : true, version));
         if (live && !again) setResult({ id: threadId, cwd, nativeId, pr });
       } finally {
         busy = false;
@@ -94,11 +97,22 @@ export function ThreadPullRequestBadge({
     if (!reuse) void refresh();
     // a read before the window was ready went without the chat's PR monitor binding: read again once it is
     if (!windowIsReady()) void windowReady().then(() => refresh('ready'));
+    // coming back to the window reads a resting row too (a PR made in the browser), at most once a minute a row: a return
+    // sooner than that is owed to the next poll
+    const back = () => {
+      const since = Date.now() - cameBack.current;
+      // a negative time is a clock set back, not a recent return
+      owed.current = since >= 0 && since < POLL_MS;
+      if (!owed.current) cameBack.current = Date.now();
+      void refresh(owed.current ? 'poll' : 'back');
+    };
     // one shared minute timer for every row, parked while hidden, staggered on focus
-    const stop = visiblePoll('thread-pr-badge', POLL_MS, () => void refresh('poll'));
+    const stop = visiblePoll('thread-pr-badge', POLL_MS, () => (owed.current ? back() : void refresh('poll')), { wake: false });
+    const stopBack = visiblePoll('thread-pr-badge-back', Infinity, back);
     return () => {
       live = false;
       stop();
+      stopBack();
     };
   });
   // a remounted row (a scroll, a switched project) shows the chat's last settled PR while its own read runs; only looking

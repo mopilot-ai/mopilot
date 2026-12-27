@@ -6,10 +6,11 @@ const { peerReasonText } = require('../../../shared/peerReasons.mjs');
 /**
  * @param {any} registry
  * @param {{ service: any, owner: (ctx: any) => string | null, directory: (id: string, args: any) => any, read?: any,
- *           toolAccess?: (chatId: string) => (string | null | Promise<string | null>) }} o
- *   toolAccess: why the chat may not use the peer tools now, or null
+ *           toolAccess?: (chatId: string) => (string | null | Promise<string | null>), takeIn?: (chatId: string) => Promise<void> }} o
+ *   toolAccess: why the chat may not use the peer tools now, or null; takeIn: makes a listed chat that was never opened here one
+ *   that can be read and written to, before the tool that names it runs
  */
-function registerPeerTools(registry, { service, owner, directory, read, toolAccess = (_chatId) => null }) {
+function registerPeerTools(registry, { service, owner, directory, read, toolAccess = (_chatId) => null, takeIn }) {
   const source = (ctx) => {
     const id = owner(ctx);
     if (!id) throw new ToolError('The caller does not own this chat segment', 'no_owner');
@@ -27,6 +28,7 @@ function registerPeerTools(registry, { service, owner, directory, read, toolAcce
           const id = source(ctx);
           const blocked = await toolAccess(id);
           if (blocked) throw new ToolError('Chat messaging tools unavailable: ' + blocked, blocked);
+          if (args.targetChatId) await takeIn?.(args.targetChatId);
           return await handler(args, ctx, id);
         } catch (error) {
           if (typeof error?.code === 'string') {

@@ -182,6 +182,7 @@ function wired(o: any = {}) {
       return { action: 'started', id: 'panel-input' };
     },
     open: (id: string | null) => calls.push(['open', id]),
+    broadcast: (channel: string) => calls.push(['broadcast', channel]),
     ...(o.realClock ? {} : { now: () => new Date('2026-10-21T10:00:00Z') }),
   });
   const ask = (method: string, params: any = {}) => new Promise<any>((resolve) => void panel.handle({ id: 1, method, params }, resolve));
@@ -266,7 +267,7 @@ test('main’s panel starts the chat on the harness picked, in a projectless fol
   assert.match(claude, /^claude:/);
   assert.deepEqual(calls.slice(-2), [
     ['claude', claude, path.join(chats, 'summarize-this-page')],
-    ['send', claude, { text: 'Summarize this page.', attachments: [], opts: { human: true }, followUp: 'queue' }],
+    ['send', claude, { text: 'Summarize this page.', attachments: [], opts: { human: true, typed: true }, followUp: 'queue' }],
   ]);
   assert.equal((await ask('start', { harness: 'codex', text: 'Summarize this page.' })).result.chatId, 'th-new');
   assert.deepEqual(calls.at(-2), ['codex', path.join(chats, 'summarize-this-page-2')]);
@@ -413,7 +414,7 @@ test('the router reads and sends to a chat it names, and pushes updates on the c
 });
 
 test('the extension’s settings page reads and changes this Chrome’s name and saved sites through the panel’s link', async () => {
-  const { ask, live } = wired();
+  const { ask, calls, live } = wired();
   const sites = new Map([['https://a.example', 'read']]);
   live.chromeRelay = { kind: 'extension', pairing: memoryPairing({ secret: 'S'.repeat(43), port: 1, paired: true }) };
   live.chromeGrants = {
@@ -424,6 +425,11 @@ test('the extension’s settings page reads and changes this Chrome’s name and
   assert.deepEqual((await ask('browserSettings', { name: 'Work' })).result.name, 'Work');
   assert.deepEqual((await ask('browserSettings', { revoke: 'https://a.example' })).result.sites, []);
   assert.equal((await ask('browserSettings', { revoke: 'https://a.example' })).error, 'That site is no longer saved.');
+  // the name and the revoked site, which the app's open Settings show too
+  assert.deepEqual(calls, [
+    ['broadcast', 'availability:changed'],
+    ['broadcast', 'availability:changed'],
+  ]);
 });
 
 test('an expired first panel send returns its created chat for retry without dispatching', async () => {

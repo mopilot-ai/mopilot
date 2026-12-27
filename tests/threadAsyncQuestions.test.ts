@@ -45,7 +45,7 @@ test('single async choices use the shared Claude question card and become an ans
     ['1', '2', '3'],
   );
   await settle(() => v.$$('.question-option')[1].click());
-  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nWindow', [], { human: true }, 'steer']]);
+  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nWindow', [], { human: true, typed: '' }, 'steer']]);
   assert.equal(v.$('.answered-question')?.textContent, 'Which view?');
   assert.equal(v.$('.answered-answer')?.textContent, 'Window');
   assert.equal(v.$('textarea'), null);
@@ -79,7 +79,9 @@ test('several questions go one at a time and send their answers together once', 
   // Even synthetic Enter in a read-only field cannot submit another request while delivery is pending.
   await key('Enter', field);
   await key('Escape');
-  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nWindow\n\nWhich harness?\nCodex', [], { human: true }, 'steer']]);
+  assert.deepEqual(callsTo('proxy:send'), [
+    ['c1', 'Which view?\nWindow\n\nWhich harness?\nCodex', [], { human: true, typed: 'Codex' }, 'steer'],
+  ]);
   await settle(() => pending.resolve(undefined));
   assert.deepEqual(
     v.$$('.answered-answer').map((n) => n.textContent),
@@ -93,7 +95,9 @@ test("Skip answers a question with Claude Code's No preference, which reads as s
   const v = await render(h(AsyncQuestions, props));
   await settle(() => v.$('.question-option')!.click());
   await settle(() => [...v.$$('button')].find((b) => b.textContent === 'Skip')!.click());
-  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nChat\n\nWhich harness?\n[No preference]', [], { human: true }, 'steer']]);
+  assert.deepEqual(callsTo('proxy:send'), [
+    ['c1', 'Which view?\nChat\n\nWhich harness?\n[No preference]', [], { human: true, typed: '[No preference]' }, 'steer'],
+  ]);
   assert.deepEqual(
     v.$$('.answered-answer').map((n) => n.textContent),
     ['Chat', 'Skipped'],
@@ -172,7 +176,7 @@ test("the X and Escape dismiss every question with Claude Code's words, which re
       'c1',
       `Which view?\n${dismissed}\n\nWhich harness?\n${dismissed}`,
       [],
-      { human: true },
+      { human: true, typed: `${dismissed}\n${dismissed}` },
       'steer',
     ]);
     assert.deepEqual(
@@ -287,9 +291,27 @@ test("a docked card takes the window's keys; one left in the transcript only key
   await inline.unmount();
   const docked = await render(h(AsyncQuestions, { ...props, questions: [questions[0]], docked: true }));
   await key('2');
-  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nWindow', [], { human: true }, 'steer']]);
+  assert.deepEqual(callsTo('proxy:send'), [['c1', 'Which view?\nWindow', [], { human: true, typed: '' }, 'steer']]);
   // sent: the dock empties, and the transcript shows what was answered
   assert.equal(docked.$('.question-card'), null);
   assert.equal(docked.$('.answered-card'), null);
   await docked.unmount();
+});
+
+test('the summary shows a typed answer as typed and a chosen option without its marks', async () => {
+  for (const [answer, shown] of [
+    ['__init__.py', '__init__.py'],
+    ['`Chat`', 'Chat'],
+  ]) {
+    const item = { questions: [{ title: 'Which view?', options: ['`Chat`'] }] };
+    const v = await render(h(AsyncQuestions, { ...props, questions: item.questions }));
+    if (answer === '`Chat`') await settle(() => v.$$('.question-option')[0].click());
+    else {
+      await type(v.$('textarea') as HTMLTextAreaElement, answer);
+      await settle(() => sendOf(v).click());
+    }
+    assert.equal(v.$('.answered-answer')?.textContent, shown);
+    await v.unmount();
+    useSessions.setState({ sessions: {} });
+  }
 });

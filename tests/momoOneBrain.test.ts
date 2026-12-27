@@ -70,9 +70,9 @@ test('setup’s Notifications row: MoMo says its notifications are on, as one no
 test('one at-limit rule drives MoMo’s main chat and routines alike (#2306, #2365, #2527)', async () => {
   const w = world({ allowed: true });
   w.m.mainChat.current = () => 'mc';
-  const brain = { harness: 'claude', account: 'du@work', model: null };
-  const next = { account: 'du@home', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: false };
-  const out = { account: 'du@work', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: true };
+  const brain = { harness: 'claude', account: 'jo@work', model: null };
+  const next = { account: 'jo@home', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: false };
+  const out = { account: 'jo@work', kind: 'harnessAuth', billing: 'subscription', status: 'ok', limited: true };
   w.live.identity.instances = (h: string) => (h === 'claude' ? [out, next] : []);
   const each = () => ({
     main: w.live.heldChat('mc'),
@@ -82,7 +82,7 @@ test('one at-limit rule drives MoMo’s main chat and routines alike (#2306, #23
   // the default, Next account: every kind of work moves to the other account (the main chat is not held)
   let r = each();
   assert.equal(r.main, null);
-  assert.equal(r.routines.go.account, 'du@home');
+  assert.equal(r.routines.go.account, 'jo@home');
   // Pause: all of them held for the same reason
   w.prefs.momo = { ...w.prefs.momo, atLimit: 'pause' };
   r = each();

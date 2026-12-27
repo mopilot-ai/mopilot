@@ -1,15 +1,21 @@
 // The window title bar: navigation, the chat's title and menu (export, pin, project actions) and the panel toggles.
+import { copyChatLink } from '../../session/copyChatLink';
 import { movedOnMachine, useChatMachine, useFolderHere } from '../../lib/chatMachine';
 import { onMachineHint } from '../../lib/machineFolder';
-import { PaneTabMenu, PaneTabRename, browserTabTitle } from './PaneTabMenu';
+import { PaneTabMenu, browserTabTitle } from './PaneTabMenu';
+import { PaneTabName } from './PaneTabName';
+import { startTabDrag } from './tabDrag';
+import { pinnedFirst } from '../../lib/paneTabOrder';
 import { toolLayoutScope } from '../../lib/toolPaneLayout';
 import { useShortcutHint } from '../../session/shortcutHints';
-
-import { shellScript } from '../../lib/platform';
+import { runEnvironmentAction } from '../../session/environmentAction';
 import { useStore, set as setState, threadTitle, toast, toastFailure } from '../../store/core';
 import { chatOf, nativeOf } from '../../store/chats';
-import { navigate, goBack, goForward, openChanges, openPaneTab, closePaneTab, showPaneTab } from '../../store/panes';
+import { navigate, goBack, goForward, openChanges, openPaneTab, showPaneTab } from '../../store/panes';
+import { askClosePaneTab } from '../../store/paneTabPins';
+import { hideTerminalPanel } from '../../lib/terminalClose';
 import { archiveThread, forkThread, openSideChat } from '../../store/actions';
+import { requestNewScheduledTask } from '../../lib/newScheduledTask';
 import { projectForThread } from '../../store/projects';
 import { resolveEnvironment, type EnvAction } from '../../lib/environments';
 import { native } from '../../lib/native';
@@ -17,6 +23,7 @@ import { copyText } from '../../session/clipboard';
 import { showInFinder } from '../../session/open';
 import { OpenInItems } from './OpenInApps';
 import { ChatUtilityItems } from './ChatUtilityItems';
+import { PrivateMark } from './PrivateMark';
 import { ignoring } from '../../lib/ignored';
 import { threadHash } from '../../lib/deepLink';
 import { Tooltip, Menu, MenuItem, MenuSeparator, SubMenu, useAnchor } from '../ui/Popover';
@@ -52,7 +59,6 @@ import {
 } from '../ui/icons';
 import { SummaryIcon } from '../ui/icons';
 import { HostMark } from '../ui/HostMark';
-import { SideChatTitle } from './SideChatTitle';
 import { setTitleBarSlot } from './titleBarSlot';
 import { MorphText } from '../ui/MorphText';
 import { PaneTabIcon } from './PaneTabIcon';
@@ -68,6 +74,7 @@ import { useProfileAttention } from '../../session/profileAttention';
 import { focusedChat } from '../../store/split';
 import { togglePanel } from '../../store/shellPanels';
 import { panelShown } from '../../lib/shellFit';
+import { useDocked } from '../../lib/docked';
 
 /**
  * The account button's warning on the sidebar toggle while the sidebar, and the button, are hidden. A leaf, so the
@@ -105,8 +112,9 @@ export function TitleBar() {
   const paneTabs = useStore((s) => s.paneTabs);
   const paneActive = useStore((s) => s.paneActive);
   const agentTabs = useStore((s) => s.agentTabs);
-  const paneFull = useStore((s) => s.paneFull);
-  const bottomControl = useStore((s) => s.prefs.bottomPanelControl);
+  const docked = useDocked(); // the chat alone: no button for a panel beside it
+  const paneFull = useStore((s) => s.paneFull) && !docked;
+  const bottomControl = useStore((s) => s.prefs.bottomPanelControl) && !docked;
   const fullscreen = useStore((s) => s.fullscreen);
   const thread = useStore((s) => (chatId ? s.threads[chatId] : null));
   const title = useStore((s) => threadTitle(chatId ? s.threads[chatId] : null, s.chatInitialTitles));
@@ -129,7 +137,7 @@ export function TitleBar() {
       ignoring("read the project's actions for the chat menu"),
     );
   }, [more.open, projRoot]);
-  const paneWidth = useStore((s) => (s.diffPanel.open ? s.paneWidth : 0));
+  const paneWidth = useStore((s) => (s.diffPanel.open && !docked ? s.paneWidth : 0));
   useStore((s) => s.segments); // chatOf follows switched chats
   // an agent's browser tabs show only in their own chat's view (SidePane lays them out the same way)
   const viewed = viewChats(chatId, paneTabs);
@@ -162,12 +170,14 @@ export function TitleBar() {
               <ArrowRight size={17} strokeWidth={1.7} />
             </button>
           </Tooltip>
-          <Tooltip label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={shortcut('toggle-sidebar')}>
-            <button className="tb-btn" onClick={() => togglePanel('sidebar')} aria-label="Toggle sidebar">
-              <PanelLeft size={17} strokeWidth={1.7} />
-              {!sidebarOpen && <AttentionDot />}
-            </button>
-          </Tooltip>
+          {!docked && (
+            <Tooltip label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={shortcut('toggle-sidebar')}>
+              <button className="tb-btn" onClick={() => togglePanel('sidebar')} aria-label="Toggle sidebar">
+                <PanelLeft size={17} strokeWidth={1.7} />
+                {!sidebarOpen && <AttentionDot />}
+              </button>
+            </Tooltip>
+          )}
         </div>
 
         <div className="titlebar-center">
@@ -180,12 +190,7 @@ export function TitleBar() {
               ) : (
                 here && (
                   <Tooltip label={here}>
-                    <button
-                      type="button"
-                      className="tb-folder"
-                      aria-label="Reveal working directory in Finder"
-                      onClick={() => showInFinder(here)}
-                    >
+                    <button type="button" className="tb-folder" aria-label="Open working directory" onClick={() => showInFinder(here)}>
                       <Folder size={16} strokeWidth={1.7} />
                     </button>
                   </Tooltip>
@@ -222,6 +227,7 @@ export function TitleBar() {
           )}
         </div>
         <div className="titlebar-right" hidden={paneFull}>
+          <PrivateMark />
           {thread && (
             <>
               <Tooltip label="More">
@@ -233,22 +239,26 @@ export function TitleBar() {
                 <Tooltip label={bottomOpen ? 'Hide terminal' : 'Show terminal'} shortcut={shortcut('toggle-bottom-panel')}>
                   <button
                     className={`tb-btn ${bottomOpen ? 'active' : ''}`}
-                    onClick={() => setState({ bottomPanelOpen: !bottomOpen })}
+                    onClick={() =>
+                      bottomOpen ? void hideTerminalPanel(() => setState({ bottomPanelOpen: false })) : setState({ bottomPanelOpen: true })
+                    }
                     aria-label="Terminal"
                   >
                     <PanelBottom size={17} strokeWidth={1.6} />
                   </button>
                 </Tooltip>
               )}
-              <Tooltip label={summaryOpen ? 'Hide summary' : 'Show summary'}>
-                <button className={`tb-btn ${summaryOpen ? 'active' : ''}`} onClick={() => togglePanel('summary')} aria-label="Summary">
-                  <SummaryIcon />
-                </button>
-              </Tooltip>
-              {!paneWidth && <span className="tb-sep" />}
+              {!docked && (
+                <Tooltip label={summaryOpen ? 'Hide summary' : 'Show summary'}>
+                  <button className={`tb-btn ${summaryOpen ? 'active' : ''}`} onClick={() => togglePanel('summary')} aria-label="Summary">
+                    <SummaryIcon />
+                  </button>
+                </Tooltip>
+              )}
+              {!paneWidth && !docked && <span className="tb-sep" />}
             </>
           )}
-          {!paneWidth && (
+          {!paneWidth && !docked && (
             <Tooltip label={front ? 'Show tabs' : 'New tab'} shortcut={front ? undefined : shortcut('open-browser-tab')}>
               <button
                 className="tb-btn"
@@ -263,7 +273,7 @@ export function TitleBar() {
       </div>
 
       {paneWidth > 0 && (
-        <div className="tb-tabs" style={{ width: paneWidth }}>
+        <div className="tb-tabs" style={{ width: paneWidth }} data-term-strip="side">
           <PaneTabList>
             {paneFull && thread && (
               <div
@@ -278,7 +288,7 @@ export function TitleBar() {
                 <span>{title}</span>
               </div>
             )}
-            {shownTabs
+            {pinnedFirst(shownTabs, ({ item }) => item.pinned)
               .filter(({ item }) => inView(item, viewed, chatOf))
               .map(({ item: t, leaving }, i, shown) => {
                 // a tab an agent opened, kept or is driving (main's view, any harness)
@@ -302,8 +312,8 @@ export function TitleBar() {
                   <PaneTabMenu
                     key={t.id}
                     tab={t}
-                    hasOthers={shown.length > 1}
-                    hasRight={i < shown.length - 1}
+                    hasOthers={shown.some(({ item }) => item !== t && !item.pinned)}
+                    hasRight={shown.slice(i + 1).some(({ item }) => !item.pinned)}
                     onRename={() => setRenamingTab(t.id)}
                     arrangement={{
                       scope: toolLayoutScope(chatId),
@@ -311,7 +321,11 @@ export function TitleBar() {
                       front,
                       select: (id) => setState({ paneActive: id }),
                     }}
-                    className={`tb-tab ${t.id === front ? 'active' : ''} ${agent?.active && !agent.takenOver ? 'agent-active' : ''}${
+                    data-pane-tab={t.id}
+                    data-pinned={t.pinned ? 'true' : undefined}
+                    data-term-tab={t.kind === 'terminal' ? t.id : undefined}
+                    onPointerDown={(e) => startTabDrag(e, t.id)}
+                    className={`tb-tab ${t.pinned ? 'pinned ' : ''}${t.id === front ? 'active' : ''} ${agent?.active && !agent.takenOver ? 'agent-active' : ''}${
                       leaving ? ' tab-leaving' : firstTabs.current!.has(t.id) ? '' : ' tab-enter'
                     }`}
                     inert={leaving || undefined}
@@ -321,27 +335,27 @@ export function TitleBar() {
                     tabIndex={0}
                     onClick={select}
                     onKeyDown={onActivate(select)}
-                    title={t.kind === 'browser' ? [badge, t.url].filter(Boolean).join('\n') || undefined : undefined}
+                    // a pinned tab shows no name, so its tooltip begins with it
+                    title={[t.pinned && label, ...(t.kind === 'browser' ? [badge, t.url] : [])].filter(Boolean).join('\n') || undefined}
                   >
                     <PaneTabIcon tab={t} badge={badge} />
-                    {t.kind === 'chat' && !t.readOnly ? (
-                      <SideChatTitle threadId={t.threadId} />
-                    ) : renamingTab === t.id ? (
-                      <PaneTabRename tab={t} onDone={() => setRenamingTab(null)} />
-                    ) : (
-                      <span>{label}</span>
+                    {/* a pinned tab is its icon alone, but shows its name's field while renamed */}
+                    {(!t.pinned || renamingTab === t.id) && (
+                      <PaneTabName tab={t} label={label} renaming={renamingTab === t.id} onRenamed={() => setRenamingTab(null)} />
                     )}
                     {t.muted && <VolumeOff className="tb-tab-muted" size={13} strokeWidth={1.6} aria-label="Muted" />}
-                    <button
-                      className="tb-tab-close"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closePaneTab(t.id);
-                      }}
-                      aria-label={`Close ${label} tab`}
-                    >
-                      <X size={13} />
-                    </button>
+                    {!t.pinned && (
+                      <button
+                        className="tb-tab-close"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          askClosePaneTab(t.id);
+                        }}
+                        aria-label={`Close ${label} tab`}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
                   </PaneTabMenu>
                 );
               })}
@@ -405,13 +419,7 @@ export function TitleBar() {
             icon={<Clock size={16} strokeWidth={1.6} />}
             onSelect={() => {
               navigate({ name: 'scheduled' });
-              setTimeout(
-                () =>
-                  window.dispatchEvent(
-                    new CustomEvent('new-scheduled-task', { detail: { threadId: thread.id, cwd: thread.cwd, name: threadTitle(thread) } }),
-                  ),
-                50,
-              );
+              requestNewScheduledTask({ threadId: thread.id, cwd: thread.cwd, name: threadTitle(thread) });
             }}
           >
             Add scheduled task…
@@ -433,6 +441,7 @@ export function TitleBar() {
           </MenuItem>
           <SubMenu icon={<Copy size={16} strokeWidth={1.6} />} label="Copy">
             <MenuItem onSelect={() => copyText(exportMarkdown(thread), 'Copied as Markdown')}>Copy as Markdown</MenuItem>
+            <MenuItem onSelect={() => copyChatLink(thread.id)}>Copy link</MenuItem>
             <MenuItem onSelect={() => copyText(cliSessionId(thread.id), 'Copied chat ID')}>Copy chat ID</MenuItem>
             {resume && (
               <MenuItem
@@ -452,7 +461,7 @@ export function TitleBar() {
           <ChatUtilityItems thread={thread} />
           <MenuSeparator />
           <MenuItem icon={<ArrowRight size={16} strokeWidth={1.6} />} onSelect={() => openChanges()}>
-            Move to right pane
+            Open changes
           </MenuItem>
           <MenuItem icon={<SquareStack size={16} strokeWidth={1.6} />} onSelect={() => native.win.open(threadHash(thread.id))}>
             Open in new window
@@ -460,7 +469,7 @@ export function TitleBar() {
           {here && envActions.length > 0 && (
             <SubMenu icon={<Play size={16} strokeWidth={1.6} />} label="Actions">
               {withKeys(envActions, (a) => JSON.stringify([a.name, a.command])).map(({ key, item: a }) => (
-                <MenuItem key={key} onSelect={() => openPaneTab('terminal', { cwd: here, title: a.name, command: shellScript(a.command) })}>
+                <MenuItem key={key} onSelect={() => runEnvironmentAction(a, here)}>
                   {a.name}
                 </MenuItem>
               ))}
@@ -472,7 +481,11 @@ export function TitleBar() {
             </SubMenu>
           )}
           <MenuSeparator />
-          <MenuItem icon={<Archive size={16} strokeWidth={1.6} />} shortcut={shortcut('archive')} onSelect={() => archiveThread(thread.id)}>
+          <MenuItem
+            icon={<Archive size={16} strokeWidth={1.6} />}
+            shortcut={shortcut('archive')}
+            onSelect={() => archiveThread(thread.id).catch(toastFailure("Couldn't archive the chat"))}
+          >
             Archive
           </MenuItem>
         </Menu>

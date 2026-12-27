@@ -1,6 +1,6 @@
-// Settings → Connections: the optional built-in connectors and the macOS Quick Actions (pages/settings/Integrations.tsx),
-// over a fake native bridge. Both start off, and only the user's switch installs anything.
-import { test, afterEach } from 'node:test';
+// Settings → Connectors' optional built-in connectors (pages/settings/Integrations.tsx) and Settings → General's macOS Quick
+// Actions row (QuickActionsRow.tsx), over a fake native bridge. Both start off, and only the user's switch installs anything.
+import { test, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { window } from './support/dom.ts';
 import * as React from 'react';
@@ -49,11 +49,16 @@ installNativeStub({
     },
   },
 });
-stubStore({ toast: (...a: unknown[]) => f.calls.push(['toast', ...a]) });
+mock.module('../src/session/open.ts', { namedExports: { openLink: () => {} } });
+stubStore({
+  toast: (...a: unknown[]) => f.calls.push(['toast', ...a]),
+  toastFailure: (what: string) => (e: any) => f.calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
+});
 await import('../src/lib/native/contracts/builtinConnectors.ts');
 await import('../src/lib/native/contracts/quickActions.ts');
 const { createRoot } = await import('react-dom/client');
-const { BuiltinConnectors, QuickActions } = await import('../src/components/pages/settings/Integrations.tsx');
+const { BuiltinConnectors } = await import('../src/components/pages/settings/Integrations.tsx');
+const { QuickActionsRow } = await import('../src/components/pages/settings/QuickActionsRow.tsx');
 
 let root: ReturnType<typeof createRoot> | null = null;
 let container: HTMLElement;
@@ -81,7 +86,7 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 const github = {
   id: 'github',
   title: 'GitHub',
-  description: 'GitHub’s official MCP server, signed in with your gh login.',
+  description: 'Issues and pull requests, with your gh login.',
   version: '2.0.3',
   state: 'off',
 };
@@ -89,8 +94,7 @@ const github = {
 test('connectors: GitHub is off until its switch is turned on, then on for every harness; turning it off removes it', async () => {
   f.connectors = [github];
   await render(createElement(BuiltinConnectors));
-  assert.match(container.textContent!, /Built-in connectors/);
-  assert.match(container.textContent!, /Version 2\.0\.3/);
+  assert.equal(container.textContent, 'GitHubIssues and pull requests, with your gh login.');
   const sw = () => container.querySelector('button[role="switch"]') as HTMLButtonElement;
   assert.equal(sw().getAttribute('aria-checked'), 'false');
   await click(sw());
@@ -138,14 +142,19 @@ test('connectors: one that is unavailable says why and cannot be switched; none 
   assert.equal(container.textContent, '');
 });
 
-test('connectors: a list that cannot be read shows nothing', async () => {
+test('connectors: a list that cannot be read keeps a row that says why and reads it again', async () => {
   f.broken = true;
   await render(createElement(BuiltinConnectors));
-  assert.equal(container.textContent, '');
+  assert.equal(container.querySelector('[role=alert]')?.textContent, 'Couldn’t read this connection: unreadable');
+  f.broken = false;
+  f.connectors = [{ id: 'github', title: 'GitHub', description: 'Issues.', state: 'off' }];
+  await act(async () => (container.querySelector('button[aria-label="Try again: GitHub"]') as HTMLButtonElement).click());
+  assert.equal(container.querySelector('[role=alert]'), null);
+  assert.ok(container.querySelector('[role=switch]'));
 });
 
 test('quick actions: off until switched on; on writes them, off removes them', async () => {
-  await render(createElement(QuickActions));
+  await render(createElement(QuickActionsRow));
   assert.match(container.textContent!, /Quick Actions/);
   const sw = () => container.querySelector('button[role="switch"]') as HTMLButtonElement;
   assert.equal(sw().getAttribute('aria-checked'), 'false');
@@ -167,24 +176,24 @@ test('quick actions: off until switched on; on writes them, off removes them', a
 
 test('quick actions: stale ones show as on with the hint to turn them on again; a failure is told', async () => {
   f.status = { state: 'stale', installed: 2, total: 3 };
-  await render(createElement(QuickActions));
+  await render(createElement(QuickActionsRow));
   assert.match(container.textContent!, /Out of date\. Turn off and on to update/);
   assert.equal(container.querySelector('button[role="switch"]')!.getAttribute('aria-checked'), 'true');
   f.fail = 'already in Services';
   await click(container.querySelector('button[role="switch"]')!);
   await settle();
-  assert.deepEqual(f.calls.at(-1), ['toast', 'already in Services', 'error']);
+  assert.deepEqual(f.calls.at(-1), ['toast', "Couldn't change Quick Actions: already in Services", 'error']);
 });
 
 test('quick actions: not offered where they cannot be installed, nor when the status cannot be read', async () => {
   f.status = { state: 'unavailable', installed: 0, total: 3 };
-  await render(createElement(QuickActions));
+  await render(createElement(QuickActionsRow));
   assert.equal(container.textContent, '');
   await act(async () => root!.unmount());
   root = null;
   container.remove();
   f.broken = true;
-  await render(createElement(QuickActions));
+  await render(createElement(QuickActionsRow));
   assert.equal(container.textContent, '');
 });
 
@@ -194,7 +203,7 @@ test('both ignore a late answer, or a late failure, after they are gone', async 
     f.connectors = [github];
     let open: () => void = () => {};
     f.gate = new Promise<void>((r) => (open = r));
-    for (const el of [BuiltinConnectors, QuickActions]) {
+    for (const el of [BuiltinConnectors, QuickActionsRow]) {
       f.calls = [];
       await render(createElement(el));
       await act(async () => root!.unmount());

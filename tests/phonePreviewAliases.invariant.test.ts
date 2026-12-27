@@ -111,5 +111,8 @@ test('the preview serves the CommonJS files the app imports as ESM, and refuses 
   assert.throws(() => plugin.transform("const x = require('y');\nexports.a = 1;\n", '/repo/a.cjs'), /cannot serve \/repo\/a\.cjs/);
   // the real file the app reaches today converts cleanly
   const real = path.join(root, 'electron/capabilities/browser/chromePanelToolLines.cjs');
-  assert.match(plugin.transform(readFileSync(real, 'utf8'), real)?.code ?? '', /^export \{ toolLine, stateOfCall, say, line \};$/m);
+  assert.match(
+    plugin.transform(readFileSync(real, 'utf8'), real)?.code ?? '',
+    /^export \{ toolLine, stateOfCall, stepOf, MAX_COMMAND \};$/m,
+  );
 });

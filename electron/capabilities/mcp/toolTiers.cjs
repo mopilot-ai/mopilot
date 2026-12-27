@@ -76,7 +76,10 @@ const SURFACES = Object.freeze({
           'chrome_file_upload',
           'chrome_upload_image',
           'chrome_resize_window',
+          'chrome_request_signin',
+          'chrome_request_tab',
           'chrome_browser_batch',
+          'chrome_browser_script',
         ],
       },
       chrome_devtools: {
@@ -215,9 +218,11 @@ const MORE = new Map(Object.entries(SURFACES).map(([surface, s]) => [s.more, sur
 const CORE_NAMES = new Set(Object.values(CORE).flat());
 /**
  * Tools the app surface never takes: the browser, Chrome and desktop surfaces name each of theirs in a group
- * (tests/toolTiers.test.ts), the legacy browser and computer channels' stay listed, and so do a MoMo chat's own tools.
+ * (tests/toolTiers.test.ts), the legacy browser and computer channels' stay listed, and so do a MoMo chat's and a bot
+ * chat's own tools: what the chat is for, seen by no other chat. A bot that had to load its reminders and items first
+ * used its harness's own reminders instead, which nobody sees and which end with the app.
  */
-const NAMED = /^(browser_|chrome_|desktop_|sage_browser_|computer_|momo_)/;
+const NAMED = /^(browser_|chrome_|desktop_|sage_browser_|computer_|momo_|bot_|group_post$)/;
 const REST = Object.freeze({ surface: 'app', group: 'other' });
 
 /**

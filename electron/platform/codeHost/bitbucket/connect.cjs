@@ -26,7 +26,8 @@ const connection = {
   host: null,
   user: { label: 'Atlassian account email' },
   token: { label: 'Bitbucket API token' },
-  help: 'Create an API token with scopes in your Atlassian account settings (Security → API tokens), with read and write access to repositories and pull requests and read access to your account and workspace membership.',
+  help: 'Scopes: read and write repositories and pull requests; read account and workspace membership.',
+  link: 'https://id.atlassian.com/manage-profile/security/api-tokens',
   /** The account key a token is kept under: Bitbucket Cloud has one host. */
   key: () => HOST,
   verify,

@@ -180,10 +180,7 @@ export function HomeBanner({ home, onMove }: Props) {
         ? 'MoMo can’t think until an agent is installed. It still notes mail and calendar changes.'
         : 'MoMo can’t think until it is signed in. It still notes mail and calendar changes.',
       'warn',
-      [
-        btn(p?.fix.label ?? `Sign in on ${name}`, { type: 'fix.run', id: p?.fix.id ?? '' }, true),
-        btn('Use another agent', { type: 'home.useOtherAgent' }),
-      ],
+      btn(p?.fix.label ?? `Sign in on ${name}`, { type: 'fix.run', id: p?.fix.id ?? '' }, true),
       <p className={styles.meta}>
         {missing ? 'The install happens on ' + name + '.' : `The sign-in happens on ${name}. Your password never goes to MoMo.`}
       </p>,

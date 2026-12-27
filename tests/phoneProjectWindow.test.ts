@@ -154,7 +154,7 @@ test('what a project has revealed is kept while the home is held by the app, and
   await v.done();
 });
 
-test('a search shows every match, and the by-state view has no windows', async () => {
+test('a search shows every match, and by state Done, the last section, shows every chat', async () => {
   const chats = project('Big', 25);
   const found = await mountList(createElement(ProjectList, { chats }));
   assert.equal(count(found.host, 'Big'), 10);
@@ -174,7 +174,7 @@ test('a search shows every match, and the by-state view has no windows', async (
   await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime, homeLayout: BY_PROJECT })));
   await flush();
   assert.equal(count(host, 'Big'), 10);
-  await click('Search chats');
+  await click('Search');
   await inputText('Search chats', 'chat');
   assert.equal(count(host, 'Big'), 25, 'a search lists every match');
   assert.equal(host.querySelectorAll('button[aria-label^="Show "]').length, 0, 'and has no row');
@@ -194,6 +194,7 @@ test('a search shows every match, and the by-state view has no windows', async (
   const r2 = createRoot(h2);
   await act(async () => r2.render(createElement(MobileApp, { runtime: state.runtime, homeLayout: BY_STATE })));
   await flush();
-  assert.equal(count(h2, 'Big'), 25, 'by state the list is one flat list');
+  assert.equal(count(h2, 'Big'), 25, 'nothing stands under it that has to stay in reach');
+  assert.equal(h2.querySelectorAll('button[aria-label^="Show "]').length, 0);
   await act(async () => r2.unmount());
 });

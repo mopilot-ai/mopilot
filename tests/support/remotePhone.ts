@@ -5,7 +5,7 @@ import { prim } from './remoteKit.ts';
 
 export const crypto = createCrypto(prim);
 
-export function makePhone(id = 'phone-1', name = 'Du’s iPhone') {
+export function makePhone(id = 'phone-1', name = 'Jo’s iPhone') {
   const sk = prim.randomBytes(32);
   const ephSk = prim.randomBytes(32);
   return { id, name, sk, pk: prim.x25519Base(sk), ed: prim.edKeypair(), eph: { sk: ephSk, pk: prim.x25519Base(ephSk) } };

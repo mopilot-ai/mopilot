@@ -4,6 +4,7 @@
 // https handler serving the artifact page and its file); the chat opens the page with show_pane.
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
+import { captureExternal } from './fixtures/externalUrls';
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
@@ -67,5 +68,28 @@ test('a download from the Artifact pane says Download complete there, and the Do
   // the bar's Downloads button opens the list with the file
   await pane(page).locator('.artifact-pane-bar .browser-downloads-btn').click();
   await expect(page.locator('.browser-downloads .browser-download-name')).toHaveText(['Neutral OS.pdf']);
+  await page.keyboard.press('Escape');
+
+  // the tab's own menu: Copy link, Open in external browser, Reload (the page is asked for again)
+  const tab = page.locator('.tb-tab:not(.chat-tab)');
+  const opened = await captureExternal(harness);
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy link' }).click();
+  await expect.poll(() => harness.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(ARTIFACT);
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Open in external browser' }).click();
+  await expect.poll(opened).toEqual([ARTIFACT]);
+  const marked = () =>
+    harness.app.evaluate(async ({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith(url));
+      return wc ? await wc.executeJavaScript('window.__before === true') : null;
+    }, ARTIFACT);
+  await harness.app.evaluate(async ({ webContents }, url) => {
+    const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith(url));
+    await wc?.executeJavaScript('window.__before = true');
+  }, ARTIFACT);
+  await tab.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Reload' }).click();
+  await expect.poll(marked).toBe(false);
   await page.screenshot({ path: test.info().outputPath('artifact-downloads-list.png') });
 });

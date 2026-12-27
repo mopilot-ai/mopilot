@@ -70,7 +70,7 @@ export function rig(
     session: async () => session,
     hostKeyOf: () => 'k',
     enrolled: (m: string) => m === 'm1',
-    reachable: () => up,
+    link: () => (up ? 'up' : 'down'),
   };
   const kit = createHostChatKit({ phones: () => phones, cards, newId: () => `id${++n}`, changed: () => void changes++ });
   const base: any = {
@@ -82,6 +82,7 @@ export function rig(
     },
     request: async (method: string) => `mac:${method}`,
     cancelSend: (id: string) => id === 'mac1',
+    holdSend: (id: string) => id === 'mac1',
     editSend: (id: string) => id === 'mac1',
     retrySend: (id: string) => id === 'mac1',
     direct: 'the-direct',

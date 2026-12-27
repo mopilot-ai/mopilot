@@ -1,7 +1,7 @@
 // The Settings sheet: account, computers, the app's rows and Sign out, reached from the home list and closed again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click, openComputer, openScanner } from './support/phone/component-kit';
+import { act, createElement, createRoot, flush, click, openComputer, openScanner, sheetGone } from './support/phone/component-kit';
 import { scripted } from './support/phone/m3';
 const appPath = '../mobile/src/MobileApp';
 const { MobileApp } = await import(appPath);
@@ -31,7 +31,7 @@ async function mount(snap: any, props: any = {}) {
   };
   s.runtime.subscribe = (f: () => void) => (listeners.add(f), () => listeners.delete(f));
   const calls: string[] = [];
-  s.runtime.connect = async (id: string) => void calls.push(`connect:${id}`);
+  s.runtime.reconnect = async (id: string) => void calls.push(`connect:${id}`);
   s.runtime.unpair = async (id: string) => void calls.push(`unpair:${id}`);
   const host = document.createElement('div');
   document.body.append(host);
@@ -47,14 +47,14 @@ test('Settings opens from the home list, shows the account, each computer and Ab
   assert.doesNotMatch(host.textContent!, /Sign out/, 'the home list has no account controls');
   await click('Settings');
   const text = host.textContent!;
-  assert.match(text, /Dana.*MoPilot account/);
+  assert.match(text, /Dana/);
   assert.match(text, /Studio Mac.*Connected/);
-  assert.match(text, /Laptop.*Offline/);
+  assert.match(text, /Laptop.*Not connected/, 'the relay has not said anything about it');
   assert.doesNotMatch(text, /Notifications/, 'no push wiring, no notifications row');
   await click('About');
   assert.match(host.textContent!, /MoPilotVersion 1\.2\.3/);
   await click('Back');
-  await click('Close');
+  await click('Back');
   assert.equal(host.querySelector('[data-stack]')?.getAttribute('data-stack'), 'home', 'back at the list');
 });
 
@@ -101,7 +101,7 @@ test("Settings has one community row that opens the site's Discord link in the s
   g.__openedUrls = [];
   const { host } = await mount(online);
   await click('Settings');
-  assert.match(host.textContent!, /Join the community.*Questions, feedback and other users, on Discord\./);
+  assert.match(host.textContent!, /Join the community/);
   await click('Join the community');
   assert.deepEqual(g.__openedUrls, ['https://mopilot.ai/discord'], 'the site redirect, never the invite itself');
   g.__linkFails = true;
@@ -123,7 +123,7 @@ test('the Account page has its own Sign out: one tap asks, Cancel keeps the acco
   await click('Sign out');
   await click('Confirm sign out');
   assert.match(host.textContent!, /Sign in/);
-  assert.doesNotMatch(host.textContent!, /MoPilot account/);
+  assert.doesNotMatch(host.textContent!, /Dana/);
 });
 
 test('while another action is running, the Account page neither asks nor confirms a sign-out', async () => {
@@ -183,12 +183,13 @@ test('with push wired, Settings carries the notification section and an error fr
   assert.match(host.textContent!, /Notifications are off/);
 });
 
-test('Settings opens while a pairing waits for confirmation, and a swipe back returns to that pairing', async () => {
+test('a pairing that waits for the computer is a page over the home, also when Settings was opened just before it', async () => {
   const { host } = await mount({ ...online, phase: 'ready', selectedPair: null, pendingPair: true, safetyNumber: '123456' });
   await click('Settings');
-  assert.match(host.textContent!, /MoPilot account/);
+  assert.match(host.textContent!, /Dana/);
   await click('Swipe back');
-  assert.match(host.textContent!, /Confirm on your computer/, 'back at the pairing');
+  await sheetGone();
+  assert.match(host.textContent!, /Waiting for your computer/, 'back at the pairing');
   await click('Check the number');
   assert.match(host.textContent!, /123 456/);
 });
@@ -196,19 +197,19 @@ test('Settings opens while a pairing waits for confirmation, and a swipe back re
 test('Settings does not outlive its account: signing out and in again, or another account, starts at the home list', async () => {
   const { host, s, listeners } = await mount(online);
   await click('Settings');
-  assert.match(host.textContent!, /MoPilot account/);
+  assert.match(host.textContent!, /Dana/);
   s.state.snap = { ...online, user: null, phase: 'signedOut', pairs: [] };
   await act(async () => listeners.forEach((f) => f()));
   s.state.snap = { ...online, user: { id: 'other', name: 'Sam' } };
   await act(async () => listeners.forEach((f) => f()));
   await flush();
-  assert.doesNotMatch(host.textContent!, /MoPilot account/);
+  assert.doesNotMatch(host.textContent!, /Dana/);
   assert.equal(host.querySelector('[data-stack]')?.getAttribute('data-stack'), 'home', 'back at the list');
 });
 
 test('opening Settings clears a stale error from an earlier action', async () => {
   const { host, s } = await mount({ ...online, phase: 'offline', selectedPair: null });
-  s.runtime.connect = async () => {
+  s.runtime.reconnect = async () => {
     throw new Error('Computer is offline');
   };
   await click('Settings');
@@ -216,7 +217,7 @@ test('opening Settings clears a stale error from an earlier action', async () =>
   await click('Connect');
   assert.match(host.textContent!, /offline or asleep/, 'the reason shows on the Mac’s page');
   await click('Back');
-  await click('Close');
+  await click('Back');
   assert.doesNotMatch(host.textContent!, /offline or asleep/, 'and never on the home page while the Mac is away');
   await click('Settings');
   assert.doesNotMatch(host.textContent!, /offline or asleep/);
@@ -266,9 +267,10 @@ test('the permission prompt is on the home list only, and a blocked state is exp
 
 test('Settings offers pairing when no computer is paired, and shows a busy permission request', async () => {
   const none = await mount({ ...online, phase: 'ready', pairs: [], selectedPair: null });
+  await click('Swipe back'); // the pairing page, which opens by itself with no computer
   await click('Settings');
   // Pairing remains available independently of the account and app settings that follow it.
-  assert.match(none.host.textContent!, /Computers\+Add a computer/);
+  assert.match(none.host.textContent!, /ComputersAdd a computer/);
   assert.doesNotMatch(none.host.textContent!, /Studio Mac|Laptop/, 'there are no saved computer rows');
   assert.ok(none.host.querySelector('button[aria-label="Add a computer"]'), 'pairing is still actionable');
   assert.ok(none.host.querySelector('button[aria-label="Usage"]'), 'the separate usage entry remains available');
@@ -284,13 +286,13 @@ test('Settings offers pairing when no computer is paired, and shows a busy permi
 test('Settings keeps its way back when the connection fails under it, so there is always a way out', async () => {
   const { host, s, listeners } = await mount(online);
   await click('Settings');
-  assert.match(host.textContent!, /MoPilot account/);
+  assert.match(host.textContent!, /Dana/);
   for (const phase of ['error', 'pairing', 'loading']) {
     s.state.snap = { ...online, phase, error: 'Could not connect' };
     await act(async () => listeners.forEach((f) => f()));
     await flush();
-    assert.ok(host.querySelector('button[aria-label="Close"]'), `the way back stays in phase ${phase}`);
+    assert.ok(host.querySelector('button[aria-label="Back"]'), `the way back stays in phase ${phase}`);
   }
-  await click('Close');
+  await click('Back');
   assert.doesNotMatch(host.textContent!, /Sign out/);
 });

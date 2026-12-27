@@ -8,6 +8,7 @@
 // either way, and the next browser_record call says where.
 const { noteIgnored } = require('../../../ignored.cjs');
 const { PROBE_MS, credentialFieldIn } = require('../credentialProbe.cjs');
+const { withTimeout } = require('../hostUtil.cjs');
 const { MovWriter } = require('./movWriter.cjs');
 const lease = require('../screencastLease.cjs');
 
@@ -16,19 +17,25 @@ const WIDTH = 1280;
 const GAP_MS = 66;
 const MAX_MS = 10 * 60_000;
 const MAX_BYTES = 512 * 1024 * 1024;
+/** A tab whose screencast kept a frame in the last PAINT_MS paints: no screenshot is taken for it. */
+const PAINT_MS = 1000;
+/** A screenshot a tab does not answer in SNAP_MS is given up: a recording never holds up the agent's action for longer. */
+const SNAP_MS = 2000;
 const SCREENCAST = { format: 'jpeg', quality: 70, maxWidth: WIDTH, maxHeight: WIDTH * 2, everyNthFrame: 1 };
 
 /**
- * @typedef {{ tab: any, writer: InstanceType<typeof MovWriter>, started: number, last: number, skipped: number,
+ * @typedef {{ tab: any, writer: InstanceType<typeof MovWriter>, started: number, last: number, painted: number, skipped: number,
  *             listener: ((e: any, method: string, p: any, sessionId?: string) => void) | null, detached: (() => void) | null,
- *             dbg: any, why: string | null }} Recording
+ *             dbg: any, why: string | null, over: boolean }} Recording
+ *   last: when its last frame was kept; painted: when its tab's screencast last gave one; over: it is finished and takes no frame any more
  */
 
 class VideoRecorder {
   /**
    * @param {{ images?: { fromBuffer: (buf: Buffer) => any } | null, riskOf?: (url: string) => { level: string, credentials?: boolean },
-   *           now?: () => number, gapMs?: number, maxMs?: number, maxBytes?: number, follow?: boolean }} o
-   *   follow: a tool call on another tab of a recorded chat moves the recording to that tab (the turn trace follows the agent)
+   *           now?: () => number, gapMs?: number, maxMs?: number, maxBytes?: number, follow?: boolean, snapshots?: boolean, snapMs?: number }} o
+   *   follow: a tool call on another tab of a recorded chat moves the recording to that tab (the turn trace follows the agent);
+   *   snapshots: a tool call on a tab that paints no frames (a background Chrome tab) takes one screenshot as its frame, as the GIF recorder does
    */
   constructor({
     images = null,
@@ -38,8 +45,12 @@ class VideoRecorder {
     maxMs = MAX_MS,
     maxBytes = MAX_BYTES,
     follow = false,
+    snapshots = false,
+    snapMs = SNAP_MS,
   }) {
     this.follow = follow;
+    this.snapshots = snapshots;
+    this.snapMs = snapMs;
     this.images = images;
     this.riskOf = riskOf;
     this.now = now;
@@ -66,11 +77,13 @@ class VideoRecorder {
       writer: writer ?? new MovWriter(file),
       started: this.now(),
       last: 0,
+      painted: 0,
       skipped: 0,
       listener: null,
       detached: null,
       dbg: null,
       why: null,
+      over: false,
     };
     this.chats.set(chatId, rec);
     await this.touch(tab);
@@ -82,6 +95,20 @@ class VideoRecorder {
     const rec = this.chats.get(chatId);
     if (!rec) return null;
     this.chats.delete(chatId);
+    return this.finish(rec, why);
+  }
+
+  /** Takes the chat's recording out of the chat now, so a recording the chat starts next is not this one's to stop; `last(rec)` and `finish(rec)` end it. */
+  release(/** @type {string} */ chatId) {
+    const rec = this.chats.get(chatId) ?? null;
+    this.chats.delete(chatId);
+    return rec;
+  }
+
+  /** Finishes exactly `rec` (whatever the chat records now); returns what it saved. */
+  finish(/** @type {Recording | null} */ rec, why = /** @type {string | null} */ (null)) {
+    if (!rec) return null;
+    rec.over = true;
     this.#uncast(rec);
     const out = rec.writer.finish();
     return { saved: out, skipped: rec.skipped, why: why ?? rec.why };
@@ -112,8 +139,40 @@ class VideoRecorder {
     try {
       this.passwords.set(tab, await credentialFieldIn(tab, { ms: PROBE_MS, unreadable: true }));
       this.#cast(rec);
+      if (this.snapshots) await this.#snap(rec);
     } catch (error) {
       noteIgnored('restart the screencast of a recorded tab', error);
+    }
+  }
+
+  /**
+   * One screenshot of the recorded tab as a frame, unless the tab painted one lately or its page may not be recorded. At most one
+   * Page.captureScreenshot per call; `probe` reads the page's password fields again first (the turn's last frame, after the page may have changed).
+   * One that comes back after the recording is finished is in no list and no size, so it is dropped.
+   */
+  async #snap(/** @type {Recording} */ rec, probe = false) {
+    const tab = rec.tab;
+    if (probe) this.passwords.set(tab, await credentialFieldIn(tab, { ms: PROBE_MS, unreadable: true }));
+    if (!this.#allowed(tab) || (rec.painted && this.now() - rec.painted < PAINT_MS)) return;
+    const shot = tab.send('Page.captureScreenshot', { format: 'jpeg', quality: 70, optimizeForSpeed: true });
+    const r = await withTimeout(shot, this.snapMs, () => null);
+    // the recording ended, or moved to another tab, while the screenshot was taken
+    if (!r?.data || rec.over || rec.tab !== tab) return;
+    let jpeg = Buffer.from(r.data, 'base64');
+    if (this.images) {
+      const img = this.images.fromBuffer(jpeg);
+      if (img.getSize().width > WIDTH) jpeg = img.resize({ width: WIDTH }).toJPEG(70);
+    }
+    this.frame(rec, jpeg);
+  }
+
+  /** The chat's turn is ending: a last frame of its recorded tab (or of the released `rec`) when it paints none, so the last action's result shows. Never throws. */
+  async last(/** @type {string} */ chatId, /** @type {Recording | null} */ rec = this.chats.get(chatId) ?? null) {
+    if (!rec || !this.snapshots) return;
+    try {
+      await this.#snap(rec, true);
+    } catch (error) {
+      noteIgnored('take the last frame of a recorded tab', error);
     }
   }
 
@@ -165,7 +224,9 @@ class VideoRecorder {
         rec.tab
           .send('Page.screencastFrameAck', { sessionId: p.sessionId })
           .catch((error) => noteIgnored('acknowledge a screencast frame', error));
-        if (this.chats.get(rec.tab.chatId) === rec) this.frame(rec, Buffer.from(p.data, 'base64'));
+        if (this.chats.get(rec.tab.chatId) !== rec) return;
+        rec.painted = this.now();
+        this.frame(rec, Buffer.from(p.data, 'base64'));
       };
       rec.detached = () => lease.detached(rec.tab);
       dbg.on('message', rec.listener);

@@ -66,6 +66,7 @@ const { createElement, act } = await import('react');
 const { TerminalPanel } = await import('../src/components/panels/TerminalPanel.tsx');
 const { restoredText } = await import('../src/components/panels/TerminalSplit.tsx');
 const restore = await import('../src/components/panels/terminalRestore.ts');
+const { hideTerminalPanel } = await import('../src/lib/terminalClose.ts');
 
 beforeEach(() => {
   calls.length = 0;
@@ -75,6 +76,17 @@ beforeEach(() => {
   saved.takeError = null;
   saved.saveError = null;
   saved.records.length = 0;
+});
+
+test('a panel hidden while its kept tabs are read goes at once: it has no shell to ask about', async () => {
+  let read = (_record: null) => {};
+  saved.take = new Promise((resolve) => (read = resolve));
+  const r = await render(createElement(TerminalPanel, { cwd: '/repo' }));
+  const hide = mock.fn();
+  await hideTerminalPanel(hide);
+  assert.equal(hide.mock.callCount(), 1);
+  await act(async () => read(null));
+  await r.unmount();
 });
 
 const key = (init: any) => new KeyboardEvent('keydown', { cancelable: true, ...init });

@@ -10,13 +10,16 @@ import { UpdateCard } from '../components/UpdateCard';
 import type { DraftHandle } from '../presentation/drafts';
 import { useChatHeader } from '../components/ChatHeader';
 import { RunningTasks } from '../components/RunningTasks';
+import { SheetHost } from '../components/SheetHost';
 import { cardKey, type CardData } from '../components/RequestCard';
 import { ThreadList, type ListHandle } from './ThreadList';
 import { createThreadStore, useThreadMeta } from '../remote/threadStore';
 import type { Data } from '../presentation/thread';
 import { useCards } from '../remote/useCards';
 import type { Media } from '../platform/media';
-import { ChatAddSheet } from '../components/ChatAddSheet';
+import { ChatAddMenu } from '../components/ChatAddMenu';
+import type { Rect } from '../ui/ds/popoverPlace';
+import { usePicking } from '../remote/usePicking';
 import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { useChatControls } from '../remote/useChatControls';
 import { useMovingSend } from '../remote/useMovingSend';
@@ -30,6 +33,9 @@ import { useAttachments } from '../remote/useAttachments';
 import { useFollowedTranscript } from '../remote/useFollowedTranscript';
 import { useEarlier } from '../remote/useEarlier';
 import { useChangeCounts } from '../remote/useChangeCounts';
+import { useKnownChat } from '../remote/useKnownChat';
+import type { SettingsStart } from '../remote/useSettingsRoute';
+import { OnFirstOpen } from '../components/OnFirstOpen';
 import { useCatchUpWhenBack } from '../catchUp';
 import { lineDropper } from '../presentation/queueLine';
 import { messagePictures, messageReady } from '../presentation/messagePictures';
@@ -40,10 +46,10 @@ import { kitQueued, macScreens } from '../remote/hostChat';
 import { explain } from '../remote/client';
 import { useHostRuntime } from '../remote/useHostRuntime';
 import { useStopping } from '../remote/useStopping';
+import { APPROVAL_OFFLINE_LINE } from '../macLink';
 import type { FirstMessage } from '../presentation/sentMessages';
-import { chatV2 } from '../ui/chatFlag';
-import { v2Id } from '../ui/flag';
-import { pillInset } from '../ui/composer/pill';
+import { claimKeyboard } from '../chat/keyboardOwner';
+import { nativeChatScroll } from '../chat/scrollPath';
 export function Thread({
   runtime: base,
   chatId,
@@ -69,6 +75,8 @@ export function Thread({
   first,
   askChanges = null,
   listed,
+  ended,
+  elsewhere = false,
 }: {
   runtime: MobileRuntime;
   chatId: string;
@@ -94,8 +102,8 @@ export function Thread({
   changed?: () => void;
   /** The chat was archived from its menu: leave it. */
   archived?: () => void;
-  /** Opens where the chat runs. */
-  where?: () => void;
+  /** Opens a page of Settings (the computer's, a machine's). */
+  where: (page: SettingsStart) => void;
   /** What Back is read as. */
   backLabel?: string;
   /** This chat's messages the computer has not accepted yet. */
@@ -112,8 +120,16 @@ export function Thread({
   askChanges?: string | null;
   /** The chat's row in the computer's list, as text; absent while the list does not name it. */
   listed?: string;
+  /** How that row says the chat's last turn ended, where it did not simply finish. */
+  ended?: string;
+  /** Another chat waits for the person: Back says so. */
+  elsewhere?: boolean;
 }) {
   const styles = useStyles();
+  // which scroll owns this chat, decided once when the screen opens
+  const [native] = useState(nativeChatScroll);
+  // on the surface the chat's dock lifts the composer: the app frame stops padding by the keyboard while this chat is in front
+  useEffect(() => (native ? claimKeyboard(chatId) : undefined), [native, chatId]);
   // a machine's chat while the Mac is away: read from and written to the machine itself (X4)
   const { runtime, offline } = useHostRuntime(base, hostId, macAway, chatId);
   const { review, terminal } = macScreens(base, hostId, chatId, { review: reviewOffered, terminal: terminalOffered });
@@ -122,15 +138,15 @@ export function Thread({
   const queued = via ? [...macQueued, ...kitQueued(via.direct.chat, via.machineId, chatId)] : macQueued;
   const request = useOwnedRequest(runtime);
   const [modelSheet, setModelSheet] = useState<ModelSheetOpen>(null);
-  // v2's composer floats as a pill over the list (plan R6/D13) instead of docking in its own row; classic never measures it, so this stays 0
-  const [pillHeight, setPillHeight] = useState(0);
   const files = useAttachments(request, historyKey);
   const [store] = useState(() => createThreadStore());
   const list = useRef<ListHandle | null>(null);
   const earlier = useEarlier(request, chatId, rowCache?.pages ?? null, rowCache?.pages ? historyKey : null);
   const [error, setError] = useState<string | null>(null);
+  // the messages shown are the ones this phone keeps: the header's line says it
+  const [saved, setSaved] = useState(false);
   const resetCards = useRef<() => void>(() => undefined);
-  const { transcriptOwner, link, followSent, lost, reconnecting, refresh, onScreen } = useFollowedTranscript({
+  const { transcriptOwner, link, followSent, lost, refresh, onScreen } = useFollowedTranscript({
     store,
     base,
     runtime,
@@ -157,20 +173,21 @@ export function Thread({
   // a chat that is back: what it could not give while gone is read again
   const returned = () => (settings.reload(), listed ?? changed?.());
   const gone = useGoneChat({ chatId, message: lost ?? error, queued, listed, recheck, returned, loaded: meta.loaded });
-  // the pill's own gap only while it is actually mounted below: a chat gone leaves no composer there to measure, so the lift drops with it rather than holding the last height it reported
-  const pillLift = chatV2() && !gone ? pillInset(pillHeight) : 0;
   const [busy, setBusy] = useState(false);
   const cards = useCards(
     meta.cards as Parameters<typeof useCards>[0],
-    (params, handled) => action('card.answer', params, 'answer', handled),
+    // the cards are the last ones read: over a new connection they may be others by now, so nothing answers one before the chat was read again
+    (params, handled) =>
+      meta.loaded ? action('card.answer', params, 'answer', handled) : (setError(APPROVAL_OFFLINE_LINE), Promise.resolve(false)),
     askChanges,
   );
   resetCards.current = cards.reset;
-  // a recording or transcript in the voice note keeps the attachment menu open
-  const [voiceBusy, setVoiceBusy] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const picking = usePicking(media, files);
+  // the + menu, which grows out of the composer's box: where that stands, in window points
+  const [adding, setAdding] = useState<Rect | null>(null);
   const find = useChatFind(JSON.stringify([transcriptOwner, request.generation]));
   useCatchUpWhenBack(offline);
+  const openModel = () => setModelSheet('model');
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -207,7 +224,7 @@ export function Thread({
     const pictures = messagePictures(files.items);
     try {
       const id = runtime.send(chatId, text, files.ids, skills, undefined, pictures); // queued under one send id; a refusal can be sent again or cancelled
-      list.current?.sent(id, text, pictures, pictures.length ? runtime.messageIdentity?.('chat.send', chatId, id) : undefined);
+      list.current?.sent(id, text, pictures, runtime.messageIdentity?.('chat.send', chatId, id));
       followMoving(id); // a held move goes with this message: the pill says it is moving
       Keyboard.dismiss();
     } catch (e: unknown) {
@@ -224,23 +241,12 @@ export function Thread({
   const status = meta.status;
   const running = ['running', 'inProgress', 'awaitingUser'].includes(status as string);
   const stopping = useStopping(running, () => action('chat.stop', {}, 'stop'));
-  const composer = useThreadComposer({
-    send,
-    cards,
-    files,
-    settings,
-    media,
-    running,
-    busy,
-    switchPending,
-    stopping,
-    voiceBusy,
-    setVoiceBusy,
-    setModelSheet,
-    setAdding,
-  });
   const loaded = meta.loaded;
   const lines = useChangeCounts(runtime, request, chatId, !!review, loaded && !running);
+  // what the header, pill and task line last showed for this chat: drawn in the first frame, replaced silently when the Mac answers
+  const { last, learned } = useKnownChat(historyKey, rowCache, settings.controls, lines);
+  // the menu's Changes entry (not the chip under the rows, which waits for its own count) says what the chat last had until the Mac counts
+  const menuLines = lines === undefined && !running ? last?.changes : lines;
   const working = useSurface(request, chatId, status === 'running' || status === 'inProgress', meta.steps);
   // the header's sheets are drawn last, over the page body (drawn first they would sit under it)
   const header = useChatHeader({
@@ -253,7 +259,7 @@ export function Thread({
     backLabel,
     review,
     terminal,
-    lines,
+    lines: menuLines,
     pinned,
     changed,
     archived,
@@ -261,47 +267,97 @@ export function Thread({
     ...settings,
     hostId,
     find: find.open,
+    last,
+    learned,
+    saved,
+    elsewhere,
+    gone,
+    failed: setError,
+  });
+  const composer = useThreadComposer({
+    send,
+    cards,
+    files,
+    settings,
+    picking,
+    running,
+    busy,
+    switchPending,
+    stopping,
+    openModel,
+    openPermission: header.permissions,
+    openAdd: setAdding,
+    lastPill: last?.pill,
   });
   return (
-    // `testID` is the iOS accessibility identifier: a device test tells the new chat screen from the classic one by it
-    <View testID={chatV2() ? v2Id('thread') : undefined} style={styles.page}>
-      {header.bar}
-      <ThreadList
-        {...{ store, link, runtime, request, chatId, offline, historyKey, rowCache, earlier, cards, find, gone, lost, error, reconnecting }}
-        {...{ refresh, setError, queued, via, first, notify, review, switchPending, drafts, lines, hostId, onScreen }}
-        owner={transcriptOwner}
-        unconfirmed={unconfirmed.kind}
-        controls={settings.controls ?? null}
-        handle={list}
-        lift={pillLift}
-        floating={
-          chatV2() && !gone ? (
-            <ChatComposer {...{ drafts, request, chatId, media }} {...composer} floating onHeight={setPillHeight} />
-          ) : null
-        }
-      />
-      <RunningTasks {...{ request, chatId }} on={followSent && !offline} />
-      {/* always there, as in Claude for iOS: before the live load answers (cached rows, a slow Mac) or while offline, a message goes to the outbox and is sent in order; Stop and the model pill appear once the chat is followed */}
-      <UpdateCard request={request} via={via} />
-      {!gone && !chatV2() && <ChatComposer {...{ drafts, request, chatId, media }} {...composer} />}
-      <ChatAddSheet
-        {...{ media, files, request, drafts, where, controls: settings.controls, open: adding }}
-        onClose={() => setAdding(false)}
-        openPermission={() => setModelSheet('model')}
-      />
-      {header.sheets}
-      <ChatModelSheets
-        request={request}
-        chatId={chatId}
-        controls={settings.controls}
-        reload={settings.reload}
-        ownHarness={ownHarness}
-        failed={setError}
-        clear={dropLine}
-        sheet={modelSheet}
-        setSheet={setModelSheet}
-      />
-      <ChatPlanSheet cards={cards} />
+    <View style={styles.page}>
+      <SheetHost>
+        <ThreadList
+          header={header.bar}
+          saved={setSaved}
+          {...{ store, link, runtime, request, chatId, offline, historyKey, rowCache, earlier, cards, find, gone, lost, error }}
+          {...{
+            refresh,
+            setError,
+            queued,
+            via,
+            first,
+            notify,
+            review,
+            openModel,
+            ended,
+            switchPending,
+            drafts,
+            lines,
+            hostId,
+            onScreen,
+            native,
+          }}
+          owner={transcriptOwner}
+          unconfirmed={unconfirmed.kind}
+          controls={settings.controls ?? null}
+          handle={list}
+          dock={
+            <>
+              <RunningTasks
+                {...{ request, chatId }}
+                on={followSent && !offline}
+                last={last?.tasks}
+                learned={(tasks) => learned({ tasks })}
+              />
+              {/* always there, as in Claude for iOS: before the live load answers (cached rows, a slow Mac) or while offline, a message goes to the outbox and is sent in order; Stop and the model pill appear once the chat is followed */}
+              <UpdateCard request={request} via={via} />
+              {!gone && <ChatComposer {...{ drafts, request, chatId, media }} {...composer} />}
+            </>
+          }
+        />
+        {/* closed sheets are built when first opened, not with the screen */}
+        {picking && (
+          <OnFirstOpen open={!!adding}>
+            <ChatAddMenu
+              {...{ picking, request, drafts, where, controls: settings.controls, anchor: adding, full: files.full }}
+              onClose={() => setAdding(null)}
+              openModel={openModel}
+              openPermission={header.permissions}
+            />
+          </OnFirstOpen>
+        )}
+        {header.sheets}
+        <OnFirstOpen open={modelSheet !== null}>
+          <ChatModelSheets
+            request={request}
+            chatId={chatId}
+            controls={settings.controls}
+            reload={settings.reload}
+            ownHarness={ownHarness}
+            failed={setError}
+            clear={dropLine}
+            sheet={modelSheet}
+            setSheet={setModelSheet}
+          />
+        </OnFirstOpen>
+        <ChatPlanSheet cards={cards} held={!meta.loaded} />
+      </SheetHost>
     </View>
   );
 }

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { act } from 'react';
 import { mockStore, autoMock, render, callsTo, moduleCalls, window } from './support/thread-kit.ts';
+import { installNativeStub } from './support/ports/native.ts';
 
 mockStore();
 autoMock('src/session/open.ts', 'open');
@@ -16,6 +17,16 @@ autoMock('src/session/pullRequestReader.ts', 'prr', {
 });
 const { PullRequestLink, REFRESH_MS } = await import('../src/components/markdown/PullRequestLink.tsx');
 const { Markdown } = await import('../src/components/markdown/Markdown.tsx');
+const peeks: string[] = [];
+installNativeStub({
+  codePages: {
+    peek: async (u: string) => {
+      peeks.push(u);
+      return { ok: false, reason: 'not_found', error: 'no' };
+    },
+  },
+});
+const { REST_MS } = await import('../src/components/markdown/LinkPeek.tsx');
 const { PullRequestReferenceTime } = await import('../src/components/markdown/prReferenceTime.ts');
 const { lastAnswers } = await import('../src/lib/prLastAnswer.ts');
 
@@ -97,6 +108,11 @@ test('a dated reply opens a moved PR with its original query and anchor, and a c
     assert.equal(link().getAttribute('href'), moved + suffix);
     assert.equal(v.$$('a.md-pr-chip')[1].getAttribute('href'), moved);
     assert.equal(link().className, 'md-pr-chip merged');
+    // the hover card asks for the pull request a click opens, not the reused name as written
+    const anchor = v.$('.peek-anchor')!;
+    await act(async () => void anchor.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }) as unknown as Event));
+    await act(() => new Promise<void>((r) => setTimeout(r, REST_MS + 60)));
+    assert.deepEqual(peeks, [moved]);
     await act(async () => link().click());
     assert.deepEqual(callsTo('open:openMessageLink')[0].slice(0, 2), [moved + suffix, '/repo']);
     await v.rerender(message(reusedAt));
@@ -106,6 +122,24 @@ test('a dated reply opens a moved PR with its original query and anchor, and a c
   } finally {
     await v.unmount();
   }
+});
+
+test('a chip with a hover card has no tooltip, and keeps its name', async () => {
+  const v = await render(chip({ href: url }));
+  await flush();
+  assert.equal(v.$('a')!.getAttribute('title'), null);
+  assert.equal(v.$('a')!.getAttribute('aria-label'), "Pull request mopilot-ai/mopilot-internal#1585 · open · fix: the app's own gh");
+  await v.unmount();
+});
+
+test('a message link with a hover card has no tooltip, and any other link keeps its address as one', async () => {
+  const issue = 'https://github.com/acme/demo/issues/3';
+  const v = await render(h(Markdown, { text: `[the bug](${issue}) and [the docs](https://example.com/a)`, cwd: '/repo' }));
+  const [card, plain] = v.$$('a');
+  assert.equal(card.getAttribute('title'), null);
+  assert.equal(card.textContent, 'the bug');
+  assert.equal(plain.getAttribute('title'), 'https://example.com/a');
+  await v.unmount();
 });
 
 test('an open PR shows its check health in the tooltip', async () => {

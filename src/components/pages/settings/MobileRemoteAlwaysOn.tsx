@@ -1,13 +1,13 @@
 // Settings → Connections → Phone: keep this Mac reachable with every window closed (menu-bar item, login item, sleep).
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { native } from '../../../lib/native';
 import type { AlwaysOnPrefs, AlwaysOnState } from '../../../lib/native/alwaysOn';
 import { ignoring } from '../../../lib/ignored';
 import { toastFailure } from '../../../store/core';
 import { Group, Row, Toggle } from './Controls';
 
-/** Other settings of Control this Mac: stay awake, the menu bar and login item (while connections are allowed), and `extra` rows of other kinds of control (Codex's). */
-export function MobileRemoteAlwaysOn({ extra = null, extraVisible = false }: { extra?: ReactNode; extraVisible?: boolean } = {}) {
+/** Other settings of Control this Mac: stay awake, the menu bar and login item, while connections are allowed. */
+export function MobileRemoteAlwaysOn() {
   const [state, setState] = useState<AlwaysOnState | null>(null);
   useEffect(() => {
     let live = true;
@@ -20,11 +20,11 @@ export function MobileRemoteAlwaysOn({ extra = null, extraVisible = false }: { e
   }, []);
   // only while Mobile Remote is on: no switch for a feature the user has not turned on
   const awake = state?.remoteOn === true;
-  if (!awake && !extraVisible) return null;
+  if (!awake) return null;
   const move = (patch: Partial<AlwaysOnPrefs>, failed: string) => native.alwaysOn.set(patch).then(setState, toastFailure(failed));
   return (
     <Group title="Other settings">
-      {state && awake && (
+      {state && (
         <>
           <Row
             title="Keep this Mac awake"
@@ -58,7 +58,6 @@ export function MobileRemoteAlwaysOn({ extra = null, extraVisible = false }: { e
           )}
         </>
       )}
-      {extra}
     </Group>
   );
 }

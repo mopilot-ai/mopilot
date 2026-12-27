@@ -8,5 +8,6 @@ module.exports = {
   cancelWait: invoke('harnessUpdates:cancelWait', 1),
   updateAll: invoke('harnessUpdates:updateAll'),
   cancelAll: invoke('harnessUpdates:cancelAll'),
+  auto: invoke('harnessUpdates:auto', 1),
   onState: on('harnessUpdates:state'),
 };

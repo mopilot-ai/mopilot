@@ -1,4 +1,6 @@
 // A chat's last activity and creation time, which order the sidebar's chats and projects on every harness.
+import { sessionMentions } from '../../shared/sessionMentions.mjs';
+import { tabMentions } from '../../shared/tabMentions.mjs';
 
 export interface Active {
   updatedAt: number;
@@ -65,6 +67,12 @@ interface Touchable extends Active {
   ephemeral?: boolean;
 }
 
+/** A message as a chat's title shows it until the chat has one: a chat or a browser tab it refers to by its title, not its token. */
+const withRefTitles = (text: string) =>
+  [...sessionMentions(text), ...tabMentions(text)]
+    .sort((a, b) => b.start - a.start)
+    .reduce((out, m) => out.slice(0, m.start) + m.title + out.slice(m.end), text);
+
 /**
  * The store change for activity in a chat at `now`. A turn edge moves the chat: a turn starting (the user's send,
  * a queued or scheduled one, another app's) or ending, and an approval or question raised. Live output, an
@@ -84,7 +92,7 @@ export function touched<T extends Touchable>(
   if (t) {
     const at = Math.max(now, writtenAt(t) || 0);
     const turnEdgeAt = edge ? Math.max(at, t.turnEdgeAt ?? 0) : activityAt(t);
-    const preview = started && { preview: t.preview || started.text };
+    const preview = started && { preview: t.preview || withRefTitles(started.text) };
     threads = { ...s.threads, [chatId]: { ...t, updatedAt: at, recencyAt: at, turnEdgeAt, ...preview } };
   }
   if (!started) return t ? { threads } : {};

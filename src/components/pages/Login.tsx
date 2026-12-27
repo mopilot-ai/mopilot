@@ -1,7 +1,7 @@
 // What to show when Codex isn't working: the fix to run, an inline note and a page-sized notice.
 
 import { restartCodex } from '../../store/connection';
-import { toast, toastFailure } from '../../store/core';
+import { get, toast, toastFailure } from '../../store/core';
 import { userError } from '../../../shared/userError.mjs';
 import { useHarnessStatus } from '../../session/harness/select';
 import { harnessInfo } from '../../harness/registry';
@@ -58,7 +58,12 @@ export function useCodexFix(): { text: string; label: string; run: () => void } 
   return {
     text: 'Couldn’t connect to Codex.',
     label: 'Retry',
-    run: () => void restartCodex().catch(toastFailure("Couldn't restart Codex")),
+    // a start that fails again brings the same notice back: the press says it tried
+    run: () =>
+      void restartCodex().then(
+        () => void (get().conn === 'ready' || toast("Codex still couldn't start.", 'error')),
+        toastFailure("Couldn't restart Codex"),
+      ),
   };
 }
 

@@ -174,10 +174,10 @@ function assistScript(prefix, logins) {
 }
 
 /**
- * @param {{ store: () => any, confirm: (host: string) => Promise<boolean>, isAgent: (wc: any) => boolean,
+ * @param {{ store: (wc: any) => any, confirm: (host: string) => Promise<boolean>, isAgent: (wc: any) => boolean,
  *           enabled?: () => boolean, notify: (wc: any, detail: Record<string, unknown>) => void, offerMs?: number,
  *           settleMs?: number }} o
- *   store: MoPilot's own login store (credentialStore.cjs)
+ *   store: the login store of a page's profile (credentialStore.cjs)
  *   confirm: asks the user (Touch ID) before a password is filled
  *   isAgent: whether an agent drives the page now (nothing is offered or filled then)
  *   enabled: the shared.browser.loginAssist flag
@@ -243,7 +243,7 @@ function createLoginAssist({ store, confirm, isAgent, enabled = () => true, noti
     }
     const origin = originOf(typeof got?.origin === 'string' ? got.origin : '');
     if (!origin || typeof got.password !== 'string' || !got.password || typeof got.username !== 'string') return;
-    const s = store();
+    const s = store(wc);
     if (!s.available() || s.isNever(origin)) return;
     const same = s.list(origin).find((l) => l.username === got.username);
     if (same && s.get(same.id, origin)?.password === got.password) return;
@@ -257,7 +257,7 @@ function createLoginAssist({ store, confirm, isAgent, enabled = () => true, noti
     if (!enabled() || isAgent(wc)) return;
     if (message === 'submitted') return submitted(wc);
     if (!message.startsWith('fill:')) return;
-    const status = await fillLogin({ wc, store: store(), id: message.slice(5), confirm });
+    const status = await fillLogin({ wc, store: store(wc), id: message.slice(5), confirm });
     if (status !== 'filled' && status !== 'cancelled') notify(wc, { kind: 'fill', status });
   };
 
@@ -269,7 +269,7 @@ function createLoginAssist({ store, confirm, isAgent, enabled = () => true, noti
         const origin = !wc.isDestroyed() && enabled() ? originOf(wc.getURL()) : null;
         if (!origin) return;
         // a tab an agent drives gets no dropdown (it would only show in the agent's screenshots); sign-ins are still ignored
-        const logins = isAgent(wc) ? [] : store().list(origin);
+        const logins = isAgent(wc) ? [] : store(wc).list(origin);
         Promise.resolve(wc.executeJavaScriptInIsolatedWorld(FILL_WORLD, [{ code: assistScript(prefix, logins) }])).catch((error) =>
           noteIgnored('install saved-login help in a page', error),
         );
@@ -300,11 +300,11 @@ function createLoginAssist({ store, confirm, isAgent, enabled = () => true, noti
       // every window showing the page closes its bar
       drop(id, true);
       if (choice === 'save') {
-        if (!store().save(o.origin, o.username, o.password)) return 'failed';
+        if (!store(o.wc).save(o.origin, o.username, o.password)) return 'failed';
         pages.get(id)?.();
         return 'saved';
       }
-      if (choice === 'never') return store().setNever(o.origin) ? 'never' : 'failed';
+      if (choice === 'never') return store(o.wc).setNever(o.origin) ? 'never' : 'failed';
       return 'dismissed';
     },
   };

@@ -26,6 +26,8 @@ const late = new Set();
 /** Requests the server made and waits on: request id -> what to do with the answer. @type {Map<number, (r: any) => void>} */
 const asked = new Map();
 let askId = 100;
+/** The collaboration mode each thread's last turn ran in. @type {Map<string, string>} */
+const modes = new Map();
 /** Each thread's goal, as `thread/goal/set` made it: thread id -> goal. @type {Map<string, any>} */
 const goals = new Map();
 
@@ -288,6 +290,11 @@ const handlers = {
     // the first message writes the rollout: the thread outlives this process from here
     if (process.env.FAKE_CODEX_STRICT_RESUME) fs.appendFileSync(process.env.FAKE_CODEX_STRICT_RESUME, `${p.threadId}\n`);
     recordRollout(p.threadId, text);
+    // as the app-server does: a turn that enters or leaves Plan says the thread's new settings
+    const mode = p.collaborationMode?.mode ?? 'default';
+    if (mode !== (modes.get(p.threadId) ?? 'default'))
+      note('thread/settings/updated', { threadId: p.threadId, threadSettings: { collaborationMode: p.collaborationMode } });
+    modes.set(p.threadId, mode);
     const id = runTurn(p.threadId, text);
     if (process.env.FAKE_CODEX_KEEP_INPUTS) {
       const records = keptInputs.get(p.threadId) ?? [];

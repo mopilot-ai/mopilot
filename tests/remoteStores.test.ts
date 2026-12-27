@@ -106,7 +106,7 @@ test('device list: add, rename, remove survive a restart and are sealed', async 
   const { file, make, devices } = list();
   assert.equal(await devices.add(phone('a')), true);
   await devices.add(phone('b'));
-  assert.equal(await devices.rename('a', '  Du’s iPhone '), true);
+  assert.equal(await devices.rename('a', '  Jo’s iPhone '), true);
   assert.equal(await devices.rename('zzz', 'x'), false);
   assert.equal(await devices.remove('b'), true);
   assert.equal(await devices.remove('b'), false);
@@ -115,7 +115,7 @@ test('device list: add, rename, remove survive a restart and are sealed', async 
   await again.load();
   assert.deepEqual(
     again.list().map((d: any) => [d.id, d.name]),
-    [['a', 'Du’s iPhone']],
+    [['a', 'Jo’s iPhone']],
   );
   assert.equal(again.get('a').pairId, 'p_a');
   assert.equal(again.byPair('p_a').id, 'a');

@@ -1,4 +1,4 @@
-// The Mac's one outbound WebSocket to the Mobile Remote relay per account (relay/src/hub.mjs is its other end); it never listens on a port. The socket is injectable (a WebSocket-shaped object with send, close and onopen/onmessage/onclose), so tests drive a fake relay. The account JWT goes in the upgrade request's Authorization header (never in the URL) and is renewed over the open socket every 10 minutes ({ t:'auth', token }). Wire, JSON text:
+// The Mac's one outbound WebSocket to the Mobile Remote relay per account (relay/src/hub.mjs is its other end); it never listens on a port. The socket is injectable (a WebSocket-shaped object with send, close and onopen/onmessage/onclose), so tests drive a fake relay. The account JWT goes in the upgrade request's Authorization header (never in the URL) and is renewed over the open socket every 10 minutes ({ t:'auth', token }); a Host's fixed credential never is. Wire, JSON text:
 //   Mac → relay  { t:'frame', pair, dir, ctr, nonce, box } · { t:'pair.register'|'pair.remove', pair, rid } · { t:'presence', state:'online'|'sleeping', rid }
 //   relay → Mac  { t:'hello', device, kind, pairs } on connect, after which the mailbox is delivered as { t:'frame', … } · { t:'ack', pair, dir, ctr, via } · { t:'ok', op, rid } ·
 //                { t:'error', code, rid?, pair?, ctr? } · { t:'event', ev:'pair.joined'|'pair.removed'|'mailbox.dropped', … }
@@ -6,6 +6,9 @@
 const { noteIgnored } = require('../ignored.cjs');
 const { encodeAck, relayAcks } = require('../../shared/remote/ack.mjs');
 const { refusalOf, refusalWait } = require('../../shared/remote/relayRefusal.mjs');
+const { RelayFrames, MAX_QUEUED } = require('./relayFrames.cjs');
+const { RelayRequests, REQUEST_TIMEOUT_MS } = require('./relayRequests.cjs');
+const { RelaySpare, endSocket } = require('./relaySpare.cjs');
 
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 10_000;
@@ -14,9 +17,11 @@ const PROBE_MS = 3000;
 /** A socket heard from this recently is healthy: an idle one is pinged every other tick, so its age reaches two ticks just before each answer (one more second covers the round trip). */
 const HEALTHY_MS = 2 * PROBE_MS + 1000;
 const READY_TIMEOUT_MS = 15_000;
-const REQUEST_TIMEOUT_MS = 10_000;
+/** So many pings without a word, a tick apart, and the socket is closed whatever became of the one opened beside it (12 to 15 s after the last word). */
+const GIVE_UP_PINGS = 3;
 const RENEW_MS = 10 * 60_000;
-const MAX_QUEUED = 200;
+/** A renewal that got no token (the network or the account service failed for a moment) is tried again after this: the token before it ends one to five minutes later, and the relay closes the line a minute after that. */
+const RENEW_AGAIN_MS = 60_000;
 const CLOSE_REVOKED = 4403;
 const CLOSE_UNAUTHORIZED = 4401;
 const CLOSE_STALE = 4000;
@@ -30,6 +35,8 @@ class RelayClient {
    * @param {object} o
    * @param {() => string | null} o.url the relay's WebSocket URL (…/v1/ws); null when this build names none
    * @param {(force: boolean) => Promise<string | null>} o.getToken the relay's token (electron/identity/mopilot.cjs relayToken, audience `relay`); force asks for a fresh one
+   * @param {boolean} [o.fixedCredential] the token never expires (a Host's `mh1.` credential): no renewal timer, the relay is never sent `auth`
+   * @param {boolean} [o.resend] frames that the relay has not confirmed go again on the next connection: for sessions that outlive a connection (the phones' pairs)
    * @param {() => RelayRefusal | null} [o.refused] why the account service gave no token, when it refused one (a switched-off account)
    * @param {(url: string, headers: Record<string, string>) => RelaySocket} [o.createSocket]
    * @param {() => number} [o.random]
@@ -56,27 +63,34 @@ class RelayClient {
     this.socket = null;
     /** @type {'online' | 'sleeping'} */
     this.presence = 'online';
-    /** @type {string[]} */
-    this.queue = [];
+    this.frames = new RelayFrames(o.resend === true);
     this.heard = false;
     this.heardAt = 0;
-    this.probing = false;
+    /** pings sent since the relay was last heard */
+    this.silent = 0;
     this.probeRid = '';
+    // a socket that does not answer may only be slow, and closing it tells every phone that this computer has gone: another is opened beside it first
+    this.spare = new RelaySpare({
+      token: () => this.#token(false),
+      make: (token) => this.#make(token),
+      speaks: (socket, data) => this.#take(socket, data),
+      waitMs: READY_TIMEOUT_MS,
+      staleCode: CLOSE_STALE,
+    });
     this.buffered = 0;
     this.ackable = false;
-    this.nextId = 0;
-    /** @type {Map<string, { resolve: (value?: unknown) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
-    this.waiting = new Map();
+    this.probes = 0;
+    this.requests = new RelayRequests();
     /** @type {{ retry?: ReturnType<typeof setTimeout>, probe?: ReturnType<typeof setTimeout>, beat?: ReturnType<typeof setTimeout>, ready?: ReturnType<typeof setTimeout>, renew?: ReturnType<typeof setTimeout> }} */
     this.timers = {};
     /** @type {Record<string, Set<(v: any) => void>>} */
-    this.handlers = { state: new Set(), open: new Set(), frame: new Set(), event: new Set(), error: new Set() };
+    this.handlers = { state: new Set(), open: new Set(), frame: new Set(), event: new Set(), error: new Set(), missed: new Set() };
   }
 
   /**
    * state: the connection state · open: the relay's hello (its pairs for this device) · frame: a frame for this Mac, as the wire
-   * object · event: pair.joined / pair.removed / mailbox.dropped / peer (a phone came or went) · error: the relay refused something we sent ({ code, pair?, ctr? })
-   * @param {'state' | 'open' | 'frame' | 'event' | 'error'} kind @param {(v: any) => void} fn @returns {() => void}
+   * object · event: pair.joined / pair.removed / mailbox.dropped / peer (a phone came or went) · error: the relay refused something we sent ({ code, pair?, ctr? }) · missed: frames of this pair were lost
+   * @param {'state' | 'open' | 'frame' | 'event' | 'error' | 'missed'} kind @param {(v: any) => void} fn @returns {() => void}
    */
   on(kind, fn) {
     this.handlers[kind].add(fn);
@@ -110,10 +124,11 @@ class RelayClient {
 
   /** Opens a fresh connection, so the relay sends again every frame not yet acknowledged (a connection never sees a frame twice); after the usual short wait, or `now` at once. */
   reconnect(now = false) {
-    // a wake, unlock and network change often arrive together, and a healthy socket (heard from within two probe ticks) or one that is
-    // just being opened needs none of them: only a socket that went quiet, or a wait, is replaced
-    if (now && (this.state === 'connecting' || (this.state === 'open' && this.now() - this.heardAt < HEALTHY_MS))) return;
-    if (this.socket) this.#drop(this.socket, 1000);
+    // a wake, unlock and network change often arrive together, and a healthy socket (heard from within two probe ticks) or one that has
+    // just begun to open needs none of them: only a socket that went quiet, one still opening since before the sleep, or a wait, is replaced
+    if (now && (this.state === 'connecting' || this.state === 'open') && this.now() - this.heardAt < HEALTHY_MS) return;
+    this.spare.drop();
+    if (this.socket) this.#drop(this.socket, CLOSE_STALE);
     // waiting out a backoff (or just dropped): with `now`, the network is known to be back, so try at once instead of after the short wait; a refusal keeps its long one
     if (now && this.state === 'backoff') {
       clearTimeout(this.timers.retry);
@@ -128,16 +143,13 @@ class RelayClient {
     this.#clearTimers();
     const s = this.socket;
     this.socket = null;
-    this.queue = [];
+    this.frames.clear();
     this.ackable = false;
     this.refusal = null;
-    this.#failWaiting('The relay connection was closed');
+    this.requests.fail('The relay connection was closed');
+    this.spare.drop(1000);
     this.#setState('stopped');
-    try {
-      s?.close(1000);
-    } catch (error) {
-      noteIgnored('close the relay socket', error);
-    }
+    endSocket(s, 1000);
   }
 
   async #connect(/** @type {number} */ epoch) {
@@ -146,37 +158,73 @@ class RelayClient {
     if (epoch !== this.epoch) return;
     this.forceToken = false;
     if (!token) return this.#retry(epoch, this.o.refused?.() ?? null);
+    const socket = this.#make(token);
+    if (!socket) return this.#retry(epoch);
+    this.#use(epoch, socket);
+  }
+
+  /** A socket on its way to the relay; null when it cannot be made, or no relay is named (a build without the MoPilot service, given an account some other way): then as without a token. */
+  #make(/** @type {string} */ token) {
     const url = this.o.url();
-    // a token but no relay to show it to (a build without the MoPilot service, given an account some other way): wait as for none
-    if (!url) return this.#retry(epoch);
-    let socket;
     try {
-      socket = this.createSocket(url, { authorization: `Bearer ${token}` });
+      return url ? this.createSocket(url, { authorization: `Bearer ${token}` }) : null;
     } catch (error) {
       noteIgnored('open the relay socket', error);
-      return this.#retry(epoch);
+      return null;
     }
+  }
+
+  /** `socket` is the connection from now on. */
+  #use(/** @type {number} */ epoch, /** @type {RelaySocket} */ socket) {
     this.socket = socket;
     this.heard = false;
-    this.probing = false;
-    socket.onopen = () => {
-      if (epoch === this.epoch && this.socket === socket)
-        this.timers.ready = setTimeout(() => this.#drop(socket, CLOSE_STALE), READY_TIMEOUT_MS);
+    this.heardAt = this.now();
+    this.silent = 0;
+    // a line that takes the connection and then swallows it (a network change, a busy hotspot) is given up here: the system's own limit for the answer is five minutes
+    const wait = () => {
+      clearTimeout(this.timers.ready);
+      this.timers.ready = setTimeout(() => this.#drop(socket, CLOSE_STALE), READY_TIMEOUT_MS);
     };
+    wait();
+    socket.onopen = () => epoch === this.epoch && this.socket === socket && wait();
     socket.onmessage = (e) => epoch === this.epoch && this.socket === socket && this.#message(e.data);
     socket.onerror = () => noteIgnored('read the relay socket', new Error('socket error'));
     socket.onclose = (e) => {
       if (epoch !== this.epoch || this.socket !== socket) return;
-      this.socket = null;
-      this.ackable = false;
-      this.#clearTimers();
-      this.#failWaiting('The relay connection was lost');
-      if (e?.code === CLOSE_REVOKED) return this.#setState('revoked');
+      this.#lose();
+      if (e?.code === CLOSE_REVOKED) return this.spare.drop(), this.#setState('revoked');
+      // the relay has given its place to the one opened beside it, or it ended by itself meanwhile: that one goes on
+      if (this.spare.socket) return this.#take(this.spare.socket);
+      this.spare.drop();
       const refusal = refusalOf(e?.code);
       // a switched-off account's next token is asked of the account service, which says whether it still is
       if (e?.code === CLOSE_UNAUTHORIZED || refusal === 'disabled') this.forceToken = true;
       this.#retry(epoch, refusal);
     };
+  }
+
+  #lose() {
+    this.socket = null;
+    this.ackable = false;
+    this.#clearTimers();
+    this.requests.fail('The relay connection was lost');
+  }
+
+  /**
+   * The second socket takes the place of the first (at the relay it has it since it opened). Everything above sees an ordinary reconnect: what waited fails, sessions
+   * start over, and what was not confirmed goes again. @param {RelaySocket} socket @param {unknown} [data] its first words, when it has spoken
+   */
+  #take(socket, data) {
+    const { epoch, socket: old } = this;
+    this.spare.give();
+    this.#lose();
+    endSocket(old);
+    this.#setState('backoff');
+    // a listener may stop this client on any of these
+    if (epoch === this.epoch) this.#setState('connecting');
+    if (epoch !== this.epoch) return endSocket(socket);
+    this.#use(epoch, socket);
+    if (data !== undefined) this.#message(data);
   }
 
   async #token(/** @type {boolean} */ force) {
@@ -207,11 +255,7 @@ class RelayClient {
 
   /** Ends a socket that went silent or never said hello; a socket that doesn't report its own close must not leave us stuck. */
   #drop(/** @type {RelaySocket} */ socket, /** @type {number} */ code) {
-    try {
-      socket.close(code);
-    } catch (error) {
-      noteIgnored('close the relay socket', error);
-    }
+    endSocket(socket, code);
     if (this.socket === socket) socket.onclose?.({ code });
   }
 
@@ -224,6 +268,8 @@ class RelayClient {
     }
     this.heard = true;
     this.heardAt = this.now();
+    // it was only slow; a second one that is open already has its place at the relay, and takes over with its hello
+    this.spare.spared();
     switch (m?.t) {
       case 'hello':
         clearTimeout(this.timers.ready);
@@ -233,17 +279,18 @@ class RelayClient {
         this.ackable = relayAcks(m);
         this.#setState('open');
         this.#raw({ t: 'presence', state: this.presence });
-        for (const text of this.queue.splice(0)) this.#rawText(text);
+        for (const text of this.frames.opened(this.ackable)) this.#rawText(text);
         this.heard = false; // the hello is not proof for the next ten seconds
-        this.probing = false;
+        this.silent = 0;
         this.#beat();
         this.#probe();
-        this.#renew();
+        if (!this.o.fixedCredential) this.#renew();
         this.#emit('open', {
           pairs: Array.isArray(m.pairs) ? m.pairs : [],
           device: typeof m.device === 'string' ? m.device : null,
           peerEvents: m.peerEvents === true,
         });
+        for (const pair of this.frames.holes()) this.#emit('missed', pair);
         break;
       case 'frame':
         this.#emit('frame', { pair: m.pair, dir: m.dir, ctr: m.ctr, nonce: m.nonce, box: m.box });
@@ -252,27 +299,23 @@ class RelayClient {
         this.#emit('event', m);
         break;
       case 'ok':
-        this.#settle(m.rid, null);
+        this.requests.settle(m.rid, null);
+        break;
+      case 'ack':
+        this.frames.settled(m.pair, m.ctr);
         break;
       case 'push.result':
-        this.#settle(m.rid, null, m.status);
+        this.requests.settle(m.rid, null, m.status);
         break;
       case 'error':
         // a relay that predates the ping answers it with an error: still a sign of life, nothing to report
         if (m.rid === this.probeRid) break;
-        if (!this.#settle(m.rid, m.code)) this.#emit('error', { code: m.code, pair: m.pair, ctr: m.ctr });
+        if (this.requests.settle(m.rid, m.code)) break;
+        // a refused request names a pair too; a frame has no id. One the relay could not store (`unavailable`) is expected again on the next connection
+        if (m.rid === undefined && m.code !== 'unavailable') this.frames.settled(m.pair, m.ctr);
+        this.#emit('error', { code: m.code, pair: m.pair, ctr: m.ctr });
         break;
     }
-  }
-
-  #settle(/** @type {unknown} */ rid, /** @type {string | null} */ failure, /** @type {unknown} */ value = undefined) {
-    const w = typeof rid === 'string' ? this.waiting.get(rid) : undefined;
-    if (!w) return false;
-    this.waiting.delete(/** @type {string} */ (rid));
-    clearTimeout(w.timer);
-    if (failure) w.reject(Object.assign(new Error(`The relay refused: ${failure}`), { code: failure }));
-    else w.resolve(value);
-    return true;
   }
 
   /** Repeats presence for the relay (and any phone watching it); a silent socket is the probe's to find, not this beat's. */
@@ -285,8 +328,8 @@ class RelayClient {
 
   /**
    * Finds a socket that went silent without closing (sleep, a Wi-Fi switch, a NAT that forgot it): every PROBE_MS, a socket that said nothing
-   * (any frame, event, ack or answer counts) is sent a ping the relay answers at once, and one that stays silent through the next tick is
-   * dropped, so a dead connection is found in two to three ticks (6 to 9 s) instead of minutes. A busy socket is never pinged.
+   * (any frame, event, ack or answer counts) is sent a ping the relay answers at once. One that stays silent through the next tick gets a second
+   * socket beside it (6 to 9 s after its last word), and is closed when neither has spoken GIVE_UP_PINGS later. A busy socket is never pinged.
    */
   #probe() {
     this.timers.probe = setTimeout(() => {
@@ -299,11 +342,13 @@ class RelayClient {
       // read and cleared before anything is sent: an answer that comes back inside the send is heard for the next tick
       const alive = this.heard || draining;
       this.heard = false;
-      if (alive) this.probing = false;
-      else if (this.probing) return this.#drop(socket, CLOSE_STALE);
+      if (alive) {
+        this.silent = 0;
+        this.spare.spared();
+      } else if (this.silent === GIVE_UP_PINGS) return this.#drop(socket, CLOSE_STALE);
       else {
-        this.probing = true;
-        this.probeRid = `p${++this.nextId}`;
+        if (this.silent) void this.spare.open();
+        if (this.silent++ === 0) this.probeRid = `p${++this.probes}`;
         this.#raw({ t: 'ping', rid: this.probeRid });
       }
       this.#probe();
@@ -311,13 +356,14 @@ class RelayClient {
   }
 
   /** The JWT is short-lived: the open socket gets a fresh one before the relay's grace runs out. */
-  #renew() {
+  #renew(wait = RENEW_MS) {
     this.timers.renew = setTimeout(async () => {
       const socket = this.socket;
       const token = await this.#token(false);
-      if (token && this.socket === socket) this.#raw({ t: 'auth', token });
-      if (this.socket === socket) this.#renew();
-    }, RENEW_MS);
+      if (this.socket !== socket) return;
+      if (token) this.#raw({ t: 'auth', token });
+      this.#renew(token ? RENEW_MS : RENEW_AGAIN_MS);
+    }, wait);
   }
 
   #raw(/** @type {object} */ m) {
@@ -339,21 +385,14 @@ class RelayClient {
     this.timers = {};
   }
 
-  #failWaiting(/** @type {string} */ why) {
-    for (const [id, w] of this.waiting) {
-      clearTimeout(w.timer);
-      w.reject(new Error(why));
-      this.waiting.delete(id);
-    }
-  }
-
   /** A frame (the wire object: base64 nonce and box). @param {{ pair: string, dir: string, ctr: number, nonce: string, box: string }} frame @returns {'sent' | 'queued' | 'dropped'} */
   sendFrame(frame) {
     const text = JSON.stringify({ t: 'frame', pair: frame.pair, dir: frame.dir, ctr: frame.ctr, nonce: frame.nonce, box: frame.box });
-    if (this.state === 'open') return this.#rawText(text) ? 'sent' : 'dropped';
-    if (this.state === 'stopped' || this.state === 'revoked' || this.queue.length >= MAX_QUEUED) return 'dropped';
-    this.queue.push(text);
-    return 'queued';
+    if (this.state !== 'open')
+      return this.state !== 'stopped' && this.state !== 'revoked' && this.frames.wait(frame, text) ? 'queued' : 'dropped';
+    if (!this.#rawText(text)) return 'dropped';
+    if (this.ackable) this.frames.sent(frame, text);
+    return 'sent';
   }
 
   /** One message for the relay that nothing answers (a download's bytes); false when the socket is not open or did not take it. @param {object} m */
@@ -380,19 +419,7 @@ class RelayClient {
   /** One request the relay answers with ok or error; rejects when the socket is down, the relay refuses, or it doesn't answer. @param {{ t: string, [k: string]: unknown }} m */
   request(m) {
     if (this.state !== 'open') return Promise.reject(new Error('The relay is not connected'));
-    const rid = `r${++this.nextId}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(rid);
-        reject(new Error('The relay did not answer'));
-      }, REQUEST_TIMEOUT_MS);
-      this.waiting.set(rid, { resolve, reject, timer });
-      if (!this.#raw({ ...m, rid })) {
-        clearTimeout(timer);
-        this.waiting.delete(rid);
-        reject(new Error('The relay is not connected'));
-      }
-    });
+    return this.requests.ask(m, (sent) => this.#raw(sent));
   }
 
   /**
@@ -444,6 +471,7 @@ module.exports = {
   READY_TIMEOUT_MS,
   REQUEST_TIMEOUT_MS,
   RENEW_MS,
+  RENEW_AGAIN_MS,
   MAX_QUEUED,
   CLOSE_REVOKED,
   CLOSE_UNAUTHORIZED,

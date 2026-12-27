@@ -6,7 +6,7 @@ import { folderOf } from '../host/src/hostGit.mjs';
 import { LOCAL_HOST_ID } from '../shared/host/localMachine.mjs';
 import { mockSource } from './support/stubs.ts';
 
-const HOST = { id: 'ssh:windows', name: 'LAPTOP-629FPHFM' };
+const HOST = { id: 'ssh:windows', name: 'LAPTOP-4K7QWXYZ' };
 const A = 'acp:host-codex:a';
 const B = 'acp:host-claude:b';
 const C = 'acp:kimi:c';
@@ -170,7 +170,7 @@ test('nested sessions share the project icon only while their Host matches the r
     assert.equal(mark(A), null);
     assert.equal(mark(B), null);
     assert.equal(mark(C), null);
-    assert.match(row(B).querySelector('.sr-only')?.textContent ?? '', /On LAPTOP-629FPHFM/);
+    assert.match(row(B).querySelector('.sr-only')?.textContent ?? '', /On LAPTOP-4K7QWXYZ/);
 
     await click(row(A).querySelector('.nested-caret')!);
     assert.equal(row(B), null);
@@ -300,7 +300,7 @@ test('same-named projects disambiguate within their icon groups by machine and p
     assert.ok(view.$(`.project-row[aria-label="project · first"][aria-description="On ${HOST.name}"]`));
     owners = new Map(owners).set(C, 'ssh:other');
     await update({ ...getState() });
-    assert.deepEqual(hints(), [' · LAPTOP-629FPHFM · first', ' · LAPTOP-629FPHFM · second', ' · one', ' · ssh:other', ' · two']);
+    assert.deepEqual(hints(), [' · LAPTOP-4K7QWXYZ · first', ' · LAPTOP-4K7QWXYZ · second', ' · one', ' · ssh:other', ' · two']);
     assert.equal(view.$('.project-row[aria-description="On ssh:other"] .project-hint').textContent, ' · ssh:other');
 
     owners = new Map(owners).set(C, 'this-mac-host');

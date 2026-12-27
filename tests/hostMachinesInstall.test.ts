@@ -90,7 +90,7 @@ test('an install runs over a remote Host through the tunnel and the agent then s
   assert.deepEqual([row.installable, row.agents.find((a: any) => a.id === 'codex').state], [[], 'signin']);
 });
 
-test('cancel stops the install on the machine; losing access or removing the machine ends it; a bare service still runs one', async (t) => {
+test('cancel stops the install on the machine; losing access or removing the machine ends it', async (t) => {
   const w = world(t);
   const cancels: string[] = [];
   w.net.handlers['host.install'] = () => ({ state: 'running', line: '' });
@@ -116,6 +116,10 @@ test('cancel stops the install on the machine; losing access or removing the mac
   await settle();
   assert.equal(w.views.at(-1).state, 'cancelled');
   assert.deepEqual(cancels, ['codex', 'codex'], 'the machine was told before its connection ended');
+});
+
+// its own test: disposing a machines service stops every program the app started, so two of them in one test stop each other's
+test('a service nobody listens to still runs an install', async (t) => {
   const bare = world(t, { bare: true });
   bare.net.handlers['host.install'] = () => ({ state: 'done' });
   await bare.registry.check();

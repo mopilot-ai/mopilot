@@ -101,6 +101,11 @@
   gap: 12px;
   color: var(--text);
 }
+/* a list in a dialog is part of it, not a menu floating above it */
+.dialog > .project-menu {
+  background: none;
+  box-shadow: none;
+}
 .dialog-head {
   display: flex;
   justify-content: space-between;

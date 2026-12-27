@@ -106,6 +106,32 @@ test('a failed earlier send reports its retained text without replacing another 
   assert.match(f.p.els.error.textContent, /Not connected/);
 });
 
+test('a failed send names the files New chat took out of the composer, and not those still in it', async () => {
+  for (const leave of [true, false]) {
+    const f = await setup(true);
+    f.p.els.shot.listeners.click();
+    await tick();
+    await tick();
+    const { pending } = await f.begin();
+    // one added while the message is on its way is not the message's
+    const base = f.p.chrome.runtime.sendMessage;
+    const later = { status: 'connected', result: { id: '0000000000000002', name: 'Later.png', kind: 'image' } };
+    f.p.chrome.runtime.sendMessage = (m: any) => (m.method === 'attach' ? Promise.resolve(later) : base(m));
+    f.p.els.shot.listeners.click();
+    await tick();
+    await tick();
+    if (leave) f.p.els.new.listeners.click();
+    else f.type('Independent draft B');
+    f.finish({ status: 'connected', error: 'Not connected' });
+    await pending;
+    await tick();
+    assert.match(f.p.els.error.textContent, /Message: Submitted draft A/);
+    assert.equal(/Files: Screenshot\.png/.test(f.p.els.error.textContent), leave);
+    assert.doesNotMatch(f.p.els.error.textContent, /Later\.png/);
+    assert.equal(f.p.els.attached.hidden, leave);
+  }
+});
+
 for (const outcome of ['failed', 'accepted'])
   test(`an earlier initial ${outcome} send reports its outcome after a different view was opened`, async () => {
     const f = await setup();

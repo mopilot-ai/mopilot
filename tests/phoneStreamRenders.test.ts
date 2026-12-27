@@ -5,6 +5,7 @@ import { act, createElement, createRoot, flush } from './support/phone/component
 import { withOutbox } from './support/phone/outbox-kit';
 import { fakeDraft } from './support/phone/drafts';
 import { fakeMedia } from './support/phone/m3';
+import { waitFor } from './support/waitFor.ts';
 
 const threadPath = '../mobile/src/screens/Thread';
 const logPath = '../mobile/src/perfLog';
@@ -69,6 +70,11 @@ async function stream(gap: (() => Promise<unknown>) | null, withMedia = false) {
     });
   }
   await frame();
+  // a busy machine draws the second show late: wait for it, then one more frame that must bring no third
+  if (!gap) {
+    await waitFor(() => (perf.report().events['thread-update'] ?? 0) >= 2);
+    await act(frame);
+  }
   const r = perf.report();
   await act(async () => root.unmount());
   return r;

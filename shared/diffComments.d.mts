@@ -15,5 +15,5 @@ export function formatDiffComments(comments: { diff: DiffCommentRange; annotatio
 export function parseDiffComments(section: string): {
   text: string;
   annotation?: string;
-  file: { path: string; lines: string; side: string };
+  file: { path: string; lines: string; side: string; workspace?: string };
 }[];

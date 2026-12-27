@@ -1,11 +1,10 @@
 // The extension's per-chat sessions (design D5, B2 step 2): each MoPilot chat gets its own tab group, and commands reach only that chat's tabs.
 //
-// MoPilot sends the Chrome relay's commands (chrome.debugger.attach, detach and sendCommand,
-// chrome.tabs.create and remove), each with the chat it is for and that chat's turn, plus four of its own:
-// session.open (a chat starts using Chrome), session.close (the chat is gone: its tabs leave the group and are
-// the user's again), session.advance (the chat's turn ended or was stopped) and session.status (groups.mjs status). It reads the same events the
-// Playwright Extension forwards (chrome.debugger.onEvent and onDetach, chrome.tabs.onCreated and onRemoved,
-// extension.initialized), each tagged with its chat.
+// MoPilot sends the Chrome relay's commands (chrome.debugger.attach, detach and sendCommand, chrome.tabs.create and remove), each with
+// the chat it is for and that chat's turn, plus its own: session.open (a chat starts using Chrome), session.close (the chat is gone: its
+// tabs leave the group and are the user's again), session.release (one tab goes back that way), session.advance (the chat's turn ended or
+// was stopped) and session.status (groups.mjs status). It reads the same events the Playwright Extension forwards
+// (chrome.debugger.onEvent and onDetach, chrome.tabs.onCreated and onRemoved, extension.initialized), each tagged with its chat.
 // - A chat owns the tabs it created, popups they opened and tabs the user dragged into its group. A command
 //   naming any other tab is refused here as well as in main, so the user's own tabs are never reached.
 // - A popup is the chat's by the tab Chrome says opened it (webNavigation.onCreatedNavigationTarget's sourceTabId).
@@ -234,7 +233,9 @@ export class Sessions {
     }
     switch (method) {
       case 'session.adopt':
-        return this.admissions.panel(chat, s, params[0]);
+        return params[0]?.from ? this.admissions.handOver(chat, s, params[0]) : this.admissions.panel(chat, s, params[0]);
+      case 'session.release':
+        return this.admissions.giveBack(chat, this.#mine(chat, params[0]?.id, receipt, required));
       case 'chrome.tabs.create':
         return this.#create(chat, s, params[0] ?? {});
       case 'chrome.tabs.remove': {
@@ -295,7 +296,7 @@ export class Sessions {
       }
     }
     if (this.chats.get(chat) !== s) throw new Error('This chat session closed while its Chrome tab was opening.');
-    const tab = await this.openTab({ url, active: false, ...(windowId == null ? {} : { windowId }) });
+    const tab = await this.openTab({ url, active: false, ...(windowId == null ? {} : { windowId }) }, { chat: true });
     if (this.owner.has(tab.id)) throw new Error('This Chrome tab no longer belongs to this chat session.');
     if (this.chats.get(chat) !== s) {
       await this.chrome.tabs.remove(tab.id).catch((error) => this.log('close a tab opened for a retired chat', error));
@@ -483,7 +484,8 @@ export class Sessions {
       this.#release(chat, tabId, reason);
       if (this.owner.has(tabId)) return; // A reentrant observation already established newer ownership.
     }
-    if (change.groupId === -1) return;
+    // the extension's own pages (one that asks for a tab) are the user's to press: dragged into a chat's group, they do not become its tabs
+    if (change.groupId === -1 || String(tab.pendingUrl || tab.url).startsWith(this.chrome.runtime.getURL(''))) return;
     for (const [other, s] of this.chats) {
       if (s.groupId !== change.groupId) continue;
       this.#own(other, s, tabId);

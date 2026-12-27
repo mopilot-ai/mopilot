@@ -333,7 +333,7 @@ export function AddMachineSheet({
                   ? () =>
                       onStartChat
                         ? onStartChat({ id: result.id, name: target })
-                        : (pickNewChatHost({ id: result.id, name: target }), navigate({ name: 'home' }))
+                        : (pickNewChatHost({ id: result.id, name: target }), onClose(), navigate({ name: 'home' }))
                   : undefined
               }
             />

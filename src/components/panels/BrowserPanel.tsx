@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useEffectOn } from '../../lib/effects';
 import { useStore, set as setState, toast, toastFailure } from '../../store/core';
 import { closePaneTab } from '../../store/panes';
+import { closeByHand } from '../../store/paneTabPins';
 import { chatOf } from '../../store/chats';
 import { ExternalLink, Highlighter } from '../ui/icons';
 import { native, type BrowserPageEvent, type PaneLayer } from '../../lib/native';
@@ -14,7 +15,8 @@ import { noteIgnored } from '../../lib/ignored';
 import { openLink } from '../../session/open';
 import { agentTabFor } from '../../lib/agentTabs';
 import { browserUrl, isWebUrl, isIdentityProvider } from '../../../shared/browser.mjs';
-import { browserPartition, SHARED_PARTITION } from '../../../shared/browserStorage.mjs';
+import { paneContext, usePanePartition } from './browserPanel/paneContext';
+import { BrowserProfileButton } from './BrowserProfileButton';
 import { loadFailure, PANE_NOTICE_KINDS, type NoticeAction } from '../../../shared/browserNotice.mjs';
 import { AnnotateBar } from './BrowserAnnotate';
 import { SuggestionList } from './BrowserSuggestions';
@@ -36,7 +38,7 @@ import { guestNavigation } from './browserPanel/guestNavigation';
 import { SignInNotices } from './browserPanel/SignInNotices';
 import { noticeClose } from './browserPanel/noticeClose';
 import { useReportPaneLoading } from '../../store/paneLoading';
-import { ChromeHandoffNotice, useChromeHandoff, type HandoffIntent } from './browserPanel/ChromeHandoff';
+import { ChromeButton, ChromeHandoffNotice, useChromeHandoff, type HandoffIntent } from './browserPanel/ChromeHandoff';
 import { useChromeState } from './browserPanel/useChromeState';
 import { useBrowserTabPage } from '../../session/browserTabPage';
 import { cancelOnEscape, isEnter, selectUnlessTyped } from '../../lib/focus';
@@ -95,13 +97,7 @@ export function BrowserPanel({
   const fullUrl = useStore((s) => s.prefs.browserFullUrl);
   const paneChat = tab?.agentChat || tab?.ownerChat;
   const chatId = paneChat || threadId;
-  // Settings → Browser → Storage: the shared profile, or this chat's own (cleared when the chat ends).
-  // A page keeps the partition it started in; a new page (a crash restart, a blank tab's first address) takes the current choice.
-  const storage = useStore((s) => s.prefs.browserStorage);
-  const partitionOf = useRef<{ generation: number; partition: string } | null>(null);
-  if (partitionOf.current?.generation !== generation)
-    partitionOf.current = { generation, partition: tab?.browserPartition ?? browserPartition(storage, chatId ? chatOf(chatId) : null) };
-  const partition = partitionOf.current.partition;
+  const partition = usePanePartition(tab?.browserPartition, chatId ? chatOf(chatId) : null, generation);
   // main's view of the agent driving this tab (any harness), shown whether or not the chat is open here
   const agent = useStore((s) => (tab?.agentChat ? agentTabFor(s.agentTabs, tab.agentChat, tab.agentTab ?? null) : null));
   const rootId = useRef<number | null>(null);
@@ -156,7 +152,12 @@ export function BrowserPanel({
         const id = wv.getWebContentsId();
         if (rootId.current !== id) tabPage.bound(id);
         rootId.current = id;
-        releasePage = browserDuplication.bind(tabId, id, partition, paneChat ? chatOf(paneChat) : null);
+        releasePage = browserDuplication.bind(
+          tabId,
+          id,
+          useStore.getState().paneTabs.find((t) => t.id === tabId)?.browserPartition ?? partition,
+          paneChat ? chatOf(paneChat) : null,
+        );
         native.browser
           .pageState(id)
           .then((s) => live && rootId.current === id && setPages(s.pages))
@@ -337,10 +338,9 @@ export function BrowserPanel({
   const pageUrl = failedUrl.current ?? tab?.url;
   const noticeChat = !!chatId && !handoff && isWebUrl(pageUrl ?? '');
   /** Stops the renderer of a page that stopped responding (main), then `next`; a failure is a toast. */
-  const stopThen = (pageId: number, next: () => void) => {
-    native.browser.stopPage(pageId).then(next, toastFailure("Couldn't stop this page"));
-  };
-  const closeHungTab = () => stopThen(Number(shown?.pageId), () => closePaneTab(tabId));
+  const stopThen = (pageId: number, next: () => void) =>
+    void native.browser.stopPage(pageId).then(next, toastFailure("Couldn't stop this page"));
+  const closeHungTab = () => stopThen(Number(shown?.pageId), () => closeByHand(tabId));
   // every action a page notice can offer (shared/browserNotice.mjs NOTICE_ACTIONS); noticeActions picks those that can work
   const noticeHandlers: Record<NoticeAction, () => void> = {
     retry: reload,
@@ -378,15 +378,7 @@ export function BrowserPanel({
       if (!answered) toast("The page's dialog was already answered", 'info');
     }, toastFailure("Couldn't answer the page's dialog"));
   };
-  // a line under the toolbar only where storage differs from the default shared profile (Continue in Chrome's tooltip covers sign-in)
-  const context = !source
-    ? null
-    : onChrome && !tab?.agentChat
-      ? 'Agents use Your Chrome. This tab has its own sign-in.'
-      : partition === SHARED_PARTITION
-        ? null
-        : "Built-in browser · This chat's own storage, cleared when the chat ends.";
-
+  const context = paneContext({ source, chromeChat: !!onChrome && !tab?.agentChat, partition });
   return (
     <div className="browser-pane" data-pane-id={tabId}>
       <div className="browser-bar" inert={tab?.restoring}>
@@ -416,7 +408,9 @@ export function BrowserPanel({
             }}
             onKeyDown={(e) => {
               const row = suggest.items[suggest.index];
-              if (cancelOnEscape(e, () => setTyping(false)) || !suggest.items.length) return;
+              // Escape gives up what was typed, as a browser's address bar does: the page's own address again
+              const restore = () => (setTyping(false), setAddr(tab?.url ?? ''));
+              if (cancelOnEscape(e, restore) || !suggest.items.length) return;
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
                 suggest.move(e.key === 'ArrowDown' ? 1 : -1);
@@ -443,7 +437,8 @@ export function BrowserPanel({
           />
           <SuggestionList items={suggest.items} index={suggest.index} onPick={pick} onHover={suggest.setIndex} />
         </form>
-        <BrowserLoginKey url={tab?.url ?? ''} pageId={pageIdNow} onChrome={chatId ? prepareChrome('signin') : undefined} />
+        <BrowserLoginKey key={partition} url={tab?.url ?? ''} pageId={pageIdNow} onChrome={chatId ? prepareChrome('signin') : undefined} />
+        {source && !remote && <BrowserProfileButton tabId={tabId} chatId={chatId ? chatOf(chatId) : null} partition={partition} />}
         <BookmarkStar url={tab?.url ?? ''} title={tab?.title ?? ''} />
         <BookmarksMenu onOpen={go} />
         <ViewBadges device={agent?.device} page={ref} />
@@ -459,18 +454,11 @@ export function BrowserPanel({
           <Highlighter size={15} />
         </button>
         <BrowserDownloads pages={() => [rootId.current, ...pages.map((p) => p.pageId)]} front={layer === 'front'} />
-        <button
-          className="browser-chrome-btn"
+        <ChromeButton
           disabled={!source || !chatId || (!!handoff && !handoff.done)}
+          onChrome={onChrome}
           onClick={prepareChrome('continue')}
-          title={
-            onChrome
-              ? 'Open this page in your real Chrome, where agents already work'
-              : 'Continue this task in your real Chrome, using its own sign-in'
-          }
-        >
-          {onChrome ? 'Open in Chrome' : 'Continue in Chrome'}
-        </button>
+        />
         <button
           className="browser-btn round"
           disabled={!isWebUrl(tab?.url || '')}
@@ -548,7 +536,8 @@ export function BrowserPanel({
               handleRef={ref}
               paneId={tabId}
               url={source}
-              partition={partition}
+              partition={tab?.browserPartition ?? (tab?.fromBefore ? partition : undefined) /* back from before: no profile */}
+              storageChat={chatId ? chatOf(chatId) : null}
               chatId={tab?.agentChat ?? null}
               chat={paneChat ? chatOf(paneChat) : null}
               tabKey={tab?.agentTab ?? null}

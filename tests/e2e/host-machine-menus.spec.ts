@@ -25,7 +25,8 @@ test.setTimeout(8 * 60_000);
 test.beforeAll(async () => {
   fs.mkdirSync(REMOTE_FOLDER, { recursive: true });
   sshToSelf();
-  remote = await startRemoteHost({ agents: 'claude+codex' });
+  // only Claude Code: the agent picked here, which the machine lacks, gives way to Codex first (shared/harnessStart.mjs)
+  remote = await startRemoteHost({ agents: { claude: true } });
 });
 test.afterAll(() => {
   remote?.stop();
@@ -80,14 +81,14 @@ test('a chat on a machine has the same menus as one on This Mac: what acts on th
   await row.hover();
   await row.getByRole('button', { name: 'More options', exact: true }).click();
   const menu = page.getByRole('menu');
-  for (const name of ['Open in', 'Pin', 'Mark as unread', 'Rename', 'Fork', 'Archive', 'Delete'])
+  for (const name of ['Open in', 'Pin', 'Mark as unread', 'Snooze', 'Rename', 'Fork', 'Archive', 'Delete'])
     await expect(menu.getByRole('menuitem', { name: new RegExp(`^${name}`) })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Open in', exact: true }).click();
   const folder = page.getByRole('menuitem', { name: /^Open folder/ });
   await expect(folder).toHaveAttribute('aria-disabled', 'true');
   await expect(folder).toContainText(hint);
   await expect(folder).toHaveAttribute('title', reason);
-  await expect(page.getByRole('menuitem', { name: /^Finder/ })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /^(Finder|Explorer|File manager)/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
@@ -120,7 +121,7 @@ test('a chat on a machine has the same menus as one on This Mac: what acts on th
   await expect(card.getByText(hint, { exact: true })).toBeVisible();
   await expect(card).not.toContainText(REMOTE_FOLDER);
   await group.click({ button: 'right' });
-  const reveal = page.getByRole('menuitem', { name: /^Reveal in Finder/ });
+  const reveal = page.getByRole('menuitem', { name: /^(Reveal in Finder|Show in (Explorer|folder))/ });
   await expect(reveal).toHaveAttribute('aria-disabled', 'true');
   await expect(reveal).toContainText(hint);
 });

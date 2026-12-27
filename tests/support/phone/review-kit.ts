@@ -63,3 +63,10 @@ export const sheet = (runtime: any, props: object = {}) =>
     ...props,
   });
 export const CARD = { id: 'k1', rev: 1, title: 'Run this command?', detail: 'rm -rf dist coverage', choices };
+
+/** Reports the laid-out command of an approval card (its unseen copy), as the device does once the card is on screen: a wider allow is offered only after this. */
+export async function measured(host: HTMLElement, lines = 1) {
+  const box = [...host.querySelectorAll('span')].find((s) => (s as any).__onTextLayout);
+  if (!box) return;
+  await act(async () => (box as any).__onTextLayout({ nativeEvent: { lines: Array.from({ length: lines }, () => ({})) } }));
+}

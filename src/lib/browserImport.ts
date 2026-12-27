@@ -23,6 +23,8 @@ export function importErrorText(code: string, browser: string, kind?: ImportKind
     return 'Your Mac blocked access to the chosen passwords file. Move it to your Downloads folder and choose it again.';
   if (file && code === 'too_large') return 'The chosen file is too large to be a passwords export.';
   switch (code) {
+    case 'profile_deleted':
+      return 'That profile was deleted. Choose another one.';
     case 'keychain_denied':
       return `Your Mac didn't let MoPilot read ${browser}'s sign-in key. Try again and choose Allow.`;
     case 'access_blocked':

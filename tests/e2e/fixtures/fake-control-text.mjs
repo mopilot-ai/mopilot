@@ -1,4 +1,6 @@
 // Separates scripted fake-CLI controls from canonical app wake reports and roster metadata; original input remains display data.
+import { existsSync, readFileSync } from 'node:fs';
+import { fakeWriting } from './fake-writing.mjs';
 import { rosterLine, wakeText, withoutRosterBlock } from '../../../shared/sideSessions.mjs';
 import { MOMO_TAG, isMomoBlock } from '../../../shared/momoContext.mjs';
 
@@ -177,8 +179,9 @@ export const fakeStubReply = (text) => (text.includes('STUBREPLY') ? 'No respons
 /** OPTIONSREPLY: a question that ends with MoMo's answer-chips line (shared/momoOptions.mjs). */
 export const fakeOptionsReply = (text) => (text.includes('OPTIONSREPLY') ? 'Shall I move your 3 pm?\nOptions: A | B | C' : null);
 
-/** A fake model's reply to any of MoMo's data-only background prompts (aliases, memory pass, nudge check), or to NOECHO, else null. */
+/** A fake model's reply to any of MoMo's data-only background prompts (aliases, memory pass, nudge check), to the finish button's (fake-writing.mjs) or to NOECHO, else null. */
 export const fakeMomoReply = (text) =>
+  fakeWriting(text) ??
   fakeAliasReply(text) ??
   fakeLoopsReply(text) ??
   fakeFactsReply(text) ??
@@ -186,3 +189,14 @@ export const fakeMomoReply = (text) =>
   fakeQuietReply(text) ??
   fakeStubReply(text) ??
   fakeOptionsReply(text);
+
+/**
+ * A fake agent's reply, saying to a message with "WHERE" which folder the turn runs in and the KEPT- words it still knows,
+ * from the message and from `history`: its earlier turns as text, or the transcript file that holds them.
+ */
+export function whereReply(reply, asked, cwd, history) {
+  if (!/\bWHERE\b/.test(asked)) return reply;
+  const past = existsSync(history) ? readFileSync(history, 'utf8') : history;
+  const words = [...new Set(`${past}\n${asked}`.match(/KEPT-\w+/g) ?? [])];
+  return `${reply} [in ${String(cwd).split(/[/\\]/).filter(Boolean).pop()}; knows ${words.join(' ') || 'nothing'}]`;
+}

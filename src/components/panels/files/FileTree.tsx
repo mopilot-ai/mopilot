@@ -5,16 +5,21 @@ import { isWin } from '../../../lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { native } from '../../../lib/native';
 import { ChevronRight, ChevronDown, Folder, FolderOpen, Search, Spinner } from '../../ui/icons';
+import { useRowFileMenu, type FileKind, type FileMenu } from '../../ui/FileMenu';
 import { LangIcon } from '../DiffPanel';
 import { errorText } from '../../../lib/ignored';
 import { useEffectOn } from '../../../lib/effects';
 import type { LineSpan } from '../../../lib/lineSpan';
+import { treeDrag } from '../../../lib/treeDrag';
 import { revealing } from '../../../lib/filesWorkspace';
+import { cancelOnEscape } from '../../../lib/focus';
 
 interface Entry {
   fileName: string;
   isDirectory: boolean;
 }
+/** What a row needs for its path menu. */
+type RowMenu = (path: string, kind?: FileKind) => FileMenu['target'];
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.next', '__pycache__', '.venv']);
 /** How long typing pauses before a search runs: a name search is cheap, a content search reads every file. */
 const NAME_DELAY_MS = 120;
@@ -57,6 +62,7 @@ export function FileTree({
   onOpen: (path: string, span?: LineSpan) => void;
 }) {
   const [filter, setFilter] = useState('');
+  const { of: rowMenu, menu } = useRowFileMenu();
   const [results, setResults] = useState<Results | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   // another folder starts at its tree, searching afresh: reset while rendering, so its first frame never shows the
@@ -116,6 +122,8 @@ export function FileTree({
           aria-label="Filter files"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          // Escape clears the search first; with nothing typed it is the app's own
+          onKeyDown={(e) => filter && cancelOnEscape(e, () => setFilter(''))}
         />
       </div>
       <div className="files-tree">
@@ -139,6 +147,8 @@ export function FileTree({
                 className={`file-node ${p === active ? 'active' : ''}`}
                 style={{ paddingLeft: 12 }}
                 onClick={() => onOpen(p)}
+                {...treeDrag(p, false)}
+                {...rowMenu(p, 'file')}
                 title={p}
               >
                 <LangIcon path={p} />
@@ -149,11 +159,12 @@ export function FileTree({
             <div className="file-node muted">No files match</div>
           )
         ) : results?.kind === 'text' ? (
-          <TextResults cwd={cwd} results={results} onOpen={onOpen} />
+          <TextResults cwd={cwd} results={results} onOpen={onOpen} rowMenu={rowMenu} />
         ) : (
-          <Dir key={cwd} path={cwd} depth={0} active={active} reveal={reveal} onOpen={onOpen} initiallyOpen />
+          <Dir key={cwd} path={cwd} depth={0} active={active} reveal={reveal} onOpen={onOpen} rowMenu={rowMenu} initiallyOpen />
         )}
       </div>
+      {menu}
     </div>
   );
 }
@@ -162,17 +173,19 @@ function TextResults({
   cwd,
   results,
   onOpen,
+  rowMenu,
 }: {
   cwd: string;
   results: { matches: TextMatch[]; truncated: boolean; query: string };
   onOpen: (path: string, span?: LineSpan) => void;
+  rowMenu: RowMenu;
 }) {
   if (!results.matches.length) return <div className="file-node muted">No results for “{results.query}”</div>;
   return (
     <>
       {groupMatches(results.matches).map(({ path, lines }) => (
         <div key={path} className="files-text-group">
-          <div className="file-node files-text-file" title={path}>
+          <div className="file-node files-text-file" title={path} {...rowMenu(`${cwd}/${path}`, 'file')}>
             <LangIcon path={path} />
             <span className="file-node-name">{path}</span>
             <span className="files-text-count">{lines.length}</span>
@@ -183,6 +196,7 @@ function TextResults({
               className="file-node files-text-line"
               title={`${path}:${m.line}`}
               onClick={() => onOpen(`${cwd}/${path}`, { line: m.line })}
+              {...rowMenu(`${cwd}/${path}`, 'file')}
             >
               <span className="files-text-no">{m.line}</span>
               <span className="file-node-name">{m.text.trim()}</span>
@@ -201,6 +215,7 @@ function Dir({
   active,
   reveal,
   onOpen,
+  rowMenu,
   initiallyOpen = false,
 }: {
   path: string;
@@ -208,6 +223,7 @@ function Dir({
   active: string | null;
   reveal: { path: string; seq: number; at: number } | null;
   onOpen: (p: string) => void;
+  rowMenu: RowMenu;
   initiallyOpen?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyOpen);
@@ -241,7 +257,13 @@ function Dir({
   return (
     <>
       {depth > 0 && (
-        <button className="file-node dir" style={{ paddingLeft: 8 + (depth - 1) * 14 }} onClick={() => setExpanded((x) => !x)}>
+        <button
+          className="file-node dir"
+          style={{ paddingLeft: 8 + (depth - 1) * 14 }}
+          onClick={() => setExpanded((x) => !x)}
+          {...treeDrag(path, true)}
+          {...rowMenu(path, 'dir')}
+        >
           {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           {expanded ? <FolderOpen size={14} strokeWidth={1.7} /> : <Folder size={14} strokeWidth={1.7} />}
           <span className="file-node-name">{name}</span>
@@ -266,7 +288,15 @@ function Dir({
       {expanded &&
         entries?.map((e) =>
           e.isDirectory ? (
-            <Dir key={e.fileName} path={`${path}/${e.fileName}`} depth={depth + 1} active={active} reveal={reveal} onOpen={onOpen} />
+            <Dir
+              key={e.fileName}
+              path={`${path}/${e.fileName}`}
+              depth={depth + 1}
+              active={active}
+              reveal={reveal}
+              onOpen={onOpen}
+              rowMenu={rowMenu}
+            />
           ) : (
             <FileRow
               key={e.fileName}
@@ -276,6 +306,7 @@ function Dir({
               active={active}
               reveal={reveal}
               onOpen={onOpen}
+              rowMenu={rowMenu}
             />
           ),
         )}
@@ -290,6 +321,7 @@ function FileRow({
   active,
   reveal,
   onOpen,
+  rowMenu,
 }: {
   path: string;
   name: string;
@@ -297,6 +329,7 @@ function FileRow({
   active: string | null;
   reveal: { path: string; seq: number; at: number } | null;
   onOpen: (p: string) => void;
+  rowMenu: RowMenu;
 }) {
   const row = useRef<HTMLButtonElement>(null);
   useEffectOn([reveal?.seq], () => {
@@ -309,6 +342,8 @@ function FileRow({
       aria-current={path === active || undefined}
       style={{ paddingLeft: 8 + depth * 14 + 13 }}
       onClick={() => onOpen(path)}
+      {...treeDrag(path, false)}
+      {...rowMenu(path, 'file')}
     >
       <LangIcon path={name} />
       <span className="file-node-name">{name}</span>

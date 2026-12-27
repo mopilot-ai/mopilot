@@ -5,7 +5,7 @@ import postcss from 'postcss';
 import { readAppCssPart } from './support/app-css.ts';
 
 test('a live switch lands with chip-in in place of the plain arrival; reduced motion turns it off', () => {
-  const root = postcss.parse(readAppCssPart('app/harnesses.css'));
+  const root = postcss.parse(readAppCssPart('app/harness-switch.css'));
   const found: string[] = [];
   root.walkRules((rule) => {
     if (!['.item-enter:has(> .switch-divider)', '.item-enter > .switch-divider'].includes(rule.selector.trim())) return;

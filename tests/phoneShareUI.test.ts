@@ -121,7 +121,7 @@ test('the card lists what waits and offers Connect, Retry, Start chat and Discar
     await r.queue.drain();
     share.sync();
   });
-  assert.match(view.host.textContent!, /Shared to MoPilot.*Fix this.*Waiting for Studio/);
+  assert.match(view.host.textContent!, /Sending.*Fix this.*Waiting for Studio/);
   await click('Connect');
   assert.deepEqual(connected, ['pair-1']);
   await click('Start chat');
@@ -369,7 +369,7 @@ test('an accepted share cannot be resent while durable queue removal is still ru
     await act(async () => removal.resolve());
     await flush();
     assert.equal(shareStartMessage('user-1', ITEM), null);
-    assert.doesNotMatch(v.host.textContent!, /Shared to MoPilot/);
+    assert.doesNotMatch(v.host.textContent!, /Sending/);
   } finally {
     clearHandoff();
     await v.close();

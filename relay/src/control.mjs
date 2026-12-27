@@ -90,8 +90,7 @@ export async function control(hub, conn, m, rid, fail) {
       // on a Host pair it is only the heartbeat (relayClient.cjs): answered, never broadcast
       if (isHostKind(kind)) return void (await hub.send(conn, { t: 'ok', op: 'presence', rid }));
       if (kind !== 'desktop' || (m.state !== 'online' && m.state !== 'sleeping')) return void (await fail('bad_message'));
-      setPresence(hub, deviceId, m.state);
-      await hub.broadcastPresence(deviceId);
+      if (setPresence(hub, deviceId, m.state)) await hub.broadcastPresence(deviceId);
       return void (await hub.send(conn, { t: 'ok', op: 'presence', rid }));
     }
     case 'push.register': {

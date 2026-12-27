@@ -1,4 +1,5 @@
 // What the Changes pane holds of its last read: the files, or the sentence that stands in for them, kept for the context (folder, scope, source) it was read in.
+import type { CommitInfo } from '../../shared/gitHistory.mjs';
 import type { ChangesRead } from './changesSource';
 import { reuseDiffFiles, type DiffFile } from './diff';
 
@@ -12,6 +13,8 @@ export type ChangesSnapshot = {
   error: string | null;
   notice?: { text: string; hostId?: string };
   cut?: string;
+  /** the one commit shown, with its message */
+  commit?: CommitInfo;
   /** the paths in conflict (relative to the folder) */
   conflicted: readonly string[];
 };
@@ -26,7 +29,12 @@ function withConflictRows(files: DiffFile[], conflicted: readonly string[]): Dif
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 
 /** The snapshot a read makes; a read of the same diff as `previous` gives `previous` back, so the pane is not rendered (and colored) again. */
-export function snapshotOf(previous: ChangesSnapshot | null, context: object, cwd: string, read: ChangesRead): ChangesSnapshot {
+export function snapshotOf(
+  previous: ChangesSnapshot | null,
+  context: object,
+  cwd: string,
+  read: Exclude<ChangesRead, { kind: 'gone' }>,
+): ChangesSnapshot {
   if (read.kind === 'notRepo') return { context, root: cwd, files: [], error: NOT_A_REPOSITORY, conflicted: [] };
   if (read.kind === 'notice') return { context, root: cwd, files: [], error: null, notice: read, conflicted: [] };
   const { conflicted } = read;
@@ -39,5 +47,7 @@ export function snapshotOf(previous: ChangesSnapshot | null, context: object, cw
     previous.cut === read.cut &&
     same(previous.conflicted, conflicted);
   const kept = alike ? reuseDiffFiles(previous.files, incoming) : incoming;
-  return alike && kept === previous.files ? previous : { context, root: read.root, files: kept, error: null, cut: read.cut, conflicted };
+  return alike && kept === previous.files
+    ? previous
+    : { context, root: read.root, files: kept, error: null, cut: read.cut, commit: read.commit, conflicted };
 }

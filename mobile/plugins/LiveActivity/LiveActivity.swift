@@ -8,7 +8,8 @@ struct LiveActivityBundle: WidgetBundle {
   var body: some Widget { MoPilotLiveActivity() }
 }
 
-private let amber = Color(red: 0.94, green: 0.55, blue: 0.34)
+/// The app's one accent (theme.accent: #1A62D6 light, #5AA2FF dark); a colour never carries a state alone.
+private let accent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.353, green: 0.635, blue: 1, alpha: 1) : UIColor(red: 0.102, green: 0.384, blue: 0.839, alpha: 1) })
 private let openURL = URL(string: "mopilot://")!
 
 /// The rows as the card shows them: label (opened or fixed), kind and start time. Keys are read once per render, and only when titles are on.
@@ -39,7 +40,7 @@ private struct RowView: View {
   let label: String
   var body: some View {
     HStack(spacing: 8) {
-      Circle().fill(kind == "needs" ? amber : Color.secondary).frame(width: 8, height: 8)
+      Circle().fill(kind == "needs" ? accent : Color.secondary).frame(width: 8, height: 8)
       Text(label).font(.subheadline).lineLimit(1)
       Spacer(minLength: 8)
       Elapsed(since: since).font(.footnote).foregroundColor(.secondary)
@@ -53,7 +54,7 @@ private struct LockScreenCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Text("M").font(.caption.bold()).frame(width: 22, height: 22).background(amber.opacity(0.25)).cornerRadius(6)
+        Text("M").font(.caption.bold()).frame(width: 22, height: 22).background(Color.secondary.opacity(0.18)).cornerRadius(6)
         Text(stale ? "Computer offline" : ActivityText.headline(state)).font(.headline)
       }
       if stale {
@@ -89,9 +90,9 @@ struct MoPilotLiveActivity: Widget {
         Text("M").font(.caption.bold())
       } compactTrailing: {
         // a number and a colour: the colour is never the only signal
-        Text(ActivityText.islandCount(context.state)).foregroundColor(context.state.needs > 0 ? amber : .secondary)
+        Text(ActivityText.islandCount(context.state)).foregroundColor(context.state.needs > 0 ? accent : .secondary)
       } minimal: {
-        Text(ActivityText.islandCount(context.state)).foregroundColor(context.state.needs > 0 ? amber : .secondary)
+        Text(ActivityText.islandCount(context.state)).foregroundColor(context.state.needs > 0 ? accent : .secondary)
       }
       .widgetURL(openURL)
     }

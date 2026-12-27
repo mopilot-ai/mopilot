@@ -4,7 +4,7 @@ import { native } from '../../lib/native';
 import type { InstalledPlugin } from '../../lib/native/plugins';
 import { onActivate } from '../../lib/focus';
 import { Toggle } from '../pages/Settings';
-import { Plus } from '../ui/icons';
+import { Plus, Spinner } from '../ui/icons';
 import { reachException, type Installs } from './ReachStrip';
 import { attempt, openStorePlugin, PluginTile, pluginTitle } from './pluginView';
 
@@ -92,11 +92,24 @@ export function InstalledCard({
 }
 
 /** A plugin in an added marketplace, or one a harness installed itself: its review opens from the card or its button. */
-export function InstallCard({ title, desc, meta, onInstall }: { title: string; desc?: string; meta: string; onInstall: () => void }) {
+export function InstallCard({
+  title,
+  desc,
+  meta,
+  busy = false,
+  onInstall,
+}: {
+  title: string;
+  desc?: string;
+  meta: string;
+  /** its plugin is being read for the install dialog */
+  busy?: boolean;
+  onInstall: () => void;
+}) {
   return (
     <Card tile={<PluginTile />} title={title} desc={desc} meta={meta} onOpen={onInstall}>
-      <button className="plugin-card-add" aria-label={`Install ${title}`} onClick={onInstall}>
-        <Plus size={16} strokeWidth={1.7} />
+      <button className="plugin-card-add" aria-label={`Install ${title}`} aria-busy={busy} disabled={busy} onClick={onInstall}>
+        {busy ? <Spinner size={14} /> : <Plus size={16} strokeWidth={1.7} />}
       </button>
     </Card>
   );

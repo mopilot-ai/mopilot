@@ -2,16 +2,31 @@
 import { activeCloudTask } from '../../store/route';
 import { Fragment, useState, useRef, useEffect } from 'react';
 import { Collapse } from '../ui/Presence';
-import { useStore, set as setState, toast, toastFailure, setPrefs, get as getState } from '../../store/core';
+import { useStore, set as setState, toastFailure, setPrefs, get as getState } from '../../store/core';
 import { DEFAULT_PREFS } from '../../store/types';
 import { navigate } from '../../store/panes';
-import { archiveThread } from '../../store/actions';
+import { archiveChats } from './archiveChats';
 import { renameProject, setNewChatHostFolder } from '../../store/projects';
 import { deleteProjectGroup } from '../../session/projectGroupActions';
 import { showInFinder } from '../../session/open';
 import { abbreviateHome } from '../../lib/paths';
+import { revealItem } from '../../lib/platform';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor, Popover } from '../ui/Popover';
-import { ChevronRight, Circle, Settings2, SquarePen, Folder, Ellipsis, Archive, Pencil, FolderSearch, Monitor, Pin, X } from '../ui/icons';
+import {
+  ChevronRight,
+  Circle,
+  Settings2,
+  Smile,
+  SquarePen,
+  Folder,
+  Ellipsis,
+  Archive,
+  Pencil,
+  FolderSearch,
+  Monitor,
+  Pin,
+  X,
+} from '../ui/icons';
 import { LocationMark } from '../ui/HostMark';
 import { connectionColorOf } from '../../../shared/connectionColors.mjs';
 import type { HostLocationKind } from '../../lib/hostLocation';
@@ -27,6 +42,8 @@ import { SectionSubmenu } from './SidebarSections';
 import { chatWindow } from './chatWindow';
 import { useRequiredChats } from './useRequiredChats';
 import { WindowFoot } from './WindowFoot';
+import { ProjectMark, ProjectMarkPanel } from './ProjectMark';
+import { useHiddenHere, HiddenMachinesNote } from './HiddenMachines';
 import { StartingChatRows } from './StartingChatRows';
 import { CloudTaskRow, cloudRunning } from './CloudTaskRow';
 import { mergeProjectRows, projectRows, sortProjectRows } from './projectRows';
@@ -35,6 +52,9 @@ import { selectRepositoryDestination, type DraftDestination } from '../../store/
 import { selectLocalProject } from '../../store/localProjectDraft';
 import { useHostMachines } from '../../lib/hostMachines';
 import { useLoadingEmpty } from '../../store/sidebarSnapshot';
+import { useGroupUrgency } from './useGroupUrgency';
+import { ProjectUrgencyMark } from './TriageMarks';
+import { ProjectMuteItem } from './MuteMenuItem';
 
 const VISIBLE_PER_PROJECT = 5;
 const LOCATION_LABELS: Record<HostLocationKind, string> = {
@@ -66,6 +86,8 @@ export function ProjectGroup({
   const key = groupKey(group);
   const expanded = !collapsed;
   const required = useRequiredChats(group.threads, activeThread);
+  // a folded heading says what its chats hide: needs you, then failed, then working, then unread
+  const urgency = useGroupUrgency(group.threads, !expanded);
   const cloudActive = useStore(activeCloudTask);
   const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const manual = chatSort === 'manual';
@@ -85,12 +107,14 @@ export function ProjectGroup({
   );
   const reveal = (n: number) => setState((s) => ({ revealedChats: { ...s.revealedChats, [key]: n } }));
   const [renaming, setRenaming] = useState(false);
+  const [marking, setMarking] = useState(false);
   const drag = useRowDrag();
   const [dragOver, setDragOver] = useState(false);
   const [dragAfter, setDragAfter] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
   // before the first lists answer, a project the saved chats say nothing of is not known to be empty
   const loading = useLoadingEmpty();
+  const emptyNote = loading ? 'Loading…' : group.allFiled ? 'All chats are in sections' : 'No active chats';
   const [hover, setHover] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pinnedProjects = useStore((s) => s.prefs.pinnedProjects ?? []);
@@ -110,6 +134,8 @@ export function ProjectGroup({
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
   const toggle = () => setState((s) => ({ collapsedProjects: { ...s.collapsedProjects, [key]: !collapsed } }));
   const empty = rows.length === 0 && !group.starting?.length;
+  const hiddenHere = useHiddenHere(group, empty);
+  const markIds = [group.id, ...(group.projectIds ?? [])];
   const location = group.machine && onMachineHint(group.machine.name);
   const headingLocation = sharedHostName ? onMachineHint(sharedHostName) : empty ? location : undefined;
   const kinds = group.locationKinds ?? [];
@@ -180,6 +206,7 @@ export function ProjectGroup({
         }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => {
+          if (!e.dataTransfer.getData('text/x-codex-project')) return e.preventDefault();
           setDragOver(false);
           const id = e.dataTransfer.getData('text/x-codex-project');
           e.preventDefault();
@@ -213,12 +240,14 @@ export function ProjectGroup({
         ) : (
           // One heading for every project: its name, then where its sessions run, then the disclosure.
           <span className="side-row-name project-row-name">
+            {group.id && <ProjectMark ids={markIds} name={group.name} />}
             {label}
             {headingMarks.map(({ kind, label }) => (
               <LocationMark key={kind} kind={kind} label={label} size={16} color={markColor} />
             ))}
             {hostOffline && <span className="project-row-state">Offline</span>}
             <ChevronRight className="project-disclosure" size={14} aria-hidden="true" />
+            {!expanded && <ProjectUrgencyMark urgency={urgency} />}
           </span>
         )}
         <span className="row-actions">
@@ -253,7 +282,7 @@ export function ProjectGroup({
             {located ? (
               headingMarks.map(({ kind }) => <LocationMark key={kind} kind={kind} color={markColor} />)
             ) : (
-              <Folder size={14} strokeWidth={1.7} />
+              <ProjectMark ids={markIds} name={group.name} fallback={<Folder size={14} strokeWidth={1.7} />} />
             )}
             <span className="project-card-name" title={located ? rowName : undefined}>
               {rowName}
@@ -300,7 +329,7 @@ export function ProjectGroup({
         <StartingChatRows entries={group.starting ?? []} projectHostId={sharedHost} />
         {empty && (
           <div>
-            <div className="side-row empty-note">{loading ? 'Loading…' : 'No active chats'}</div>
+            {hiddenHere ? <HiddenMachinesNote /> : <div className="side-row empty-note">{emptyNote}</div>}
             <button className="side-row show-more" onClick={newChatHere}>
               <span className="side-row-label">New chat</span>
             </button>
@@ -330,7 +359,13 @@ export function ProjectGroup({
         <MenuItem icon={<Pencil size={15} />} onSelect={() => setRenaming(true)}>
           Edit
         </MenuItem>
+        {group.id && (
+          <MenuItem icon={<Smile size={15} />} onSelect={() => setMarking(true)}>
+            Icon and color
+          </MenuItem>
+        )}
         {group.id && <SectionSubmenu projectId={group.id} />}
+        <ProjectMuteItem group={group} icon />
         <NestedAllItem parents={group.threads.map((t) => t.id)} view="project" />
         <MenuItem
           icon={<FolderSearch size={15} />}
@@ -339,16 +374,9 @@ export function ProjectGroup({
           title={group.machine ? folderOnMachine(group.machine.name) : undefined}
           onSelect={() => showInFinder(group.path)}
         >
-          Reveal in Finder
+          {revealItem()}
         </MenuItem>
-        <MenuItem
-          icon={<Archive size={15} />}
-          onSelect={async () => {
-            if (!group.threads.length || !confirm(`Archive all ${group.threads.length} chats in ${group.name}?`)) return;
-            for (const t of group.threads) await archiveThread(t.id);
-            toast(`Archived ${group.threads.length} chats`);
-          }}
-        >
+        <MenuItem icon={<Archive size={15} />} disabled={!group.threads.length} onSelect={() => archiveChats(group.name, group.threads)}>
           Archive chats
         </MenuItem>
         <MenuSeparator />
@@ -371,6 +399,15 @@ export function ProjectGroup({
           Remove from sidebar
         </MenuItem>
       </Menu>
+      {group.id && (
+        <ProjectMarkPanel
+          id={group.id}
+          aliases={group.projectIds ?? []}
+          anchor={rowRef.current}
+          open={marking}
+          onClose={() => setMarking(false)}
+        />
+      )}
     </div>
   );
 }

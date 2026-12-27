@@ -37,8 +37,10 @@ const UNKNOWN: RemoteControlSwitch = {
   confirmOn: false,
 };
 
-/** Settings > Connections, where Codex's Remote Control has its devices. */
+/** Settings > Connections, where MoPilot's own link has its devices. */
 const openConnections = () => navigate({ name: 'settings', section: 'connections' });
+/** Codex's own page, where its Remote Control has its devices. */
+const openCodexControl = () => navigate({ name: 'settings', section: 'codex', tab: 'advanced' });
 
 export function useRemoteControlRow(threadId: string): RemoteControlSwitch {
   const rc = useSession(threadId).remoteControl;
@@ -66,8 +68,9 @@ export function useRemoteControlRow(threadId: string): RemoteControlSwitch {
     // a kill switch or provider that turned it off says so, as the first-class harnesses do
     const why = mine.why ? whyText(mine.why, { semantic: 'remoteControl' }) : null;
     if (why) return { on: false, disabled: true, note: why, url: null, visible: true, set: () => undefined, confirmOn: false };
-    // nothing is offered before main answers, and a Mac without Mobile Remote keeps no switch
-    if (relay?.visible !== true) return UNKNOWN;
+    // nothing is offered before main answers, and a Mac without Mobile Remote keeps no switch. Signed out, the switch could do
+    // nothing: the rail's "Connect your phone" item is the way in there
+    if (relay?.visible !== true || !relay.signedIn) return UNKNOWN;
     return {
       ...relayRemoteControlRow(relay),
       visible: true,
@@ -79,6 +82,6 @@ export function useRemoteControlRow(threadId: string): RemoteControlSwitch {
   const why = mine.why ? whyText(mine.why, { semantic: 'remoteControl' }) : null;
   const visible = mine.why?.code !== 'harness.noRemoteControl';
   if (computerWide)
-    return { ...codexRemoteControlRow(computer, why), visible, set: setCodexRemoteControl, confirmOn: true, manage: openConnections };
+    return { ...codexRemoteControlRow(computer, why), visible, set: setCodexRemoteControl, confirmOn: true, manage: openCodexControl };
   return { ...remoteControlRow(rc, why, hasRun), visible, set: (on) => setRemoteControl(threadId, on), confirmOn: false };
 }

@@ -1,13 +1,15 @@
 // The gateway's tools as chats see them (#2999 C2): each managed server's listed tools under mcp_<server>_<tag>_<tool> (names.cjs; the server part only letters and digits, so the connector a name belongs to can be read back for its tier group), each description and schema quoted and sanitized (sanitize.cjs), and a tool's identity its name plus its input schema (toolKey), so a reshaped tool is a new tool. Everything here is a pure function of the server's key, its name and what it listed: two sessions, or two app runs, see the same bytes (B8).
 const { proxiedNames, toolKey } = require('./names.cjs');
 const { quoted, schemaOf, schemaProblem } = require('./sanitize.cjs');
+const { resourceUriOf, visibilityOf } = require('../../shared/mcpApps.mjs');
 
 const PREFIX = 'mcp_';
 /** A gateway tool's name: the prefix, the server's part (letters and digits), its key's 6-hex tag, then the tool's own. */
 const NAME = /^mcp_([a-z0-9]{1,20})_([0-9a-f]{6})_[a-z0-9_]+$/;
 
 /**
- * @typedef {{ key: string, name: string, offered: string, description: string, schema: unknown, readOnly: boolean, blocked: string | null }} GatewayTool
+ * @typedef {{ key: string, name: string, offered: string, description: string, schema: unknown, readOnly: boolean, blocked: string | null,
+ *   ui: string | null, app: boolean, model: boolean, inputSchema?: unknown, annotations?: unknown }} GatewayTool
  *   key: toolKey (name + schema); offered: the Registry name; blocked: why it is never offered, or null
  */
 
@@ -38,6 +40,12 @@ function gatewayTools(server, listed) {
       description: quoted(t.description),
       schema: schemaOf(t.inputSchema),
       readOnly: t.annotations?.readOnlyHint === true,
+      // MCP Apps: the tool's page, whether that page may call it, and whether only the page may (never offered then)
+      ui: resourceUriOf(t._meta),
+      app: visibilityOf(t._meta).includes('app'),
+      model: visibilityOf(t._meta).includes('model'),
+      inputSchema: t.inputSchema,
+      annotations: t.annotations,
       blocked:
         listed.filter((o) => o.name === t.name).length > 1
           ? 'the server lists its name twice'

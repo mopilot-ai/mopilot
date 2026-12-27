@@ -1,13 +1,14 @@
 // The review before a plugin is installed into MoPilot's store: what it brings, and every command and remote
 // MCP server it will run on this Mac. Installing names the digest of exactly this list, so a plugin that changed
 // since is refused by main (electron/plugins/store.cjs).
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { PluginPreview } from '../../lib/native/plugins';
 import type { PluginSpec } from '../../../shared/plugins/manifest.mjs';
 import { X } from '../ui/icons';
 import { FAMILIES, FAMILY_LABEL, reachLine } from './ReachStrip';
 import { imeComposing } from '../../lib/focus';
 import { includedCounts, pluginTitle } from './pluginView';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 type Ready = Extract<PluginPreview, { ok: true }>;
 
@@ -53,6 +54,8 @@ export function TrustDialog({
   onInstall: () => void;
   onClose: () => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box);
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && onClose();
     window.addEventListener('keydown', h);
@@ -68,7 +71,7 @@ export function TrustDialog({
   const lines = FAMILIES.map((f) => ({ f, line: reachLine(spec, f) })).filter(({ line }) => line.state !== 'full');
   return (
     <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="mk-dialog plugin-trust" role="dialog" aria-label={`Install ${title}`}>
+      <div ref={box} className="mk-dialog plugin-trust" role="dialog" aria-modal="true" aria-label={`Install ${title}`} tabIndex={-1}>
         <button type="button" className="mk-close" onClick={onClose} aria-label="Close dialog">
           <X size={16} />
         </button>

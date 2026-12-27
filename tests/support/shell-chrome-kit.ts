@@ -51,12 +51,13 @@ export function maybeText(root: ParentNode, text: string, selector = 'button, [r
   return [...root.querySelectorAll<HTMLElement>(selector)].find((e) => (e.textContent ?? '').includes(text)) ?? null;
 }
 
-/** Sets a controlled input value the way a user edit does, so React's onChange fires. */
+/** Sets a controlled input's or text area's value the way a user edit does, so React's onChange fires. */
 export async function type(el: Element | null, value: string) {
   if (!el) throw new Error('nothing to type into');
   const w = (globalThis as any).window;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+    const proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
     el.dispatchEvent(new w.Event('input', { bubbles: true }));
   });
   await flush();
@@ -67,4 +68,10 @@ export async function press(el: Element | null, key: string, init: Record<string
   const w = (globalThis as any).window;
   await act(async () => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, ...init })));
   await flush();
+}
+
+/** Picks `label` in the choice called `name`; its menu opens outside the page's own tree. */
+export async function pick(root: ParentNode, name: string, label: string) {
+  await click(root.querySelector(`button[aria-label="${name}"]`));
+  await click([...document.querySelectorAll('[role^=menuitem]')].find((x) => x.textContent?.trim() === label) ?? null);
 }

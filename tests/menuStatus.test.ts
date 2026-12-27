@@ -15,13 +15,15 @@ test('waiting chats come first, running ones under Running; idle, unreachable an
     wait: chat({ title: 'Waits', turn: 'awaitingUser', approvals: [approval('git status')] }),
     ask: chat({ title: 'Asks', turn: 'idle', questions: [{}] }),
     login: chat({ title: 'Sign in', handoffs: [{}] }),
+    // the turn that handed the tab over has ended, and the user is still wanted
+    handed: chat({ title: 'Handed over', turn: 'idle', handoffs: [{}] }),
     run: chat({ title: 'Runs' }),
     idle: chat({ title: 'Idle', turn: 'idle' }),
     momo: chat({ title: 'MoMo', hidden: true }),
   });
   const { s } = status(w);
   const items = s.items();
-  assert.deepEqual(labels(items), ['Needs you', 'Waits · git status', 'Asks', 'Sign in', 'Running 1', '-']);
+  assert.deepEqual(labels(items), ['Needs you', 'Waits · git status', 'Asks', 'Sign in', 'Handed over', 'Running 1', '-']);
 });
 
 test('Allow answers the request as it was drawn; a stale or failed answer opens the chat', async (tc) => {
@@ -379,9 +381,16 @@ test('with its switch off it lists, watches and reads nothing', async (tc) => {
   s.watch(true);
   assert.equal(clock.pending, 0);
   assert.deepEqual(s.items(), []);
-  // the switch's own default is off, and a chat's name is read from its sessions
-  const quiet = createMenuStatus({ live: w.live, redraw: () => {}, command: async () => {}, openApp: () => {}, t });
-  assert.deepEqual(quiet.items(), []);
+  // the switch's own default is on (a server kill turns it off), and a chat's name is read from its sessions
+  const shipped = createMenuStatus({
+    live: w.live,
+    redraw: () => {},
+    command: async () => {},
+    openApp: () => {},
+    t,
+    readName: async () => null,
+  });
+  assert.ok(shipped.items().length > 0);
   w.ops.recent = async () => [];
   const named = status(w, { readName: undefined });
   assert.equal(named.s.items()[0].submenu[0].label, 'Untitled chat');

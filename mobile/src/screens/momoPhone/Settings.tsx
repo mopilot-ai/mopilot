@@ -1,12 +1,12 @@
 // MoMo's settings pages on the phone: Rules, Morning brief, the notification permission prompt and previews on or off, and the "Why you saw this" page.
 import { say } from '../../momoPhone/say';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Group, GroupItem } from '../../components/Grouped';
 import { Tap } from '../../ui/ds/Tap';
 import { Pill } from '../MomoPill';
 import { useTheme } from '../../theme';
 import { typo } from '../../typography';
-import { switchColors } from '../../ui/ds/tokens';
+import { Switch } from '../../ui/ds/Switch';
 import type { PhoneView } from '../../momoPhone/types';
 import type { MomoDecisionView } from '../../../../shared/momoView';
 import {
@@ -20,6 +20,7 @@ import {
   rulesEmpty,
 } from '../../momoPhone/workModels';
 import { ActPill, ButtonRow, Body, Title, type Act } from './parts';
+import { radii } from '../../ui/ds/tokens';
 
 export function RulesScreen({ view, act }: { view: PhoneView; act: Act }) {
   const rows = ruleRows(view);
@@ -58,7 +59,7 @@ function Step({ label, glyph, onPress }: { label: string; glyph: string; onPress
       style={{
         minHeight: 44,
         minWidth: 44,
-        borderRadius: 22,
+        borderRadius: radii.pill,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: theme.sunken,
@@ -70,9 +71,7 @@ function Step({ label, glyph, onPress }: { label: string; glyph: string; onPress
 }
 
 export function BriefSettings({ view, act }: { view: PhoneView; act: Act }) {
-  const theme = useTheme();
   const b = briefView(view.view.settings);
-  const colors = switchColors(theme);
   return (
     <View>
       <Title>{say('morningBrief')}</Title>
@@ -80,14 +79,7 @@ export function BriefSettings({ view, act }: { view: PhoneView; act: Act }) {
         <GroupItem
           key="on"
           title={b.toggle.label}
-          trailing={
-            <Switch
-              value={b.on}
-              trackColor={{ false: colors.off, true: colors.on }}
-              onValueChange={() => act(b.toggle.intent)}
-              accessibilityLabel={b.toggle.label}
-            />
-          }
+          trailing={<Switch value={b.on} onValueChange={() => act(b.toggle.intent)} accessibilityLabel={b.toggle.label} />}
         />
         {b.rows.map((r) => (
           <GroupItem
@@ -150,7 +142,7 @@ export function PreviewSettings({ view, act }: { view: PhoneView; act: Act }) {
           trailing={<Switch value={p.on} onValueChange={() => act(p.toggle.intent)} accessibilityLabel={p.toggle.label} />}
         />
       </Group>
-      <View style={{ borderRadius: 18, padding: 12, backgroundColor: theme.surface }}>
+      <View style={{ borderRadius: radii.surface, padding: 12, backgroundColor: theme.surface }}>
         <Text style={{ ...typo.footnote, color: theme.ink2 }}>{say('momoNow')}</Text>
         <Text style={{ ...typo.calloutMedium, color: theme.ink }}>{p.title}</Text>
       </View>

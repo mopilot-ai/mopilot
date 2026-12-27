@@ -99,10 +99,11 @@ test('all allowed: no guide, empty grant lists and the engine state; focus and c
   const v = await render(h(ComputerUseSettings));
   await flush();
   assert.equal(v.host.querySelector('.cu-guide'), null);
-  assert.equal(v.host.querySelectorAll('.status-pill').length, 4);
+  assert.equal(v.host.querySelectorAll('.status-pill').length, 3);
   assert.equal(v.host.querySelectorAll('[data-row="No apps yet"]').length, 2);
   assert.equal(rowDesc(v.host, 'MoPilot Computer Use'), 'Running');
-  assert.equal(v.host.querySelector('[data-row="MoPilot Computer Use"] .status-pill')!.textContent, '1.2.3');
+  // the helper's version number is not shown
+  assert.equal(v.host.querySelector('[data-row="MoPilot Computer Use"] .status-pill'), null);
   calls.length = 0;
   await act(async () => window.dispatchEvent(new (window as any).Event('focus')));
   await flush();
@@ -111,7 +112,7 @@ test('all allowed: no guide, empty grant lists and the engine state; focus and c
   await act(async () => changed!());
   await flush();
   assert.equal(rowDesc(v.host, 'MoPilot Computer Use'), 'Starts when an agent first uses it');
-  assert.equal(v.host.querySelector('[data-row="MoPilot Computer Use"] .status-pill')!.textContent, '—');
+  assert.equal(v.host.querySelector('[data-row="MoPilot Computer Use"] .status-pill'), null);
   await v.unmount();
   calls.length = 0;
   await act(async () => window.dispatchEvent(new (window as any).Event('focus')));

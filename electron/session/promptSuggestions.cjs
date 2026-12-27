@@ -9,6 +9,14 @@ const { noteIgnored } = require('../ignored.cjs');
 const finished = new WeakMap();
 /** @type {WeakMap<object, { turn: object, text: string | null }>} */
 const pendingAcp = new WeakMap();
+/** @type {WeakMap<object, () => boolean>} per controller: whether the person wants suggestions at all */
+const wanted = new WeakMap();
+
+/** @param {ChatController} c @param {() => boolean} on */
+const setSuggestionPolicy = (c, on) => void wanted.set(c, on);
+
+/** The chat's finished turn is still the one a suggestion may be offered for. @param {ChatController} c */
+const awaitsSuggestion = (c, chatId, turnId) => c.state.has(chatId) && finished.get(c.state.get(chatId))?.turnId === turnId;
 
 /** @param {ChatController} c @param {Source} source */
 function receivePromptSuggestion(c, chatId, source, text, turnId = null) {
@@ -33,7 +41,7 @@ function receivePromptSuggestion(c, chatId, source, text, turnId = null) {
     s.queue.length
   )
     return;
-  c.state.patch(chatId, { promptSuggestion: clean });
+  c.state.patch(chatId, { promptSuggestion: wanted.get(c)?.() === false ? null : clean });
 }
 
 /** @param {ChatController} c */
@@ -50,7 +58,7 @@ function completePromptSuggestion(c, chatId, turn, completed) {
   const owner = { source, turnId, writer };
   finished.set(s, owner);
   const read = byFamily({ codex: c.codex?.promptSuggestion?.bind(c.codex), claude: null, acp: null, terminal: null }, ref.kind);
-  if (read && !c.remote?.owns?.(chatId)) {
+  if (read && !c.remote?.owns?.(chatId) && wanted.get(c)?.() !== false) {
     void read(ref.id, turnId)
       .then((text) => {
         if (finished.get(s) === owner) receivePromptSuggestion(c, chatId, source, text, turnId);
@@ -69,4 +77,4 @@ function retirePromptSuggestion(c, chatId) {
   if (s.promptSuggestion) c.state.patch(chatId, { promptSuggestion: null });
 }
 
-module.exports = { completePromptSuggestion, receivePromptSuggestion, retirePromptSuggestion };
+module.exports = { completePromptSuggestion, receivePromptSuggestion, retirePromptSuggestion, setSuggestionPolicy, awaitsSuggestion };

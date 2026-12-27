@@ -1,9 +1,11 @@
-// Claude for iOS's small picker sheet over a page (Select model, Agent, Permissions): a dimmed scrim, a card floating 8 pt from the edges with 40 pt corners, the ✕ header, then the content; it rises on a timed curve from its own measured height (a spring overshot by ~110 pt on the iPhone), or just appears under Reduce Motion.
+// Claude for iOS's picker sheet over a page (Select model, Agent, Permissions): a 40 % scrim, a card floating 8 pt from the edges with 36 pt top corners and corners at the bottom that follow the screen's, the ✕ header, then the content; it rises on Claude's measured spring from its own height, stops under the safe top when its content is long (the header stays, the content scrolls), or just appears under Reduce Motion.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, useColorScheme, View } from 'react-native';
+import { Keyboard, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tap } from '../ui/ds/Tap';
 import Animated, {
   Easing,
+  LinearTransition,
   useAnimatedStyle,
   useReducedMotion,
   runOnJS,
@@ -16,10 +18,13 @@ import { GestureDetector, ScrollView, usePanGesture, type NativeGesture } from '
 import { dur, ease, spring } from '../motion';
 import { useTheme } from '../theme';
 import { useHardwareBack } from '../useHardwareBack';
+import { useSheetRide } from '../chat/useSheetRide';
 import { SheetHeader } from './SheetFrame';
+import { useOnPage } from './SheetHost';
+import { bottomRadius, GRABBER, GROUP, maxSheetHeight, pullStep, SHEET_INSET, TOP_RADIUS } from './sheetGeometry';
 
-/** The baseline's scrim: 28 % black on light, 50 % on dark. */
-const scrim = (dark: boolean) => (dark ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.28)');
+/** Going from one page of a sheet to another moves the card to its new height in one motion on the sheet spring, never a jump. */
+const pageChange = LinearTransition.springify().stiffness(spring.baseline.stiffness).damping(spring.baseline.damping);
 
 /** How far down (fraction of the card's height) or how fast (points/ms) a pull must go to send the sheet away. */
 export const DISMISS_AT = 0.35;
@@ -70,33 +75,22 @@ const travelTo = (progress: SharedValue<number>, to: number, reduce: boolean, mo
  * Draws nothing while closed, so what it shows is always read fresh from its owner. The scrim, ✕ and the hardware back
  * all close it; `onBack` turns ✕ into ‹ for a page reached from another sheet (Effort from Select model).
  */
-export function BottomSheet({
-  open,
-  title,
-  onClose,
-  onBack,
-  keyboardInset,
-  right,
-  footer,
-  grabber = false,
-  children,
-}: {
+export function BottomSheet(props: SheetProps) {
+  return useOnPage(<Card {...props} />);
+}
+
+type SheetProps = {
   open: boolean;
   title: string;
   onClose: () => void;
   onBack?: () => void;
-  /** How far to ride above the keyboard when the screen's frame does not already (New chat is shown as a native page sheet: its own lift never reaches this overlay). */
-  keyboardInset?: SharedValue<number>;
-  /** a text control at the header's right (Add to session's "Photos") */
-  right?: ReactNode;
-  /** pinned under the scrolling content (Add to session's Attach capsule) */
-  footer?: ReactNode;
-  /** the small bar at the top, for a sheet that is also a page of choices */
-  grabber?: boolean;
   children: ReactNode;
-}) {
+};
+
+function Card({ open, title, onClose, onBack, children }: SheetProps) {
   const theme = useTheme();
-  const dark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const reduce = useReducedMotion();
   useHardwareBack(onBack ?? onClose, open);
   // one value, 0 away and 1 shown, moves the card and the scrim together: the enter, the exit and the pull down
@@ -108,7 +102,7 @@ export function BottomSheet({
   const latest = useRef({ open, onClose, reduce });
   latest.current = { open, onClose, reduce };
   const slide = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - progress.value) * size.value }] }));
-  const ride = useAnimatedStyle(() => ({ paddingBottom: keyboardInset ? keyboardInset.value : 0 }));
+  const ride = useSheetRide();
   const fade = useAnimatedStyle(() => ({ opacity: progress.value }));
   useEffect(() => {
     if (open) {
@@ -124,7 +118,8 @@ export function BottomSheet({
     });
   }, [open, reduce, progress]);
   const measure = (height: number) => {
-    size.value = height;
+    // the card's own height and its inset: all of it must travel to be off the screen
+    size.value = height + SHEET_INSET;
     if (measured.current) return;
     measured.current = true;
     travelTo(progress, 1, reduce, entering);
@@ -160,14 +155,10 @@ export function BottomSheet({
     onUpdate: (e) => {
       'worklet';
       // content with room above it is scrolling, not pulling: the pull starts where the content reached its top
-      if (!onHeader.value && scrollY.value > 0) {
-        base.value = e.translationY;
-        return;
-      }
-      const dy = e.translationY - base.value;
-      // a finger back above where the pull began hands the touch to the content again
-      if (dy < 0) base.value = e.translationY;
-      progress.value = pulled(from.value, dy, size.value);
+      const step = pullStep(onHeader.value, scrollY.value, e.translationY, base.value);
+      base.value = step.base;
+      if (!onHeader.value && scrollY.value > 0) return;
+      progress.value = pulled(from.value, step.dy, size.value);
     },
     onDeactivate: (e) => {
       'worklet';
@@ -177,14 +168,27 @@ export function BottomSheet({
     },
   });
   if (!mounted) return null;
+  const corner = bottomRadius(window.width, window.height);
   return (
     <Animated.View
       accessibilityViewIsModal
-      style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end' }, ride]}
+      style={[
+        {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          justifyContent: 'flex-end',
+          // the card stops this far under the safe top; when its content is taller it shrinks and the content scrolls
+          paddingTop: insets.top + SHEET_INSET,
+        },
+        ride,
+      ]}
     >
       <Animated.View
         pointerEvents="none"
-        style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: scrim(dark) }, fade]}
+        style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: theme.scrim }, fade]}
       />
       <Tap
         feel="none"
@@ -196,42 +200,43 @@ export function BottomSheet({
       <GestureDetector gesture={pull}>
         <Animated.View
           onLayout={(e) => measure(e.nativeEvent.layout.height)}
+          layout={reduce ? undefined : pageChange}
           style={[
             slide,
             {
-              marginHorizontal: 8,
-              marginBottom: 8,
-              maxHeight: '85%',
-              borderRadius: 40,
-              backgroundColor: theme.bg,
-              paddingHorizontal: 16,
-              paddingTop: 14,
-              paddingBottom: 26,
-              shadowColor: '#000000',
-              shadowOpacity: 0.15,
-              shadowRadius: 40,
-              shadowOffset: { width: 0, height: -6 },
+              marginHorizontal: SHEET_INSET,
+              marginBottom: SHEET_INSET,
+              flexShrink: 1,
+              maxHeight: maxSheetHeight(window.height, insets.top),
+              borderTopLeftRadius: TOP_RADIUS,
+              borderTopRightRadius: TOP_RADIUS,
+              borderBottomLeftRadius: corner,
+              borderBottomRightRadius: corner,
+              backgroundColor: theme.sheet,
+              overflow: 'hidden',
             },
           ]}
         >
           <View onLayout={(e) => (headerEnd.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
-            {grabber && (
-              <View
-                style={{
-                  alignSelf: 'center',
-                  width: 36,
-                  height: 5,
-                  borderRadius: 3,
-                  backgroundColor: theme.fill2,
-                  marginBottom: 10,
-                  marginTop: -6,
-                }}
-              />
-            )}
-            <SheetHeader title={title} onClose={onBack ?? onClose} back={!!onBack} right={right} />
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={{
+                position: 'absolute',
+                top: GRABBER.top,
+                alignSelf: 'center',
+                width: GRABBER.width,
+                height: GRABBER.height,
+                borderRadius: GRABBER.height / 2,
+                backgroundColor: theme.fill2,
+              }}
+            />
+            <SheetHeader title={title} onClose={onBack ?? onClose} back={!!onBack} />
           </View>
           <ScrollView
             bounces={false}
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ paddingHorizontal: GROUP.inset, paddingBottom: SHEET_INSET + 12 }}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={16}
             onScroll={(e) => {
@@ -241,7 +246,6 @@ export function BottomSheet({
           >
             {children}
           </ScrollView>
-          {footer}
         </Animated.View>
       </GestureDetector>
     </Animated.View>

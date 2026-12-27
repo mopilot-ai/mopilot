@@ -55,5 +55,5 @@ export function useSentLines(thread: Thread | null, rows: MomoRow[], queued: Que
       },
     };
   };
-  return { waiting, note, calls };
+  return { waiting, note, calls, sent: linked, rows: lines, held };
 }

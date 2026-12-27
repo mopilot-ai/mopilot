@@ -129,3 +129,18 @@ test('a MoMo chat sends `!cmd` as text: no shell runs, even where MoPilot runs o
     await m.unmount();
   }
 });
+
+test('a MoMo chat on a basic harness runs /feedback, and is told of no plan capability', async () => {
+  store.set({ basicOf: { t1: 'kimi' }, momoChats: { t1: 'main' } });
+  fx.acpTyped = () => ({ kind: 'ui', command: { name: 'feedback' }, args: '' });
+  const report = heard('open-bug-report');
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    await m.type('/feedback');
+    await m.key('Enter');
+    await settle();
+    assert.deepEqual(report, [{ threadId: 't1' }]);
+  } finally {
+    await m.unmount();
+  }
+});

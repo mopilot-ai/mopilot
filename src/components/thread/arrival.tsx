@@ -15,7 +15,9 @@ import { useWindowVisible } from '../../lib/windowVisible';
 export const ArrivalContext = createContext<{ ready: boolean; scope?: string; turn?: string }>({ ready: false });
 
 const decided = new Map<string, boolean>();
+/** How much of each reply is on screen, by its place in the thread. */
 const revealed = new Map<string, number>();
+const revealKey = (ctx: { scope?: string; turn?: string }, id: string) => JSON.stringify([ctx.scope ?? '', ctx.turn ?? '', id]);
 
 /** Whether item `id` arrived live (mounted after the chat painted, while its turn was running). */
 export function useArrived(id: string, running: boolean): boolean {
@@ -65,7 +67,7 @@ const NO_STEPS: readonly number[] = [];
 export function useSmoothText(id: string, text: string, running: boolean, streaming = running): SmoothText {
   const arrived = useArrived(id, running);
   const ctx = useContext(ArrivalContext);
-  const key = JSON.stringify([ctx.scope ?? '', ctx.turn ?? '', id]);
+  const key = revealKey(ctx, id);
   const resumed = useRef(revealed.has(key));
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const visible = useWindowVisible();
@@ -170,4 +172,32 @@ export function useSmoothText(id: string, text: string, running: boolean, stream
     steps: resumed.current ? NO_STEPS : steps.current.slice(),
     stepTimes: resumed.current ? NO_STEPS : stepTimes.current.slice(),
   };
+}
+
+/** How many looks at the reveal, PACE.minStepMs apart, before what waits for it shows anyway. */
+const LOOKS = 80;
+
+/**
+ * Whether a reply is on screen to its last word, so that what stands below it keeps its place: `writing` ended, the
+ * turn's work had the time to fold away, and the reveal caught up with `reply`. A slow machine takes longer for that
+ * than PACE.finishMs, so the reveal itself is asked, not the clock.
+ */
+export function useWrittenOut(writing: boolean, reply?: { id: string; text?: string } | null): boolean {
+  const ctx = useContext(ArrivalContext);
+  const key = reply && revealKey(ctx, reply.id);
+  const whole = reply?.text?.length ?? 0;
+  const [behind, setBehind] = useState(writing);
+  useEffect(() => {
+    if (writing) return setBehind(true);
+    if (!behind) return;
+    let looks = 0;
+    let timer = setTimeout(look, PACE.finishMs);
+    function look() {
+      const shown = key ? revealed.get(key) : undefined;
+      if (shown !== undefined && shown < whole && ++looks < LOOKS) timer = setTimeout(look, PACE.minStepMs);
+      else setBehind(false);
+    }
+    return () => clearTimeout(timer);
+  }, [writing, behind, key, whole]);
+  return !writing && !behind;
 }

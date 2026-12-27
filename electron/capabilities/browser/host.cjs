@@ -26,7 +26,7 @@ class BrowserTabs extends HostCapture {
   /**
    * @param {{ appContents: () => any[], panelSession: () => any,
    *           open: (chatId: string, req: { tabKey: string, focus: boolean, owner: any, after?: string | null }) => boolean | void,
-   *           spawn?: (chatId: string, history?: { entries: any[], index: number } | null) => any,
+   *           spawn?: (chatId: string, history?: { entries: any[], index: number } | null, from?: any) => any,
    *           close: (tab: Tab) => void, select: (tab: Tab, opts?: { auto?: boolean }) => void,
    *           onSelect?: (chatId: string, wc: any, owner: any) => void,
    *           onChange?: (chatId: string) => void, prepare?: (chatId: string, url: string) => Promise<string> | null,
@@ -51,6 +51,10 @@ class BrowserTabs extends HostCapture {
   constructor(o) {
     super();
     this.o = o;
+    /** where the user finishes a tab handed to them: 'app' (this Mac's browser) or 'chrome' (the hand-off line says so) @type {string} */
+    this.where = 'app';
+    /** whether these tabs are in MoPilot's pane; a host whose tabs are not (the user's Chrome) shows the pane's view only the ones held for the user */
+    this.inPane = true;
     /** @type {InstanceType<typeof import('./gifRecorder.cjs').GifRecorder> | null} what browser_gif_creator records, fed by each call that passed its page gate (hostPageGates.cjs) */
     this.gif = null;
     /** @type {InstanceType<typeof import('./devtools/turnTrace.cjs').TurnTraces> | null} the turn trace, fed by each call that passed its page gate (hostPageGates.cjs) */
@@ -80,7 +84,7 @@ class BrowserTabs extends HostCapture {
   }
 }
 
-/** @typedef {{ x: number, y: number, name?: string }} PagePoint a point in the tab's viewport, and the element's name when a ref gave it */
+/** @typedef {{ x: number, y: number, name?: string, cover?: string | null, bar?: string | null }} PagePoint a point in the tab's viewport, the element's name when a ref gave it, and with `hit` what covers it and what keeps a click from landing (hostPage.cjs locate) */
 
 module.exports = {
   BrowserTabs,

@@ -2,9 +2,7 @@
 // and write, and mount() with the clicks and reads the tests use. Shared by codexSettingsUI and codexMemoryUI.
 import { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { transformWithOxc } from 'vite';
 import { Window } from 'happy-dom';
 
 export const window = new Window();
@@ -14,15 +12,13 @@ for (const name of ['window', 'document', 'Node', 'HTMLElement', 'Event'])
 export const fixture: any = {};
 (globalThis as any).__rcFixture = fixture;
 const url = new URL('../../src/components/harness/codex/settings.tsx', import.meta.url);
-const sources = new Map<string, string>();
-for (const name of ['settings', 'settingsImport', 'settingsConfig', 'settingsControls', 'settingsShared']) {
-  const file = new URL(`../../src/components/harness/codex/${name}.tsx`, import.meta.url);
-  const compiled = await transformWithOxc(readFileSync(file, 'utf8'), file.href, { jsx: { runtime: 'automatic' }, sourcemap: true });
-  sources.set(
-    file.href,
-    compiled.code + '\n//# sourceMappingURL=data:application/json;base64,' + Buffer.from(JSON.stringify(compiled.map)).toString('base64'),
-  );
-}
+// the files whose imports are stubbed; register.ts compiles them, as for every other test: coverage of one file cannot be merged
+// from two compilations (scripts/raw-coverage.mjs)
+const sources = new Set(
+  ['settings', 'settingsImport', 'settingsConfig', 'settingsControls', 'settingsShared'].map(
+    (name) => new URL(`../../src/components/harness/codex/${name}.tsx`, import.meta.url).href,
+  ),
+);
 const f = 'const f=globalThis.__rcFixture;';
 const noop = (names: string) =>
   names
@@ -71,9 +67,6 @@ registerHooks({
     if (c.parentURL && sources.has(c.parentURL) && stubs[s])
       return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stubs[s]) };
     return next(s, c);
-  },
-  load(p, c, next) {
-    return sources.has(p) ? { format: 'module', shortCircuit: true, source: sources.get(p)! } : next(p, c);
   },
 });
 export const { createElement, act } = await import('react');

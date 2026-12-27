@@ -1,151 +1,116 @@
-// The phone runtime's handling of the computer's `pair.resync` notice: a request decides whether the notice is still true.
+// The computer's `live.missed` notice (events skipped while it thought this phone away) makes the screens read again in place: the phone stays online, the generation stays, and listeners still hear it.
 import assert from 'node:assert/strict';
-import { TEST_RELAY } from './support/phone/testRelay.ts';
-import { mock, test } from 'node:test';
-import { withRelay } from './support/phoneAuthFake.ts';
+import { test } from 'node:test';
+import { rig } from './support/phone/runtime-rig.ts';
 
-const stored = new Set(['p_first', 'p_second']);
-const relayCalls: string[] = [];
-const sessions = new Map<string, { closed: boolean; options: any; sent: any[] }>();
-let relayUp = false;
-let removeFails = false;
-let relayRemove: (pair: string) => Promise<unknown> = async () => ({});
-let pairingStatus = 'idle';
-let answers = true;
-let counter = 0;
-let sendFails: string | null = null;
-const pairRows = () => [...stored].map((pairId) => ({ pairId, macId: pairId, relay: TEST_RELAY }));
-mock.module('../mobile/src/platform/crypto.ts', {
-  namedExports: {
-    phonePrimitives: () => ({
-      randomBytes: (n = 16) => Uint8Array.from({ length: n }, (_, i) => (i === 0 ? ++counter & 255 : i === 1 ? (counter >> 8) & 255 : 0)),
-    }),
-  },
-});
-mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
-mock.module('../mobile/src/platform/auth.ts', { namedExports: { authorize: async () => ({}), refresh: async () => ({}) } });
-mock.module('../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => ({}) } });
-mock.module('../shared/remote/phoneVault.mjs', {
-  namedExports: {
-    createPhoneVault: () => ({
-      pairs: async () => pairRows(),
-      getPending: async () => null,
-      getPair: async (id: string) => pairRows().find((p) => p.pairId === id) ?? null,
-      removePair: async (id: string) => {
-        if (removeFails) throw new Error('storage unavailable');
-        return stored.delete(id);
-      },
-    }),
-  },
-});
-mock.module('../shared/remote/phoneAuth.mjs', {
-  namedExports: {
-    createPhoneAuth: () =>
-      withRelay({
-        restore: async () => ({ user: { id: 'user' } }),
-        token: async () => 'token',
-        expiresAt: () => Date.now() + 900000,
-      }),
-  },
-});
-mock.module('../shared/remote/phonePairing.mjs', {
-  namedExports: {
-    createPhonePairing: () => ({ status: () => pairingStatus, cancel: () => {}, begin: async () => ({}), finish: async () => ({}) }),
-  },
-});
-mock.module('../shared/remote/phoneSession.mjs', {
-  namedExports: {
-    createPhoneSession: (o: any) => {
-      const session = {
-        options: o,
-        sent: [] as any[],
-        closed: false,
-        close() {
-          session.closed = true;
-        },
-        send: async (message: any) => {
-          session.sent.push(message);
-          if (sendFails) throw new Error(sendFails);
-          if (answers) o.onMessage({ kind: 'reply', inReplyTo: message.id, ok: true, result: { app: 'x' } });
-        },
-      };
-      sessions.set(o.pairId, session);
-      return session;
-    },
-  },
-});
-mock.module('../shared/remote/phoneRelay.mjs', {
-  namedExports: {
-    createPhoneRelay: () => {
-      return {
-        close() {
-          relayUp = false;
-        },
-        connected: () => relayUp,
-        connect: async () => {
-          relayUp = true;
-          relayCalls.push('connect');
-          return { pairs: [{ pair: 'p_first', joined: true, peerOnline: true }] };
-        },
-        remove: async (pair: string) => {
-          relayCalls.push(`remove:${pair}`);
-          return relayRemove(pair);
-        },
-      };
-    },
-  },
-});
-// by variable path, so the node typecheck stays free of React Native types
-const runtimeModulePath = '../mobile/src/runtime.ts';
-const { createMobileRuntime } = await import(runtimeModulePath);
+const missed = (pair = 'p_first') => rig.push({ kind: 'event', ev: 'live.missed', patch: { reason: 'late-presence' } }, pair);
+const relinks = (runtime: any) => runtime.snapshot().relinks ?? 0;
 
-const reset = () => {
-  stored.clear();
-  stored.add('p_first');
-  stored.add('p_second');
-  relayCalls.length = 0;
-  sessions.clear();
-  relayUp = false;
-  removeFails = false;
-  relayRemove = async () => ({});
-  pairingStatus = 'idle';
-  answers = true;
-  sendFails = null;
-};
-const missed = (pair = 'p_first') =>
-  sessions.get(pair)!.options.onMessage({ kind: 'event', ev: 'live.missed', patch: { reason: 'late-presence' } });
-
-test('live.missed on the selected pair takes the connected phone offline and back online, and listeners still hear it', async () => {
-  reset();
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
-  await runtime.connect('p_first');
+test('live.missed on the chosen computer reads the screens again without leaving online, and listeners still hear it', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
   const generation = runtime.snapshot().generation;
+  const before = relinks(runtime);
   const heard: string[] = [];
   runtime.onEvent((e: any) => heard.push(e.ev));
+  const sockets = rig.state.sockets;
   missed();
-  assert.equal(runtime.snapshot().phase, 'offline', 'the connection is dropped at once');
-  assert.match(runtime.snapshot().error!, /Catching up with your computer/);
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(runtime.snapshot().phase, 'online', 'and the reconnect (no wait) brings it back');
+  assert.equal(runtime.snapshot().phase, 'online');
+  assert.equal(runtime.snapshot().error, null);
   assert.equal(runtime.snapshot().selectedPair, 'p_first');
-  assert.ok(runtime.snapshot().generation > generation, 'a new connection: every screen reads again');
+  assert.equal(runtime.snapshot().generation, generation, 'no new connection: the screens read again in place');
+  assert.equal(relinks(runtime), before + 1);
+  assert.equal(rig.state.sockets, sockets, 'no socket was opened');
   assert.deepEqual(heard, ['live.missed']);
   runtime.disconnect();
 });
 
-test('live.missed for a pair that is not the selected one is ignored', async () => {
-  reset();
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
-  await runtime.connect('p_first');
-  const first = sessions.get('p_first')!;
-  runtime.disconnect(); // no pair is selected: this channel's pair is not the selected one
-  const before = runtime.snapshot();
+test('a notice just after the computer arrived is covered by the reading that began with it; a second one within 3 seconds adds nothing', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  const before = relinks(runtime);
+  missed();
+  assert.equal(relinks(runtime), before, 'the arrival already reads everything again');
+  await time.advance(3500);
+  missed();
+  assert.equal(relinks(runtime), before + 1);
+  await time.advance(1000);
+  missed();
+  assert.equal(relinks(runtime), before + 1, 'covered by the reading a second ago');
+  await time.advance(2500);
+  missed();
+  assert.equal(relinks(runtime), before + 2, 'an old reading covers nothing');
+  runtime.disconnect();
+});
+
+test('a notice on a fresh socket is not covered by a reading begun on the old one', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
+  rig.close();
+  await time.advance(2500);
+  assert.equal(runtime.snapshot().phase, 'online');
+  const before = relinks(runtime);
+  assert.ok(before >= 1, 'the computer was met again on the fresh socket');
+  missed();
+  assert.equal(relinks(runtime), before, 'the reading that began with the new socket covers it');
+  rig.close();
+  await time.advance(2500);
+  const second = relinks(runtime);
+  await time.advance(4000);
+  missed();
+  assert.equal(relinks(runtime), second + 1);
+  runtime.disconnect();
+});
+
+test('a notice before the computer has been reached is read as a reason to read again', async () => {
+  rig.reset();
+  rig.state.dial = 'hang';
+  const runtime = await rig.ready();
+  const connecting = runtime.connect('p_first').catch(() => undefined);
+  await rig.settle();
+  const before = relinks(runtime);
+  missed();
+  assert.equal(relinks(runtime), before + 1);
+  runtime.disconnect();
+  await connecting;
+});
+
+test('a notice for a computer that is not the chosen one is ignored', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
+  const before = relinks(runtime);
+  const heard: string[] = [];
+  runtime.onEvent((e: any) => heard.push(e.ev));
+  missed('p_second');
+  assert.equal(relinks(runtime), before);
+  assert.deepEqual(heard, []);
+  const first = rig.session('p_first');
+  runtime.disconnect();
+  const after = runtime.snapshot();
   first.options.onMessage({ kind: 'event', ev: 'live.missed', patch: {} });
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal(runtime.snapshot().generation, before.generation, 'no connection was dropped or started');
-  assert.equal(runtime.snapshot().phase, before.phase);
-  assert.equal(runtime.snapshot().error, before.error);
+  await time.advance(200);
+  assert.equal(relinks(runtime), after.relinks ?? 0, 'no computer is chosen: nothing reads again');
+  assert.equal(runtime.snapshot().generation, after.generation);
+  assert.equal(runtime.snapshot().phase, after.phase);
+  assert.deepEqual(heard, []);
+});
+
+test('a hole in what the computer sent reads the screens again, whichever version of MoPilot it runs; one of another computer does not', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
+  const before = relinks(runtime);
+  rig.session('p_second').options.onHole();
+  assert.equal(relinks(runtime), before);
+  rig.session('p_first').options.onHole();
+  assert.deepEqual([relinks(runtime), runtime.snapshot().phase], [before + 1, 'online']);
   runtime.disconnect();
 });

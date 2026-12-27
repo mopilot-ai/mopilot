@@ -1,160 +1,114 @@
-// Removing a computer while the phone is offline and waiting for another one: the wait for that other computer carries on.
+// Removing a computer while the phone waits for another one: the chosen computer, its socket and its wait carry on.
 import assert from 'node:assert/strict';
-import { TEST_RELAY } from './support/phone/testRelay.ts';
-import { mock, test } from 'node:test';
-import { withRelay } from './support/phoneAuthFake.ts';
+import { test } from 'node:test';
+import { rig } from './support/phone/runtime-rig.ts';
 
-const stored = new Set(['p_first', 'p_second']);
-let relayOptions: any;
-let relayUp = false;
-let peerOnline = false;
-let onRemoveAtRelay: (pair: string) => void = () => {};
-let afterRemovedCheck: () => void = () => {};
-let removedChecks = 0;
-const pairRows = () => [...stored].map((pairId) => ({ pairId, macId: pairId, relay: TEST_RELAY }));
-mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
-mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
-mock.module('../mobile/src/platform/auth.ts', { namedExports: { authorize: async () => ({}), refresh: async () => ({}) } });
-mock.module('../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => ({}) } });
-mock.module('../shared/remote/phoneVault.mjs', {
-  namedExports: {
-    createPhoneVault: () => ({
-      pairs: async () => pairRows(),
-      getPending: async () => null,
-      getPair: async (id: string) => {
-        const row = pairRows().find((p) => p.pairId === id) ?? null;
-        // the check that follows a removal (the outbox of a computer that is gone) is where a test can act in between
-        if (id === 'p_second' && !row) {
-          removedChecks++;
-          afterRemovedCheck();
-        }
-        return row;
-      },
-      removePair: async (id: string) => stored.delete(id),
-    }),
-  },
-});
-mock.module('../shared/remote/phoneAuth.mjs', {
-  namedExports: {
-    createPhoneAuth: () =>
-      withRelay({
-        restore: async () => ({ user: { id: 'user' } }),
-        token: async () => 'token',
-        expiresAt: () => Date.now() + 900000,
-      }),
-  },
-});
-mock.module('../shared/remote/phonePairing.mjs', {
-  namedExports: {
-    createPhonePairing: () => ({ status: () => 'idle', cancel: () => {}, begin: async () => ({}), finish: async () => ({}) }),
-  },
-});
-mock.module('../shared/remote/phoneSession.mjs', {
-  namedExports: { createPhoneSession: () => ({ close() {} }) },
-});
-mock.module('../shared/remote/phoneRelay.mjs', {
-  namedExports: {
-    createPhoneRelay: (o: any) => {
-      relayOptions = o;
-      return {
-        close() {
-          relayUp = false;
-        },
-        connected: () => relayUp,
-        acker: { enabled: () => true },
-        connect: async () => {
-          relayUp = true;
-          return { pairs: [{ pair: 'p_first', joined: true, peerOnline }] };
-        },
-        remove: async (pair: string) => onRemoveAtRelay(pair),
-      };
-    },
-  },
-});
-// by variable path, so the node typecheck stays free of React Native types
-const runtimeModulePath = '../mobile/src/runtime.ts';
-const { createMobileRuntime } = await import(runtimeModulePath);
-
-/** A phone that tapped p_first while its computer was away, and whose relay connection then closed: it waits for p_first with no relay open. */
-const waitingFor = async () => {
-  stored.clear();
-  stored.add('p_first');
-  stored.add('p_second');
-  relayUp = false;
-  peerOnline = false;
-  removedChecks = 0;
-  onRemoveAtRelay = () => {};
-  afterRemovedCheck = () => {};
-  const runtime = createMobileRuntime(TEST_RELAY);
-  await runtime.start();
-  await assert.rejects(runtime.connect('p_first'), /offline/);
-  relayOptions.onClose();
-  assert.equal(runtime.snapshot().phase, 'offline');
-  assert.equal(relayUp, false);
-  assert.equal(runtime.snapshot().reconnect?.pairId, 'p_first');
-  return runtime;
+const S = rig.state;
+const idle = () => {
+  S.pairingOver = () => ({ status: () => 'idle' });
 };
+const ids = (runtime: any) => runtime.snapshot().pairs.map((p: any) => p.pairId);
 
-test('removing another computer ends the wait with the relay it opened, and the wait for this one starts again', async () => {
-  const runtime = await waitingFor();
-  const waits: Array<string | null> = [];
-  runtime.subscribe(() => waits.push(runtime.snapshot().reconnect?.pairId ?? null));
-  await runtime.unpair('p_second');
-  assert.deepEqual(
-    runtime.snapshot().pairs.map((p: any) => p.pairId),
-    ['p_first'],
-  );
-  assert.equal(removedChecks > 0, true);
-  // the removal stopped the wait, and it began again for the computer still paired
-  assert.equal(waits.includes(null), true);
-  assert.equal(runtime.snapshot().reconnect?.pairId, 'p_first');
+/** A phone that tapped p_first while its computer was away, and has been told so: it waits for p_first on an open socket. */
+async function waitingFor(t: any) {
+  rig.reset();
+  idle();
+  rig.listing({ p_first: 'gone', p_second: 'online' });
+  const time = rig.timers(t);
+  const runtime = await rig.ready();
+  await assert.rejects(runtime.connect('p_first'), /offline/);
+  await time.advance(3100);
   assert.equal(runtime.snapshot().phase, 'offline');
-  runtime.disconnect();
-});
+  assert.equal(runtime.snapshot().selectedPair, 'p_first');
+  return { runtime, time };
+}
 
-test('the wait is not started again for a computer that is gone too', async () => {
-  const runtime = await waitingFor();
-  // this computer removed the phone while the other one was being removed
-  onRemoveAtRelay = () => void stored.delete('p_first');
+test('removing another computer goes over the open socket and the wait for this one goes on', async (t) => {
+  const { runtime, time } = await waitingFor(t);
+  const sockets = S.sockets;
+  const generation = runtime.snapshot().generation;
   await runtime.unpair('p_second');
-  assert.deepEqual(runtime.snapshot().pairs, []);
-  assert.equal(runtime.snapshot().reconnect, null);
-  runtime.disconnect();
-});
-
-test('a wait that something else already began again is left alone', async () => {
-  const runtime = await waitingFor();
-  // a tap on the computer holds the pair the moment the removal has finished
-  afterRemovedCheck = () => void runtime.connect('p_first').catch(() => {});
-  await runtime.unpair('p_second');
-  assert.equal(runtime.snapshot().reconnect?.pairId, 'p_first');
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(S.removed, ['p_second']);
+  assert.deepEqual(ids(runtime), ['p_first']);
+  assert.equal(S.sockets, sockets);
+  assert.equal(runtime.snapshot().selectedPair, 'p_first');
   assert.equal(runtime.snapshot().phase, 'offline');
+  assert.equal(runtime.snapshot().generation, generation);
+  rig.presence('p_first', 'online');
+  await time.advance(100);
+  assert.equal(runtime.snapshot().phase, 'online');
+  assert.equal(runtime.snapshot().selectedPair, 'p_first');
   runtime.disconnect();
 });
 
-test('a flood as the removal ends reconnects to the computer in use instead of ending in an error', async () => {
-  const runtime = await waitingFor();
-  // the relay floods the phone as the removal ends: it reconnects by itself instead of showing an error
-  afterRemovedCheck = () => {
-    for (let i = 0; i < 5001; i++) relayOptions.onFrame({ pair: 'p_first', ctr: i });
+test('a computer that removed this phone as the other one was removed ends the wait, with no new socket', async (t) => {
+  const { runtime, time } = await waitingFor(t);
+  const sockets = S.sockets;
+  S.relayOver.remove = async () => {
+    rig.event({ ev: 'pair.removed', pair: 'p_first' });
+    return {};
   };
   await runtime.unpair('p_second');
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.snapshot().phase, 'offline');
-  assert.equal(runtime.snapshot().reconnect?.pairId, 'p_first');
+  await time.advance(200);
+  assert.deepEqual(runtime.snapshot().pairs, []);
+  assert.equal(runtime.snapshot().selectedPair, null);
+  // nothing is left to reconnect: Home offers pairing, and the line says why
+  assert.equal(runtime.snapshot().phase, 'ready');
+  assert.match(runtime.snapshot().error!, /no longer paired/);
+  assert.equal(S.sockets, sockets);
+  await time.advance(5000);
+  assert.equal(S.sockets, sockets);
   runtime.disconnect();
 });
 
-test('removing the computer being waited for, or removing while nothing is waited for, starts no wait', async () => {
-  const runtime = await waitingFor();
+test('a tap on the waited-for computer during the removal keeps it chosen and opens no second socket', async (t) => {
+  const { runtime } = await waitingFor(t);
+  const sockets = S.sockets;
+  const removal = runtime.unpair('p_second');
+  const tap = runtime.connect('p_first').then(
+    () => 'there',
+    (error: Error) => error.message,
+  );
+  await removal;
+  assert.match(await tap, /offline/);
+  assert.equal(runtime.snapshot().selectedPair, 'p_first');
+  assert.equal(runtime.snapshot().phase, 'offline');
+  assert.equal(S.sockets, sockets);
+  runtime.disconnect();
+});
+
+test('a flood as the removal ends is read again on a new socket without an error or a change on screen', async (t) => {
+  rig.reset();
+  idle();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  const generation = runtime.snapshot().generation;
+  S.relayOver.remove = async () => {
+    for (let i = 0; i < 6000; i++) rig.frame({ pair: 'p_first', ctr: i });
+    return {};
+  };
+  await runtime.unpair('p_second');
+  await time.advance(1500);
+  assert.deepEqual(ids(runtime), ['p_first']);
+  assert.equal(S.sockets, 2);
+  assert.equal(runtime.snapshot().phase, 'online');
+  assert.equal(runtime.snapshot().error, null);
+  assert.equal(runtime.snapshot().generation, generation);
+  assert.equal(runtime.snapshot().selectedPair, 'p_first');
+  runtime.disconnect();
+});
+
+test('removing the computer being waited for ends the wait, and removing while nothing is waited for starts none', async (t) => {
+  const { runtime } = await waitingFor(t);
   await runtime.unpair('p_first');
+  assert.equal(runtime.snapshot().selectedPair, null);
   assert.equal(runtime.snapshot().reconnect, null);
   runtime.disconnect();
-  stored.add('p_first');
-  const idle = createMobileRuntime(TEST_RELAY);
-  await idle.start();
-  await idle.unpair('p_second');
-  assert.equal(idle.snapshot().reconnect, null);
-  idle.disconnect();
+  rig.reset();
+  idle();
+  const alone = await rig.ready();
+  await alone.unpair('p_second');
+  assert.equal(alone.snapshot().selectedPair, null);
+  assert.equal(alone.snapshot().reconnect, null);
+  alone.disconnect();
 });

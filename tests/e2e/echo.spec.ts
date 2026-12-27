@@ -7,9 +7,6 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const transcript = (page: Page) => page.getByRole('main');
 
@@ -48,7 +45,8 @@ test.describe('Codex', () => {
     expect(names[0]).toMatch(/^sage_[0-9a-f]{12}$/);
     const server = start.params.config.mcp_servers[names[0]];
     expect(server.default_tools_approval_mode).toBe('approve');
-    expect(server.command).toMatch(/sage-mcp$/);
+    // the bridge of this system: a Linux checkout runs the portable one under Node (electron/capabilities/mcp/runtime.cjs)
+    expect([server.command, ...server.args].at(-1)).toMatch(process.platform === 'linux' ? /\/host\/bin\/sage-mcp\.mjs$/ : /\/sage-mcp$/);
     expect(start.params.config.plugins['unified-computer-use@openai-bundled']).toEqual({ enabled: false });
 
     const mcp = harness.codexLog().filter((e: any) => e.kind === 'mcp') as any[];

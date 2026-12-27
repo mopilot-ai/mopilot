@@ -41,7 +41,7 @@ const CONNECTORS = {
   github: {
     id: 'github',
     title: 'GitHub',
-    description: 'GitHub’s official MCP server, signed in with your gh login.',
+    description: 'Issues and pull requests, with your gh login.',
     version: VERSION,
     plugin: pluginId('github', MARKETPLACE),
   },

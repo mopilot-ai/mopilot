@@ -17,7 +17,7 @@ import {
   setAccountAccess,
 } from '../relay/src/access.mjs';
 import { refusalOf } from '../shared/remote/relayRefusal.mjs';
-import { AUTH, FakeSocket, makeDb, makeHub, makeKeys, P, settle } from './support/relayKit.ts';
+import { AUTH, FakeSocket, makeDb, makeHub, makeKeys, P, paired, settle } from './support/relayKit.ts';
 import { waitFor } from './support/waitFor.ts';
 
 const keys = await makeKeys();
@@ -418,4 +418,16 @@ test('a client that goes away while its account is being checked is not taken in
   await new Promise((resolve, reject) => (next.once('open', resolve), next.once('error', reject)));
   await waitFor(() => relay.hub.conns.has('mac2'), 'the next device to connect');
   next.close();
+});
+
+test('a Mac that comes back to an account switched off meanwhile does not stay online for a phone that asks', async () => {
+  const r = await paired(db);
+  // it closed its line for another one, so its phones have not been told that it went
+  r.mac.h.close(4000);
+  await settle(r.hub);
+  assert.equal(r.hub.presenceOf('mac1'), 'online');
+  await r.store.disableAccount('u1', T0);
+  const back = await r.join('u1', 'mac1', 'desktop');
+  assert.equal(back.socket.closedWith?.code, 4423);
+  assert.deepEqual([r.hub.presenceOf('mac1'), r.timers.live().length], ['gone', 0]);
 });

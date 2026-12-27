@@ -34,6 +34,7 @@ installNativeStub({
   },
 });
 stubStore({
+  toastFailure: () => () => {},
   connect: async () => calls.push(['connect']),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
   useStore: (sel: (s: any) => unknown) => sel({ prefs: { codeFontSize: 12 } }),

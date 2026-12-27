@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { INPUT_GUIDANCE: CHROME_INPUT_GUIDANCE } = require('./chromeTabs.cjs');
 const { sdkBin } = require('./cli.cjs');
 const { literalMessage } = require('./message.cjs');
+const { drawsCards } = require('../../platform/mcpApps.cjs');
 const { vendorSkillOverrides, toolNamespaceNote } = require('../../plugins/contract/vendorSkills.cjs');
 
 /** Background helper queries never attach a browser. User sessions opt into Claude in Chrome (nativeChromeFor). */
@@ -156,6 +157,8 @@ function buildSessionOptions(opts, extra = {}) {
       ...(extra.env ?? process.env),
       CLAUDE_CODE_REPORT_FINDINGS: '1',
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+      // MCP Apps: the CLI tells a server this host draws pages only when asked to
+      ...(drawsCards() ? { CLAUDE_CODE_MCP_APPS_HOST: '1' } : {}),
     },
     stderr: extra.stderr,
     // the CLI's pid, to record what it starts: the SDK's own (untyped) hook, so its spawn stays the SDK's (#1486)

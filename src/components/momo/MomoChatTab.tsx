@@ -1,5 +1,5 @@
 // MoMo's Chat (#2139), laid out as Muse's chat: a full-height chat whose transcript scrolls under MoMo's small floating identity (its dot, name and what it is doing, or Paused with Resume), with its brain chip in the composer's model picker slot (the composer itself leaves the coding chrome out of a MoMo chat) and the composer drawn as Muse's one-row pill; an earlier main chat (MomoNav's Earlier) shows read-only. It shows MoMo's main chat (made on the first visit, on the default brain until one is picked, and read again when its brain changes, which may start a new one), or another MoMo chat (an earlier one, a routine's run), with a way back; MoMo's chats are in no list, so this view loads the shown one's history itself.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';
 import { useEffectOn } from '../../lib/effects';
@@ -26,6 +26,8 @@ import styles from './momoChat.module.css';
 const CHIP = <BrainChip />;
 
 const EARLIER_NOTE = 'An earlier conversation · Read only';
+/** A failure the agents page can fix (mainChat.cjs says to sign in or install). */
+const NEEDS_AGENT = /sign in|install one/i;
 
 /** MoMo's dot and name at the top center, over the transcript, with the shown chat's status under them (and, in the shell, a pill while a reply is on its way). */
 function Identity({ chatId, shell }: { chatId: string | null; shell: boolean }) {
@@ -101,7 +103,9 @@ export function MomoChatTab({
   const [main, setMain] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
+  // bumped by Try again: the main chat is asked for afresh
+  const [attempt, setAttempt] = useState(0);
+  useEffectOn([attempt], () => {
     // the newest read wins: a brain change (in any window) may have made a new main chat meanwhile
     let latest = 0;
     const read = () => {
@@ -122,7 +126,7 @@ export function MomoChatTab({
       latest = -1;
       off();
     };
-  }, []);
+  });
   const id = shown ?? main;
   // an earlier main chat (a brain change replaced it) is read, never continued: MoMo goes on in its main chat
   const earlier = useStore((s) => !!id && s.momoChats[id] === 'previous');
@@ -181,6 +185,19 @@ export function MomoChatTab({
             </p>
           ) : warning ? (
             <p className={styles.note}>{warning}</p>
+          ) : null}
+          {/* with no chat there is nothing else to press: the way on is said with the failure */}
+          {error && !id ? (
+            <span className={styles.fixes}>
+              <button type="button" className="btn-pill" onClick={() => (setError(null), setAttempt((n) => n + 1))}>
+                Try again
+              </button>
+              {NEEDS_AGENT.test(error) ? (
+                <button type="button" className="btn-pill" onClick={() => navigate({ name: 'settings', section: 'harnesses' })}>
+                  Set up an agent
+                </button>
+              ) : null}
+            </span>
           ) : null}
         </header>
       </section>

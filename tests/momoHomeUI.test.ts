@@ -122,7 +122,7 @@ test('first run with no machine online offers no radio to pick', async () => {
   await act(async () => root.render(createElement(MomoHomePage, {})));
   await flush();
   const go = [...(window.document.body as any).querySelectorAll('button')].find((b: any) => b.textContent.startsWith('Continue with'));
-  assert.equal(go.disabled, true);
+  assert.equal(go, undefined, 'nothing to continue with, so no button with an empty name');
   await act(async () => root.unmount());
   host.remove();
 });
@@ -219,7 +219,7 @@ test('asleep: the pill and banner say so, Move MoMo opens the popover, Wake brin
   await m.close();
 });
 
-test('out of date: Update Studio or Move MoMo instead; signed out: Sign in or use another agent; not installed: Install', async () => {
+test('out of date: Update Studio or Move MoMo instead; signed out: Sign in; not installed: Install', async () => {
   const u = await mount('needs-update');
   assert.ok(u.text().includes('MoPilot on Studio is out of date'));
   assert.ok(u.text().includes('It can’t take new work until it is updated. Your notes are safe.'));
@@ -233,8 +233,8 @@ test('out of date: Update Studio or Move MoMo instead; signed out: Sign in or us
   assert.ok(s.text().includes('Claude Code is signed out on Studio'));
   assert.ok(s.text().includes('MoMo can’t think until it is signed in. It still notes mail and calendar changes.'));
   assert.ok(s.text().includes('Your password never goes to MoMo.'));
-  await s.click('Use another agent');
-  assert.equal(s.btn('Sign in on Studio'), undefined);
+  // no home can move MoMo to another agent from here, so nothing offers it
+  assert.equal(s.btn('Use another agent'), undefined);
   await s.close();
   const s2 = await mount('signed-out');
   await s2.click('Sign in on Studio');
@@ -265,7 +265,7 @@ test('out of date: Update Studio or Move MoMo instead; signed out: Sign in or us
 
 test('chat: the brief, the reply with why you were told, the user bubble and Not needed twice with Undo and See rule', async () => {
   const m = await mount(null);
-  assert.ok(m.text().includes('Good morning, Du. One thing needs you today: Dana Lee needs the revised Acme quote by Friday.'));
+  assert.ok(m.text().includes('Good morning, Jo. One thing needs you today: Dana Lee needs the revised Acme quote by Friday.'));
   assert.ok(m.text().includes('From Gmail · “Re: Acme renewal” · Nov 18'));
   assert.ok(m.text().includes('I can move this forward:'));
   assert.ok(m.text().includes('Overnight on Studio: read 38 messages, updated 4 notes, learned 1 rule.'));
@@ -329,7 +329,7 @@ test('chat rows the home can send: a quiet-day brief, a catch-up, waiting, and a
       catchUp: { machine: { machineId: 'studio', name: 'Studio' }, from: NOW - 1, to: NOW, read: 0, needsYou: [] },
     },
     { kind: 'waiting', id: 'w', at: NOW, machine: { machineId: 'studio', name: 'Studio' } },
-    { kind: 'user', id: 'u1', at: NOW, text: 'First', delivery: 'never-got-it' },
+    { kind: 'user', id: 'u1', at: NOW, text: 'First a@b.io', delivery: 'never-got-it' },
     { kind: 'user', id: 'u2', at: NOW, text: 'Second', delivery: 'not-sure' },
     { kind: 'assistant', id: 'a', at: NOW, text: 'Plain.', source: null, whyTold: null, notNeeded: null },
     { kind: 'assistant', id: 'a3', at: NOW, text: 'Sourced.', source: 'Calendar', whyTold: null, notNeeded: null },
@@ -357,7 +357,15 @@ test('chat rows the home can send: a quiet-day brief, a catch-up, waiting, and a
   assert.ok(t.includes('MoMo never sends the same message twice on its own.'));
   const btns = (label: string) => [...body.querySelectorAll('button')].filter((b: any) => b.textContent === label) as any[];
   await act(async () => btns('Copy text')[0].click());
-  assert.deepEqual(copied, ['First']);
+  assert.deepEqual(copied, ['First a@b.io']);
+  // while private details are hidden, text that names the computer's user is asked about first
+  const { useStore } = await import('../src/store/core.ts');
+  const before = useStore.getState();
+  await act(async () => useStore.setState({ prefs: { ...before.prefs, hidePrivateDetails: true } }));
+  await act(async () => btns('Copy text')[0].click());
+  assert.deepEqual(copied, ['First a@b.io']);
+  assert.equal(btns('Copy with hidden details').length, 1);
+  await act(async () => useStore.setState({ prefs: before.prefs }));
   assert.equal(btns('Send now').length, 1, 'only a message the home never got can be sent again');
   await act(async () => btns('Send now')[0].click());
   await flush();

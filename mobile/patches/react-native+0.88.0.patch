@@ -1,0 +1,16 @@
+diff --git a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+index 5c7974f..fa5b672 100644
+--- a/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
++++ b/node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js
+@@ -1824,8 +1824,10 @@ class ScrollView extends React.Component<ScrollViewProps, ScrollViewState> {
+     // Some ScrollView native component behaviors rely on using the metrics
+     // of mounted views for anchoring. Make sure not to flatten children if
+     // this is the case.
++    // MoPilot: null says "not anchored now", and the children keep views of their own all the same. Flattened and unflattened as the
++    // anchoring goes off and on, their views would move to another parent under the finger, and iOS cancels a touch whose view moves.
+     const preserveChildren =
+-      this.props.maintainVisibleContentPosition != null ||
++      this.props.maintainVisibleContentPosition !== undefined ||
+       (Platform.OS === 'android' && this.props.snapToAlignment != null);
+ 
+     const contentContainer = (

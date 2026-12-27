@@ -18,10 +18,11 @@ export function presenceFromHello(prev: PresenceMap, hello: unknown, now: number
   const pairs = (hello as { pairs?: unknown })?.pairs;
   if (!Array.isArray(pairs)) return prev;
   const out = { ...prev };
-  for (const p of pairs as Array<{ pair?: unknown; joined?: unknown; peerOnline?: unknown; presence?: unknown }>) {
+  for (const p of pairs as Array<{ pair?: unknown; joined?: unknown; peerOnline?: unknown; presence?: unknown; presenceAt?: unknown }>) {
     if (!p || typeof p.pair !== 'string' || !p.joined) continue;
     const state = isMacPresence(p.presence) ? p.presence : p.peerOnline ? 'online' : 'gone';
-    out[p.pair] = next(prev[p.pair], state, undefined, now);
+    // a computer that sleeps says since when: it went to sleep after this phone last saw it
+    out[p.pair] = next(prev[p.pair], state, p.presenceAt, now);
   }
   return out;
 }

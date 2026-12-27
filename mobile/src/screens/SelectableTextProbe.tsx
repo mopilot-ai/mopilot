@@ -36,7 +36,7 @@ function Row({ id, text, report }: { id: string; text: string; report: (id: stri
   return (
     <View style={{ width: width - 32, gap: 6 }}>
       <View onLayout={(e) => report(id, 'rn', e.nativeEvent.layout.height)}>
-        <Markdown text={text} serif selectable={false} />
+        <Markdown text={text} reply selectable={false} />
       </View>
       <View onLayout={(e) => report(id, 'native', e.nativeEvent.layout.height)}>
         {runsOf(text).map((run) => (

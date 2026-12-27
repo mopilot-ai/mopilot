@@ -208,6 +208,7 @@ test('beside a live session there, a start must declare paths that keep off its 
       assert.equal(e.code, 'paths_required');
       assert.match(e.message, /api \(api\) works in this folder now/);
       assert.match(e.message, /use_worktree: true/);
+      assert.deepEqual(e.busy, ['api'], 'who a person who clicked Start waits for');
       return true;
     },
   );
@@ -217,6 +218,7 @@ test('beside a live session there, a start must declare paths that keep off its 
     (e: any) => {
       assert.equal(e.code, 'paths_overlap');
       assert.match(e.message, /^src\/\*\* may overlap the paths api \(api\) declared \(src\/api\/\*\*\)/);
+      assert.deepEqual(e.busy, ['api']);
       return true;
     },
   );
@@ -225,12 +227,13 @@ test('beside a live session there, a start must declare paths that keep off its 
 
 test('a live session there with no paths may write anywhere: any start beside it is refused', () => {
   for (const state of [working, { turn: 'awaitingUser' }, { queue: [{ id: 'q' }] }]) {
-    const h = family([['all', {}, state]]);
+    const h = family([['all', { title: '' }, state]]);
     assert.throws(
       () => checkScope(h.orch, 'top', '/repo', ['docs/**']),
       (e: any) => {
         assert.equal(e.code, 'paths_overlap');
         assert.match(e.message, /all \(all\) works in this folder with no declared paths/);
+        assert.deepEqual(e.busy, ['all']);
         return true;
       },
     );

@@ -1,5 +1,6 @@
 // The SSH options (port, identity file, colour) in Add a machine and on Settings › Connections › SSH: they reach the add and the saved target, Try again keeps them, a bad port is said, a connections link never carries them over, and Connect opens ssh with them.
 import { test, beforeEach } from 'node:test';
+import { window } from './support/dom.ts';
 import assert from 'node:assert/strict';
 import {
   setup,
@@ -22,7 +23,7 @@ import {
 await setup();
 await import('../src/lib/native/host.ts');
 const { renderMachines } = await import('./support/addMachineView.ts');
-const { SshConnections } = await import('../src/components/pages/settings/Connections.tsx');
+const { SshHosts } = await import('../src/components/pages/settings/Connections.tsx');
 const { offerConnectionLink } = await import('../src/lib/connectionLink.ts');
 const { createElement: h } = await import('react');
 
@@ -55,7 +56,7 @@ test('port, identity file and colour go with the add, Try again keeps them, and 
   await click(button(view.host, 'Add machine'));
   await flush();
   assert.equal(input(view.host, 'Port'), null, 'closed until asked for');
-  await click(button(view.host, 'Port, identity file, colour'));
+  await click(button(view.host, 'Port, identity file, color'));
   await setValue(input(view.host, 'Machine'), 'me@box');
   await setValue(input(view.host, 'Port'), '99999');
   await key(input(view.host, 'Port'), { key: 'Enter' });
@@ -82,7 +83,7 @@ test('Try again repeats the run with its port; edits by hand apply while the add
   t.after(() => view.unmount());
   await click(button(view.host, 'Add machine'));
   await flush();
-  await click(button(view.host, 'Port, identity file, colour'));
+  await click(button(view.host, 'Port, identity file, color'));
   await setValue(input(view.host, 'Machine'), 'me@box');
   await setValue(input(view.host, 'Port'), '2222');
   await setValue(input(view.host, 'Identity file'), '/k');
@@ -126,7 +127,7 @@ test('a machine picked from the list takes options chosen with an empty field, n
     calls.length = 0;
     await click(button(view.host, 'Add machine'));
     await flush();
-    await click(button(view.host, 'Port, identity file, colour'));
+    await click(button(view.host, 'Port, identity file, color'));
     await setValue(input(view.host, 'Machine'), typed);
     await setValue(input(view.host, 'Identity file'), '/k');
     await click(view.host.querySelector('[role=option]')!);
@@ -140,7 +141,7 @@ test('what was typed for one machine never goes with a link’s', async (t) => {
   t.after(() => view.unmount());
   await click(button(view.host, 'Add machine'));
   await flush();
-  await click(button(view.host, 'Port, identity file, colour'));
+  await click(button(view.host, 'Port, identity file, color'));
   await setValue(input(view.host, 'Identity file'), '/k');
   await click(view.host.querySelector('button[aria-label="Close"]')!);
   await act(async () => offerConnectionLink({ kind: 'ssh', destination: 'lab', folder: '', activate: true }));
@@ -149,8 +150,16 @@ test('what was typed for one machine never goes with a link’s', async (t) => {
   assert.deepEqual(adds(), [['lab']]);
 });
 
-test('the SSH tab saves a target with its options, changes its colour, connects with them and forgets them on Remove', async (t) => {
-  const view = await render(h(SshConnections));
+/** Opens a saved address's "…" menu and returns its item by name. */
+async function more(host: Element, target: string, item: string) {
+  // the stand-in menu stays open after a pick, where the real one closes
+  if (!document.querySelector('.menu')) await click(host.querySelector(`button[aria-label="More for ${target}"]`)!);
+  return [...document.querySelectorAll('.menu .menu-item')].find((b) => text(b).startsWith(item)) as HTMLElement;
+}
+const gone = () => [prefs().sshHosts, prefs().sshIdentities, prefs().connectionColors];
+
+test('a saved SSH host takes its options, gets a color dot, opens a terminal with them, and Remove asks first', async (t) => {
+  const view = await render(h(SshHosts));
   t.after(() => view.unmount());
   const host = view.host;
   await click(button(host, 'Add'));
@@ -158,7 +167,8 @@ test('the SSH tab saves a target with its options, changes its colour, connects 
   await setValue(field(), '-oProxyCommand');
   await click(button(host, 'Save'));
   await setValue(field(), 'me@box:23');
-  await click(button(host, 'Port, identity file, colour'));
+  await click(button(host, 'Port, identity file, color'));
+  assert.ok([...host.querySelectorAll('.ssh-option > span')].some((s) => s.textContent === 'Color'));
   await setValue(input(host, 'Port'), '24');
   await key(input(host, 'Port'), { key: 'Enter' });
   assert.deepEqual(toasts(), ['Enter a host like user@example.com', 'Enter a port from 1 to 65535, in one place']);
@@ -166,13 +176,11 @@ test('the SSH tab saves a target with its options, changes its colour, connects 
   await setValue(input(host, 'Identity file'), ' /keys/work ');
   await click(button(host, 'Save'));
   assert.deepEqual(prefs().sshIdentities, { 'me@box:23': '/keys/work' });
-  assert.match(text(row(host, 'me@box:23')), /SSH · \/keys\/work/);
-  await click(host.querySelector('button[aria-label="Colour of me@box:23"]')!);
-  await click(host.querySelector('[role=radio][aria-label="Green"]')!);
+  assert.equal(host.querySelector('.conn-color-dot'), null, 'no dot and no empty ring before a color');
+  await click(await more(host, 'me@box:23', 'Green'));
   assert.deepEqual(prefs().connectionColors, { 'ssh:me@box:23': 'green' });
-  assert.ok(host.querySelector('.conn-color-dot.conn-color-green'));
-  assert.equal(host.querySelector('[role=radiogroup]'), null);
-  await click(button(row(host, 'me@box:23'), 'Connect'));
+  assert.ok(host.querySelector('.ssh-host-dot.conn-color-green'));
+  await click(button(row(host, 'me@box:23'), 'Open terminal'));
   assert.deepEqual(calls.filter((c) => c[0] === 'openPaneTab').at(-1)?.[2].command, [
     '/usr/bin/ssh',
     '-p',
@@ -182,6 +190,95 @@ test('the SSH tab saves a target with its options, changes its colour, connects 
     '--',
     'me@box',
   ]);
-  await click(host.querySelector('button[aria-label="Remove"]')!);
-  assert.deepEqual([prefs().sshHosts, prefs().sshIdentities, prefs().connectionColors], [[], {}, {}]);
+  await click(await more(host, 'me@box:23', 'Remove'));
+  await click(button(host.querySelector('[role=alertdialog]')!, 'Cancel'));
+  assert.deepEqual(prefs().sshHosts, ['me@box:23'], 'Cancel keeps it');
+  await click(await more(host, 'me@box:23', 'Remove'));
+  await click(button(host.querySelector('[role=alertdialog]')!, 'Remove'));
+  assert.deepEqual(gone(), [[], {}, {}]);
+});
+
+test('under the machines, a saved address that is not one is set up in Add a machine; with none there is no group', async (t) => {
+  const none = await render(h(SshHosts, { machines: true }));
+  await flush();
+  assert.equal(text(none.host), '');
+  await none.unmount();
+  useStore.setState({ prefs: { ...prefs(), sshHosts: ['me@box'] } });
+  const view = await renderMachines();
+  const hosts = await render(h(SshHosts, { machines: true }));
+  t.after(() => (view.unmount(), hosts.unmount()));
+  await flush();
+  assert.match(text(row(hosts.host, 'me@box')), /Not set up yet/);
+  assert.doesNotMatch(text(hosts.host), /Add/);
+  await click(await more(hosts.host, 'me@box', 'Open terminal'));
+  assert.equal(calls.filter((c) => c[0] === 'openPaneTab').length, 1);
+  await click(button(hosts.host, 'Set up'));
+  await flush();
+  assert.equal(input(view.host, 'Machine').value, 'me@box');
+  // an add at work is shown, not written over
+  await click(button(view.host, 'Add'));
+  await click(view.host.querySelector('button[aria-label="Close"]')!);
+  useStore.setState({ prefs: { ...prefs(), sshHosts: ['me@box', 'other'] } });
+  await flush();
+  await click(button(row(hosts.host, 'other'), 'Set up'));
+  await flush();
+  assert.equal(input(view.host, 'Machine').value, 'me@box');
+});
+
+test('Escape and Cancel close the fields of a new SSH host, and the keyboard returns to Add', async (t) => {
+  const view = await render(h(SshHosts));
+  t.after(() => view.unmount());
+  const host = () => view.host.querySelector('input[placeholder="user@example.com"]') as HTMLInputElement | null;
+  await click(button(view.host, 'Add'));
+  await setValue(host()!, 'me@gone');
+  await key(host()!, { key: 'a' });
+  assert.ok(host(), 'another key changes nothing');
+  await key(host()!, { key: 'Escape' });
+  assert.equal(host(), null);
+  assert.equal(document.activeElement, button(view.host, 'Add'));
+  assert.deepEqual(prefs().sshHosts ?? [], []);
+  await click(button(view.host, 'Add'));
+  assert.equal(host()!.value, '', 'what was typed before Escape is gone');
+  await click(button(view.host, 'Cancel'));
+  assert.equal(host(), null);
+  assert.equal(document.activeElement, button(view.host, 'Add'));
+  // with a host saved the way in is its own row
+  await click(button(view.host, 'Add'));
+  await setValue(host()!, 'me@box');
+  await click(button(view.host, 'Save'));
+  await click(button(row(view.host, 'Add another host'), 'Add'));
+  await key(host()!, { key: 'Escape' });
+  assert.equal(document.activeElement, button(view.host, 'Add'));
+});
+
+test('the question before removing a saved host gives the keyboard back to the row’s "…"', async (t) => {
+  useStore.setState({ prefs: { ...useStore.getState().prefs, sshHosts: ['me@box'] } });
+  const view = await render(h(SshHosts));
+  t.after(() => view.unmount());
+  const dots = view.host.querySelector('button[aria-label="More for me@box"]') as HTMLButtonElement;
+  await click(await more(view.host, 'me@box', 'Remove'));
+  await flush();
+  const cancel = button(view.host, 'Cancel');
+  assert.equal(document.activeElement, cancel);
+  await click(cancel);
+  await flush();
+  assert.equal(document.activeElement, dots);
+});
+
+test('Enter that saves a host is taken there, so it never presses the Add it lands on', async (t) => {
+  const view = await render(h(SshHosts));
+  t.after(() => view.unmount());
+  const enter = () => new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }) as any;
+  for (const [name, field] of [
+    ['me@one', 'input[placeholder="user@example.com"]'],
+    ['me@two', 'input[aria-label="Port"]'],
+  ]) {
+    await click(button(view.host, 'Add'));
+    await setValue(view.host.querySelector('input[placeholder="user@example.com"]') as HTMLInputElement, name);
+    if (field.includes('Port')) await click(button(view.host, 'Port, identity file, color'));
+    const event = enter();
+    await act(async () => void view.host.querySelector(field)!.dispatchEvent(event));
+    assert.equal(event.defaultPrevented, true);
+    assert.ok(row(view.host, name));
+  }
 });

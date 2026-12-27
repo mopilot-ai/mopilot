@@ -177,7 +177,7 @@ export function BasicRow({ b, vendor, appFound = false }: { b: BasicHarness; ven
                 </button>
               )}
               {late && (
-                <button className="btn ghost" onClick={() => recheckBasic(b.id)}>
+                <button className="btn ghost" onClick={() => recheckBasic(b.id, true)}>
                   Re-check
                 </button>
               )}

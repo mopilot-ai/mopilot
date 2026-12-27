@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { assertCodexRef } = require('./codexRef.cjs');
 const { provisionalTitle, titlePrompt } = require('../../shared/title.mjs');
 const { landTitle, TITLE_MS } = require('./autoTitle.cjs');
+const { codexWrite } = require('./codexWrite.cjs');
 const { permissionParams, buildInput, turnParams, chatPrefs, historyParams, withMomoParams } = require('./codexParams.cjs');
 const { momoContextFor, forgetMomoSent } = require('../momo/contract/context.cjs');
 const { botContextFor, forgetBotSent } = require('../molly/contract/context.cjs');
@@ -22,6 +23,9 @@ function goalErrorMessage(e) {
   if (/ephemeral thread/i.test(msg)) return "Temporary chats can't have goals";
   return msg;
 }
+
+/** What the hidden thread that writes a chat's title is told. */
+const TITLE_WRITER = 'You write short titles for coding tasks. Reply with the title only.';
 
 const INFO_TTL_MS = 30_000;
 /** How long an answer without the model list is kept before the list is asked for again. */
@@ -394,7 +398,7 @@ class CodexTurns extends CodexApi {
               ephemeral: true,
               approvalPolicy: 'never',
               sandbox: 'read-only',
-              developerInstructions: 'You write short titles for coding tasks. Reply with the title only.',
+              developerInstructions: TITLE_WRITER,
             },
             { helper: true },
           );
@@ -422,6 +426,16 @@ class CodexTurns extends CodexApi {
       // the helper thread is ephemeral
       if (helper) release(helper);
     }
+  }
+
+  /**
+   * A fresh title for a chat's first message (the chat menu's Regenerate title): written in a hidden thread, as autoTitle
+   * does, and returned raw, null for a chat kept apart (MoMo's) or when nothing came back. Naming the chat is the caller's.
+   * @this {CodexAdapter}
+   */
+  async writeTitle(threadId, prompt) {
+    if (!String(prompt).trim()) return null;
+    return codexWrite(this, threadId, titlePrompt(prompt), TITLE_MS, TITLE_WRITER);
   }
 
   /**

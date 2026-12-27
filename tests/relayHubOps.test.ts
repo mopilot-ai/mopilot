@@ -38,10 +38,36 @@ test('a sleeping Mac that disconnects stays "sleeping" and raises no offline pus
   assert.equal(r.pushed.length, 0);
 });
 
+test('a sleeping Mac that connects again, as it does in every dark wake, is asleep since the first time until it says it is online', async () => {
+  const r = await paired();
+  await r.mac.say({ t: 'presence', state: 'sleeping' });
+  const heard = () => r.phone.socket.events('machine.presence').map((e: any) => [e.state, e.at]);
+  const before = heard();
+  const since = r.clock.t;
+  r.mac.h.close(1006);
+  await settle(r.hub);
+  r.clock.t += 16 * 60_000;
+  const again = await r.join('u1', 'mac1', 'desktop');
+  await again.say({ t: 'presence', state: 'sleeping', rid: 'p' });
+  assert.deepEqual(again.socket.last(), { t: 'ok', op: 'presence', rid: 'p' });
+  assert.deepEqual(heard(), before, 'its phones hear nothing: nothing changed');
+  // a phone that was away meanwhile is told since when, in the hello of its own connection
+  const phone = await r.join('u1', 'ph1', 'phone');
+  const [pair] = phone.socket.of('hello')[0].pairs;
+  assert.deepEqual([pair.presence, pair.presenceAt], ['sleeping', since]);
+  await again.say({ t: 'presence', state: 'online' });
+  assert.deepEqual([phone.socket.last().state, phone.socket.last().at], ['online', r.clock.t]);
+});
+
 test('a Mac that vanishes raises "machineOffline" on its phone; a clean or hub-initiated close does not', async () => {
   const r = await paired();
   await r.phone.say({ t: 'push.register', platform: 'apns', token: 'tok' });
   r.mac.h.close(1006);
+  await settle(r.hub);
+  assert.equal(r.pushed.length, 0, 'the push is held, not sent at once');
+  assert.equal(r.timers.live().length, 1);
+  assert.equal(r.timers.live()[0].ms, 120_000, 'two minutes by default');
+  await r.timers.fire();
   await settle(r.hub);
   assert.equal(r.pushed.length, 1);
   assert.equal(r.pushed[0].title, TITLES.machineOffline);
@@ -51,6 +77,8 @@ test('a Mac that vanishes raises "machineOffline" on its phone; a clean or hub-i
   await settle(r.hub);
   const third = await r.join('u1', 'mac1', 'desktop');
   third.h.close(1001);
+  await settle(r.hub);
+  await r.timers.fire();
   await settle(r.hub);
   assert.equal(r.pushed.length, 1);
   // a phone going away says nothing
@@ -150,6 +178,8 @@ test('tick pings every socket, three missed pings end a Mac as gone (and raise m
   assert.equal(r.phone.socket.terminated, false);
   await settle(r.hub);
   assert.equal(r.hub.presenceOf('mac1'), 'gone');
+  await r.timers.fire();
+  await settle(r.hub);
   assert.equal(r.pushed[0].title, TITLES.machineOffline);
 });
 
@@ -339,6 +369,8 @@ test('a database error while ending a socket from tick is logged, not an unhandl
   };
   for (let i = 0; i < 4; i++) r.hub.tick();
   await settle(r.hub);
+  await r.timers.fire();
+  await settle(r.hub);
   assert.deepEqual(
     r.logs.filter(([e]) => e === 'error').map(([, d]) => d.message),
     ['db down'],
@@ -348,6 +380,8 @@ test('a database error while ending a socket from tick is logged, not an unhandl
   };
   const mac = await r.join('u1', 'mac1', 'desktop');
   for (let i = 0; i < 4; i++) r.hub.tick();
+  await settle(r.hub);
+  await r.timers.fire();
   await settle(r.hub);
   assert.equal(mac.socket.terminated, true);
   assert.equal(r.logs.filter(([e]) => e === 'error').at(-1)[1].message, 'plain');
@@ -380,4 +414,56 @@ test('ping: a client that suspects a silent socket is answered at once, whatever
   await r.phone.say({ t: 'ping', rid: 'b' });
   assert.deepEqual(r.phone.socket.last(), { t: 'ok', op: 'ping', rid: 'b' });
   assert.equal(r.phone.socket.events('machine.presence').length, 0, 'a ping is not presence');
+});
+
+test('tick: three missed pings still end a socket, and any message from the device counts as a sign of life', async () => {
+  const r = await paired();
+  r.hub.tick();
+  r.hub.tick();
+  await r.mac.say({ t: 'ping', rid: 'x' });
+  r.hub.tick();
+  r.hub.tick();
+  r.hub.tick();
+  assert.equal(r.mac.socket.terminated, false, 'a message reset the count');
+  r.hub.tick();
+  assert.equal(r.mac.socket.terminated, true, 'three pings without a sign of life end it');
+});
+
+test('tick: a phone and a Host lane are pinged and judged every third round, so a pong that waits behind a slow upload does not cut them', async () => {
+  const r = await paired();
+  const lane = await r.lane('u1', 'ph2', 'phone');
+  const ends = [r.phone, lane];
+  // nine rounds without a word: a Mac is ended in the fourth, a phone has missed three pings and is still there
+  for (let i = 0; i < 9; i++) r.hub.tick();
+  assert.equal(r.mac.socket.pings, 3);
+  assert.equal(r.mac.socket.terminated, true);
+  for (const end of ends) {
+    assert.equal(end.socket.pings, 3);
+    assert.equal(end.socket.terminated, false, 'three of its own rounds have passed, the fourth judges it');
+  }
+  r.phone.h.pong();
+  r.hub.tick();
+  assert.equal(r.phone.socket.terminated, false, 'the late pong counted');
+  assert.equal(lane.socket.terminated, true, 'silence through its fourth round still ends it');
+  await settle(r.hub);
+});
+
+test('tick: a phone whose ping throws is ended in the next round, not in its next turn', async () => {
+  const r = await paired();
+  r.phone.socket.throwPing = true;
+  r.hub.tick();
+  assert.equal(r.phone.socket.terminated, false);
+  r.hub.tick();
+  assert.equal(r.phone.socket.terminated, true);
+  await settle(r.hub);
+});
+
+test('tick: a phone whose token ran out is closed in the next round, whether or not it is its turn to be pinged', async () => {
+  const r = makeHub(db);
+  const phone = await r.join('u1', 'ph1', 'phone', r.clock.t + 1000);
+  r.hub.tick();
+  r.clock.advance(1000 + 60_001);
+  r.hub.tick();
+  assert.equal(phone.socket.pings, 1);
+  assert.deepEqual(phone.socket.closedWith, { code: 4401, reason: 'token_expired' });
 });

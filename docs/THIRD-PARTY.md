@@ -33,7 +33,7 @@ The third-party components added with the multi-harness work and feature-owned n
 | `xlsx` | 0.20.3 | Apache-2.0 | Local XLS/XLSX worksheet parsing. | Browser parser bundled into the app. | https://sheetjs.com |
 | `cfb` | 1.2.2 | Apache-2.0 | Legacy PowerPoint compound-file reading. | JavaScript in the main process. | https://github.com/SheetJS/js-cfb |
 | `word-extractor` | 1.0.4 | MIT | Legacy Word text reading. | JavaScript in the main process. | https://github.com/morungos/node-word-extractor |
-| `jszip` | 3.10.1 | MIT (selected from the dual license) | ZIP reading used by the Word renderer. | Browser ZIP implementation. | https://github.com/Stuk/jszip |
+| `jszip` | 3.10.1 | MIT (selected from the dual license) | ZIP reading used by the Word renderer and the EPUB preview. | Browser ZIP implementation. | https://github.com/Stuk/jszip |
 | `@googleapis/gmail` | 22.1.0 | Apache-2.0 | MoMo's read-only Gmail client and its optional send-only call. | JavaScript in the main process and the Host. | https://github.com/googleapis/google-api-nodejs-client |
 | `@googleapis/calendar` | 20.2.0 | Apache-2.0 | MoMo's read-only Calendar client. | JavaScript in the main process and the Host. | https://github.com/googleapis/google-api-nodejs-client |
 | `google-auth-library` | 11.3.4 | Apache-2.0 | OAuth2 credentials for the Google API calls. | JavaScript in the main process and the Host. | https://github.com/googleapis/google-auth-library-nodejs |

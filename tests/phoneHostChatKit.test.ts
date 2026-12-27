@@ -69,10 +69,16 @@ test('a message waits while the machine is away and goes when it answers again; 
   assert.ok(r.changes() > 0);
 
   let fail = true;
-  const lost = rig({ sendError: () => (fail ? new PhoneHostError('unreachable', 'gone') : null) });
+  let tried = 0;
+  // a path that is lost is a machine the phone knows it cannot reach (phoneHosts.mjs `session`)
+  const lost: ReturnType<typeof rig> = rig({
+    sendError: () => (fail ? (tried++, lost.setUp(false), new PhoneHostError('unreachable', 'gone')) : null),
+  });
   lost.runtime.send('c1', 'try');
   await waitFor(() => lost.kit.items()[0]?.status === 'queued' && lost.kit.items()[0]?.uncertain, 'the message to wait after a lost path');
+  assert.equal(tried, 1, 'and is not tried again until the machine answers');
   fail = false;
+  lost.setUp(true);
   lost.kit.flush('m1');
   await waitFor(() => lost.sent.length === 1, 'the retry');
   const timed = rig({ sendError: () => new PhoneHostError('timeout', 'slow') });
@@ -90,7 +96,10 @@ test("a message the Host refuses says so and can be sent again or cancelled; the
   await waitFor(() => r.sent.length === 1, 'the retry');
   const again = rig({ up: false });
   const queued = again.runtime.send('c1', 'one');
+  assert.equal(again.runtime.holdSend(queued, true), true, 'its own message waits here while it is changed');
+  assert.equal(again.runtime.holdSend('mac1', true), true, 'one of the Mac is held there');
   assert.equal(again.runtime.editSend(queued, 'two'), true);
+  assert.equal(again.runtime.holdSend(queued, false), true);
   assert.equal(again.kit.items()[0].text, 'two');
   assert.equal(again.runtime.cancelSend(queued), true);
   assert.equal(again.runtime.cancelSend('mac1'), true);
@@ -105,15 +114,15 @@ test("the Mac's events and the Host's reach the same listener, and each is unsub
   const off = r.runtime.onEvent((e: any) => heard.push(e));
   r.macFeed[0]({ ev: 'mac' });
   await r.runtime.request('chat.follow', { chatId: 'c1' });
-  r.kit.chats.onEvent('m1', { event: 'frame', chatId: 'c1', frame: { t: 'delta', seq: 1, key: 'k', delta: { text: 'x' } } });
+  r.kit.chats.onEvent('m1', { event: 'frame', chatId: 'c1', frame: { t: 'delta', seq: 1, key: 'k', delta: { turnId: 't1', text: 'x' } } });
   assert.deepEqual(
-    heard.map((e) => e.ev ?? e.ev),
-    ['mac', 'items.append'],
+    heard.map((e) => e.ev),
+    ['mac', 'turn.state', 'items.append'],
   );
   off();
   assert.equal(r.macFeed.length, 0);
-  r.kit.chats.onEvent('m1', { event: 'frame', chatId: 'c1', frame: { t: 'delta', seq: 2, key: 'k', delta: { text: 'y' } } });
-  assert.equal(heard.length, 2);
+  r.kit.chats.onEvent('m1', { event: 'frame', chatId: 'c1', frame: { t: 'delta', seq: 2, key: 'k', delta: { turnId: 't1', text: 'y' } } });
+  assert.equal(heard.length, 3);
   let ticks = 0;
   const unsub = r.runtime.subscribe(() => void ticks++);
   unsub();
@@ -194,7 +203,7 @@ test("the kit of a runtime's direct paths names its messages with random ids and
     prim: createNodePrimitives(),
     vault: { getHosts: async () => ({}) } as any,
     relayUrl: 'wss://r/v1/ws',
-    auth: { relayToken: async () => 'tok' },
+    auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
     open: () => ({}),
     request: async () => ({}),
     deviceName: () => 'Phone',
@@ -215,7 +224,7 @@ test('the kit of the direct paths reads the host-chat flag for every chat and te
       prim: createNodePrimitives(),
       vault: { getHosts: async () => ({}) } as any,
       relayUrl: 'wss://r/v1/ws',
-      auth: { relayToken: async () => 'tok' },
+      auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
       open: () => ({}),
       request: async () => ({}),
       deviceName: () => 'Phone',
@@ -245,7 +254,7 @@ test('probe asks every enrolled Host and finishes even when one does not answer 
       prim: createNodePrimitives(),
       vault,
       relayUrl: 'wss://r/v1/ws',
-      auth: { relayToken: async () => 'tok' },
+      auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
       open: () => ({}),
       request: async () => ({}),
       deviceName: () => 'Phone',

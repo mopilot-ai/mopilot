@@ -131,3 +131,9 @@ export function useCaps(chatId: string | null | undefined, hint?: CapsHint): Cap
 export function useCap(chatId: string | null | undefined, semantic: Semantic, hint?: CapsHint): CapView {
   return useChatCaps(chatId, hint).caps[semantic];
 }
+
+/** Whether to draw a control for `semantic`: not once main says the chat's agent has no way to do it, where a press could only refuse. */
+export function useOffers(chatId: string, semantic: Semantic): boolean {
+  const { loaded, caps } = useChatCaps(chatId);
+  return !loaded || caps[semantic].state !== 'absent';
+}

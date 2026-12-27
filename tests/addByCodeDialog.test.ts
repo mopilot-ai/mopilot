@@ -255,3 +255,13 @@ test('a step that arrives after the dialog closed changes nothing', async () => 
   await act(async () => finish({ ok: false, code: 'cancelled', cause: 'x', fix: null }));
   assert.equal(progress.length, 0);
 });
+
+test('closing gives the keyboard back to the button that opened it', async (t) => {
+  const opener = document.body.appendChild(document.createElement('button'));
+  t.after(() => opener.remove());
+  opener.focus();
+  const view = await render(h(AddByCodeDialog, { onClose: () => undefined }));
+  assert.equal(document.activeElement, boxes(view.host)[0]);
+  await view.unmount();
+  assert.equal(document.activeElement, opener);
+});

@@ -11,6 +11,7 @@ const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', ex
 const sidebar = (page: Page) => page.getByRole('complementary');
 const bubble = (page: Page, text: string) => page.locator('.user-bubble', { hasText: text });
 const PAGE = '九州行程方案汇总.html';
+const TITLE = 'Kyushu';
 // a 1x1 png
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
@@ -38,7 +39,7 @@ async function project(h: Harness) {
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(
     path.join(folder, PAGE),
-    '<!doctype html><meta charset="utf-8"><title>Kyushu</title><h1>九州行程方案汇总</h1><img id="pic" src="pic.png">',
+    `<!doctype html><meta charset="utf-8"><title>${TITLE}</title><h1>九州行程方案汇总</h1><img id="pic" src="pic.png">`,
   );
   fs.writeFileSync(path.join(folder, 'pic.png'), PNG);
   fs.writeFileSync(path.join(folder, 'notes.pdf'), onePagePdf());
@@ -85,9 +86,10 @@ test('an @ page opens in a browser tab, a pdf in the file pane, a zip is reveale
   await expect(tabs.locator('[role="tab"]')).toHaveCount(before);
   await expect(page.locator('.toast.error, [role="alert"]')).toHaveCount(0);
 
-  // the page: a browser tab titled with the file name, showing the heading and the relative image
+  // the page: a browser tab named by the page's own title, showing the heading and the relative image; the file name
+  // stands there only until the page has loaded (tests/openRouting.test.ts), too short a time to wait for
   await link(PAGE).click();
-  await expect(tabs.getByText(PAGE, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(tabs.getByText(TITLE, { exact: true })).toBeVisible({ timeout: 30_000 });
   const pageState = () =>
     harness.app.evaluate(async ({ webContents }) => {
       const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().startsWith('file:'));

@@ -7,6 +7,9 @@ export const ASK_METHODS = Object.freeze(['item/tool/requestUserInput', 'mcpServ
 /** How long the Mac must have had no input before a chat on screen counts as unwatched (Orca's desktop away threshold). */
 export const AWAY_MS = 180_000;
 
+/** The parts of a session patch that can change what the chat waits on the person for. */
+export const NEED_KEYS = Object.freeze(['approvals', 'questions', 'chromeApproval', 'turn']);
+
 /** What a chat's live session waits on the person for: a question, an approval, or nothing. @param {any} session @returns {'approval' | 'question' | null} */
 export function needOf(session) {
   const approvals = Array.isArray(session?.approvals) ? session.approvals : [];
@@ -17,7 +20,9 @@ export function needOf(session) {
   return null;
 }
 
-const isNeed = (/** @type {{ kind: string }} */ i) => i.kind === 'approval' || i.kind === 'question';
+/** The kinds that wait on the person: an approval, a question, or a step handed to them (a sign-in). */
+const NEEDS = new Set(['approval', 'question', 'handoff']);
+const isNeed = (/** @type {{ kind: string }} */ i) => NEEDS.has(i.kind);
 
 /** Waiting chats first, then what happened while away; newest first within each. @template {{ kind: string, at: number, chatId: string }} T @param {T[]} items @returns {T[]} */
 export function sortAttention(items) {

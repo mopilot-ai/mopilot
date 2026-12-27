@@ -20,10 +20,10 @@ export function QuoteChips({ quotes, remove }: { quotes: string[]; remove: (inde
             flexDirection: 'row',
             alignItems: 'center',
             gap: 8,
-            backgroundColor: theme.sunken,
+            backgroundColor: theme.fill,
             borderRadius: 12,
-            paddingVertical: 6,
-            paddingLeft: 10,
+            paddingVertical: 4,
+            paddingLeft: 12,
             paddingRight: 4,
           }}
         >

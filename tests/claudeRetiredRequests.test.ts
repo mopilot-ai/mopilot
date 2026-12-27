@@ -30,6 +30,31 @@ for (const callback of ['permission', 'elicitation'])
     assert.equal(stale.length, 0, 'an old process callback cannot add a card to the replacement');
   });
 
+test('a Read whose file is still looked up when its process is replaced raises no card on the replacement', async () => {
+  const t = load();
+  let answer!: (own: boolean) => void;
+  t.claude.setOwnAttachment(() => new Promise<boolean>((resolve) => (answer = resolve)));
+  fakes.onQuery = (q: any) => {
+    q.reply = null;
+  };
+  const key = 'claude:reused-lookup';
+  const opts = { bin: fakeBin('review/claude'), sessionId: 'reused-lookup' };
+  await t.claude.send(key, opts, { role: 'user', content: 'old' });
+  const old = lastQuery();
+  old.close = () => {};
+  const asked = old.options.canUseTool('Read', { file_path: '/etc/hosts' }, { toolUseID: 'old-tool' });
+  await t.claude.retire(key, 0);
+  await t.claude.send(key, opts, { role: 'user', content: 'replacement' });
+  const current = lastQuery();
+  const start = t.events.length;
+  answer(false);
+  assert.deepEqual(await asked, { behavior: 'deny', message: 'Cancelled' });
+  assert.deepEqual(t.events.slice(start), []);
+  old.end();
+  current.end();
+  await flush();
+});
+
 for (const callback of ['permission', 'elicitation'])
   test(`old ${callback} cleanup removes only its card while replacement stays live`, async () => {
     const { setup } = await import('./support/controller/fixture');

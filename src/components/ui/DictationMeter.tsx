@@ -5,6 +5,8 @@ import { X } from './icons';
 import { Tooltip } from './Popover';
 import { ignoring } from '../../lib/ignored';
 import { visiblePoll } from '../../lib/visiblePoll';
+import { silenceWatch } from '../../../shared/dictationAfter.mjs';
+import { keyHeld } from '../composer/holdToTalk';
 
 const BARS = 12;
 /** How long a recording may run (Dictation.tsx stops it there); the last seconds count down. */
@@ -18,35 +20,37 @@ export const clock = (ms: number) => {
 };
 
 /** The level of each recent moment, newest last, from the stream's own audio; flat without an AudioContext (tests). */
-function useLevels(stream: MediaStream) {
+function useLevels(stream: MediaStream, onLevel: (level: number, at: number) => void) {
+  const heard = useRef(onLevel);
+  heard.current = onLevel;
   // each bar keeps its moment's id as it moves left, so React moves it rather than redrawing the row
   const [levels, setLevels] = useState(() => Array.from({ length: BARS }, (_, id) => ({ id, level: 0 })));
   useEffect(() => {
     const Ctx = (window as Window & { AudioContext?: typeof AudioContext }).AudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    const data = new Float32Array(analyser.fftSize);
-    let frame = 0;
-    let last = 0;
+    // read from the audio itself, not from drawn frames: those stop while the window is minimized or covered, and
+    // silence must still end the recording then
+    const source = ctx.createMediaStreamSource(stream);
+    const tap = ctx.createScriptProcessor(4096, 1, 1);
     let id = BARS;
-    const tick = (t: number) => {
-      frame = requestAnimationFrame(tick);
-      if (t - last < 80) return;
-      last = t;
-      analyser.getFloatTimeDomainData(data);
+    tap.onaudioprocess = (e) => {
+      const data = e.inputBuffer.getChannelData(0);
       let sum = 0;
       for (const v of data) sum += v * v;
       // speech sits around 0.02–0.2 RMS: a square root spreads it over the bar's height
       const level = Math.min(1, Math.sqrt(Math.sqrt(sum / data.length)) * 1.6);
       const moment = { id: id++, level };
       setLevels((l) => [...l.slice(1), moment]);
+      heard.current(level, performance.now());
     };
-    frame = requestAnimationFrame(tick);
+    source.connect(tap);
+    // a processor only runs while connected to the output; it writes nothing, so nothing is heard
+    tap.connect(ctx.destination);
     return () => {
-      cancelAnimationFrame(frame);
+      tap.onaudioprocess = null;
+      source.disconnect();
+      tap.disconnect();
       void ctx.close().catch(ignoring('close the dictation level meter'));
     };
   }, [stream]);
@@ -60,6 +64,7 @@ export function DictationMeter({
   scope,
   onStop,
   onCancel,
+  silenceMs = 0,
 }: {
   stream: MediaStream;
   /** Date.now() when recording began */
@@ -70,8 +75,13 @@ export function DictationMeter({
   scope: () => Element | null;
   onStop(): void;
   onCancel(): void;
+  /** "Stop after silence": this much quiet after something was said stops the recording; 0 never */
+  silenceMs?: number;
 }) {
-  const levels = useLevels(stream);
+  const [quiet] = useState(() => silenceWatch(silenceMs));
+  const levels = useLevels(stream, (level, at) => {
+    if (quiet(level, at, keyHeld())) onStop();
+  });
   const [now, setNow] = useState(() => Date.now());
   const handlers = useRef({ onStop, onCancel, scope });
   handlers.current = { onStop, onCancel, scope };

@@ -42,6 +42,10 @@ function world(
     session?: any;
     prefs?: any;
     labelOf?: (k: string | null) => string | null;
+    /** main's switch runner, as far as the access check reads it */
+    switchRunner?: any;
+    /** the catalog the basic agent reported */
+    catalog?: any;
     /** called on each read of Codex's model list */
     listed?: () => void;
   } = {},
@@ -69,7 +73,8 @@ function world(
       },
       ref: (id: string) => ({ key: `key-${id}` }),
     },
-    acpAdmission: { list: () => [{ id: 'gemini', catalog: ACP_CATALOG }] },
+    acpAdmission: { list: () => [{ id: 'gemini', catalog: o.catalog ?? ACP_CATALOG }] },
+    switchRunner: o.switchRunner,
     acpHost: {
       setConfigOption: async (...a: any[]) => calls.push(['setConfigOption', ...a]),
       setMode: async (...a: any[]) => calls.push(['setMode', ...a]),
@@ -101,6 +106,7 @@ test('a chat switched to another harness waits for its next message, and the men
     model: null,
     modelLabel: 'GPT-6.1 Sol',
     mode: 'auto',
+    auto: true,
     goal: 'ship it',
     multiAgent: false,
     account: null,
@@ -149,6 +155,7 @@ test('a basic harness target keeps its own model, and a finished goal is not set
     model: '',
     modelLabel: '',
     mode: 'auto',
+    auto: true,
     goal: null,
     multiAgent: false,
     account: null,
@@ -375,4 +382,44 @@ test('claude and a basic harness keep their own model-list reads apart (#6332)',
   const fresh = await w.menus.options({ harness: 'acp:gemini' });
   assert.equal(fresh.harnessId, 'acp:gemini');
   assert.equal((await w.menus.options({ harness: 'acp:gemini' })).harnessId, 'acp:gemini');
+});
+
+/** The part of the switch runner the access check reads: a chat on Claude Code in the row `permission`. */
+const runnerOn = (permission: string) => ({
+  chats: { record: () => ({ segments: [{ kind: 'claude', nativeId: 'n' }], meta: {} }) },
+  sessions: { get: () => ({ permission }) },
+  prefs: () => ({}),
+  label: (k: string) => k,
+  isolated: () => false,
+  flag: () => false,
+  toast() {},
+  acpQuirks: { describe: () => ({ anchors: { ask: 'ask' }, label: 'Gemini' }) },
+  acpHost: null,
+});
+
+test('a move from the panel or the phone has nobody to tap: it is automatic, unless a pick from the switch sheet waits for that agent', async () => {
+  const w = world({ switchRunner: runnerOn('default') });
+  await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  assert.equal(w.sessions.get('c').pendingSwitch.auto, true);
+  // the sheet's own pick for that agent (it carries a tapped choice) keeps its tap
+  const sheet = { harness: 'codex', model: 'sol', modelLabel: 'x', mode: 'summary', access: 'allow-full-access' };
+  const picked = world({ switchRunner: runnerOn('default'), session: { pendingSwitch: sheet } });
+  await picked.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  assert.deepEqual(picked.sessions.get('c').pendingSwitch, sheet);
+});
+
+test('a move the chat\u2019s access stops is refused at once, with the reason, when the target\u2019s modes are known, and records nothing', async () => {
+  // Plan has no plan mode or read-only on this agent: the panel says so now, not at the send
+  const w = world({ switchRunner: runnerOn('plan') });
+  await assert.rejects(w.menus.switchTo({ chatId: 'c', harness: 'acp:gemini' }), /Couldn't move to acp:gemini: it has no plan mode/);
+  assert.equal(w.sessions.get('c').pendingSwitch, undefined);
+  assert.deepEqual(w.patches, []);
+  // an agent that has not reported its modes is judged at the send
+  const unknown = world({ switchRunner: runnerOn('plan'), catalog: {} });
+  await unknown.menus.switchTo({ chatId: 'c', harness: 'acp:gemini' });
+  assert.equal(unknown.sessions.get('c').pendingSwitch.auto, true);
+  // a first-tier target has every row and its own Plan: nothing to refuse
+  const tier = world({ switchRunner: runnerOn('plan') });
+  await tier.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  assert.equal(tier.sessions.get('c').pendingSwitch.harness, 'codex');
 });

@@ -1,4 +1,5 @@
 // IPC for local files: dictation recordings, saving text, git and gh commands, and the fs helpers windows use.
+const { createPastedTexts } = require('../../platform/pastedTexts.cjs');
 const { ownTable } = require('../../../shared/ownTable.mjs');
 const { mkdirPrivate } = require('../../platform/privateFiles.cjs');
 const path = require('node:path');
@@ -13,7 +14,11 @@ const { testRunFolder } = require('../../platform/testChats.cjs');
 const { makeProjectlessFolder } = require('../../platform/projectlessFolder.cjs');
 const { resolveMessagePath } = require('../../platform/messagePath.cjs');
 const { createRecordings } = require('../../platform/recordings.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
+const { patchWithValues } = require('../secretPatch.cjs');
+const { createStashFiles } = require('../../platform/stashFiles.cjs');
 const { readPreview } = require('../../platform/readPreview.cjs');
+const { readDatabase } = require('../../platform/sqlitePreview.cjs');
 const { sidebarRepositories } = require('../../platform/sidebarRepositories.cjs');
 const { readSidebarOrigin, sidebarRepository } = require('../../../shared/sidebarRepository.mjs');
 /** The largest text file a window may open whole; a bigger one is refused with a clear error rather than read on the main process. */
@@ -68,8 +73,11 @@ function register(ipcMain, deps) {
     return run('git', args, { cwd });
   });
   ipcMain.handle('gh:run', async (_e, cwd, args) => run('gh', args, { cwd }));
-  // Apply a unified diff (optionally reversed) with `git apply`, which also works outside repositories.
-  ipcMain.handle('git:applyPatch', async (_e, cwd, patch, reverse) => {
+  // Apply a unified diff (optionally reversed) with `git apply`, which also works outside repositories. A turn's diff shows a saved
+  // secret as its name and dots: the file gets the value, or nothing at all when it can't be put back.
+  ipcMain.handle('git:applyPatch', async (_e, cwd, shown, reverse, chatId) => {
+    const { patch, lost } = patchWithValues(shown, reverse, (form) => live.secrets?.vault.holds(chatId, form) === true);
+    if (lost.length) return { ok: false, code: 1, stdout: '', stderr: `It holds a secret MoPilot can\u2019t put back: ${lost.join(', ')}` };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sage-codex-patch-'));
     const file = path.join(dir, 'changes.patch');
     try {
@@ -77,7 +85,7 @@ function register(ipcMain, deps) {
       const args = ['apply', '--whitespace=nowarn', '--unidiff-zero'];
       if (reverse) args.push('-R');
       args.push(file);
-      return await run('git', args, { cwd });
+      return redactor.value(await run('git', args, { cwd }));
     } finally {
       try {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -96,6 +104,7 @@ function register(ipcMain, deps) {
     ),
   );
   ipcMain.handle('fs:readPreview', (_e, p) => readPreview(p));
+  ipcMain.handle('fs:readDatabase', (_e, p, request) => readDatabase(p, request));
   // a path a reply names: the file or folder there, or null (platform/messagePath.cjs)
   ipcMain.handle('fs:messagePath', (_e, text, cwd) => resolveMessagePath(text, cwd));
   // A projectless chat's own folder, made here so chats on any harness get one (platform/projectlessFolder.cjs).
@@ -130,6 +139,16 @@ function register(ipcMain, deps) {
       return null;
     }
   });
+  // the files a stashed prompt owns (platform/stashFiles.cjs); a bad call is a no-op, never a throw into the stash
+  const pasteFolder = () => path.join(app.getPath('userData'), 'pasted-text');
+  const stashFiles = createStashFiles({ root: () => path.join(app.getPath('userData'), 'prompt-stash'), pasted: pasteFolder });
+  const named = (v) => typeof v === 'string' && v !== '';
+  const list = (v) => (Array.isArray(v) ? v : []);
+  ipcMain.handle('stash:keep', (_e, id, attachments) => (named(id) ? stashFiles.keep(id, list(attachments)) : list(attachments)));
+  ipcMain.handle('stash:release', (_e, id, attachments) => (named(id) ? stashFiles.release(id, list(attachments)) : list(attachments)));
+  ipcMain.handle('stash:drop', (_e, id) => (named(id) ? stashFiles.drop(id) : undefined));
+  ipcMain.handle('stash:sweep', (_e, ids) => stashFiles.sweep(list(ids).filter(named)));
+  ipcMain.handle('fs:pixelsToken', () => require('../../platform/assetProtocol.cjs').PIXELS_TOKEN);
   ipcMain.handle('fs:saveTempImage', async (_e, dataUrl) => {
     // image/svg+xml, image/x-icon, image/vnd.microsoft.icon too
     const m = /^data:image\/([\w.+-]+);base64,(.*)$/s.exec(dataUrl);
@@ -144,6 +163,9 @@ function register(ipcMain, deps) {
     await fs.promises.writeFile(file, Buffer.from(m[2], 'base64'), { mode: 0o600 });
     return file;
   });
+  /* A large paste kept as a file chip (shared/pastedText.mjs): in the app's data folder, as a draft may hold it for days. */
+  const pastedTexts = createPastedTexts({ root: pasteFolder });
+  ipcMain.handle('fs:savePastedText', (_e, text) => pastedTexts.save(text));
 }
 
 /** Pasted images stay in the temp folder only while a message could still send them: a day, then they go (#2144). */

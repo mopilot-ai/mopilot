@@ -20,6 +20,7 @@ const { RUNNING_CAP } = require('../session/orchestration/runningCap.cjs');
 const { RUNNERS } = require('../session/orchestration/bringBack.cjs');
 const { userWordsOf } = require('../session/userWords.cjs');
 const { attachLimitContinue } = require('./limitContinue.cjs');
+const { attachNextSteps } = require('./nextSteps.cjs');
 const { quotaOf, quotaResetOf } = require('../session/orchestration/autoHarness.cjs');
 const { signInLapsed } = require('../../shared/remainingCapacity.mjs');
 const { othersOf, headroomDeps } = require('../session/orchestration/headroom.cjs');
@@ -31,6 +32,7 @@ const path = require('node:path');
 const { worktreeHistory } = require('../session/orchestration/placement.cjs');
 const { createChildOptions, createSharedNotes } = require('../session/orchestration/childSetup.cjs');
 const { createParentNotesGrant } = require('../session/orchestration/parentNotes.cjs');
+const { cardParams } = require('../cli/origin.cjs');
 const { archiveFamily } = require('../session/orchestration/lifecycle.cjs');
 const { beforePlanDispatch, planTurnFinished, nativePlanEvent } = require('../session/orchestration/planAcceptance.cjs');
 
@@ -79,7 +81,14 @@ function orchestrationView(data, now = Date.now(), defaultWorktree = (_parentId)
         : {}),
       // where it would run, as its card says: a fork of the chat, its own worktree, or this folder (the journal keeps
       // the checked start arguments, spawn.cjs startArgs)
-      place: p.args.context === 'fork' ? 'fork' : (p.args.useWorktree ?? defaultWorktree(p.parentId)) ? 'worktree' : 'folder',
+      // (a bot's worker, placed in a folder of main's choosing, branches unless it was told not to)
+      ...(p.args.inFolder ? { folder: p.args.inFolder } : {}),
+      place:
+        p.args.context === 'fork'
+          ? 'fork'
+          : (p.args.inFolder ? p.args.useWorktree !== false : (p.args.useWorktree ?? defaultWorktree(p.parentId)))
+            ? 'worktree'
+            : 'folder',
     };
   const plans = {};
   for (const [id, p] of Object.entries(data.plans ?? {})) plans[id] = { items: p.items, stale: p.stale === true };
@@ -200,6 +209,7 @@ function createOrchestration({
     watchdog: () => isFlagEnabled('sessions.watchdog'),
     lacks: harnessLacks(isFlagEnabled),
     childOptions: createChildOptions({ live, prefs }),
+    workerStarted: (parentId, chatId, item) => live.molly?.linkWorker?.(parentId, chatId, item),
     prepareNotes: notes.prepare,
     cleanupNotes: notes.cleanup,
     notesDirectory: notes.directory,
@@ -218,6 +228,7 @@ function createOrchestration({
         )
       )?.decision === 'allow',
     remotelyDriven: (chatId) => ['on', 'offline'].includes(live.controller.state.get(chatId)?.remoteControl?.state),
+    boxAsked: (chatId) => live.attention?.wake(chatId, 'question'),
     notifyOffer: (chatId, title) =>
       live.notifier?.notify('approval', chatId, {
         title: `New session for “${title}”, or do it here?`,
@@ -287,6 +298,12 @@ function createOrchestration({
     controller,
     'onFinished',
     quietly("note a linked chat's turn", (e) => orchestrator.finished(e)),
+  );
+  // a silent turn's end tells the above nothing, but what waited for the chat to be free goes on (service.freed)
+  addHook(
+    controller,
+    'onFreed',
+    quietly('let what waited for a chat go', (id) => orchestrator.freed(id)),
   );
   addHook(
     controller,
@@ -366,7 +383,8 @@ function createOrchestration({
       approveCommand: async (chatId, signal, { cwd, command }) => {
         const broker = live.computerUse?.broker;
         if (!broker) return false;
-        const params = { harness: live.controller.ref(chatId).kind, cwd, command, tool: 'run_in_terminal' };
+        // the card says so when the command line asked (cli/origin.cjs)
+        const params = cardParams({ harness: live.controller.ref(chatId).kind, cwd, command, tool: 'run_in_terminal' });
         return (await broker.ask(chatId, 'terminalTab', params, { signal }))?.decision === 'allow';
       },
       // the anchor computer use and the browser read; without computer use no card can be shown either
@@ -396,6 +414,7 @@ function createOrchestration({
     broadcastAll,
     fallback: { ipcMain, appWindow, userData: path.dirname(file), projectOf },
   });
+  attachNextSteps({ live, prefs, windows: appWindows });
   // a click on a started session's card: merge its branch here, open a pull request for it, or start one that waits for
   // usage or a free slot; the click is the authority
   ipcMain.handle('orchestration:child', (event, id, action) => {

@@ -3,6 +3,8 @@
 const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { cleanLine } = require('../../shared/molly/items.mjs');
 
+const { chatForWait } = require('./waitChat.cjs');
+
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**
@@ -53,13 +55,22 @@ function createHanded({ need, sync, enabled, requireBot, chats, botChats, addIte
     checking = true;
     try {
       for (const wait of s.waits.open('chat')) {
+        // Bots turned off during the pass: nothing more is told
+        if (!enabled()) break;
         const bot = s.bots.get(wait.botId);
         const item = s.items.get(wait.botId, wait.itemNumber);
-        if (!bot || !item || item.status === 'done' || item.status === 'canceled' || !botChats.isUsable(wait.chatId)) {
+        if (!bot || !item || item.status === 'done' || item.status === 'canceled') {
           s.waits.settle(wait.id, 'canceled', 'item closed');
           continue;
         }
         if (bot.paused) continue;
+        // its own chat gone, the bot is told in its Home Chat
+        try {
+          wait.chatId = await chatForWait(s, botChats, bot, wait);
+        } catch (error) {
+          onError(error);
+          continue;
+        }
         const record = recordOf(wait.ref);
         if (!record || !botChats.isUsable(wait.ref)) {
           await botChats

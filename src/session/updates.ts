@@ -1,5 +1,5 @@
 // Renderer side of auto-update: keeps the main-process updater in sync with prefs and exposes its state.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { native, type UpdateState } from '../lib/native';
 import { ignoring } from '../lib/ignored';
 import { createLatestLoader } from '../lib/latestLoader';
@@ -32,4 +32,18 @@ export function useUpdatePrefsSync() {
       // main keeps its last schedule; the next change to the prefs sends them again
       .catch(ignoring('apply the update preferences'));
   }, [auto, channel]);
+}
+
+/** Tell the main process which agents update by themselves. */
+export function useAgentUpdatesSync() {
+  const modes = useStore((s) => s.prefs.agentUpdates);
+  const sent = useRef('[]');
+  useEffect(() => {
+    const kinds = Object.keys(modes ?? {}).filter((k) => modes![k] === 'auto');
+    const key = JSON.stringify(kinds);
+    // nothing chosen and nothing chosen before: nothing to say
+    if (key === sent.current) return;
+    sent.current = key;
+    native.harnessUpdates.auto(kinds).catch(ignoring('apply the agent update settings'));
+  }, [modes]);
 }

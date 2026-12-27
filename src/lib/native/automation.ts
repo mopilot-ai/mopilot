@@ -17,6 +17,12 @@ declare module '../native' {
       runs(id: string): Promise<AutomationRun[]>;
       /** what the trigger watcher last saw of a task: when it looked and last fired, and why it couldn't look */
       triggerStatus(id: string): Promise<TriggerStatus>;
+      /** "Only run if": the command run once in a folder (on a machine, there), the way a scheduled run would; its result, or a rejection when it can't be tested */
+      testGate(
+        command: string,
+        folder: string,
+        machine?: string,
+      ): Promise<{ kind: 'pass' | 'skip' | 'timeout' | 'error'; exitCode: number | null; output: string; message?: string }>;
       /** whether the scheduler is on, and whether each native app that runs tasks is installed and open */
       apps(): Promise<AutomationApps>;
       /** a task changed (here, in another window, or by a chat's tool): `chatId` names the chat that changed it */

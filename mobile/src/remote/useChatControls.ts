@@ -1,5 +1,6 @@
 // The open chat's controls (its menus, agents and what this Mac lets the phone change), read once and again after a change, for the header's ⋯ and the composer's model pill alike.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { afterTransition } from '../transition';
 import type { Owned } from './client';
 import { loadChatControls, pendingAgentSwitch, queuedSwitch, switchEpoch, watchAgentSwitch, type ChatControls } from './controls';
 
@@ -221,7 +222,7 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
       // the answer of the move that just ended is taken in right after it: look a tick later
       const timer = setTimeout(run, 0);
       stop = () => clearTimeout(timer);
-    } else run();
+    } else stop = afterTransition(run); // the first read waits for the screen to have slid in
     return () => {
       live = false;
       stop?.();

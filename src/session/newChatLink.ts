@@ -8,6 +8,8 @@ export interface NewChatLinkDeps {
   createProject(path: string): Promise<string | null | undefined>;
   /** the next new chat is outside any project */
   clearProject(): void;
+  /** a chat without a project, where Settings starts those */
+  noProject(): void;
   /** the next new chat belongs to this project */
   setProject(id: string): void;
   home(cwd?: string): void;
@@ -37,7 +39,7 @@ export async function openNewChatLink(arg: unknown, d: NewChatLinkDeps): Promise
     else d.clearProject();
     d.home(link.folder);
   } else {
-    d.clearProject();
+    d.noProject();
     d.home();
   }
   if (link.text.trim()) d.draft(link.text);

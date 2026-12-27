@@ -53,7 +53,7 @@ function wire(
     },
   };
   const limit = attachLimitContinue({ live, orchestrator, prefs: () => o.prefs, broadcastAll: (...a: any[]) => broadcast.push(a) });
-  return { limit, calls, broadcast, patched, asked };
+  return { limit, calls, broadcast, patched, asked, controller };
 }
 
 test('reset continuation defaults on and harness switching requires its own explicit opt-in', () => {
@@ -231,4 +231,15 @@ test('Continue goes through the controller and waits for its receipt; windows se
   assert.equal(item.text, 'Continue');
   assert.deepEqual(t.broadcast, [['chats:changed', { id: 'chat', chat: { id: 'chat' } }]]);
   assert.equal(t.patched.length, 1);
+});
+
+test("a limit the harness reports marks the chat limited until the registry's reset for its plan logins", () => {
+  const resets = 9_000_000_000_000;
+  const plan = { account: 'a', status: 'ok', billing: 'subscription', limited: true, limitedUntil: resets };
+  const w = wire({ prefs: { autoContinueOnLimit: false }, instances: [plan] });
+  // the chat store's record of the chat: the mark is written beside what the chat already keeps
+  w.controller.onLimit('chat', {});
+  const [id, patch] = w.patched.at(-1);
+  assert.equal(id, 'chat');
+  assert.equal(patch.limited.resetsAt, resets);
 });

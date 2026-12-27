@@ -2,7 +2,8 @@
 // which lines belong to the failed turn a chat's banner linked from.
 import type { LedgerLine } from './native/ledger';
 import type { LedgerFocus } from '../../shared/model/window';
-import { countsUsage, lineUsd } from '../../shared/costSummary.mjs';
+import { countsUsage, lineUsd, modelOfLine } from '../../shared/costSummary.mjs';
+import { ownKey, type ModelPrices } from './modelPrices';
 export type { LedgerFocus } from '../../shared/model/window';
 
 /** A turn's time as ms since the epoch: the harnesses report seconds (Codex) or milliseconds. */
@@ -56,11 +57,14 @@ export function tokensText(l: LedgerLine): string {
   return parts.join(' · ') || '—';
 }
 
-/** A request's cost at its model's list price (shared/costSummary.mjs lineUsd): a dash for a request with no usage, "No price" for a model without one. */
-export function costText(l: LedgerLine): string {
+/** A request's cost at its model's list price (shared/costSummary.mjs lineUsd): a dash for a request with no usage, "No list price" for a model without one; the person's own prices (lib/modelPrices.ts) come first. */
+export function costText(l: LedgerLine, own: ModelPrices = {}): string {
   if (!countsUsage(l)) return '—';
-  const usd = lineUsd(l);
-  if (usd === null) return 'No price';
+  const model = modelOfLine(l);
+  const key = ownKey(model, own);
+  // the person's table only for a model it names itself, so no other model takes a price by how its name starts
+  const usd = key === null ? lineUsd(l) : lineUsd({ ...l, served: key }, own);
+  if (usd === null) return 'No list price';
   if (usd < 0.0001) return '<$0.0001';
   return `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}`;
 }

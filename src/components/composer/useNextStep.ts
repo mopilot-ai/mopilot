@@ -22,12 +22,13 @@ export function useNextStep(threadId: string | null): string | null {
   const turnIds = useStore(
     useShallow((s) => (threadId && !running && notes?.length ? (s.runtime[threadId]?.turns.map((t) => t.id) ?? NO_IDS) : NO_IDS)),
   );
+  const off = useStore((s) => s.prefs.nextStepSuggestions === 'off');
   return useMemo(() => {
-    if (running) return null;
+    if (running || off) return null;
     const refused = refusedApps(
       notes,
       turnIds.map((id) => ({ id })),
     );
     return suggestNextStep(turn?.items ?? [], refused, nativeSuggestion ?? null);
-  }, [running, turn, turnIds, notes, nativeSuggestion]);
+  }, [running, off, turn, turnIds, notes, nativeSuggestion]);
 }

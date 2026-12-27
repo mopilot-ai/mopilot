@@ -49,7 +49,7 @@ test('a new chat is named for its agent the way the Mac names one, started once 
   assert.match(uuidOf('3'.repeat(32)), /-b3{3}-/);
 });
 
-test('launch returns at once with the first message sending, drops it when the machine took it, and a refusal is Not sent: Retry is the same start', async () => {
+test('launch returns at once with the first message in the queue, drops it when the machine took it, and a refusal is Not sent: Retry is the same start', async () => {
   let waiter: (() => void) | null = null;
   const release = async () => {
     await waitFor(() => waiter !== null, 'the start to reach the machine');
@@ -78,17 +78,18 @@ test('launch returns at once with the first message sending, drops it when the m
   assert.equal(kit.titleOf(id), 'build it', 'called what it was asked until the machine names it');
   assert.deepEqual(
     kit.items().map((i) => [i.id, i.chatId, i.text.trim(), i.status]),
-    [[begun.startId, id, 'build it\nnow', 'sending']],
-    'its first message shows, sending',
+    [[begun.startId, id, 'build it\nnow', 'queued']],
+    'its first message shows',
   );
+  await waitFor(() => kit.items()[0]?.status === 'sending', 'it to go');
   refuse = Object.assign(new Error('Sign in to Codex on Studio.'), { code: 'harness_not_configured' });
   await release();
   await waitFor(() => kit.items()[0]?.status === 'failed', 'the refusal');
   assert.equal(kit.items()[0].error, 'Sign in to Codex on Studio.');
   const keyOf = () => r.sent.filter((p: any) => p.chatId).length;
-  assert.equal(kit.starts.retry('nobody'), false);
-  assert.equal(kit.starts.retry(begun.startId), true, 'Retry starts it again');
-  assert.equal(kit.items()[0].status, 'sending');
+  assert.equal(kit.outbox.retry('nobody'), false);
+  assert.equal(kit.outbox.retry(begun.startId), true, 'Retry starts it again');
+  await waitFor(() => kit.items()[0]?.status === 'sending', 'it to go again');
   refuse = null;
   await release();
   await waitFor(() => kit.items().length === 0, 'the machine to take it');
@@ -97,13 +98,56 @@ test('launch returns at once with the first message sending, drops it when the m
   // a refused start can be dropped; one that is not refused cannot
   const second = kit.begin('codex');
   kit.launch('m1', second, { text: 'again' });
-  assert.equal(kit.starts.cancel(second.startId), false, 'one in flight is not cancelled');
+  await waitFor(() => kit.items()[0]?.status === 'sending', 'the second to go');
+  assert.equal(kit.outbox.cancel(second.startId), false, 'one in flight is not cancelled');
   refuse = 'No.' as unknown as Error;
   await release();
   await waitFor(() => kit.items()[0]?.status === 'failed', 'the second refusal');
   assert.equal(kit.items()[0].error, 'No.', 'a refusal that is plain words is shown as they are');
-  assert.equal(kit.starts.cancel(second.startId), true);
+  assert.equal(kit.outbox.cancel(second.startId), true);
   assert.equal(kit.items().length, 0);
+});
+
+test('a chat whose machine is lost during its start waits for it as any message does, holds back what is typed after it, and starts under the same key', async () => {
+  let lost: Error | null = Object.assign(new Error('The relay connection was lost.'), { code: 'unreachable' });
+  const asked: any[] = [];
+  const r = rig({
+    start: (p) => {
+      asked.push(p);
+      if (!lost) return;
+      r.setUp(false);
+      throw lost;
+    },
+  });
+  let n = 0;
+  const kit = createHostChatKit({
+    phones: () => r.phones,
+    cards: r.cards,
+    newId: () => (++n).toString(16).padStart(32, 'c'),
+    changed: () => undefined,
+  });
+  const begun = kit.begin('claude');
+  kit.launch('m1', begun, { text: 'build it', cwd: '/srv' });
+  kit.outbox.add({ pairId: 'm1', chatId: begun.chatId, text: 'and test it', attachments: [] });
+  await waitFor(() => asked.length === 1 && kit.items()[0]?.status === 'queued', 'the start to end');
+  assert.deepEqual(
+    kit.items().map((i) => [i.text, i.status]),
+    [
+      ['build it', 'queued'],
+      ['and test it', 'queued'],
+    ],
+  );
+  lost = null;
+  r.setUp(true);
+  kit.flush('m1');
+  await waitFor(() => kit.items().length === 0, 'both to go');
+  assert.equal(asked.length, 2);
+  assert.deepEqual([asked[1].key, asked[1].cwd, asked[1].text], [asked[0].key, '/srv', 'build it']);
+  assert.deepEqual(
+    r.sent.map((p: any) => p.text),
+    ['build it', 'and test it'],
+    'the chat first, then what was typed into it',
+  );
 });
 
 test('a chat launched on an agent that is not built in is known by its ACP name, so its controls can move it (#4859)', async () => {

@@ -147,7 +147,7 @@ test('an import finds transcripts however deep, counts a copied id once, and kee
   const imp = fresh(dir);
   assert.deepEqual(await imp.importOutside(roots(root), on), found(3, 3));
   assert.equal(total(await imp.rows(ALL, none)), 4, 'a, b, c and w: a once');
-  assert.equal(fs.statSync(path.join(dir, 'imported.json')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(dir, 'imported', 'manifest.json')).mode & 0o777, 0o600);
   assert.deepEqual(await imp.importOutside(roots(root), on), found(3, 0), 'nothing changed: nothing read again');
   // a transcript that grew is read again, its requests replaced
   fs.appendFileSync(main, `${rec('d', '2026-11-22T12:00:00.000Z')}\n`);
@@ -193,7 +193,7 @@ test('the Privacy switch turned off during an import saves nothing', async () =>
   const root = tmp();
   fs.writeFileSync(path.join(root, 'a.jsonl'), `${rec('a', '2026-11-22T09:00:00.000Z')}\n`);
   assert.deepEqual(await fresh(dir).importOutside(roots(root), () => false), { refused: 'off' });
-  assert.equal(fs.existsSync(path.join(dir, 'imported.json')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'imported')), false);
 });
 
 test('an import store that cannot be parsed is set aside whole; one that cannot be opened is never written over', async () => {

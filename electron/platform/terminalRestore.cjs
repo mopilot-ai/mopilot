@@ -188,6 +188,16 @@ function createTerminalRestore({
       later();
     },
     flush,
+    /** Bytes of the lines kept for stopped terminals: earlier runs' and closed windows'. A window that is open keeps its own. */
+    stoppedBytes: () =>
+      load()
+        .flatMap((r) => r.tabs.flatMap((t) => Object.values(t.scrollback)))
+        .reduce((sum, text) => sum + Buffer.byteLength(text), 0),
+    /** Those lines go, at once; their tabs still come back, in the same folders. */
+    clearStopped() {
+      for (const r of load()) for (const t of r.tabs) t.scrollback = {};
+      flush();
+    },
   };
 }
 
@@ -206,6 +216,8 @@ function register(ipcMain, store) {
     return owner;
   };
   ipcMain.handle('platform:terminals:take', (e, surface) => (typeof surface === 'string' ? store.take(surface, ownerOf(e.sender)) : null));
+  ipcMain.handle('platform:terminals:stoppedBytes', () => store.stoppedBytes());
+  ipcMain.handle('platform:terminals:clearStopped', () => store.clearStopped());
   ipcMain.on('platform:terminals:save', (e, surface, record) => {
     if (typeof surface === 'string') store.save(surface, ownerOf(e.sender), record);
   });

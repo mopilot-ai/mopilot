@@ -15,6 +15,7 @@ let answered = true;
 mock.module('../src/lib/hostChats.ts', {
   namedExports: {
     useHostChats: () => ({ owners, status: 'ready', answered }),
+    onMachineNow: (id: string) => owners.has(id),
     machineOfChat: (state: { answered: boolean; owners: Map<string, string> }, id: string) =>
       state.answered ? (state.owners.get(id) ?? '') : null,
   },

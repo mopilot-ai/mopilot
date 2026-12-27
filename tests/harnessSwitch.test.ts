@@ -187,11 +187,31 @@ test('a new chat with a summary is named by its harness', () => {
   assert.equal(sw.targetLabel({ family: 'acp', basic: 'kimi' }), 'Kimi Code');
 });
 
+const RECEIPT = {
+  mode: 'summary',
+  turns: 0,
+  first: 1,
+  full: 0,
+  shortened: 0,
+  omitted: 0,
+  clipped: false,
+  window: 200000,
+  tokens: 1200,
+  readBack: null,
+};
+
 test("a switched chat shows each segment's slice with a divider where the harness changed", async () => {
   fx.state.threads.c = { cwd: '/proj' };
   fx.state.segments.c = [
     { harness: 'codex', nativeId: 'c', start: 0, count: 2, model: 'gpt-5', handoff: null },
-    { harness: 'claude', nativeId: 'claude:s', start: 2, count: 1, model: 'opus', handoff: { mode: 'summary', tokens: 1200, text: 'H1' } },
+    {
+      harness: 'claude',
+      nativeId: 'claude:s',
+      start: 2,
+      count: 1,
+      model: 'opus',
+      handoff: { mode: 'summary', tokens: 1200, text: 'H1', receipt: RECEIPT },
+    },
     { harness: 'codex', nativeId: 'c', start: 3, count: null, model: null, handoff: { mode: 'delta', tokens: 10, text: 'H2', caught: 1 } },
   ];
   claudeHistory.set('claude:s', [turn('k1')]);
@@ -225,7 +245,9 @@ test("a switched chat shows each segment's slice with a divider where the harnes
   assert.equal(divider(2).kind, 'switch');
   assert.equal(divider(2).handoff, 'H1');
   assert.match(divider(2).text, /^Codex → Claude Code · opus/);
+  assert.deepEqual(divider(2).receipt, RECEIPT, 'the receipt stored with the segment comes back on its divider');
   assert.equal(divider(3).handoff, 'H2');
+  assert.ok(!('receipt' in divider(3)), 'a switch made before receipts has none');
   assert.match(divider(3).text, /Codex/);
   assert.equal(rt.turns[0].items[0].type, 'userMessage');
   assert.equal(rt.activeTurnId, 'x4');

@@ -21,6 +21,7 @@ import {
 import type { MobileRuntime } from '../contracts';
 import { createPushController } from './controller';
 import type { LiveActivityController } from './liveActivityController';
+import { listKeyOf, type ListCache } from '../presentation/listCache';
 import { buildNotification, testNotification, withdrawn } from './dataMessage';
 import { createPushAdmit, guardTaps } from '../momoPhone/pushStamps';
 import { createPermissionFlow } from './permission';
@@ -151,7 +152,12 @@ export function installDataMessageTask() {
 
 export function createProductionPush(
   runtime: MobileRuntime,
-  hooks: { beforeSignOut?: () => Promise<unknown>; liveActivity?: LiveActivityController } = {},
+  hooks: {
+    beforeSignOut?: () => Promise<unknown>;
+    liveActivity?: LiveActivityController;
+    /** The sealed last chat list of every computer, opening. */
+    lists?: Promise<ListCache | null>;
+  } = {},
 ) {
   void syncChannels().catch(() => undefined);
   void setupCategories().catch(() => undefined);
@@ -169,6 +175,7 @@ export function createProductionPush(
     beforeSignOut: hooks.beforeSignOut,
     liveActivity: hooks.liveActivity,
     titleKeys: phoneTitleKeys(),
+    knownChats: async (user, pairId) => ((await (await hooks.lists)?.load(listKeyOf(user, pairId))) ?? []).map((chat) => chat.id),
     taps: guardTaps(admitPush, onTap),
     async directMomo(payload, user) {
       const ctx = await (await import('../platform/pushStampContext')).momoStampContext();

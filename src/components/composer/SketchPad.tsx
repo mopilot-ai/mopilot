@@ -2,36 +2,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { SKETCH } from '../../lib/brandColors';
 import { Eraser } from '../ui/icons';
+import { exportPng, fillCanvas, pointOn, strokeSegment, type Point } from '../../lib/canvasDrawing';
+import { cancelOnEscape } from '../../lib/focus';
+import { useFocusWhileOpen } from '../ui/MenuList';
 
 /** "Sketch": a small drawing pad; the drawing is attached to the message as a PNG. */
 export function SketchPad({ onClose, onInsert }: { onClose: () => void; onInsert: (dataUrl: string) => Promise<boolean> }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [color, setColor] = useState<string>(SKETCH.ink);
   const [width, setWidth] = useState(3);
-  const drawing = useRef<{ x: number; y: number } | null>(null);
+  const drawing = useRef<Point | null>(null);
+  // it takes the keyboard from the box, which would otherwise send or stop the turn from behind the pad
+  const pad = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(pad);
   useEffect(() => {
-    const c = ref.current!;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = SKETCH.paper;
-    ctx.fillRect(0, 0, c.width, c.height);
+    fillCanvas(ref.current!, SKETCH.paper);
   }, []);
   const pos = (e: React.PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) * ref.current!.width) / r.width, y: ((e.clientY - r.top) * ref.current!.height) / r.height };
+    const at = pointOn(e, ref.current!);
+    return { x: at.x * ref.current!.width, y: at.y * ref.current!.height };
   };
-  const line = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    const ctx = ref.current!.getContext('2d')!;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = color === SKETCH.paper ? width * 6 : width;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  };
+  const line = (a: Point, b: Point) => strokeSegment(ref.current!, a, b, color, color === SKETCH.paper ? width * 6 : width);
   return (
-    <div className="sketch-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sketch">
+    <div
+      className="sketch-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => void cancelOnEscape(e, onClose)}
+    >
+      <div ref={pad} className="sketch" role="dialog" aria-modal="true" aria-label="Sketch" tabIndex={-1}>
         <div className="sketch-head">
           <span>Sketch</span>
           <div className="sketch-tools">
@@ -59,15 +57,7 @@ export function SketchPad({ onClose, onInsert }: { onClose: () => void; onInsert
               onChange={(e) => setWidth(Number(e.target.value))}
               aria-label="Stroke width"
             />
-            <button
-              className="sketch-tool"
-              onClick={() => {
-                const c = ref.current!;
-                const ctx = c.getContext('2d')!;
-                ctx.fillStyle = SKETCH.paper;
-                ctx.fillRect(0, 0, c.width, c.height);
-              }}
-            >
+            <button className="sketch-tool" onClick={() => fillCanvas(ref.current!, SKETCH.paper)}>
               Clear
             </button>
           </div>
@@ -97,7 +87,7 @@ export function SketchPad({ onClose, onInsert }: { onClose: () => void; onInsert
           <button
             className="btn-white"
             onClick={async () => {
-              if (await onInsert(ref.current!.toDataURL('image/png'))) onClose();
+              if (await onInsert(exportPng(ref.current!))) onClose();
             }}
           >
             Insert

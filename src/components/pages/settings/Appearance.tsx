@@ -5,6 +5,11 @@ import { useResolvedDark } from '../../markdown/Markdown';
 import { Download, Copy, ChevronDown, ChevronRight } from '../../ui/icons';
 import { useEffect, useState } from 'react';
 import { useStore, setPrefs, toast } from '../../../store/core';
+import { DEFAULT_PREFS } from '../../../store/types';
+import { useSearchHits } from '../../../lib/searchHit';
+import { useEffectOn } from '../../../lib/effects';
+import { t } from '../../../lib/i18n';
+import type { Prefs } from '../../../store/types';
 import { native } from '../../../lib/native';
 import { noteIgnored } from '../../../lib/ignored';
 import { copyText } from '../../../session/clipboard';
@@ -20,9 +25,19 @@ export const ACCENTS: { value: string; label: string; color: string }[] = [
   ...ACCENT_CHOICES,
 ];
 
+/** The rows under Advanced, as Settings search names them. */
+const ADVANCED_ROWS = ['Chat font size', 'Line height', 'Chat width', 'Code font size', 'Wrap long lines in code blocks'];
+const MODE_NAME = { system: t('System'), light: t('Light'), dark: t('Dark') } as const;
+
 export function Appearance() {
   const prefs = useStore((s) => s.prefs);
   const [advanced, setAdvanced] = useState(false);
+  // a search hit on a row under Advanced opens it, or the hit would land on nothing
+  const find = useStore((s) => (s.route.name === 'settings' ? s.route.find : undefined));
+  const pressed = useSearchHits();
+  useEffectOn([find, pressed], () => {
+    if (find && ADVANCED_ROWS.includes(find)) setAdvanced(true);
+  });
   const dark = useResolvedDark();
   const preset = themeById(prefs.themePreset);
   const pal = preset ? ((dark ? preset.dark : preset.light) ?? null) : null;
@@ -35,19 +50,25 @@ export function Appearance() {
         <Row title="Mode">
           <div className="mode-thumbs">
             {(['system', 'light', 'dark'] as const).map((m) => (
-              <button
-                key={m}
-                className={`mode-thumb ${m} ${prefs.theme === m ? 'on' : ''}`}
-                onClick={() => setPrefs({ theme: m })}
-                title={m[0].toUpperCase() + m.slice(1)}
-              >
-                <span className="mt-side" />
-                <span className="mt-lines">
-                  <i />
-                  <i />
-                  <i />
+              <div key={m} className="mode-choice">
+                <button
+                  className={`mode-thumb ${m} ${prefs.theme === m ? 'on' : ''}`}
+                  onClick={() => setPrefs({ theme: m })}
+                  title={MODE_NAME[m]}
+                  aria-label={MODE_NAME[m]}
+                  aria-pressed={prefs.theme === m}
+                >
+                  <span className="mt-side" />
+                  <span className="mt-lines">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </button>
+                <span className="mode-name" aria-hidden="true">
+                  {MODE_NAME[m]}
                 </span>
-              </button>
+              </div>
             ))}
           </div>
         </Row>
@@ -106,6 +127,9 @@ export function Appearance() {
               themePreset: null,
               fontSize: 14,
               codeFontSize: 12,
+              lineHeight: 'normal',
+              chatWidth: 'normal',
+              wrapCode: DEFAULT_PREFS.wrapCode,
             })
           }
         >
@@ -121,6 +145,28 @@ export function Appearance() {
               onChange={(v) => setPrefs({ fontSize: Number(v) })}
             />
           </Row>
+          <Row title="Line height">
+            <Select
+              value={prefs.lineHeight}
+              options={[
+                { value: 'compact', label: 'Compact' },
+                { value: 'normal', label: 'Normal' },
+                { value: 'relaxed', label: 'Relaxed' },
+              ]}
+              onChange={(v) => setPrefs({ lineHeight: v as Prefs['lineHeight'] })}
+            />
+          </Row>
+          <Row title="Chat width">
+            <Select
+              value={prefs.chatWidth}
+              options={[
+                { value: 'normal', label: 'Normal' },
+                { value: 'wide', label: 'Wide' },
+                { value: 'full', label: 'Full' },
+              ]}
+              onChange={(v) => setPrefs({ chatWidth: v as Prefs['chatWidth'] })}
+            />
+          </Row>
           <Row title="Code font size">
             <Select
               value={String(prefs.codeFontSize)}
@@ -133,6 +179,11 @@ export function Appearance() {
           </Row>
         </Group>
       )}
+      <Group title="Privacy">
+        <Row title="Hide private details" desc="Gray bars over emails, keys and names. Web pages are not covered.">
+          <Toggle on={prefs.hidePrivateDetails} onChange={(v) => setPrefs({ hidePrivateDetails: v })} />
+        </Row>
+      </Group>
     </>
   );
 }

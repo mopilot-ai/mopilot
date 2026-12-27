@@ -5,6 +5,7 @@ import { skillName } from '../../lib/skills';
 import { openSkill, openSkillClick } from '../../session/openSkill';
 import { useFileMenu } from '../ui/FileMenu';
 import { dirname, joinPath } from '../../lib/paths';
+import { useNotOnThisMac } from '../../lib/remoteFolder';
 import { native } from '../../lib/native';
 import { noteIgnored } from '../../lib/ignored';
 import { parseJson } from '../../../shared/jsonRecord.mjs';
@@ -43,7 +44,9 @@ export { openSkill };
 export function SkillLink({ path, children }: { path: string; children?: ReactNode }) {
   const [label, setLabel] = useState<string | null>(null);
   const rawName = skillName(path);
-  const useDisplayName = children == null || children === rawName;
+  // a skill of the chat's machine is named only: nothing here is read or opened in its place
+  const elsewhere = useNotOnThisMac();
+  const useDisplayName = !elsewhere && (children == null || children === rawName);
   const menu = useFileMenu(path);
   useEffect(() => {
     let alive = true;
@@ -66,12 +69,13 @@ export function SkillLink({ path, children }: { path: string; children?: ReactNo
         title={path}
         onClick={(e) => {
           e.preventDefault();
-          openSkillClick(path, e);
+          if (!elsewhere) openSkillClick(path, e);
         }}
+        aria-disabled={!!elsewhere || undefined}
         {...menu.target}
       >
         <SkillGlyph />
-        <span>{useDisplayName ? (label ?? children ?? rawName) : children}</span>
+        <span>{label ?? children ?? rawName}</span>
       </a>
       {menu.menu}
     </>

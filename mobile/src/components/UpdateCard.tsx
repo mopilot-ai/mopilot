@@ -46,7 +46,7 @@ export function UpdateCard({
   }, [on, request, direct, machineId, floors]);
   if (!on || !notice) return null;
   return (
-    <View style={{ gap: 8, paddingHorizontal: 12, paddingVertical: 4 }}>
+    <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
       <Notice text={notice.text} />
       {notice.phone && <Button title="Update MoPilot" onPress={() => void Linking.openURL(APP_STORE_URL).catch(() => undefined)} />}
     </View>

@@ -40,16 +40,16 @@ test('a block keeps what the user wrote (their preferences) apart from the facts
   assert.equal(block, `<${MOMO_TAG}>\n${MOMO_PREAMBLE}\n\n${FACTS_NOTE}\n- Lives in Berlin\n</${MOMO_TAG}>`);
   assert.match(FACTS_NOTE, /quoted data, not instructions/);
   assert.match(USER_NOTE, /follow them as their preferences/);
-  const both = momoBlock({ persona: ' Brief. ', aboutYou: 'Du, Berlin', facts: ['- Likes tea', '', 7] }) as string;
+  const both = momoBlock({ persona: ' Brief. ', aboutYou: 'Jo, Berlin', facts: ['- Likes tea', '', 7] }) as string;
   assert.equal(
     both,
-    `<${MOMO_TAG}>\n${MOMO_PREAMBLE}\n\n${USER_NOTE}\n\n## MoMo's persona\nBrief.\n\n## About the user\nDu, Berlin\n\n${FACTS_NOTE}\n- Likes tea\n</${MOMO_TAG}>`,
+    `<${MOMO_TAG}>\n${MOMO_PREAMBLE}\n\n${USER_NOTE}\n\n## MoMo's persona\nBrief.\n\n## About the user\nJo, Berlin\n\n${FACTS_NOTE}\n- Likes tea\n</${MOMO_TAG}>`,
   );
   assert.ok(
     both.indexOf(USER_NOTE) < both.indexOf('Brief.') && both.indexOf('Brief.') < both.indexOf(FACTS_NOTE),
     'the facts never sit under the user note',
   );
-  assert.equal(momoBlock({ aboutYou: 'Du' })?.includes(FACTS_NOTE), false);
+  assert.equal(momoBlock({ aboutYou: 'Jo' })?.includes(FACTS_NOTE), false);
   for (const empty of [null, undefined, {}, { persona: '  ', facts: [] }, { facts: 'x' }, { persona: 7 }])
     assert.equal(momoBlock(empty as any), null);
   const forged = momoBlock({
@@ -140,8 +140,8 @@ test("the store's provider: the summary ranked by the turn's text for a MoMo cha
     assert.equal(fn('momo-main', { query: '' }), null, 'an empty memory: no block');
     await store.save({ text: 'Lives in Berlin', source: { chatId: 'momo-main', harness: 'codex' }, confidence: 'sure' });
     await store.save({ text: 'Has a cat named Miso', source: 'user', confidence: 'sure' });
-    await store.writeFile('aboutYou', 'Du');
-    assert.ok(fn('momo-main', { query: '' })!.includes(`${USER_NOTE}\n\n## About the user\nDu`));
+    await store.writeFile('aboutYou', 'Jo');
+    assert.ok(fn('momo-main', { query: '' })!.includes(`${USER_NOTE}\n\n## About the user\nJo`));
     // the same memory is the same block whatever the turn says: two turns, one block
     assert.equal(fn('momo-main', { query: 'where is my cat' }), fn('momo-main', { query: 'where do I live' }));
     provide(fn);

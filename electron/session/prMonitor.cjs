@@ -5,15 +5,27 @@ const { clock } = require('../platform/ports/clock.cjs');
 const { randomUUID } = require('node:crypto');
 const { pullRequestUrl, pullRequestAccess } = require('../../shared/pullRequest.mjs');
 const { unfenced } = require('../../shared/quotedTask.mjs');
+const { noteIgnored } = require('../ignored.cjs');
 const { validContinuation, continuationState } = require('./prContinuation.cjs');
 const { authoredOr } = require('./authoredInput.cjs');
 const { markedText } = require('../../shared/modelFraming.mjs');
 const { unsupportedUrl } = require('../platform/codeHost/index.cjs');
 const { mergeBlock } = require('../../shared/prMergeGate.mjs');
+const { owed, settled, savedStatus, remembered } = require('./prRest.cjs');
 const MAX_ATTEMPTS = 5;
+/** How often the sweep runs (electron/app/ipc/prMonitor.cjs). */
+const SWEEP_MS = 60_000;
 /** How many turns one follow-up may spend before it waits for the user: a provider limit fails every immediate retry. */
 const WAKE_LIMIT = 3;
 const NEEDS_ATTENTION = 'Needs attention: the follow-up turn kept failing. Use Retry to continue.';
+/** What a row says while its chat has no folder on this Mac to read the pull request from. */
+const NO_FOLDER = 'The chat has no working folder. Open it and choose a project before monitoring.';
+/** The most sweeps (one a minute) between two looks for a folder that was not there. */
+const FOLDER_REST_MAX = 60;
+/** The same where the chat's agent names its folder and may only not answer now (Codex): its pull request is read soon after it does. */
+const UNSURE_REST_MAX = 4;
+/** How many chats' folders are looked for at once: the look-ups of one batch share their disk reads (claude/transcripts.cjs). */
+const FOLDER_BATCH = 100;
 /** A head commit as the user's Merge when green names it. */
 const HEAD = /^[0-9a-f]{7,64}$/i;
 const validPin = (/** @type {unknown} */ v) => v === undefined || v === null || (typeof v === 'string' && HEAD.test(v));
@@ -40,6 +52,13 @@ class PrMonitor {
     this.generations = new Map();
     this.reads = new Map();
     this.status = new Map();
+    /** When each shelved row was last read because somebody looked. */
+    this.asked = new Map();
+    /** Chats the sweep left alone because they were archived: taking one out of the archive reads it at once. */
+    this.shelvedChats = new Set();
+    /** Chats whose folder was not there when last looked for: how often in a row, and the sweep that looks again. */
+    this.rests = new Map();
+    this.sweeps = 0;
     this.disposed = false;
     this.loadError = null;
     try {
@@ -69,6 +88,8 @@ class PrMonitor {
         // waits for a fresh read rather than a turn-end notice that will never come
         this.rows.set(row.chatId, { ...row, attempts: row.attempts ?? 0, wakeTries: row.wakeTries ?? 0, wakePending: false });
         this.bindingTokens.set(row.chatId, randomUUID());
+        const status = savedStatus(row);
+        if (status) this.status.set(row.chatId, status);
       }
     } catch (error) {
       this.loadError = error;
@@ -82,15 +103,16 @@ class PrMonitor {
 
   snapshot(chatId) {
     this.check();
-    const row = this.rows.get(chatId);
-    return row
-      ? {
-          ...row,
-          ...this.status.get(chatId),
-          uncertain: row.claim !== null,
-          limited: row.attempts >= MAX_ATTEMPTS || row.wakeTries >= WAKE_LIMIT,
-        }
-      : null;
+    const stored = this.rows.get(chatId);
+    if (!stored) return null;
+    // the kept answer is the status's source after a launch, not a part of what a reader is told
+    const { last: _kept, ...row } = stored;
+    return {
+      ...row,
+      ...this.status.get(chatId),
+      uncertain: row.claim !== null,
+      limited: row.attempts >= MAX_ATTEMPTS || row.wakeTries >= WAKE_LIMIT,
+    };
   }
 
   commit(row) {
@@ -134,17 +156,22 @@ class PrMonitor {
     this.generations.set(chatId, randomUUID());
     if (!same) this.bindingTokens.set(chatId, randomUUID());
     this.status.delete(chatId);
+    this.rests.delete(chatId);
     this.o.changed(chatId);
     return this.snapshot(chatId);
   }
 
-  /** Coalesce each chat's reads. Settings changes retire reads before they can deliver work. */
-  refresh(chatId, fresh = false) {
+  /**
+   * Coalesce each chat's reads. Settings changes retire reads before they can deliver work. A `sweep` read tells the
+   * windows only what differs; one somebody asked for always tells them.
+   */
+  refresh(chatId, fresh = false, sweep = false) {
     this.check();
     const generation = this.generations.get(chatId);
     const scope = this.rows.has(chatId) && this.o.exists(chatId) ? this.o.scope(chatId) : null;
     const previous = this.reads.get(chatId);
     if (previous) {
+      previous.loud ||= !sweep;
       if (!fresh && previous.generation === generation && previous.scope === scope) return previous.task;
       // One trailing read uses the latest owner after the retired read releases its slot.
       previous.next ??= previous.task.then(() => {
@@ -152,23 +179,29 @@ class PrMonitor {
       });
       return previous.next;
     }
-    /** @type {{ generation: string | undefined, scope: unknown, task: Promise<void> | null, next: Promise<void> | null }} */
-    const read = { generation, scope, task: null, next: null };
-    read.task = this.poll(chatId).finally(() => this.reads.delete(chatId));
+    /** @type {{ generation: string | undefined, scope: unknown, loud: boolean, task: Promise<void> | null, next: Promise<void> | null }} */
+    const read = { generation, scope, loud: !sweep, task: null, next: null };
+    read.task = this.poll(chatId, read).finally(() => this.reads.delete(chatId));
     this.reads.set(chatId, read);
     return read.task;
   }
 
-  async poll(chatId) {
-    const row = this.rows.get(chatId);
-    if (!row || !this.o.exists(chatId)) return;
+  /** Whether what is read from now on is still about the same binding, settings and native session. */
+  currency(chatId) {
     const generation = this.generations.get(chatId);
     const scope = this.o.scope(chatId);
-    const current = () =>
-      !this.disposed && this.o.exists(chatId) && this.generations.get(chatId) === generation && this.o.scope(chatId) === scope;
+    return () => !this.disposed && this.o.exists(chatId) && this.generations.get(chatId) === generation && this.o.scope(chatId) === scope;
+  }
+
+  async poll(chatId, asked) {
+    const row = this.rows.get(chatId);
+    if (!row || !this.o.exists(chatId)) return;
+    const before = JSON.stringify(this.snapshot(chatId));
+    const current = this.currency(chatId);
     try {
       const read = await this.o.read(row.url, row.addressComments, chatId, current);
       if (!current()) return;
+      this.rests.delete(chatId);
       // an unread stack keeps the last one read while the PR's base is unchanged; a new base drops it
       const last = this.status.get(chatId)?.pr;
       const pr = read.parents !== null ? read : { ...read, parents: last?.baseRefName === read.baseRefName ? last.parents : [] };
@@ -243,11 +276,18 @@ class PrMonitor {
           this.status.set(chatId, { pr, message: owesTurn ? 'Continuation started' : 'Autofix started', error: null });
         }
       }
+      this.keep(chatId);
     } catch (error) {
       if (current())
         this.status.set(chatId, { ...this.status.get(chatId), error: String(error?.message ?? error), message: 'Needs attention' });
     }
-    if (current()) this.o.changed(chatId);
+    if (current() && (asked.loud || JSON.stringify(this.snapshot(chatId)) !== before)) this.o.changed(chatId);
+  }
+
+  /** Keeps what a finished read found with the row, for the next launch. */
+  keep(chatId) {
+    const row = remembered(this.rows.get(chatId), this.status.get(chatId), clock.now());
+    if (row) this.commit(row);
   }
 
   /**
@@ -293,7 +333,11 @@ class PrMonitor {
    */
   afterTurn(chatId, completed = null) {
     if (this.disposed || this.loadError) return;
+    // a turn may have made the folder known, or brought it back: the next sweep looks
+    this.rests.delete(chatId);
     const row = this.rows.get(chatId);
+    // the turn may have reopened a closed one: it does not sit out its rest
+    if (row && !row.continuation && this.status.get(chatId)?.pr?.state === 'CLOSED') return this.refresh(chatId, true, true);
     if (!row?.continuation) return;
     if (row.wakePending === true) {
       if (completed === true) {
@@ -328,33 +372,101 @@ class PrMonitor {
     this.o.changed(chatId);
   }
 
+  /** A row of an archived or deleted chat with nothing owed: the sweep leaves it. */
+  shelved(row) {
+    return !owed(row) && (!this.o.exists(row.chatId) || this.o.archived?.(row.chatId) === true);
+  }
+
+  /** A chat's record changed: one that left the archive is read at once, unless its pull request is merged. */
+  chatChanged(chatId) {
+    if (this.disposed || !this.shelvedChats.has(chatId) || this.o.archived(chatId)) return;
+    this.shelvedChats.delete(chatId);
+    this.rests.delete(chatId);
+    if (this.status.get(chatId)?.pr?.state !== 'MERGED') return this.refresh(chatId, false, true);
+  }
+
   /**
-   * Whether the minute's poll can leave a row alone: this process read its PR merged, which it stays, and nothing is
-   * owed on it (no follow-up, delivery or Merge when green). Auto-fix acts only on an open PR, so reading a merged one
-   * again changes nothing yet spent a GitHub read a minute for every PR ever bound. A bind, Retry or Refresh still reads,
-   * and so does the sweep while the last read failed, so its error clears itself. Merge when green cannot be set on a
-   * row already read merged (setting it clears the status); its check is defensive.
+   * Somebody looks at the row (the PR inbox, its chat): one the sweep leaves alone, a closed one that may be open again
+   * too, not read for a minute, is read now, and the windows hear what differs.
    */
-  settled(row) {
-    const status = this.status.get(row.chatId);
-    return (
-      status?.pr?.state === 'MERGED' &&
-      !status.error &&
-      !row.continuation &&
-      row.claim === null &&
-      row.wakePending !== true &&
-      !row.mergeWhenGreen
-    );
+  wanted(chatId) {
+    const row = this.rows.get(chatId);
+    if (this.disposed || !row || !this.o.exists(chatId)) return;
+    const status = this.status.get(chatId);
+    if (status?.pr?.state === 'MERGED' || !(this.shelved(row) || settled(row, status, clock.now()))) return;
+    const since = clock.now() - (this.asked.get(chatId) ?? -Infinity);
+    // a negative time is a clock set back, not a recent look
+    if (since >= 0 && since < SWEEP_MS) return;
+    this.asked.set(chatId, clock.now());
+    return this.refresh(chatId, false, true);
+  }
+
+  /**
+   * Whether the sweep leaves a chat alone because its folder was not there: looked for again after 1, 2, 4 … and at most
+   * FOLDER_REST_MAX sweeps, and at once after a turn, a bind, a setting, Retry or a switch to another native session.
+   * Refresh always reads. Nothing can be read without a folder, and asking each minute for every such chat kept an idle
+   * app busy (#6575).
+   */
+  resting(chatId) {
+    const rest = this.rests.get(chatId);
+    return rest !== undefined && this.sweeps < rest.until && this.o.exists(chatId) && rest.session === this.o.session(chatId);
+  }
+
+  /** The chats this sweep would read whose last read failed or that were not read yet: their folder may be gone. */
+  unhoused() {
+    return [...this.rows.values()]
+      .filter((row) => {
+        const status = this.status.get(row.chatId);
+        return (!status?.pr || status.error) && !this.shelved(row) && !this.resting(row.chatId);
+      })
+      .map((row) => row.chatId);
+  }
+
+  async findFolders(/** @type {string[]} */ asked) {
+    for (let i = 0; i < asked.length && !this.disposed; i += FOLDER_BATCH)
+      await Promise.all(asked.slice(i, i + FOLDER_BATCH).map((chatId) => this.findFolder(chatId)));
+  }
+
+  async findFolder(chatId) {
+    // deleted, before this sweep or while an earlier batch was looked for
+    if (!this.o.exists(chatId)) return;
+    const generation = this.generations.get(chatId);
+    const session = this.o.session(chatId);
+    // a look-up that fails does not say the folder is gone: the read itself says what is wrong
+    const there = await this.o.hasFolder(chatId).catch((/** @type {unknown} */ error) => {
+      noteIgnored("look for a chat's folder", error);
+      return true;
+    });
+    if (this.disposed || !this.o.exists(chatId) || this.generations.get(chatId) !== generation || this.o.session(chatId) !== session)
+      return;
+    if (there) {
+      this.rests.delete(chatId);
+      return;
+    }
+    const misses = (this.rests.get(chatId)?.misses ?? 0) + 1;
+    const most = there === null ? UNSURE_REST_MAX : FOLDER_REST_MAX;
+    this.rests.set(chatId, { misses, session, until: this.sweeps + Math.min(2 ** (misses - 1), most) });
+    if (this.status.get(chatId)?.error === NO_FOLDER) return;
+    this.status.set(chatId, { ...this.status.get(chatId), error: NO_FOLDER, message: 'Needs attention' });
+    this.o.changed(chatId);
   }
 
   async tick() {
     if (this.disposed || this.loadError) return;
+    this.sweeps++;
+    const asked = this.unhoused();
+    if (asked.length) await this.findFolders(asked);
     // Serialize GitHub processes across chats to avoid an unbounded burst at startup.
     for (const row of this.rows.values()) {
       if (this.disposed) return;
-      // the row as it is now: a setting changed during the sweep counts
+      // the row as it is now (rows are never removed): a setting changed during the sweep counts
       const now = this.rows.get(row.chatId);
-      if (now && !this.settled(now)) await this.refresh(row.chatId);
+      if (this.shelved(now)) {
+        if (this.o.exists(row.chatId)) this.shelvedChats.add(row.chatId);
+        continue;
+      }
+      this.shelvedChats.delete(row.chatId);
+      if (!settled(now, this.status.get(row.chatId), clock.now()) && !this.resting(row.chatId)) await this.refresh(row.chatId, false, true);
     }
   }
 
@@ -363,4 +475,4 @@ class PrMonitor {
   }
 }
 
-module.exports = { PrMonitor };
+module.exports = { PrMonitor, NO_FOLDER, SWEEP_MS };

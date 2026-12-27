@@ -100,7 +100,7 @@ test('squillaRouter makes the picks the app makes: the same router input and mod
     settings: {
       catalogOf: async () => CLAUDE.models.map((id) => ({ id, efforts: CLAUDE.efforts })),
       settingsOf: () => ({ model: null, effort: null }),
-      switchHarness: async () => {},
+      routeHarness: async () => {},
     },
     router: async () => fake(appInputs),
     prefs: () => ({}),

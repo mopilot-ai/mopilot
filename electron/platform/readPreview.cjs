@@ -1,11 +1,12 @@
-// Bounded binary document reads validate the opened file and return either bytes or legacy Office text.
+// Bounded binary document reads validate the opened file and return bytes, legacy Office text or an RTF/ODT document as HTML.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isBinaryPreviewPath, previewExtension } = require('../../shared/filePreview.mjs');
 const { legacyOfficeText } = require('./legacyOffice.cjs');
+const { textutilHtml } = require('./textutilPreview.cjs');
 const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
-async function readPreview(file) {
+async function readPreview(file, textutil) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !isBinaryPreviewPath(file))
     throw new Error('Choose a supported local document.');
   const handle = await fs.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
@@ -24,6 +25,7 @@ async function readPreview(file) {
     if (length > stat.size) throw new Error('The document changed while reading. Retry the preview.');
     const bytes = data.subarray(0, length);
     const ext = previewExtension(file);
+    if (ext === 'rtf' || ext === 'odt') return { kind: 'html', html: await textutilHtml(bytes, ext, textutil) };
     return ext === 'doc' || ext === 'ppt' ? { kind: 'text', text: await legacyOfficeText(bytes, ext) } : { kind: 'binary', data: bytes };
   } finally {
     await handle.close();

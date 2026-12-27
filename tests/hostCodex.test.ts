@@ -357,6 +357,7 @@ test('A: a message’s model and effort are the turn’s, and the permission a c
     assert.equal(turnStarts(h)[3].params.collaborationMode.mode, 'plan');
     // its tools keep the mode it was in before Plan
     assert.equal(turnStarts(h)[3].params.sandboxPolicy.type, 'readOnly');
+    assert.equal(h.sessions.state.snapshot(chatId).plan, true, 'as Codex reported it');
     // any other mode leaves Plan
     await until(() => h.sessions.state.snapshot(chatId).turn === 'idle');
     const left: any = await h.call('chat.permit', chatId, { value: 'default' });

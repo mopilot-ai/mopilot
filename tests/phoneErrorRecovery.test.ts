@@ -49,6 +49,15 @@ test('a failure with an account offers Sign out and no Retry (start has finished
   assert.match(v.host.textContent!, /will need to pair your computers again/);
   assert.equal(has(v.host, 'Retry'), false);
   await click('Sign out to sign in again');
+  assert.deepEqual(
+    v.calls,
+    ['start'],
+    'it takes the computers, the drafts and what waits with it, so it is asked once more, as in Settings',
+  );
+  await click('Cancel');
+  assert.equal(has(v.host, 'Confirm sign out'), false);
+  await click('Sign out to sign in again');
+  await click('Confirm sign out');
   assert.deepEqual(v.calls, ['start', 'signOut'], 'the app starts once at mount, then Sign out leaves');
   await v.done();
 });
@@ -169,6 +178,7 @@ test('an explicit account refusal warns that re-pairing is required before offer
     assert.equal(has(v.host, 'Retry'), false);
     assert.match(v.host.textContent!, /will need to pair your computers again/);
     await click('Sign out to sign in again');
+    await click('Confirm sign out');
     assert.deepEqual(v.calls, ['start', 'signOut']);
     await v.done();
   }
@@ -195,6 +205,7 @@ test('every signed-in failure has a way forward: Retry when it can help, and Sig
   assert.equal(has(one.host, 'Retry'), true);
   assert.equal(has(one.host, 'Sign out to sign in again'), true);
   await click('Sign out to sign in again');
+  await click('Confirm sign out');
   assert.deepEqual(one.calls, ['start', 'signOut']);
   await one.done();
   const many = await mount({

@@ -1,7 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { defaultShell, defaultShellName, modKey, revealLabel, shellScript, shortcutLabel, terminalTitle } from '../src/lib/platform.ts';
+import {
+  defaultShell,
+  defaultShellName,
+  fileManager,
+  modKey,
+  revealItem,
+  revealLabel,
+  shellScript,
+  shortcutLabel,
+  terminalTitle,
+} from '../src/lib/platform.ts';
 
 test('primary shortcut modifier follows the platform', () => {
   for (const metaKey of [false, true])
@@ -98,4 +108,9 @@ test('showing a file is named for the file manager it opens in', () => {
   assert.equal(revealLabel('win32'), 'Show in Explorer');
   assert.equal(revealLabel('linux'), 'Show in folder');
   assert.equal(revealLabel(), 'Show in Finder', 'the renderer outside Electron reads as macOS');
+  const words = (p?: string) => [revealItem(p), fileManager(p)];
+  assert.deepEqual(words('darwin'), ['Reveal in Finder', 'Finder']);
+  assert.deepEqual(words('win32'), ['Show in Explorer', 'Explorer']);
+  assert.deepEqual(words('linux'), ['Show in folder', 'File manager']);
+  assert.deepEqual(words(), words('darwin'));
 });

@@ -91,8 +91,6 @@ async function holdTurn(h: Harness, hold: boolean) {
 }
 
 test('an agent click at a layout point still lands on a page the user pinch-zoomed', async ({ page, harness }) => {
-  // the browser tools build only on macOS, so the PR check runs this spec on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-  test.skip(process.platform !== 'darwin', 'the browser tools build only on macOS');
   await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
   await holdTurn(harness, true);
   const call = (name: string, args: object) => `CUCALL mcp__mopilot_browser__${name} ${JSON.stringify(args)}`;

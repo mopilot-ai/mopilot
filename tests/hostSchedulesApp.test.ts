@@ -323,6 +323,7 @@ test('the wiring adopts a run like a chat this Mac started on the machine, recor
   assert.deepEqual(notices, [
     ['acp:host-claude:u1', { id: 'nightly', name: 'Nightly' }, {}],
     [null, { id: 'nightly', name: 'Nightly' }, { error: "Kimi Code isn't signed in on this machine." }],
+    [null, { id: 'gone', name: '' }, { skipped: true }],
     [null, { id: 'unknown', name: 'unknown' }, { error: '' }],
   ]);
   assert.deepEqual(changes, [{ id: 'nightly' }, { id: 'nightly' }, { id: 'gone' }, { id: 'unknown' }]);

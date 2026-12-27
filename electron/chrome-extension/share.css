@@ -1,0 +1,20 @@
+/* The share page (src/sharePage.mjs): the options page's look with a list of tabs to pick one from. */
+:root { --picked: #f0f0f0; }
+@media (prefers-color-scheme: dark) {
+  :root { --picked: #343538; }
+}
+body.page main { max-width: 560px; }
+blockquote { margin: 0 0 12px; padding: 0 0 0 10px; border-left: 2px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
+#search { font: inherit; margin: 0 0 8px; }
+#tabs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 50vh; overflow: auto; }
+#tabs:focus-visible, #search:focus-visible, button:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+#tabs li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
+#tabs li:last-child { border-bottom: 0; }
+#tabs li[aria-selected='true'] { background: var(--picked); }
+#tabs .icon { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+#tabs .letter { display: inline-grid; place-items: center; font-size: 10px; color: var(--muted); border: 1px solid var(--line); box-sizing: border-box; }
+#tabs .text { min-width: 0; display: grid; }
+#tabs .name, #tabs .site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tabs .site { color: var(--muted); font-size: 12px; }
+#error { margin: 8px 0 0; }
+button:disabled { opacity: 0.5; cursor: default; }

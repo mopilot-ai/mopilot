@@ -10,7 +10,7 @@ import { installNativeStub } from './support/ports/native.ts';
 import { reactivePrefs } from './support/reactivePrefs.ts';
 
 (window as any).innerWidth = 1600;
-installNativeStub({ momoChat: { previousChats: async () => [] } });
+installNativeStub({ momoChat: { previousChats: async () => [], mainChat: async () => ({ chatId: 'main', warning: null }) } });
 const calls: any[] = [];
 let account: any = { signedIn: false, user: null };
 let systemUsername: string | null = null;
@@ -34,10 +34,10 @@ const reset = () => {
   store.reset();
 };
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-/** counts the untargeted composer-focus events, the app's own shortcut event */
+/** counts the composer-focus events and the chats they name: a composer in a pane answers only a focus that names its chat */
 const focuses = () => {
-  const seen = { n: 0 };
-  const on = () => void seen.n++;
+  const seen = { n: 0, chats: [] as (string | undefined)[] };
+  const on = (e: any) => (seen.n++, void seen.chats.push(e.detail?.threadId));
   window.addEventListener('focus-composer', on);
   return { seen, stop: () => window.removeEventListener('focus-composer', on) };
 };
@@ -105,6 +105,7 @@ test('+ puts the cursor in the composer where there is one, and goes to Main fir
   assert.deepEqual(calls.at(-1), ['navigate', { name: 'momo', tab: 'chat' }]);
   await wait(FOCUS_DELAY_MS + 40);
   assert.equal(f.seen.n, 3, 'and the cursor follows in each case');
+  assert.deepEqual(f.seen.chats, ['c1', 'main', 'main']);
   await memory.unmount();
   f.stop();
 });

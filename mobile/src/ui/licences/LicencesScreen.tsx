@@ -2,8 +2,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { Group, GroupItem, GroupLabel } from '../../components/Grouped';
-import { SheetFrame } from '../../components/SheetFrame';
-import { useHardwareBack } from '../../useHardwareBack';
+import { SettingsFrame } from '../../components/SettingsFrame';
 import { useTheme } from '../../theme';
 import { typo } from '../../typography';
 import { useTranslation } from '../i18n';
@@ -15,18 +14,17 @@ export function LicencesScreen({ rows, back }: { rows: LicenceRow[]; back: () =>
   const [open, setOpen] = useState<LicenceRow | null>(null);
   // one back: from a notice to the list, from the list out
   const up = () => (open ? setOpen(null) : back());
-  useHardwareBack(up);
   if (open)
     return (
-      <SheetFrame title={open.title} onClose={up} back>
+      <SettingsFrame title={open.title} back={up}>
         <GroupLabel>{open.detail}</GroupLabel>
         <Text selectable style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16 }}>
           {open.notice}
         </Text>
-      </SheetFrame>
+      </SettingsFrame>
     );
   return (
-    <SheetFrame title={t('licences.title')} onClose={up} back>
+    <SettingsFrame title={t('licences.title')} back={up}>
       {rows.length === 0 ? (
         <Group>
           <GroupItem title={t('licences.none')} />
@@ -38,6 +36,6 @@ export function LicencesScreen({ rows, back }: { rows: LicenceRow[]; back: () =>
           ))}
         </Group>
       )}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }

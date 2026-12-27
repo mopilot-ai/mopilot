@@ -3,6 +3,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { pointerEvent } from './support/pointerCapture.ts';
+import { setDocked } from '../src/lib/docked.ts';
 import { startEdgeDrag } from '../src/lib/edgeDrag.ts';
 
 let frames: Map<number, FrameRequestCallback>;
@@ -199,4 +200,15 @@ test('frameCoalescer: values between frames show once, at the last; a cancelled 
   coalescer.push(4);
   paint();
   assert.deepEqual(shown, [2, 4]);
+});
+
+test('the window docking as the small computer-use panel ends the drag as a release there does, once', () => {
+  const { log } = drag();
+  fire('pointermove', 700);
+  setDocked(true);
+  assert.deepEqual(log, ['ended', 'apply 300', 'commit 300']);
+  setDocked(false);
+  fire('pointermove', 600);
+  paint();
+  assert.equal(log.length, 3, 'the edge no longer follows, and coming back ends nothing');
 });

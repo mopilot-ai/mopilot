@@ -94,6 +94,13 @@ row pins that model.
   If Claude Code reports that this chat has no automatic account fallback, a harness-wide quota or an active API key
   does not keep the chat on Claude Code. The "Automatic switching may use" billing applies, one switch per limit, and
   a fallback order the user set decides first. Harness Auto keeps the user's harness and follows the setting.
+- **Access** (`electron/session/switchPreflight.cjs`): a move Global Auto records is marked `auto: 'route'` (nobody taps), so it
+  never leaves the chat with more access than it had. When the chat's access stops it (a Plan chat and a target with no plan
+  mode), the chat stays on its agent and the message goes out there at once: refused when the target's modes are already
+  known, else dropped at the send. Only a move the send really dropped for access is remembered (`switchSettled`): the
+  router then leaves that agent out for this chat while its access row is the same. The chip, the ladder and the move count
+  change only once the chat has moved. A chat on Full access goes on one row lower unless Settings → General → "Keep Full
+  access when switching by itself" is on.
 - **Bounded wait**: the harnesses are read in parallel under one 500 ms deadline, and each model list is reused for a
   minute. A harness that does not answer in time is left out, or scored by its measured models. A Stop during the
   reads keeps the chat where it is.

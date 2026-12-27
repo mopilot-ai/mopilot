@@ -6,7 +6,7 @@ import { act, createElement, createRoot } from './support/phone/component-kit';
 const groupedPath = '../mobile/src/components/Grouped';
 const rowPath = '../mobile/src/components/ChatRow';
 const sessionPath = '../mobile/src/components/SessionRow';
-const boxPath = '../mobile/src/components/ComposerBox';
+const boxPath = '../mobile/src/components/ComposerParts';
 const largePath = '../mobile/src/useLargeText';
 const { Group, GroupItem } = await import(groupedPath);
 const { ChatRow } = await import(rowPath);
@@ -32,13 +32,13 @@ const spanOf = (host: HTMLElement, text: string) => [...host.querySelectorAll('s
 const lines = (el: Element) => el.getAttribute('numberoflines') ?? el.getAttribute('numberOfLines');
 
 test("a row's state word sits beside its name at the usual sizes and under it at large text", async () => {
-  const item = createElement(Group, null, createElement(GroupItem, { title: 'DUs-MacBook-Pro', value: 'Connected', onPress: () => {} }));
+  const item = createElement(Group, null, createElement(GroupItem, { title: 'JOs-MacBook-Pro', value: 'Connected', onPress: () => {} }));
   const usual = await mount(item, 1);
-  assert.notEqual(spanOf(usual.host, 'DUs-MacBook-Pro').parentElement, spanOf(usual.host, 'Connected').parentElement, 'beside it');
+  assert.notEqual(spanOf(usual.host, 'JOs-MacBook-Pro').parentElement, spanOf(usual.host, 'Connected').parentElement, 'beside it');
   await usual.done();
   const large = await mount(item, 2.4);
   assert.equal(
-    spanOf(large.host, 'DUs-MacBook-Pro').parentElement,
+    spanOf(large.host, 'JOs-MacBook-Pro').parentElement,
     spanOf(large.host, 'Connected').parentElement,
     'under it, in its column',
   );

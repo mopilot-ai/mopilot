@@ -1,4 +1,4 @@
-// What a chat says above its list: the line of what failed, an action not confirmed yet, and while there is nothing to show, what the page waits for or the way to try again.
+// What a chat says under its header: the line of what failed, an action not confirmed yet, and while there is nothing to show, what the page waits for or the way to try again. Nothing at all most of the time.
 import { ActivityIndicator, Text, View } from 'react-native';
 import { useTheme } from '../theme';
 import { unconfirmedNotice, type Unconfirmable } from '../remote/unconfirmed';
@@ -14,7 +14,6 @@ export function ChatTopStatus({
   displayed,
   saved,
   offline,
-  reconnecting,
   gone,
   retry,
 }: {
@@ -28,29 +27,37 @@ export function ChatTopStatus({
   /** cached rows may already paint while the live connection follows the chat */
   saved: boolean;
   offline: boolean;
-  reconnecting: boolean;
   gone: Parameters<typeof LoadFailure>[0]['gone'];
   retry: () => void;
 }) {
   const styles = useStyles();
   const theme = useTheme();
+  const failure = error ?? lost;
+  // the header says how the connection is; the page speaks only while it has no message to show
+  const blank = !loaded && !failure && !displayed && !saved;
+  if (!failure && !unconfirmed && !blank && !gone) return null;
+  // no such chat and nothing of it here: nothing failed and nothing can be tried again, so it is said quietly where the page waited
+  if (gone && !displayed)
+    return (
+      <Text accessibilityRole="alert" style={[styles.muted, { textAlign: 'center', paddingHorizontal: 32, marginTop: 24 }]}>
+        {lost ?? error}
+      </Text>
+    );
   return (
     <View style={[styles.body, { padding: 16, paddingTop: 0, paddingBottom: 4, gap: 8 }]}>
-      <ErrorLine text={error ?? lost} />
+      <ErrorLine text={failure} />
       {unconfirmed && <Notice {...unconfirmedNotice(unconfirmed)} />}
-      {!loaded &&
-        !(error ?? lost) &&
-        (offline || reconnecting || (!displayed && !saved)) &&
+      {blank &&
         // no loading text (a chat opens like Claude's); a quiet spinner says the page is not blank by mistake
-        (offline || reconnecting ? (
+        (offline ? (
           <Text accessibilityLiveRegion="polite" style={styles.muted}>
-            {offline ? 'Waiting for your computer…' : 'Reconnecting…'}
+            Waiting for your computer…
           </Text>
         ) : (
           <ActivityIndicator accessibilityLabel="Loading chat" color={theme.ink2} style={{ alignSelf: 'center', marginTop: 24 }} />
         ))}
       {/* never an empty body: until the Mac's rows (or the cached ones) are on screen, the page says what it is waiting for */}
-      <LoadFailure empty={!displayed && !offline} failed={!!(error ?? lost)} lost={!!lost} gone={gone} retry={retry} />
+      <LoadFailure empty={!displayed && !offline} failed={!!failure} lost={!!lost} gone={gone} retry={retry} />
     </View>
   );
 }

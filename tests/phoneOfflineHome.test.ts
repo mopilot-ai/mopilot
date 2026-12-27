@@ -63,10 +63,10 @@ test('an open chat is kept while the computer is waited for, and is followed aga
   const follows = () => s.calls.filter(([m]) => m === 'chat.follow').length;
   const before = follows();
   await change({ phase: 'offline', generation: 2, selectedPair: null, error: 'Computer is offline', reconnect: waitingFor('p2') });
-  // the chat keeps its header (its title, the laptop saying the Mac is away) and composer while the computer is away
-  assert.ok(host.querySelector('button[aria-label^="Runs on"][aria-label$=", Offline"]'));
+  // the chat keeps its header (its title, the line saying the Mac is away) and composer while the computer is away
+  assert.ok(host.querySelector('button[aria-label*="Runs on"][aria-label$=", Not connected"]'));
   assert.match(host.textContent!, /Fix the build/);
-  assert.ok(host.querySelector('input[placeholder="Message this chat"]'));
+  assert.ok(host.querySelector('input[aria-label="Message this chat"]'));
   await change({ phase: 'online', generation: 3, selectedPair: 'p2', error: null, reconnect: null });
   assert.ok(follows() > before, 'the chat was followed again without a tap');
   assert.match(host.textContent!, /No messages yet\./, 'the chat view is back');
@@ -136,7 +136,7 @@ test('while the Mac is away, unsent messages stay on the home page with the line
     phase: 'offline',
     selectedPair: null,
     reconnect: null,
-    outbox: [{ id: 'q1', chatId: 'c1', text: 'ship it', status: 'queued', at: Date.now() }],
+    outbox: [{ id: 'q1', chatId: 'c1', text: 'ship it', attachments: [], status: 'queued', at: Date.now() }],
   });
   s.runtime.start = async () => {};
   const host = await mount(createElement(MobileApp, { runtime: s.runtime, homeLayout: BY_STATE }));

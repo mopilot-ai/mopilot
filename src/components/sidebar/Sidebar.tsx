@@ -14,15 +14,32 @@ import { navigate } from '../../store/panes';
 import { moveProject, createProject } from '../../store/projects';
 import { MigrationBanner } from './MigrationBanner';
 import { PhoneBanner } from './PhoneBanner';
+import { SignedOutBanner } from './SignedOutBanner';
 import { MoreChats } from './MoreChats';
 import { native } from '../../lib/native';
+import { openClone } from '../../store/cloneDialog';
+import { useFlag } from '../../lib/flags';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor } from '../ui/Popover';
-import { ChevronDown, Search, SquarePen, Archive, Plus, Settings, FolderPlus, Folder, GitPullRequestArrow, Inbox } from '../ui/icons';
+import {
+  ChevronDown,
+  Search,
+  SquarePen,
+  Archive,
+  Plus,
+  Settings,
+  FolderPlus,
+  Folder,
+  CircleDot,
+  GitPullRequestArrow,
+  Inbox,
+  GitBranch,
+} from '../ui/icons';
 import {
   EMPTY_IDS,
   LIST_ORDER,
   PINNED_ORDER,
   RECENTS_ORDER,
+  type ProjectGroupData,
   type ReorderChat,
   groupKey,
   movedTo,
@@ -30,16 +47,24 @@ import {
   useProjectGroups,
 } from './projectGroups';
 import { ProjectGroup } from './ProjectGroup';
-import { EMPTY_MAP, EMPTY_SECTIONS, SectionLabel, SidebarOptions, sectionedGroups } from './SidebarSections';
+import { SidebarOptions } from './SidebarSections';
+import { ChatSections, useChatDrop } from './ChatSections';
+import { useChatSections } from './useChatSections';
+import { sectionKey, sectionOfKey } from '../../lib/chatSections';
+import { fileDragged } from '../../session/sectionActions';
 import { CloudSection, OneList, PinnedSection, RecentsSection, newStandaloneChat } from './ChatLists';
 import { ActivityMark, PrioritySection } from './PrioritySection';
 import { SidebarNav } from './SidebarNav';
 import { MachineGroups } from './MachineGroups';
 import { useSidebarOrganize } from './useSidebarOrganize';
 import { SidebarFooter } from './SidebarFooter';
+import { LowResourceLine } from './LowResourceLine';
 import { mergeProjectRows, projectRows } from './projectRows';
 import { focusedChat } from '../../store/split';
 import { isOwnChat } from '../../lib/botChats';
+import { SnoozedSection } from './SnoozedSection';
+import { SnoozePicker } from './SnoozePicker';
+import { AbsentChats, useAbsentChats } from '../../session/listedChats';
 export { useProjectGroups, type ProjectGroupData } from './projectGroups';
 export { ThreadRow, ThreadMenu } from './ThreadRow';
 
@@ -55,12 +80,15 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
     launchMark('sidebar:firstFrame', listed.length, true);
     if (listed.some((g) => g.threads.length)) launchMark('sidebar:firstChats', listed.filter((g) => g.threads.length).length, true);
   }, [listed]);
+  // a filed chat leaves its project and Recents for its section; the projects in a section leave the Projects list
+  const split = useChatSections(listed, recents);
+  const unfile = useChatDrop(null);
   const manualPrefs = () => {
     const prefs = getState().prefs;
     if (prefs.chatSort === 'manual') return { chatOrder: prefs.chatOrder };
     const orderBy = (prefs.chatSort ?? DEFAULT_PREFS.chatSort) === 'created' ? 'created' : 'activity';
     // The same family roots the one-list view draws: a newer child lifts its head.
-    const roots = familiesOf(lineage, threadOrder, threads, momoChats, botChats, orderBy, rewoundAt).roots;
+    const roots = familiesOf(lineage, threadOrder, threads, momoChats, botChats, orderBy, rewoundAt, absent).roots;
     const rank = new Map(roots.map((id, i) => [id, i]));
     const rows = groups.flatMap((g) => projectRows(g.threads, g.cloudTasks));
     // Every project row is one of the family roots computed above.
@@ -76,10 +104,13 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
         [RECENTS_ORDER]: recents.map((t) => t.id),
         [PINNED_ORDER]: pinnedThreads.map((t) => t.id),
         [LIST_ORDER]: listRows.map((row) => row.key),
+        ...Object.fromEntries(split.views.map((view) => [sectionKey(view.section.id), view.chats.map((t) => t.id)])),
       },
     };
   };
   const reorderChat: ReorderChat = (key, ids, from, target, after) => {
+    // let go on a row of another home, the chat moves there instead; Pinned takes nothing in
+    if (key !== PINNED_ORDER && fileDragged(from, sectionOfKey(key))) return;
     const next = movedTo(ids, from, target, after);
     if (!next) return;
     const snapshot = manualPrefs();
@@ -106,8 +137,6 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   };
   const collapsed = useStore((s) => s.collapsedProjects);
   const organize = useSidebarOrganize();
-  const sections = useStore((s) => s.prefs.sidebarSections ?? EMPTY_SECTIONS);
-  const projectSection = useStore((s) => s.prefs.projectSection ?? EMPTY_MAP);
   const revealed = useStore((s) => s.revealedChats);
   const pinned = useStore((s) => s.pinned);
   const threads = useStore((s) => s.threads);
@@ -116,16 +145,18 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   const momoChats = useStore((s) => s.momoChats);
   const botChats = useStore((s) => s.botChats);
   const lineage = useFamilyLineage();
+  const absent = useAbsentChats(lineage);
   const manual = useStore((s) => s.prefs.chatSort === 'manual');
   const pinnedOrder = useStore((s) => s.prefs.chatOrder[PINNED_ORDER] ?? EMPTY_IDS);
   const header = useAnchor();
+  const issuesPage = useFlag('shared.codeHost.pages');
   const [projectsCollapsed, setProjectsCollapsed] = useState(false);
   const activityView = useStore((s) => s.activityView);
 
   // the focused pane's chat is the selected row
   const activeThread = useStore(focusedChat);
   const pinnedThreads = Object.keys(pinned)
-    .filter((id) => pinned[id] && threads[id] && !isOwnChat(momoChats, botChats, id))
+    .filter((id) => pinned[id] && threads[id] && !isOwnChat(momoChats, botChats, id) && !absent.has(id))
     .map((id) => threads[id]);
   if (manual) sortManual(pinnedThreads, pinnedOrder, (t) => t.id);
 
@@ -137,6 +168,23 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
       navigate({ name: 'home', cwd: p });
     }
   };
+
+  const renderProject = (g: ProjectGroupData, reorder = reorderChat) => (
+    <ProjectGroup
+      key={groupKey(g)}
+      group={g}
+      reorderChat={reorder}
+      reorderProject={reorderProject}
+      collapsed={
+        collapsed[groupKey(g)] ??
+        (g.repository ? collapsed[`repo:${g.repository}`] : undefined) ??
+        (!!g.machine && machineProjectCollapsed(collapsed, groupKey(g), machineKeyOf))
+      }
+      revealed={revealed[groupKey(g)] ?? 0}
+      activeThread={activeThread}
+      activeHome={homeKey === groupKey(g)}
+    />
+  );
 
   const sidebar = (
     <aside ref={sidebarRef} className={`sidebar thread-sidebar ${leaving ? 'leaving' : ''} ${width === 0 ? 'drag-hidden' : ''}`}>
@@ -155,6 +203,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
       </div>
 
       <MigrationBanner />
+      <SignedOutBanner />
       <PhoneBanner />
       <div className="sidebar-scroll">
         {/* the one-list and activity views draw no project rows: there New chat is the home page's current entry */}
@@ -166,8 +215,18 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
         )}
 
         {!activityView && (
+          <ChatSections
+            views={split.views}
+            chatsOnly={organize !== 'project'}
+            activeThread={activeThread}
+            reorderChat={reorderChat}
+            renderProject={renderProject}
+          />
+        )}
+
+        {!activityView && (
           <>
-            <div className="sidebar-section">
+            <div className={`sidebar-section ${unfile.over ? 'drag-over' : ''}`} {...unfile.drop}>
               <div className="side-label-row">
                 <button className="side-label with-chevron" onClick={() => setProjectsCollapsed((c) => !c)}>
                   {organize === 'machine' ? 'Machines' : 'Projects'}
@@ -183,50 +242,40 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
                 </div>
               </div>
               <Collapse open={!projectsCollapsed} className="side-collapse">
-                {organize === 'list' && <OneList groups={listed} activeThread={activeThread} reorderChat={reorderChat} />}
+                {organize === 'list' && <OneList groups={split.listed} activeThread={activeThread} reorderChat={reorderChat} />}
                 {organize === 'machine' && <MachineGroups activeThread={activeThread} />}
-                {organize === 'project' &&
-                  sectionedGroups(listed, sections, projectSection).map(({ section, items }) => (
-                    <div key={section?.id ?? '_'}>
-                      {section && <SectionLabel section={section} sections={sections} />}
-                      {items.map((g) => (
-                        <ProjectGroup
-                          key={groupKey(g)}
-                          group={g}
-                          reorderChat={reorderChat}
-                          reorderProject={reorderProject}
-                          collapsed={
-                            collapsed[groupKey(g)] ??
-                            (g.repository ? collapsed[`repo:${g.repository}`] : undefined) ??
-                            (!!g.machine && machineProjectCollapsed(collapsed, groupKey(g), machineKeyOf))
-                          }
-                          revealed={revealed[groupKey(g)] ?? 0}
-                          activeThread={activeThread}
-                          activeHome={homeKey === groupKey(g)}
-                        />
-                      ))}
-                    </div>
-                  ))}
+                {organize === 'project' && <div>{split.loose.map((g) => renderProject(g))}</div>}
                 {/* nothing saved yet: with a saved project, the home page lists its own (homeKey) */}
                 {organize !== 'machine' && listed.length === 0 && !groups.some((g) => g.saved) && (
-                  <button className="side-row muted" onClick={addFolder}>
-                    <span className="side-row-icon">
-                      <Plus size={16} strokeWidth={1.7} />
-                    </span>
-                    <span className="side-row-label">Add a project folder</span>
-                  </button>
+                  <>
+                    <button className="side-row muted" onClick={addFolder}>
+                      <span className="side-row-icon">
+                        <Plus size={16} strokeWidth={1.7} />
+                      </span>
+                      <span className="side-row-label">Add a project folder</span>
+                    </button>
+                    <button className="side-row muted" onClick={() => openClone()}>
+                      <span className="side-row-icon">
+                        <GitBranch size={16} strokeWidth={1.7} />
+                      </span>
+                      <span className="side-row-label">Clone a repository</span>
+                    </button>
+                  </>
                 )}
               </Collapse>
             </div>
             {organize !== 'machine' && (
-              <RecentsSection activeThread={activeThread} list={recents} groups={listed} reorderChat={reorderChat} />
+              <RecentsSection activeThread={activeThread} list={split.recents} groups={split.listed} reorderChat={reorderChat} />
             )}
             <CloudSection tasks={cloud} />
+            <SnoozedSection activeThread={activeThread} />
             <MoreChats />
           </>
         )}
       </div>
+      <LowResourceLine />
       <SidebarFooter />
+      <SnoozePicker />
 
       <Menu anchor={header.anchor} open={header.open} onClose={header.close} placement="bottom-start" width={240}>
         <MenuItem icon={<SquarePen size={15} />} shortcut={shortcut('new-chat')} onSelect={newStandaloneChat}>
@@ -243,6 +292,11 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
         <MenuItem icon={<GitPullRequestArrow size={15} />} onSelect={() => navigate({ name: 'review' })}>
           Code Review
         </MenuItem>
+        {issuesPage && (
+          <MenuItem icon={<CircleDot size={15} />} onSelect={() => navigate({ name: 'issues' })}>
+            Issues
+          </MenuItem>
+        )}
         <MenuItem
           icon={<Inbox size={15} />}
           shortcut={shortcut('toggle-activity')}
@@ -262,5 +316,9 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
       </Menu>
     </aside>
   );
-  return <SidebarShortcutContext.Provider value={hints}>{sidebar}</SidebarShortcutContext.Provider>;
+  return (
+    <SidebarShortcutContext.Provider value={hints}>
+      <AbsentChats.Provider value={absent}>{sidebar}</AbsentChats.Provider>
+    </SidebarShortcutContext.Provider>
+  );
 }

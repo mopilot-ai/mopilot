@@ -76,7 +76,7 @@ async function open(draft: ReturnType<typeof fakeDraft>) {
   await act(async () => root.render(createElement(Thread, { runtime: rig.runtime, chatId: 'c', back: () => {}, drafts: draft })));
   await flush();
   return {
-    field: () => document.querySelector('input[placeholder="Message this chat"]') as HTMLInputElement,
+    field: () => document.querySelector('input[aria-label="Message this chat"]') as HTMLInputElement,
     chips: () => [...document.querySelectorAll('[aria-label^="Quoted: "]')].map((e) => e.textContent),
   };
 }
@@ -117,7 +117,7 @@ test('an Ask draws the field again, which takes the keyboard; the draft store co
   assert.equal(v.field().dataset.autoFocus, 'true', 'and it takes the keyboard');
   // a chat opened after an Ask (the draft store remembers the count) does not pop the keyboard for it
   const later = await open(draft);
-  assert.equal([...document.querySelectorAll('input[placeholder="Message this chat"]')].at(-1)!.getAttribute('data-auto-focus'), 'false');
+  assert.equal([...document.querySelectorAll('input[aria-label="Message this chat"]')].at(-1)!.getAttribute('data-auto-focus'), 'false');
   void later;
   const store = createDraftStore();
   const one = store.of('a');

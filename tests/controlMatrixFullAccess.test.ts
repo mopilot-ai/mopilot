@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
+import { tabBuffers } from './support/tabBuffers.ts';
 
 export const GUARDS = ['electron/', 'shared/'];
 
@@ -83,7 +84,7 @@ function grantsWith(browser: 'iab' | 'chrome', o: { anchor?: () => string } = {}
 
 function iabTools(anchor: string) {
   const { g, confirmed } = grantsWith('iab', { anchor: () => anchor });
-  const tab: any = { id: 't1', url: SITE, title: 'Shop', kind: 'tab', chatId: CHAT };
+  const tab: any = { ...tabBuffers(), id: 't1', url: SITE, title: 'Shop', kind: 'tab', chatId: CHAT };
   const st: any = { intent: null, clicks: 0, typed: 0 };
   const tabs: any = {
     resolve: async () => tab,
@@ -115,6 +116,7 @@ function pluginBackend(anchor: string) {
   const dbg: any = Object.assign(new EventEmitter(), { isAttached: () => true, sendCommand: async () => ({}) });
   const sent: string[] = [];
   const tab: any = {
+    ...tabBuffers(),
     id: 'tab_1',
     chatId: CHAT,
     kind: 'tab',

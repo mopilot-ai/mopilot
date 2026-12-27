@@ -119,6 +119,12 @@ test.describe('Mobile Remote with a relay to pair through', () => {
   }, testInfo) => {
     const banner = page.getByTestId('phone-banner');
     await expect(banner).toBeVisible({ timeout: 20_000 });
+    // the new chat page offers the same dialog while there are no chats
+    await page.locator('.home-next').getByRole('button', { name: 'Connect your phone' }).click();
+    const fromHome = page.locator('.dialog', { hasText: 'Connect your phone' });
+    await expect(fromHome.getByRole('img', { name: 'Pairing QR code' })).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await expect(fromHome).toHaveCount(0);
     await banner.getByRole('button', { name: 'Connect' }).click();
     const dialog = page.locator('.dialog', { hasText: 'Connect your phone' });
     await expect(dialog.getByRole('img', { name: 'Pairing QR code' })).toBeVisible({ timeout: 20_000 });

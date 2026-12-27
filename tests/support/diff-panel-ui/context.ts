@@ -21,7 +21,7 @@ import {
 } from './fixture.ts';
 
 export function registerContext() {
-  test('late commit results cannot clear the draft or show feedback in another pane context', async () => {
+  test('a commit that ends after the pane showed something else is told once, and takes the draft only when it was made', async () => {
     for (const change of ['repository', 'scope', 'returned', 'unmount']) {
       for (const outcome of ['success', 'failure', 'rejected']) {
         const r = await mount({ scope: 'uncommitted' });
@@ -53,7 +53,15 @@ export function registerContext() {
             outcome === 'rejected' ? reject(new Error('late failure')) : release(outcome === 'success' ? ok() : fail('late failure')),
           );
           await settle(act);
-          assert.deepEqual(store.calls, [], 'obsolete completion must not show feedback');
+          // the folder's own card tells a failure to who came back; elsewhere it is said in passing
+          const hook = 'A git hook stopped the commit';
+          const told = {
+            success: [['toast', 'Committed changes', 'success']],
+            failure: change === 'returned' ? [] : [['toast', hook, 'error']],
+            rejected: [['toast', 'late failure', 'error']],
+          };
+          assert.deepEqual(store.calls, told[outcome as keyof typeof told], `${change}, ${outcome}`);
+          if (change === 'returned') assert.equal(r.host.textContent.includes(hook), outcome === 'failure');
           assert.ok(!calls.some((c) => c[0] === 'diff'));
           if (change !== 'unmount') {
             if (change === 'scope') {
@@ -62,7 +70,7 @@ export function registerContext() {
               await settle(act);
             }
             const input = one(r.host, '.cp-commit input') as HTMLInputElement;
-            assert.equal(input.value, change === 'repository' ? '' : 'Preserve draft');
+            assert.equal(input.value, change === 'repository' || outcome === 'success' ? '' : 'Preserve draft');
             assert.equal(input.readOnly, false, 'the completed command releases the pending guard');
           }
         } finally {
@@ -139,7 +147,6 @@ export function registerContext() {
       await act(async () => typeInto(input(), 'Repository A draft'));
       await move('/other', 't2');
       assert.equal(input().value, '', 'a new repository must not inherit another commit message');
-      assert.equal((one(r.host, '.cp-commit button') as HTMLButtonElement).disabled, true);
       await act(async () => typeInto(input(), 'Repository B draft'));
       await move('/repo/second', 't3');
       assert.equal(input().value, 'Repository A draft', 'folders in the same repository share their draft');

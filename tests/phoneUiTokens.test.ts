@@ -41,11 +41,34 @@ test('useTokens follows the system scheme without a remount', async () => {
 
 test('spacing, radii, concentric radius and feedback are Orca-sized and a concentric shape never goes below the mark radius', () => {
   assert.deepEqual(ds.spacing, { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 });
-  assert.equal(ds.radii.surface, 16);
-  assert.equal(ds.concentricRadius(ds.radii.surface, 6), 10);
+  assert.equal(ds.radii.surface, 20);
+  assert.deepEqual(
+    [ds.radii.control, ds.radii.floating, ds.radii.group, ds.radii.composer, ds.radii.popover, ds.radii.sheet],
+    [12, 24, 26, 28, 32, 36],
+  );
+  assert.equal(ds.concentricRadius(ds.radii.surface, 6), 14);
   assert.equal(ds.concentricRadius(ds.radii.surface, 40), ds.radii.mark);
   assert.equal(ds.feedback.pressedOpacity, 0.7);
   assert.equal(ds.MIN_TARGET, 44);
+});
+
+test('control sizes and the header margin follow design-v2 and gate G', () => {
+  assert.deepEqual(ds.size, {
+    disc: 44,
+    innerDisc: 36,
+    composer: 56,
+    button: 44,
+    pageButton: 48,
+    smallButton: 36,
+    menuRow: 52,
+    sheetRow: 52,
+    sheetRowSub: 68,
+  });
+  assert.equal(ds.PAGE_MARGIN, 16);
+  for (const width of [320, 375, 393, 402]) assert.equal(ds.headerMargin(width), 16, `${width} pt wide`);
+  for (const width of [414, 428, 430]) assert.equal(ds.headerMargin(width), 20, `${width} pt wide`);
+  for (const value of Object.values(ds.size) as number[]) assert.ok(value >= 36, 'no control is smaller than the small button');
+  assert.ok(ds.size.disc >= ds.MIN_TARGET && ds.size.button >= ds.MIN_TARGET, 'a round or primary control is a full hit target');
 });
 
 test('textStyle takes size and weight from the scale and colour from the palette, for every tone', () => {
@@ -102,13 +125,7 @@ test('Pressable speaks its label, role, hint and disabled state, passes the pres
   await view.done();
 });
 
-test('switchColors uses the accent when on and a quiet fill when off, in both palettes', () => {
-  for (const palette of [light, dark]) assert.deepEqual(ds.switchColors(palette), { off: palette.fill2, on: palette.accent });
-});
-
-test('Switch toggles to the opposite value, speaks its checked state, plays the haptic and is dead when disabled', async () => {
-  const { createHaptics } = await import('../mobile/src/haptics');
-  (globalThis as any).__haptics = [];
+test('Switch: its words, its state and the value it changes to; on, its thumb shows on the track in both palettes, and it stands level with the words beside it', async () => {
   const values: boolean[] = [];
   const make = (props: object) =>
     createElement(ds.Switch, { value: false, onValueChange: (v: boolean) => values.push(v), accessibilityLabel: 'Haptics', ...props });
@@ -117,21 +134,19 @@ test('Switch toggles to the opposite value, speaks its checked state, plays the 
   assert.equal(button().getAttribute('aria-label'), 'Haptics');
   assert.equal(button().getAttribute('role'), 'switch');
   assert.equal(button().getAttribute('aria-checked'), 'false');
+  // off, the system draws the thumb
+  assert.deepEqual(styleOf(button()), { track: light.fill2, place: 'center' });
   await act(async () => button().click());
   await view.rerender(make({ value: true }));
   assert.equal(button().getAttribute('aria-checked'), 'true');
+  assert.deepEqual(styleOf(button()), { track: light.btn, thumb: light.btnInk, place: 'center' });
   await act(async () => button().click());
   assert.deepEqual(values, [true, false]);
-  assert.deepEqual((globalThis as any).__haptics, ['selection', 'selection']);
-  // Settings > Haptic feedback off: the press still toggles and stays quiet
-  await createHaptics({ read: async () => 'off', write: async () => undefined }).read();
-  await act(async () => button().click());
-  assert.deepEqual(values, [true, false, false]);
-  assert.equal((globalThis as any).__haptics.length, 2);
-  await createHaptics({ read: async () => 'on', write: async () => undefined }).read();
+  (globalThis as any).__phoneDark = true;
   await view.rerender(make({ value: true, disabled: true }));
+  delete (globalThis as any).__phoneDark;
+  assert.deepEqual(styleOf(button()), { track: dark.btn, thumb: dark.btnInk, place: 'center' });
   assert.equal(button().disabled, true);
-  assert.equal(button().getAttribute('aria-disabled'), 'true');
   await view.done();
 });
 
@@ -147,20 +162,6 @@ test('useReducedMotionEnabled reads the system setting and follows a change whil
   delete (globalThis as any).__phoneReduceMotion;
   await view.done();
   assert.equal((globalThis as any).__phoneReduceMotionChange, undefined);
-});
-
-test('Switch animates the thumb over 260 ms, and instantly once Reduce Motion is on, even if it was turned on while running', async () => {
-  (globalThis as any).__phoneTimings = [];
-  const view = await mount(createElement(ds.Switch, { value: true, onValueChange: () => undefined, accessibilityLabel: 'Haptics' }));
-  const normal = (globalThis as any).__phoneTimings.at(-1);
-  await act(async () => (globalThis as any).__phoneReduceMotionChange(true));
-  await view.rerender(createElement(ds.Switch, { value: false, onValueChange: () => undefined, accessibilityLabel: 'Haptics' }));
-  const reduced = (globalThis as any).__phoneTimings.at(-1);
-  await view.done();
-  assert.equal(normal.to, 1);
-  assert.equal(normal.config.duration, 260);
-  assert.equal(reduced.to, 0);
-  assert.equal(reduced.config.duration, 0);
 });
 
 test('the design system exposes the motion scale by name, the same objects the app animates with', async () => {

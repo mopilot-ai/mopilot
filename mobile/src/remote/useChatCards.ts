@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { MobileRuntime } from '../contracts';
 import { answeredElsewhere } from '../../../shared/remote/cardAnswered.mjs';
 import { cardKey, type CardData } from '../components/RequestCard';
-import { followRequest } from '../presentation/follow';
+import { followRequest, holdFollow } from '../presentation/follow';
 import { choiceLabel, type Receipt } from '../presentation/receipts';
 import { snapshot, update, type Data, type Thread } from '../presentation/thread';
+import { useReturned } from './relinked';
 import { lostInFlight } from './unconfirmed';
 import { explain } from './client';
 
@@ -24,6 +25,9 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
   /** An answer was in flight as the connection went: the Mac may have taken it. */
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const reload = () => setAttempt((n) => n + 1);
+  useReturned(runtime, reload);
+  const readFor = useRef<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -31,12 +35,15 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
       mounted.current = false;
     };
   }, []);
+  useEffect(() => holdFollow(runtime, chatId), [runtime, chatId]);
   useEffect(() => {
     void attempt;
     let active = true;
     let loaded = false;
     const pending: Data[] = [];
-    setThread(null);
+    // read again, the same chat's cards stay up until the answer
+    if (readFor.current !== chatId) setThread(null);
+    readFor.current = chatId;
     setError(null);
     setUnconfirmed(false);
     const off = runtime.onEvent((event) => {
@@ -68,9 +75,6 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
     return () => {
       active = false;
       off();
-      void followRequest(runtime, chatId, 'chat.unfollow').catch(() => {
-        /* Cleanup is best effort after the sheet is closed. */
-      });
     };
   }, [runtime, chatId, attempt]);
 
@@ -111,6 +115,6 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
     answerError,
     unconfirmed,
     answer,
-    reload: () => setAttempt((n) => n + 1),
+    reload,
   };
 }

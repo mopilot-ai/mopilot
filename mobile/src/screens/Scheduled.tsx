@@ -4,12 +4,13 @@ import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { ScrollView, Text, View } from 'react-native';
 import type { MobileRuntime } from '../contracts';
 import { BottomSheet } from '../components/BottomSheet';
-import { GlassCircle } from '../components/Glass';
+import { BackDisc } from '../components/BackDisc';
 import { Group, GroupItem } from '../components/Grouped';
 import { Icon } from '../components/Icon';
 import { PageHeader } from '../components/PageHeader';
 import { SectionHeader } from '../components/SessionRow';
 import { Button, ErrorLine, useStyles } from '../components/ui';
+import { useMacLine } from '../macLink';
 import { createMomoApi, messageOf } from '../momo/api';
 import type { Proposal, Routine, Routines } from '../momo/contract';
 import { useLoad } from '../momo/useLoad';
@@ -38,6 +39,7 @@ export const routineLine = (r: Routine) => (r.paused ? `MoMo · Paused · ${r.sc
 export function Scheduled({ runtime, back }: { runtime: MobileRuntime; back: () => void }) {
   const styles = useStyles();
   const theme = useTheme();
+  const line = useMacLine();
   const request = useOwnedRequest(runtime);
   const api = useMemo(() => createMomoApi(runtime), [runtime]);
   const [version, setVersion] = useState(0);
@@ -74,14 +76,7 @@ export function Scheduled({ runtime, back }: { runtime: MobileRuntime; back: () 
   const clock = (paused = false) => <Icon name={paused ? 'pause.circle' : 'clock'} glyph="◷" size={20} color={theme.ink2} />;
   return (
     <View style={styles.page}>
-      <PageHeader
-        title="Scheduled"
-        left={
-          <GlassCircle label="Back" onPress={back}>
-            <Icon name="chevron.left" glyph="‹" size={20} color={theme.ink} />
-          </GlassCircle>
-        }
-      />
+      <PageHeader title="Scheduled" subtitle={line ?? undefined} left={<BackDisc onPress={back} />} />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={{ paddingHorizontal: 24, gap: 8 }}>
           <ErrorLine text={error ?? tasks.error ?? routines.error} />

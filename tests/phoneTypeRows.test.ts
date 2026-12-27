@@ -23,7 +23,7 @@ const styleOf = (el: Element | null | undefined) => JSON.parse(el?.getAttribute(
 const span = (host: Element, text: string) => [...host.querySelectorAll('span')].filter((n) => n.textContent === text).at(-1);
 const px = (n: number) => n;
 
-test('list rows set their name and value at the callout size, whatever the row does', async () => {
+test('list rows set their name and value at the body size, whatever the row does', async () => {
   const view = await mount(
     createElement(
       ListGroup,
@@ -38,10 +38,10 @@ test('list rows set their name and value at the callout size, whatever the row d
     ['Notifications', 'On'],
     ['Version', '1.0'],
   ]) {
-    assert.equal(styleOf(span(view.host, label)).fontSize, px(typo.callout.fontSize!));
-    assert.equal(styleOf(span(view.host, value)).fontSize, px(typo.callout.fontSize!));
+    assert.equal(styleOf(span(view.host, label)).fontSize, px(typo.body.fontSize!));
+    assert.equal(styleOf(span(view.host, value)).fontSize, px(typo.body.fontSize!));
   }
-  for (const label of ['Pair a computer', 'Sign out']) assert.equal(styleOf(span(view.host, label)).fontSize, px(typo.callout.fontSize!));
+  for (const label of ['Pair a computer', 'Sign out']) assert.equal(styleOf(span(view.host, label)).fontSize, px(typo.body.fontSize!));
   await view.unmount();
 });
 

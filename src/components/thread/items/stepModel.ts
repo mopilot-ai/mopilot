@@ -389,11 +389,16 @@ export function republished(items: readonly unknown[]): Set<string> {
 
 /** Split a turn's work items into blocks: standalone items and groups of consecutive steps. */
 export type WorkBlock = { kind: 'block'; item: DisplayItem } | { kind: 'steps'; items: DisplayItem[] };
-export function buildBlocks(items: ThreadItem[], superseded: ReadonlySet<string> = republished(items)): WorkBlock[] {
+export function buildBlocks(
+  items: ThreadItem[],
+  superseded: ReadonlySet<string> = republished(items),
+  /** calls with an MCP App card: each is a block of its own, its card under its row */
+  apps?: { has(id: string): boolean },
+): WorkBlock[] {
   const out: WorkBlock[] = [];
   for (const it of items as DisplayItem[]) {
     if (it.type === 'userMessage' || it.type === 'functionCallOutput') continue;
-    if (isBlockItem(it) && !superseded.has(it.id)) out.push({ kind: 'block', item: it });
+    if ((isBlockItem(it) && !superseded.has(it.id)) || apps?.has(it.id)) out.push({ kind: 'block', item: it });
     else {
       const last = out[out.length - 1];
       if (last?.kind === 'steps') last.items.push(it);

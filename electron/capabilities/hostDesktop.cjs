@@ -373,7 +373,9 @@ function hostDesktopFor(o, p) {
     tabs.idle(chat);
     cursor.hide(chat);
     view?.retireChat(chat);
-    hd.chatTurnEnded(chat).catch((error) => noteIgnored("clean up a Host chat's desktop at the end of its turn", error));
+    const gone = hd.chatTurnEnded(chat).catch((error) => noteIgnored("clean up a Host chat's desktop at the end of its turn", error));
+    // the chat's next turn waits for it before it takes that desktop, as it does for this Mac's (contract/turnTokens.cjs)
+    o.registry.turns.lettingGo(chat, gone);
     hd.turnEnded(chat, turn).catch((error) => noteIgnored("let go of a chat's Host desktop at the end of its turn", error));
   });
   // a deleted or archived chat (appState and the IPC both call desktop.forget) also lets go of its Host's desktop at once

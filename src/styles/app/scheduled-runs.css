@@ -185,6 +185,13 @@
 .sched-run-open:hover {
   text-decoration: underline;
 }
+.settings-row-desc.sched-skipped-note {
+  margin: 0 0 8px;
+}
+.sched-field + .sched-field.sched-where-note {
+  /* a one-line note belongs to the row above it: no divider between them */
+  border-top: 0;
+}
 .sched-field.sched-where-note {
   min-height: 0;
   padding: 0 0 12px;
@@ -303,4 +310,46 @@
   gap: 8px;
   padding: 10px 14px;
   border-top: 0.5px solid var(--hairline);
+}
+/* the "Only run if" row: the command and Test side by side */
+.sched-gate-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sched-gate-input .text-input.slim.wide {
+  width: 280px;
+}
+.sched-gate-test {
+  min-width: 56px;
+  justify-content: center;
+}
+/* its Test result: one line, then the output, in one height from the click on, so nothing moves when the answer comes */
+.sched-field.sched-gate-result {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 0;
+  padding: 10px 0 12px;
+  font-size: var(--fs-small);
+}
+.sched-gate-result strong {
+  min-height: 1.5em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.sched-gate-result pre {
+  margin: 0;
+  height: 4.5em;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  overflow: auto;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  line-height: 1.5;
+  color: var(--text-2);
+  background: rgba(var(--ink), 0.04);
 }

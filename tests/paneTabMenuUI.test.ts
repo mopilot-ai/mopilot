@@ -6,7 +6,7 @@ import './support/dom.ts';
 import { createElement as h, act } from 'react';
 import { fakeStore, popoverExports, render, click, byText, maybeText, press, flush } from './support/shell-chrome-kit.ts';
 import { installNativeStub } from './support/ports/native.ts';
-import { stubStore } from './support/stubs.ts';
+import { mockSource, stubStore } from './support/stubs.ts';
 
 const calls: unknown[][] = [];
 const log =
@@ -21,6 +21,8 @@ let muteAnswer: (muted: boolean) => Promise<boolean> = async (muted) => muted;
 stubStore({
   useStore: store.useStore,
   setState: store.setState,
+  get: () => store.useStore.getState(),
+  set: store.setState,
   closePaneTab: log('closePaneTab'),
   closeOtherPaneTabs: log('closeOtherPaneTabs'),
   openBrowserTabAfter: log('openBrowserTabAfter'),
@@ -28,6 +30,12 @@ stubStore({
   openPaneTab: log('openPaneTab'),
   toast: log('toast'),
   toastFailure: (what: string) => (e: any) => calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
+});
+let closedOne = true;
+mockSource('src/store/closedPaneTabs.ts', {
+  canReopenTab: () => closedOne,
+  reopenClosedTab: log('reopenClosedTab'),
+  noteClosedTabs: () => {},
 });
 mock.module('../src/store/browserDuplicate.ts', {
   namedExports: { browserDuplication: { duplicate: async (id: string) => calls.push(['duplicate', id]) } },
@@ -119,9 +127,11 @@ test("a web tab's menu matches ChatGPT's order, icons and grouping, with no shor
     'Rename',
     'Mute tab',
     '—',
+    'Pin tab',
     'Close',
     'Close other tabs',
     'Close tabs to the right',
+    'Reopen closed tab',
   ]);
   for (const item of menu.querySelectorAll('[role=menuitem]')) {
     assert.equal((item as HTMLButtonElement).disabled, false, `${item.textContent} is enabled`);
@@ -135,6 +145,7 @@ test("a web tab's menu matches ChatGPT's order, icons and grouping, with no shor
   await click(byText(menu, 'Rename'));
   await click(byText(menu, 'Close other tabs'));
   await click(byText(menu, 'Close tabs to the right'));
+  await click(byText(menu, 'Reopen closed tab'));
   await click(byText(menu, 'Close'));
   assert.deepEqual(calls, [
     ['openBrowserTabAfter', 'b1'],
@@ -145,6 +156,7 @@ test("a web tab's menu matches ChatGPT's order, icons and grouping, with no shor
     ['onRename'],
     ['closeOtherPaneTabs', 'b1', 'others'],
     ['closeOtherPaneTabs', 'b1', 'right'],
+    ['reopenClosedTab'],
     ['closePaneTab', 'b1'],
   ]);
   await click(menu.querySelector('[data-menu-close]'));
@@ -163,9 +175,11 @@ test('a blank or duplicating browser tab offers no URL or audio items; Duplicate
     '—',
     'Rename',
     '—',
+    'Pin tab',
     'Close',
     'Close other tabs',
     'Close tabs to the right',
+    'Reopen closed tab',
   ]);
   assert.equal((byText(menu, 'Duplicating…') as HTMLButtonElement).disabled, true);
   assert.equal((byText(menu, 'Close other tabs') as HTMLButtonElement).disabled, true);
@@ -184,11 +198,14 @@ test('a blank or duplicating browser tab offers no URL or audio items; Duplicate
 
 test('every other tab kind gets the Close items only, enabled by what the strip shows', async () => {
   store.reset({ paneTabs: [{ id: 'changes', kind: 'changes' }] });
+  closedOne = false;
   const { host, unmount } = await render(h(Strip, { id: 'changes', hasOthers: true, hasRight: false }));
   const menu = await openMenu(host);
-  assert.deepEqual(layout(menu), ['Close', 'Close other tabs', 'Close tabs to the right']);
+  assert.deepEqual(layout(menu), ['Pin tab', 'Close', 'Close other tabs', 'Close tabs to the right', 'Reopen closed tab']);
   assert.equal((byText(menu, 'Close other tabs') as HTMLButtonElement).disabled, false);
   assert.equal((byText(menu, 'Close tabs to the right') as HTMLButtonElement).disabled, true);
+  assert.equal((byText(menu, 'Reopen closed tab') as HTMLButtonElement).disabled, true, 'nothing was closed');
+  closedOne = true;
   await unmount();
 });
 
@@ -305,9 +322,11 @@ test("an artifact tab's menu reloads its page, copies and opens its link, then t
     'Copy link',
     'Open in external browser',
     '—',
+    'Pin tab',
     'Close',
     'Close other tabs',
     'Close tabs to the right',
+    'Reopen closed tab',
   ]);
   await click(byText(menu, 'Reload'));
   await click(byText(menu, 'Copy link'));
@@ -317,6 +336,21 @@ test("an artifact tab's menu reloads its page, copies and opens its link, then t
   // a tab with no link has only the close items
   store.reset({ paneTabs: [{ id: 'a2', kind: 'artifact' }] });
   const bare = await render(h(Strip, { id: 'a2' }));
-  assert.deepEqual(layout(await openMenu(bare.host)), ['Close', 'Close other tabs', 'Close tabs to the right']);
+  assert.deepEqual(layout(await openMenu(bare.host)), [
+    'Pin tab',
+    'Close',
+    'Close other tabs',
+    'Close tabs to the right',
+    'Reopen closed tab',
+  ]);
   await bare.unmount();
+});
+
+test("the menu's Pin tab pins the tab, and a pinned one's offers to unpin it", async () => {
+  const v = await render(h(Strip, { id: 'b1' }));
+  await click(byText(await openMenu(v.host), 'Pin tab'));
+  assert.equal(store.useStore.getState().paneTabs[0].pinned, true);
+  await click(byText(await openMenu(v.host), 'Unpin tab'));
+  assert.equal(store.useStore.getState().paneTabs[0].pinned, false);
+  await v.unmount();
 });

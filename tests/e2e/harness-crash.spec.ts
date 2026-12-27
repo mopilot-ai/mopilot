@@ -222,6 +222,15 @@ test.describe('Codex stays down', () => {
 
     // chat B's read fails with nothing on disk to stand in: it says why, with Retry and what to do about the copy
     await openChat(page, () => retry(page));
+    await readError(page).getByRole('button', { name: 'Copy crash output' }).click();
+    await expect(page.locator('.toast', { hasText: 'Crash output copied' })).toBeVisible();
+    // it opens where the other copy is picked
+    await readError(page).getByRole('button', { name: 'Use another Codex' }).click();
+    await expect(page.locator('.settings-tabs').getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.keyboard.press('Escape');
     await expect(readError(page).getByRole('button', { name: 'Use another Codex' })).toBeVisible();
     await expect(downNotice(page)).not.toContainText('read from disk');
 
@@ -259,6 +268,14 @@ test.describe('Codex stays down', () => {
     await scrollToTop(page);
     await expect(replyOf(page, 'first question')).toBeVisible();
     await expect(transcript(page).getByText('first question', { exact: true })).toBeVisible();
+    // the banner's own buttons: Use another Codex opens Codex's page, and Restart Codex brings it back
+    await gaveUp(page).getByRole('button', { name: 'Use another Codex' }).click();
+    await expect(page.locator('.settings-title')).toHaveText('Codex');
+    await page.locator('.side-row', { hasText: 'Back to app' }).click();
+    letCodexStart(harness);
+    await gaveUp(page).getByRole('button', { name: 'Restart Codex' }).click();
+    await expect(gaveUp(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(composer(page)).toBeEnabled();
   });
 
   // with Codex down, the chat's own Retry (its read error) is clear of the down notice and the gave-up banner, which
@@ -307,7 +324,9 @@ test.describe('Codex stays down', () => {
     await expect(page.getByText('Next message continues on')).toBeVisible();
     await page.locator('.switch-chip').getByRole('button', { name: 'Options', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Continue on Claude Code · / })).toBeVisible();
-    await expect(page.getByText('Applies to your next message. Your conversation and workspace carry over.')).toBeVisible();
+    await expect(
+      page.getByText('Applies to your next message. Your conversation and workspace are sent; older turns may be shortened.'),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Switch', exact: true }).click();
     // the composer is back: the next message goes to Claude Code, which is running
     await expect(downNotice(page)).toHaveCount(0);

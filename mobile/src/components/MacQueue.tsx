@@ -2,22 +2,9 @@
 import { updateLine } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
 import type { QueuedSend } from '../outbox';
-import { QueuedMessages } from './QueuedMessages';
-
-/** The line under a message the Mac holds: it goes after the turn that runs (a steer shows as a row instead, never here). */
-export const WAITING_LINE = 'Sends when this turn ends';
-
-/** What a message the Mac holds for a machine says when it waits for something other than the running turn. */
-export const AWAY_LINE = 'Waiting for the machine';
-export const SIGNIN_LINE = 'Sign in to your organization on your Mac';
-/** The Host's refusal, in a line, when it gave no reason; and a chat that moved. */
-export const REFUSED_LINE = 'The host did not accept it.';
-export const MOVED_LINE = 'This chat moved to another machine.';
-
-/** After a Stop the Mac keeps its queue and sends nothing (the app's tray offers Send now); on the phone Edit puts it back in the composer. */
-export const HELD_LINE = 'On hold after Stop. Edit to send it now.';
-
 import { heldOf } from '../presentation/macQueue';
+import { useTranslation } from '../ui/i18n';
+import { QueuedMessages } from './QueuedMessages';
 export { heldOf } from '../presentation/macQueue';
 
 export function MacQueue({
@@ -34,6 +21,7 @@ export function MacQueue({
   picturesFor,
   retryBlocked,
   canRetry,
+  markOf,
 }: {
   runtime: MobileRuntime;
   chatId: string;
@@ -51,7 +39,10 @@ export function MacQueue({
   picturesFor?: (id: string) => string[] | undefined;
   retryBlocked?: boolean;
   canRetry?: () => boolean;
+  /** The native surface's mark of a held message (the one its other bubbles carry). */
+  markOf?: (item: QueuedSend) => string;
 }) {
+  const { t } = useTranslation();
   const held = heldOf(session).filter((h) => !hiddenIds.includes(h.id));
   if (!held.length) return null;
   // a message the machine's Host refused, or whose chat moved, is not waiting: it is not sent, with the reason and what can still be done
@@ -63,12 +54,12 @@ export function MacQueue({
     attachments: [],
     at: 0,
     status: h.refused !== undefined || h.moved ? 'failed' : 'queued',
-    error: h.refused !== undefined ? h.refused || REFUSED_LINE : h.moved ? MOVED_LINE : null,
+    error: h.refused !== undefined ? h.refused || t('transcript.notAccepted') : h.moved ? t('transcript.movedAway') : null,
     ...(h.moved ? { final: true } : {}),
   }));
   const lineOf = (id: string) => {
     const waiting = held.find((h) => h.id === id)?.waiting;
-    return waiting === 'host' ? AWAY_LINE : waiting === 'orgSignin' ? SIGNIN_LINE : undefined;
+    return waiting === 'host' ? t('transcript.waitsMachine') : waiting === 'orgSignin' ? t('transcript.waitsSignIn') : undefined;
   };
   /** Sends a refused message again through the Mac, as its own Retry does; what the Host says to it is told. */
   async function again(id: string) {
@@ -106,7 +97,9 @@ export function MacQueue({
     <QueuedMessages
       items={items}
       picturesFor={picturesFor}
-      queuedLine={running ? WAITING_LINE : HELD_LINE}
+      markOf={markOf}
+      // after a Stop the Mac keeps its queue and sends nothing (the app's tray offers Send now); on the phone Edit puts it back in the composer
+      queuedLine={t(running ? 'transcript.sendsAfter' : 'transcript.onHold')}
       retryBlocked={retryBlocked}
       retry={(id) => {
         // only a message the Host refused has anything to send again

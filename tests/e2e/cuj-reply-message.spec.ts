@@ -1,7 +1,8 @@
-// CUJ reply-message (flag chat.replyToMessage, on here with every flag in development), on Codex, Claude Code and an ACP agent (a fake Kimi): Reply on a reply quotes it into the composer under the agent's name, ahead of the words; the sent message draws the quote, and the button beside it goes back to what it quotes.
+// CUJ reply-message (flag chat.replyToMessage), on Codex, Claude Code and an ACP agent (a fake Kimi): Reply on a reply quotes it into the composer under the agent's name, ahead of the words; the sent message draws the quote, and the button beside it goes back to what it quotes.
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
+import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');
@@ -11,14 +12,14 @@ async function send(page: Page, text: string) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
-test.use({ harnesses: 'both', acp: { kimi: {} } });
+test.use({ harnesses: 'both', acp: { kimi: {} }, seed: { uiState: SYSTEM_THEME } });
 
 for (const [harness, model, prefix] of [
   ['Codex', null, 'fake-codex'],
   ['Claude Code', 'Fake Sonnet', 'fake-claude'],
   ['Kimi', null, 'fake-acp'],
 ] as const)
-  test(`reply to a whole message on ${harness}, and its quote jumps back`, async ({ page }) => {
+  test(`reply to a whole message on ${harness}, and its quote jumps back`, async ({ page, harness: run }) => {
     if (harness !== 'Codex') {
       await openHarnessList(page);
       await page.locator('.hp-harnesses .hp-row', { hasText: harness }).click();
@@ -32,6 +33,7 @@ for (const [harness, model, prefix] of [
     await page.locator('.message-actions').getByRole('button', { name: 'Reply' }).click();
     await expect(composer(page)).toContainText(`${prefix}: alpha question`);
     await composer(page).pressSequentially('why that');
+    await shootBoth(page, run.app, 'reply-quoted');
     // undo takes back typed words and leaves the quote, and typing after it still lands under the quote
     await composer(page).press('ControlOrMeta+z');
     await expect(composer(page)).not.toContainText('why that');

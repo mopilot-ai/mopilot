@@ -11,7 +11,7 @@ import { stubStore } from './support/stubs.ts';
 
 const toasts: any[] = [];
 const sets: any[] = [];
-let brain: any = { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: null };
+let brain: any = { harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: null };
 let reply: (next: any) => Promise<any> = async (next) => ({
   brain: { modelLabel: null, ...next },
   chatId: 'c',
@@ -103,7 +103,7 @@ mock.module('../src/session/harness/select.ts', {
   },
 });
 mock.module('../src/session/harness/useAccountView.ts', {
-  namedExports: { useAccountView: () => ({ accounts: [{ account: { id: 'du@work' }, name: 'du@work.com' }] }) },
+  namedExports: { useAccountView: () => ({ accounts: [{ account: { id: 'jo@work' }, name: 'jo@work.com' }] }) },
 });
 mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => `Basic ${id}` } });
 mock.module('../src/components/ui/Popover.tsx', {
@@ -183,7 +183,7 @@ const reset = () => {
   effortAsks.length = 0;
   panelProps = null;
   store.runtime = {};
-  brain = { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: null };
+  brain = { harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: null };
   reply = async (next) => ({ brain: { modelLabel: null, ...next }, chatId: 'c', applied: 'now', warning: null });
 };
 
@@ -244,7 +244,7 @@ test('a model on the brain’s harness keeps its account; on another harness it 
   await click(byText(r.host, 'row claude'));
   assert.equal(byText(r.host, 'model claude').dataset.current, 'opus');
   await click(byText(r.host, 'model claude'));
-  assert.deepEqual(sets.at(-1), { harness: 'claude', account: 'du@work', model: 'claude-m', modelLabel: 'claude model' });
+  assert.deepEqual(sets.at(-1), { harness: 'claude', account: 'jo@work', model: 'claude-m', modelLabel: 'claude model' });
   // the menu closed with the pick
   assert.equal(r.host.querySelector('[role=menu]'), null);
   assert.deepEqual(toasts, []);
@@ -456,7 +456,7 @@ test('effort: More opens the effort panel; a level keeps the brain’s harness, 
   assert.match(panel.textContent!, /For MoMo's replies\. Background work stays on Low\./);
   assert.doesNotMatch(panel.textContent!, /Applies from the next message/);
   await click(byText(r.host, 'effort max'));
-  assert.deepEqual(sets.at(-1), { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: null, effort: 'max' });
+  assert.deepEqual(sets.at(-1), { harness: 'claude', account: 'jo@work', model: 'opus', modelLabel: null, effort: 'max' });
   // still open on the panel: a slider moves through levels
   assert.ok(r.host.querySelector('[data-panel]'));
   // the bar is the whole control: every level the model lists, nothing that resets it, and no zone without Ultra

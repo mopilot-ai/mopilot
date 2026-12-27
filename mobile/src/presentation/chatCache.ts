@@ -1,7 +1,8 @@
 // The last rows of each chat, kept sealed on the phone so a chat opened before paints from disk at once; bounded, and gone with the account or the computer.
 import { fromHex, toHex } from '../../../shared/remote/envelope.mjs';
+import { quotedParts } from '../../../shared/quotedContext.mjs';
 import type { CachedRow, SavedChanges } from './threadCache';
-import { CACHE_CHATS, CACHE_ROWS } from './threadCache';
+import { CACHE_CHATS, CACHE_ROWS, keptRow } from './threadCache';
 
 /** One sealed row per chat, oldest use first from `keys`; nothing but ciphertext reaches the store. */
 export type ChatStore = {
@@ -33,12 +34,8 @@ export function boundRows(rows: CachedRow[]): CachedRow[] {
   const kept: CachedRow[] = [];
   let bytes = 0;
   for (const r of rows.slice(-CACHE_ROWS).reverse()) {
-    const row = {
-      key: r.key,
-      role: r.role,
-      text: r.text.slice(0, CACHE_ROW_CHARS),
-    };
-    bytes += row.text.length + row.key.length + row.role.length;
+    const row = keptRow({ ...r, text: r.text.slice(0, CACHE_ROW_CHARS), quoted: quotedParts(r.quoted) });
+    bytes += row.text.length + row.key.length + row.role.length + (row.quoted ? JSON.stringify(row.quoted).length : 0);
     if (bytes > CACHE_BYTES) break;
     kept.push(row);
   }
@@ -58,7 +55,7 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
   const aad = (key: string) => `chat-rows:${key}`;
   // bumped by every removal: a save that began before one (a chat left as its account signs out) must not write after it
   let epoch = 0;
-  async function open(key: string): Promise<{ rows: CachedRow[]; changes: SavedChanges | null; working?: true }> {
+  async function open(key: string): Promise<{ rows: CachedRow[]; changes: SavedChanges | null; working?: true; known?: unknown }> {
     const none = { rows: [], changes: null };
     const raw = await store.read(key);
     if (raw === null) return none;
@@ -68,7 +65,12 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
       if (!plain) return none;
       const value = JSON.parse(decoder.decode(plain)) as unknown;
       // a plain list (kept without a chip, or by a build before it) or the rows with their chip
-      const chat = (Array.isArray(value) ? { rows: value } : value) as { rows?: unknown; changes?: unknown; working?: unknown } | null;
+      const chat = (Array.isArray(value) ? { rows: value } : value) as {
+        rows?: unknown;
+        changes?: unknown;
+        working?: unknown;
+        known?: unknown;
+      } | null;
       const rows = Array.isArray(chat?.rows) ? chat.rows : [];
       return {
         rows: boundRows(
@@ -76,14 +78,15 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
         ),
         changes: savedChanges(chat?.changes),
         ...(chat?.working === true ? { working: true as const } : {}),
+        ...(chat?.known && typeof chat.known === 'object' ? { known: chat.known } : {}),
       };
     } catch {
       return none;
     }
   }
   return {
-    /** `changes`: the Changes chip the rows were shown with; `working`: a turn was running under them. With neither the rows are kept as a plain list, as builds before them read it. */
-    async save(key: string, rows: CachedRow[], changes: SavedChanges | null = null, working = false): Promise<void> {
+    /** `changes`: the Changes chip the rows were shown with; `working`: a turn was running under them; `known`: what the header and composer last showed (remote/lastKnown.ts). With none of them the rows are kept as a plain list, as builds before them read it. */
+    async save(key: string, rows: CachedRow[], changes: SavedChanges | null = null, working = false, known?: object): Promise<void> {
       const began = epoch;
       const kept = boundRows(rows);
       // a chat with nothing to show keeps no old rows either
@@ -91,7 +94,9 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
       const secret = await crypto.key();
       const nonce = crypto.randomBytes(24);
       const plain = JSON.stringify(
-        changes || working ? { rows: kept, ...(changes ? { changes } : {}), ...(working ? { working } : {}) } : kept,
+        changes || working || known
+          ? { rows: kept, ...(changes ? { changes } : {}), ...(working ? { working } : {}), ...(known ? { known } : {}) }
+          : kept,
       );
       const box = crypto.seal(secret, nonce, encoder.encode(plain), aad(key));
       if (began !== epoch) return;

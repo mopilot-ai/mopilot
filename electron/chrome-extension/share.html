@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>MoPilot · Share a tab</title>
+    <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="share.css" />
+  </head>
+  <body class="page">
+    <main>
+      <header><img src="icons/icon-32.png" alt="" />MoPilot</header>
+      <h1 id="title">Share a tab</h1>
+      <blockquote id="reason" hidden></blockquote>
+      <input id="search" type="search" placeholder="Search tabs" aria-label="Search tabs" autocomplete="off" spellcheck="false" hidden />
+      <ul id="tabs" role="listbox" aria-label="Open tabs" tabindex="0"></ul>
+      <p id="empty" class="hint" hidden></p>
+      <p id="error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="share" class="primary" type="button" disabled>Share</button>
+        <button id="decline" type="button">Not now</button>
+      </div>
+    </main>
+    <script type="module" src="share.mjs"></script>
+  </body>
+</html>

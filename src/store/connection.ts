@@ -17,6 +17,8 @@ import { codexQuitText, codexSwitchedText } from '../harness/codexQuit';
 import { userError } from '../../shared/userError.mjs';
 import { identityKey } from '../../shared/identityKey.mjs';
 import { HARNESS_TRAITS } from '../harness/family';
+import { codexState } from '../harness/codexState';
+import { harnessEnabled } from '../lib/flags';
 import type { GetAccountRateLimitsResponse } from '../protocol/v2/GetAccountRateLimitsResponse';
 import { get, set, toast, patchRuntime } from './core';
 import { chatFamily, nativeOf, setDefaultHarness } from './chats';
@@ -443,6 +445,8 @@ export interface ArchivedFailure {
   /** the harness (or harnesses) whose list is missing, as the user knows them */
   source: string;
   error: string;
+  /** its list comes from a server that answers nothing once it is down: Retry starts that first */
+  restart?: true;
 }
 
 /**
@@ -458,12 +462,14 @@ export async function loadArchived(): Promise<ArchivedFailure[]> {
     .catch((error) => noteIgnored('read the archived Claude Code chats', error));
   const failures: ArchivedFailure[] = [];
   const failed =
-    (source: string) =>
-    (error: unknown): Thread[] => (failures.push({ source, error: errorText(error) }), []);
+    (source: string, restart?: true) =>
+    (error: unknown): Thread[] => (failures.push({ source, error: errorText(error), ...(restart ? { restart } : {}) }), []);
   // Codex left for first use starts when it holds an archived chat this window can't show without it (listing a
   // harness is its first use); with none, it stays idle
   if (get().conn === 'idle' && runtime().archivedCodexMissing()) await ensureCodex();
-  const codex = get().conn === 'idle' ? [] : await archivedCodexThreads().catch(failed('Codex'));
+  // a Codex that is off or not installed is not "down": the page says nothing about it, as the Harnesses page doesn't
+  const codexAbsent = () => !harnessEnabled('codex') || codexState(get()) === 'missing';
+  const codex = get().conn === 'idle' ? [] : await archivedCodexThreads().catch((e) => (codexAbsent() ? [] : failed('Codex', true)(e)));
   // terminal chats too: their records are main's
   const terminal = Object.keys(get().claudeArchived).some(isTerminalThread)
     ? await runtime().archivedTerminalThreads().catch(failed('Terminal chats'))

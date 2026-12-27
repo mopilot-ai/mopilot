@@ -59,7 +59,8 @@ export function SparseChip({ path }: { path: string }) {
         aria-label={`Checkout: ${label}`}
         title="Folders the worktree checks out"
       >
-        <span>{label}</span>
+        {/* all of the repository is the usual case: only a picked set takes a name in the bar */}
+        {picked && <span>{label}</span>}
         <ChevronDown size={13} strokeWidth={1.8} />
       </button>
       <Popover anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="top-start">

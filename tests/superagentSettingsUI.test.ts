@@ -133,6 +133,10 @@ test('nothing shows until the state arrives; a failing read says so', async () =
   const failed = await render(h(SuperagentSettings));
   await flush();
   assert.match(text(failed.host), /Superagent.*main is busy/);
+  responses['superagent.state'] = () => Promise.resolve(okState());
+  await (await import('react')).act(async () => failed.host.querySelector('button')!.click());
+  await flush();
+  assert.doesNotMatch(text(failed.host), /main is busy/, 'Try again reads it afresh');
 });
 
 test('a damaged database: one line, where the copy is kept, and a fresh start only after a confirm', async () => {

@@ -5,9 +5,11 @@ import { registerShortcutAsyncCases } from './shortcut-async-cases';
 import { registerSettingsExitCases } from './shortcut-settings-cases';
 import { registerNewChatLinkCases } from './shortcut-link-cases';
 import { registerFileFindCases } from './shortcut-file-find-cases';
+import { registerDockedCases } from './shortcut-docked-cases';
 import { SHORTCUT_ACTIONS } from '../../shared/shortcuts.mjs';
 import { act } from 'react';
 import { native } from '../../src/lib/native.ts';
+import { noteEnded } from '../../src/lib/terminalClose.ts';
 import { window as domWindow } from './dom.ts';
 const window = domWindow as unknown as Window & typeof globalThis;
 /** The bridge's flags while a case runs (the App fixture's bridge has none); returns what puts them back. */
@@ -24,28 +26,8 @@ export function registerShortcutDispatchCases(fx: any) {
   registerSettingsExitCases(fx);
   registerNewChatLinkCases(fx);
   registerFileFindCases(fx);
+  registerDockedCases(fx);
   const { reset, mount, cmd, set, key, calls, writes, unmount, getState, setGroups } = fx;
-  test('docked as the computer-use panel: the chat alone (no sidebar, side panes or terminal) until main undocks it', async () => {
-    reset({ route: { name: 'thread', id: 'a' }, diffPanel: { open: true }, bottomPanelOpen: true, sidebarOpen: true });
-    await mount();
-    const parts = () => [...document.querySelectorAll('[data-c]')].map((e) => (e as HTMLElement).dataset.c);
-    assert.ok(parts().includes('SidePane') && parts().includes('TerminalPanel'));
-    await cmd('docked', true);
-    await act(() => new Promise((r) => setTimeout(r, 260))); // the sidebar's leaving transition
-    assert.equal(document.documentElement.classList.contains('docked'), true);
-    assert.deepEqual(
-      parts().filter((c) => ['Sidebar', 'SidebarResize', 'SidePane', 'TerminalPanel', 'SummaryPanel'].includes(c!)),
-      [],
-    );
-    assert.ok(parts().includes('ThreadView'), 'the chat stays');
-    await cmd('docked', true); // again: nothing changes
-    await cmd('docked', false);
-    assert.equal(document.documentElement.classList.contains('docked'), false);
-    assert.ok(parts().includes('SidePane') && parts().includes('TerminalPanel'));
-    await cmd('docked', 'yes'); // only true docks
-    assert.equal(document.documentElement.classList.contains('docked'), false);
-    await unmount();
-  });
   test('Help → Report a Bug… opens the bug report about the chat in view, or none', async () => {
     reset({ route: { name: 'home' } });
     await mount();
@@ -59,7 +41,7 @@ export function registerShortcutDispatchCases(fx: any) {
     assert.deepEqual(reports, [{ threadId: null }, { threadId: 'a' }]);
     await unmount();
   });
-  test('⌘F asks the chat in view to open its find bar; the browser pane finds in its page, a terminal keeps the key', async () => {
+  test('⌘F asks the chat in view to open its find bar; the browser pane finds in its page, a terminal in its scrollback', async () => {
     reset({ route: { name: 'thread', id: 'a' } });
     await mount();
     const asked: unknown[] = [];
@@ -81,12 +63,11 @@ export function registerShortcutDispatchCases(fx: any) {
       const field = document.createElement('input');
       pane.append(field);
       document.body.append(pane);
-      assert.equal(await press(field), owner === 'browser-pane', `${owner}: ⌘F is the pane's find, or the shell's`);
+      assert.equal(await press(field), true, `${owner}: ⌘F is the pane's own find`);
       pane.remove();
     }
     window.removeEventListener('workspace-shortcut', onPaneFind);
-    assert.deepEqual(found, ['browser-find']);
-    // Edit → Find in Chat asks too; with no chat in view there is nothing to find in
+    assert.deepEqual(found, ['browser-find', 'terminal-find']);
     await cmd('shortcut', 'find-in-chat');
     await set({ route: { name: 'home' } });
     await cmd('shortcut', 'find-in-chat');
@@ -168,6 +149,7 @@ export function registerShortcutDispatchCases(fx: any) {
       paneTabs: [
         { id: 'one', kind: 'browser', ownerChat: 'a' },
         { id: 'two', kind: 'terminal', ownerChat: 'a' },
+        { id: 'kept', kind: 'terminal', ownerChat: 'a', pinned: true },
         { id: 'hidden', kind: 'browser', ownerChat: 'b' },
       ],
       paneActive: 'one',
@@ -185,8 +167,8 @@ export function registerShortcutDispatchCases(fx: any) {
     assert.equal(getState().paneActive, 'one');
     await cmd('shortcut', 'close-other-tabs');
     assert.deepEqual(
-      calls.filter((c) => c[0] === 'closePaneTab'),
-      [['closePaneTab', 'two']],
+      calls.filter((c) => c[0] === 'closeOtherPaneTabs'),
+      [['closeOtherPaneTabs', 'one', 'others']],
     );
     await cmd('shortcut', 'close-tab');
     assert.deepEqual(calls.filter((c) => c[0] === 'closePaneTab').at(-1), ['closePaneTab', 'one']);
@@ -226,12 +208,12 @@ export function registerShortcutDispatchCases(fx: any) {
     await act(async () => {
       browser('⌘W');
     });
-    assert.equal(calls.filter((c) => c[0] === 'closePaneTab').length, 2);
+    assert.equal(calls.filter((c) => c[0] === 'closePaneTab').length, 1);
     modal.remove();
     await act(async () => {
       browser('⌘W');
     });
-    assert.equal(calls.filter((c) => c[0] === 'closePaneTab').length, 3);
+    assert.equal(calls.filter((c) => c[0] === 'closePaneTab').length, 2);
     await act(async () => {
       browser('unbound');
       window.dispatchEvent(new CustomEvent('browser-shortcut'));
@@ -361,10 +343,11 @@ export function registerShortcutDispatchCases(fx: any) {
     reset({
       route: { name: 'thread', id: 'a' },
       prefs: { fontSize: 14, codeFontSize: 12, keybindings: {}, defaultTerminal: 'right' },
-      paneTabs: [{ id: 'term', kind: 'terminal', ownerChat: 'a' }],
+      paneTabs: ['term', 'done'].map((id) => ({ id, kind: 'terminal', ownerChat: 'a' })),
       paneActive: 'term',
       diffPanel: { open: true },
     });
+    noteEnded('done'); // a finished action's tab, read and left: no terminal to type in
     await mount();
     await cmd('shortcut', 'open-terminal');
     assert.equal(getState().diffPanel.open, false);

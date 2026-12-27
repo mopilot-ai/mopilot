@@ -31,6 +31,17 @@ const PATH_SCRIPT = [
 /** A string as one single-quoted sh word. */
 const shQuote = (/** @type {string} */ s) => `'${s.replaceAll("'", "'\\''")}'`;
 
+/** The endpoint file a launcher names (either launcher's own line), else null. @param {string} text */
+function launcherEndpoint(text) {
+  const sh = /^MOPILOT_CLI_ENDPOINT='((?:[^']|'\\'')*)'$/m.exec(text);
+  if (sh) return sh[1].replaceAll("'\\''", "'");
+  const cmd = /^set "MOPILOT_CLI_ENDPOINT=(.*)"\r?$/m.exec(text);
+  return cmd ? cmd[1] : null;
+}
+
+/** The name an edition's data folder gives it: the folder that holds its `cli` folder. @param {string} endpoint */
+const editionOf = (endpoint) => endpoint.split(/[\\/]/).filter(Boolean).at(-3) ?? 'another MoPilot';
+
 /**
  * @typedef {object} InstallOptions
  * @property {NodeJS.Platform} [platform]
@@ -40,7 +51,7 @@ const shQuote = (/** @type {string} */ s) => `'${s.replaceAll("'", "'\\''")}'`;
  * @property {string} userData
  * @property {(name: string) => string | null} [which] finds a command on the login PATH
  * @property {(file: string, args: string[], o: { env: NodeJS.ProcessEnv }) => Promise<unknown>} [run] runs PowerShell (Windows)
- * @property {Pick<typeof fs, 'existsSync' | 'readFileSync' | 'writeFileSync' | 'mkdirSync' | 'chmodSync' | 'rmSync'>} [files]
+ * @property {Pick<typeof fs, 'existsSync' | 'readFileSync' | 'writeFileSync' | 'mkdirSync' | 'chmodSync' | 'rmSync' | 'renameSync' | 'lstatSync'>} [files]
  */
 
 /** Where the command's pieces go on this machine. @param {InstallOptions} o */
@@ -91,14 +102,28 @@ function cliInstaller(o) {
   const p = platform === 'win32' ? path.win32 : path.posix;
   const at = cliPaths({ ...o, platform, env });
 
-  /** Whether the launcher there is this app's (null: there is none). */
-  const ours = () => {
-    if (!files.existsSync(at.launcher)) return null;
+  /**
+   * What is at the launcher's path: nothing, this app's launcher (`mine`), another MoPilot edition's (`other`, with its
+   * name: its own data folder), a program's that isn't MoPilot's (`foreign`), or a link (`link`: never written through).
+   * @returns {{ kind: 'none' | 'mine' | 'foreign' | 'link' } | { kind: 'other', name: string }}
+   */
+  const inspect = () => {
     try {
-      return String(files.readFileSync(at.launcher, 'utf8')).includes(MARK);
-    } catch {
-      return false;
+      if (files.lstatSync(at.launcher).isSymbolicLink()) return { kind: 'link' };
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return { kind: 'none' };
+      return { kind: 'foreign' };
     }
+    let text;
+    try {
+      text = String(files.readFileSync(at.launcher, 'utf8'));
+    } catch {
+      return { kind: 'foreign' };
+    }
+    if (!text.includes(MARK)) return { kind: 'foreign' };
+    const named = launcherEndpoint(text);
+    // a launcher that names no endpoint, or this one's, is this app's to replace; another edition's is not
+    return named && named !== at.endpoint ? { kind: 'other', name: editionOf(named) } : { kind: 'mine' };
   };
   const onPath = () => {
     const same = (/** @type {string} */ a) => (platform === 'win32' ? a.toLowerCase() === at.binDir.toLowerCase() : a === at.binDir);
@@ -114,12 +139,31 @@ function cliInstaller(o) {
     });
   };
 
+  /** Whether this app's launcher or the copied client differs from what Install would write now (an older build's, or edited). */
+  const outdated = () => {
+    try {
+      if (String(files.readFileSync(at.launcher, 'utf8')) !== launcherText(platform, at)) return true;
+      return FILES.some(
+        (f) => !files.readFileSync(p.join(at.lib, ...f.split('/'))).equals(files.readFileSync(path.join(o.appRoot, ...f.split('/')))),
+      );
+    } catch {
+      // a file that cannot be read is not the one Install would write
+      return true;
+    }
+  };
+
   const status = () => {
-    const mine = ours();
+    const found = inspect();
+    const installed = found.kind === 'mine' && files.existsSync(at.script);
     return {
-      installed: mine === true && files.existsSync(at.script),
-      // another program's `mopilot` is there: Install would not replace it
-      conflict: mine === false,
+      installed,
+      // the launcher is ours, but not what this build writes: only then is Reinstall offered beside Remove
+      outdated: installed && outdated(),
+      // another program's `mopilot` is there (or a link): Install would not replace it
+      conflict: found.kind === 'foreign' || found.kind === 'link',
+      link: found.kind === 'link',
+      // another MoPilot edition's launcher is there: Install says whose, and leaves it
+      other: found.kind === 'other' ? found.name : null,
       path: at.launcher,
       binDir: at.binDir,
       onPath: onPath(),
@@ -127,32 +171,71 @@ function cliInstaller(o) {
     };
   };
 
+  /** @param {string} dir */
+  const gone = (dir) => files.rmSync(dir, { recursive: true, force: true });
+
   return {
     paths: at,
     status,
-    /** Copies the client out of the app and writes the launcher; refuses to replace a `mopilot` that isn't this app's. */
+    /**
+     * Copies the client out of the app and writes the launcher, each whole or not at all: the files go to a temporary place
+     * and are renamed in, and a failure puts back what was there (nothing, when nothing was). Refuses a `mopilot` that isn't
+     * this app's, another edition's, and a link.
+     */
     async install() {
-      if (ours() === false) throw new Error(`${at.launcher} is another program's mopilot command. Remove it first, then install again.`);
+      const found = inspect();
+      if (found.kind === 'link')
+        throw new Error(`${at.launcher} is a link, so MoPilot won't write through it. Remove the link, then install again.`);
+      if (found.kind === 'foreign')
+        throw new Error(`${at.launcher} is another program's mopilot command. Remove it first, then install again.`);
+      if (found.kind === 'other')
+        throw new Error(`The mopilot command there belongs to ${found.name}. Remove it in that app first, then install here.`);
       const launcher = launcherText(platform, at);
-      for (const f of FILES) {
-        const to = p.join(at.lib, ...f.split('/'));
-        files.mkdirSync(p.dirname(to), { recursive: true });
-        files.writeFileSync(to, files.readFileSync(path.join(o.appRoot, ...f.split('/'))));
+      const hadLib = files.existsSync(at.lib);
+      const hadLauncher = found.kind === 'mine';
+      const stage = `${at.lib}.${process.pid}.new`;
+      const aside = `${at.lib}.${process.pid}.old`;
+      const staged = `${at.launcher}.${process.pid}.tmp`;
+      let moved = false;
+      try {
+        gone(stage);
+        for (const f of FILES) {
+          const to = p.join(stage, ...f.split('/'));
+          files.mkdirSync(p.dirname(to), { recursive: true });
+          files.writeFileSync(to, files.readFileSync(path.join(o.appRoot, ...f.split('/'))));
+        }
+        files.mkdirSync(at.binDir, { recursive: true });
+        gone(staged);
+        files.writeFileSync(staged, launcher, { mode: 0o755 });
+        if (platform !== 'win32') files.chmodSync(staged, 0o755);
+        // the old copy is renamed aside, not deleted: it goes back when the new one does not get in place
+        gone(aside);
+        if (hadLib) files.renameSync(at.lib, aside), (moved = true);
+        files.renameSync(stage, at.lib);
+        files.renameSync(staged, at.launcher);
+        await editPath(false);
+      } catch (error) {
+        gone(stage);
+        gone(staged);
+        // what this attempt made new goes again, and what it moved aside comes back: a half-installed command would answer with an error nobody can place
+        if (!hadLauncher) files.rmSync(at.launcher, { force: true });
+        if (moved) gone(at.lib), files.renameSync(aside, at.lib);
+        else if (!hadLib) gone(at.lib);
+        throw error;
       }
-      files.mkdirSync(at.binDir, { recursive: true });
-      files.writeFileSync(at.launcher, launcher, { mode: 0o755 });
-      if (platform !== 'win32') files.chmodSync(at.launcher, 0o755);
-      await editPath(false);
+      gone(aside);
       return { ...status(), ...(platform === 'win32' ? { onPath: true, restartTerminal: !onPath() } : {}) };
     },
     /** Takes the command off: its launcher (when it is this app's), the copied client and, on Windows, the Path entry. */
     async uninstall() {
-      if (ours() === true) files.rmSync(at.launcher, { force: true });
-      files.rmSync(at.lib, { recursive: true, force: true });
-      await editPath(true);
+      const found = inspect();
+      if (found.kind === 'mine') files.rmSync(at.launcher, { force: true });
+      gone(at.lib);
+      // the Path keeps its entry while another edition's or program's launcher still lives in that folder
+      if (found.kind === 'mine' || found.kind === 'none') await editPath(true);
       return status();
     },
   };
 }
 
-module.exports = { cliInstaller, cliPaths, launcherText, MARK, FILES, PATH_SCRIPT };
+module.exports = { cliInstaller, cliPaths, launcherText, launcherEndpoint, editionOf, MARK, FILES, PATH_SCRIPT };

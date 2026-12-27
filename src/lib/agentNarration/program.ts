@@ -309,7 +309,13 @@ function scriptActions(m: Masked, ctx: NarrationContext): Action[] {
  * The narration for a control program: what it mostly did and how much else, or its title. `only`: the
  * surface every step is on (a browser_script never leaves the browser).
  */
-export function narrateScript(code: string, title: unknown, ctx: NarrationContext, only: ControlSurface | null = null): ControlStep {
+export function narrateScript(
+  code: string,
+  title: unknown,
+  ctx: NarrationContext,
+  only: ControlSurface | null = null,
+  browserName = 'a browser',
+): ControlStep {
   const m = mask(code);
   const local: NarrationContext = new Map(ctx);
   learnBindings(code, local);
@@ -322,7 +328,7 @@ export function narrateScript(code: string, title: unknown, ctx: NarrationContex
     const at = only ?? surface;
     const named = typeof title === 'string' && title.trim() ? q(title, 80) : null;
     const awaits = m.code.match(/\bawait\b/g)?.length ?? 0;
-    const what = `${at === 'browser' ? 'a browser' : 'a computer-use'} script${awaits > 1 ? ` (${awaits} steps)` : ''}`;
+    const what = `${at === 'browser' ? browserName : 'a computer-use'} script${awaits > 1 ? ` (${awaits} steps)` : ''}`;
     const app =
       at === 'desktop' ? ([...m.code.matchAll(/[A-Za-z_$][\w$]*/g)].map((x) => local.get(x[0])?.app).find(Boolean) ?? null) : null;
     return { surface: at, done: named ?? `Ran ${what}`, doing: named ?? `Running ${what}`, ...(app ? { app } : {}) };

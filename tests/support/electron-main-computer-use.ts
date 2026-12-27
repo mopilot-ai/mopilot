@@ -14,6 +14,8 @@ export function computerUseFake(
       const s = stub({
         opts: o,
         cu: stub(),
+        // Esc, the pill's Stop and the menu bar's (personStop.cjs)
+        stopByPerson: resolved(),
         broker: stub({ ask: resolved('granted') }),
         // Codex Computer Use programs holding the desktop lock (nativeDesktopHold.cjs)
         nativeHolds: stub(),

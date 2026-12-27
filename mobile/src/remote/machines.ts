@@ -144,11 +144,15 @@ export function agentLine(a: MachineAgent, machine = 'this machine'): string {
   return 'Ready';
 }
 
-/** Where a chat on a Host runs while the Mac is away: the Host keeps it going, the phone sees it again when the Mac is back. */
-export function hostOfflineLine(machines: Machine[] | null, hostId: string | null | undefined): string | null {
-  if (!hostId) return null;
+/** Where a chat on a Host runs while the Mac is known to be away: the Host keeps it going, the phone sees it again when the Mac is back. */
+export function hostOfflineLine(
+  machines: Machine[] | null,
+  hostId: string | null | undefined,
+  away: 'asleep' | 'offline' | null,
+): string | null {
+  if (!hostId || !away) return null;
   const name = machines?.find((m) => m.id === hostId)?.name ?? 'another machine';
-  return `Running on ${name} · Your Mac is offline`;
+  return `Running on ${name} · Your Mac is ${away}`;
 }
 
 /** What a Home row says when a card its machine's Host holds is why the chat waits. */
@@ -161,15 +165,24 @@ export const checkingRows = (listed: Machine[], thisMac: string): Machine[] => [
   ...listed.filter((m) => m.id !== 'local').map((m) => ({ ...m, line: 'Checking…', tone: 'off' as const, agents: [], checking: true })),
 ];
 
+/** The machines of a Mac that is away: nothing reaches them through it, whatever they were when it left. */
+export const awayMachines = (list: Machine[]): Machine[] =>
+  list.map((m) => ({ ...m, status: 'offline', line: 'Offline', tone: 'off', waiting: 0, waitingForLogin: null, update: undefined }));
+
 /** What a screen shows: the list while the Mac has at least one Host; a list of only this Mac (no Hosts, or Host access just closed) is null. */
 export const visibleMachines = (list: Machine[]) => (list.some((m) => m.id !== 'local') ? list : null);
 
 /**
  * Follows the Mac's machines while connected. `onChange` gets null when there is nothing to show: a Mac that does not
  * advertise `capabilities.machines` in machine.hello (no Host access, or an older Mac), a list of only this Mac, or a read
- * that failed. A machines.changed event is newer than any read still in flight. Returns the stop function.
+ * that `failed` (with a list already `held`, a failed read changes nothing). A machines.changed event is newer than any read
+ * still in flight. Returns the stop function.
  */
-export function followMachines(runtime: MobileRuntime, onChange: (machines: Machine[] | null) => void): () => void {
+export function followMachines(
+  runtime: MobileRuntime,
+  onChange: (machines: Machine[] | null, failed?: boolean) => void,
+  held = false,
+): () => void {
   let live = true;
   let seq = 0;
   const off = runtime.onEvent((message) => {
@@ -188,7 +201,8 @@ export function followMachines(runtime: MobileRuntime, onChange: (machines: Mach
       const raw = await runtime.request('machines.list', {});
       if (current()) onChange(visibleMachines(parseMachines(raw)));
     } catch {
-      if (current()) onChange(null);
+      // a list on screen outlives a read again that failed
+      if (current() && !held) onChange(null, true);
     }
   })();
   return () => {

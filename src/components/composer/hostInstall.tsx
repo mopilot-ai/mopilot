@@ -11,13 +11,10 @@ export function useHostInstall(machine: HostMachineRow | null | undefined, agent
   if (!machine || !agentId || !machine.installable?.includes(agentId)) return null;
   const progress = installs.get(installKey(machine.id, agentId));
   const installing = !!progress && INSTALLING.has(progress.state);
-  const label = installing
-    ? 'Cancel'
-    : progress?.state === 'failed' || progress?.state === 'unreachable'
-      ? 'Retry'
-      : `Install on ${machine.name}`;
+  const retry = progress?.state === 'failed' || progress?.state === 'unreachable';
   // the picker row already names the machine in its hint, so its button says the verb alone
-  const verb = label.startsWith('Install on ') ? 'Install' : label;
+  const verb = installing ? 'Cancel' : retry ? 'Retry' : 'Install';
+  const label = installing || retry ? verb : `Install on ${machine.name}`;
   const act = () =>
     void (installing ? cancelInstall(machine.id, agentId) : startInstall(machine.id, agentId)).catch((e) => toast(userError(e), 'error'));
   return { line: installLine(progress), label, verb, act };

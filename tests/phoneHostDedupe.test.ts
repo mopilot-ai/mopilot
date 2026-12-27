@@ -264,10 +264,10 @@ test('a card another client answered turns to the line that says so within one t
   await r.settle(r.phones.refresh('ssh:box'));
   assert.equal(r.cards.list()[0].state.kind, 'waiting');
   // another client answers it; the Host's list is now empty and says who
-  host = { result: { cards: [], attention: [], closed: [{ chatId: 'c1', requestId: 'r1', by: { name: 'DUs-MacBook-Pro' } }] } };
+  host = { result: { cards: [], attention: [], closed: [{ chatId: 'c1', requestId: 'r1', by: { name: 'JOs-MacBook-Pro' } }] } };
   t.tick();
   await waitFor(() => (r.pump(), r.cards.list()[0].state.kind === 'closed'), 'the card to close');
-  assert.deepEqual(r.cards.list()[0].state, { kind: 'closed', line: 'Already answered on DUs-MacBook-Pro.' });
+  assert.deepEqual(r.cards.list()[0].state, { kind: 'closed', line: 'Already answered on JOs-MacBook-Pro.' });
   stop();
   assert.equal(t.fn, null);
 });

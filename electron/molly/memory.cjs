@@ -1,10 +1,14 @@
 // A bot's memory as the app keeps it honest: MEMORY.md is the bot's own file, so the last copy read is compared with it and any fact removed another way is put back and recorded; forgetting one is a tool call that keeps the line for Undo, and the history is in the store where the bot cannot rewrite it.
 
-const { factOf, factsOf, forgetFact, missingFacts, putBackFact } = require('../../shared/molly/memory.mjs');
+const { factOf, factsOf, forgetFact, missingFacts, putBackFact, factLine } = require('../../shared/molly/memory.mjs');
+const { cleanLine } = require('../../shared/molly/items.mjs');
 const { readMemory, writeMemory, readSoul, writeSoul } = require('./home.cjs');
 
-/** @param {{ store: any, fsOps: any, folderOf: (bot: any) => string }} o */
-function createBotMemory({ store, fsOps, folderOf }) {
+/** The most a remembered fact may hold, like the other one-line texts. */
+const FACT_MAX = 300;
+
+/** @param {{ store: any, fsOps: any, folderOf: (bot: any) => string, now?: () => number }} o */
+function createBotMemory({ store, fsOps, folderOf, now = Date.now }) {
   /** MEMORY.md as it is now, after putting back facts the bot removed any other way. */
   function reconcile(bot) {
     const folder = folderOf(bot);
@@ -21,7 +25,17 @@ function createBotMemory({ store, fsOps, folderOf }) {
         writeMemory(fsOps, folder, text);
       }
     }
-    if (text !== previous) store.memory.saveSnapshot(bot.id, text);
+    if (text !== previous) {
+      // a fact the bot wrote with its file tool is recorded in History as remembered, like one it added with bot_memory_add
+      if (previous !== null) {
+        const had = new Set(previous.split('\n').map((l) => l.trim()));
+        for (const line of text.split('\n')) {
+          const fact = factOf(line);
+          if (fact && !had.has(line.trim())) store.memory.add(bot.id, { action: 'remember', fact: line });
+        }
+      }
+      store.memory.saveSnapshot(bot.id, text);
+    }
     return text;
   }
 
@@ -43,6 +57,43 @@ function createBotMemory({ store, fsOps, folderOf }) {
       writeMemory(fsOps, folder, out.text);
       store.memory.saveSnapshot(bot.id, out.text);
       return store.memory.add(bot.id, { action: 'forget', fact: out.removed, lineIndex: out.index });
+    },
+    /**
+     * Remembers one fact: the app writes the dated line (newest first), so the bot needs no approval to edit its file, and
+     * records it in History. A fact already remembered is not written twice.
+     */
+    add(bot, fact) {
+      const words = cleanLine(fact, FACT_MAX);
+      if (!words) throw Object.assign(new Error('A memory fact needs words.'), { code: 'bad_fact' });
+      const folder = folderOf(bot);
+      const text = reconcile(bot);
+      const same = factsOf(text).find((f) => f?.text.toLowerCase() === words.toLowerCase());
+      if (same) return { added: false, fact: same.text };
+      const line = factLine(words, now());
+      const lines = text.split('\n');
+      const first = lines.findIndex((l) => factOf(l));
+      const out = (
+        first < 0
+          ? [...lines.filter((l, i) => !(i === lines.length - 1 && l === '')), line, '']
+          : [...lines.slice(0, first), line, ...lines.slice(first)]
+      ).join('\n');
+      writeMemory(fsOps, folder, out);
+      const entry = store.memory.add(bot.id, { action: 'remember', fact: line, lineIndex: first < 0 ? lines.length : first });
+      store.memory.saveSnapshot(bot.id, out);
+      return { added: true, fact: words, entry };
+    },
+    /**
+     * Reads MEMORY.md and SOUL.md again after a turn: true when either differs from the last copy (the bot edited a file),
+     * so the page is told to read again.
+     */
+    refresh(bot) {
+      const beforeMemory = store.memory.snapshot(bot.id);
+      const memoryNow = reconcile(bot);
+      const key = `soul:copy:${bot.id}`;
+      const soulNow = readSoul(fsOps, folderOf(bot)) ?? '';
+      const soulChanged = (store.setting.get(key) ?? soulNow) !== soulNow;
+      store.setting.set(key, soulNow);
+      return memoryNow !== beforeMemory || soulChanged;
     },
     /** Puts back one forgotten line; only an entry still not undone can be undone, once. */
     undo(bot, id) {

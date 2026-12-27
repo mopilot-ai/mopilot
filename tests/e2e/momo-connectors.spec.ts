@@ -2,6 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { captureExternal } from './fixtures/externalUrls';
+import { tapIpc } from './fixtures/ipcTap';
 import { goToMomoSettings, momoSetupDone, openMomo } from './fixtures/momo';
 
 const card = (page: Page): Locator => page.getByRole('region', { name: 'Test account', exact: true });
@@ -21,9 +22,16 @@ test.describe('Settings › MoMo › Sources › Accounts', () => {
     await expect(status(acct)).toHaveText('Let MoMo use your Test account.');
     await shot('off');
 
+    // Cancel gives up a sign-in the browser has not answered
     await acct.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(status(acct)).toHaveText('Finish signing in in your browser…', { timeout: 20_000 });
-    await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBe(1);
+    await acct.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(status(acct)).toHaveText('Let MoMo use your Test account.');
+
+    await acct.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(status(acct)).toHaveText('Finish signing in in your browser…', { timeout: 20_000 });
+    await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBeGreaterThan(1);
     const url = new URL((await opened()).at(-1)!);
     expect(url.origin + url.pathname).toBe('https://connector.test/authorize');
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
@@ -52,6 +60,10 @@ test.describe('Settings › MoMo › Sources › Accounts', () => {
     await acct.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect(acct.getByText('Sign MoMo out of Test account?')).toBeVisible();
     await shot('confirm');
+    await acct.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(acct.getByText('Sign MoMo out of Test account?')).toHaveCount(0);
+    await expect(acct.locator('.hp-badge.ok')).toHaveText('Connected');
+    await acct.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await acct.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await expect(status(acct)).toHaveText('Let MoMo use your Test account.');
     await expect(acct.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
@@ -59,5 +71,27 @@ test.describe('Settings › MoMo › Sources › Accounts', () => {
     await page.setViewportSize({ width: 520, height: 900 });
     await expect(acct).toBeVisible();
     await shot('narrow');
+
+    // a list that cannot be read says so, and Retry reads it again
+    const accounts = await tapIpc(harness, 'momoConnectors:list', { throws: 'accounts are locked' });
+    const tools = await tapIpc(harness, 'momoMcp:list', { throws: 'tools are locked' });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const section = (name: string) =>
+      page
+        .getByRole('tab', { name, exact: true })
+        .or(page.getByRole('button', { name, exact: true }))
+        .first();
+    await section('Brain').click();
+    await section('Sources').click();
+    for (const [tap, words] of [
+      [accounts, "Couldn't load accounts: "],
+      [tools, "Couldn't load coding tools: "],
+    ] as const) {
+      const warning = page.getByRole('alert').filter({ hasText: words });
+      await expect(warning).toBeVisible();
+      await tap.always(null);
+      await warning.getByRole('button', { name: 'Retry' }).click();
+      await expect(warning).toHaveCount(0);
+    }
   });
 });

@@ -1,18 +1,14 @@
 #!/usr/bin/env node
-// A scripted stand-in for the `claude` CLI used by the e2e tests. The app drives it the way it
-// drives the real one, through @anthropic-ai/claude-agent-sdk: the SDK spawns it with
-// `--output-format stream-json --input-format stream-json` and talks newline-delimited JSON over
-// stdio, user messages in and SDK messages out, with control_request / control_response pairs both
-// ways. The fake speaks just enough of that for the app:
+// A scripted stand-in for the `claude` CLI used by the e2e tests. The app drives it the way it drives the real one, through
+// @anthropic-ai/claude-agent-sdk (`--output-format stream-json --input-format stream-json`: newline-delimited JSON over stdio, user
+// messages in and SDK messages out, control_request / control_response pairs both ways). The fake speaks just enough of that for the app:
 //   - `--version`, `auth status --json` (a signed-in fake subscription, or signed out with
 //     FAKE_CLAUDE_AUTH=signed-out), `auth login|logout` (which sign in and out for later runs; a login waits while
 //     "$FAKE_CLAUDE_LOG.hold-login" exists, as a real one waits for the browser), and `-p <prompt>` (the login check);
 //   - initialize (models, account, commands), interrupt, rename_session (fake-claude-rename.mjs), and a success response to anything else;
-//   - per user message: system/init, a streamed assistant reply "fake-claude: <text>", a result.
-//     A message containing "SLOW" streams its reply and then waits for an interrupt;
-//   - "/goal <condition>" as Claude Code runs it: a synthetic "Goal set: <condition>", then two
-//     unmet checks ("Stop hook feedback" synthetic user messages), then the condition is met (a
-//     goal_status record in the transcript) and the turn ends. A condition containing "SLOW" keeps
+//   - per user message: system/init, a streamed reply "fake-claude: <text>", a result; "SLOW" streams it and waits for an interrupt;
+//   - "/goal <condition>" as Claude Code runs it: a synthetic "Goal set: <condition>", then two unmet checks ("Stop hook feedback"
+//     synthetic user messages), then the condition is met (a goal_status record in the transcript) and the turn ends. "SLOW" keeps
 //     checking until interrupted, and the goal stays set, as in the CLI; "BGWAIT" ends the turn at once
 //     with a background agent still running and the goal unmet, as a goal that yields to a CI watch does. A condition containing "CRASH"
 //     makes the process die after its first round (SIGKILL-like, no result), the goal staying set in
@@ -30,15 +26,13 @@
 //     containing "CUSTEPS" makes them tool calls as the CLI shows them (a tool_use, then its tool_result), and an
 //     interrupt then ends the turn at once, leaving the call in flight unanswered as the CLI does;
 //   - "SUBCUCALL <tool> <json args>": the same, made by a sub-agent (its tool_use carries a parent_tool_use_id);
-//   - plan mode: a message containing "PLAN" in plan mode presents a plan with ExitPlanMode (see
-//     presentPlan); set_permission_mode and an approved plan announce the new mode in system/status;
+//   - plan mode: "PLAN" in plan mode presents a plan with ExitPlanMode (presentPlan); set_permission_mode and an approval announce it;
 //   - "BGTASK <what>": a background Agent with task_* events, background_tasks_changed, a sub-agent
 //     step and a progress summary; it runs until stop_task, or an interrupt when the app didn't
 //     declare perTaskStopAffordance. "BGRESUME <what>" is that agent resumed by a SendMessage call, as the real CLI reports it:
 //     its task keeps the agent id as its id and carries the SendMessage call's tool_use id. "BGWORKFLOW <name>" is a background workflow task (local_workflow,
 //     stage "Stage 2 of 3") with two sub-agent tasks under it. get_settings and apply_flag_settings model ultracode (C6);
-//   - checkpoints: with CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING a file-history snapshot per prompt; rewind_files lists
-//     notes.txt (logged as {kind: 'rewind'}); --resume-session-at continues the transcript from that entry;
+//   - checkpoints (CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING): a snapshot per prompt, rewind_files lists notes.txt, --resume-session-at;
 //   - commands: aliases (code-review: review), a terminal-only /doctor (init.terminal_slash_commands)
 //     and a skill listed as a command; "CMDCHANGE" sends commands_changed with one more; "ELICIT" asks
 //     the app for an MCP form (elicitation), "ASKMULTI" a multiSelect AskUserQuestion, "DENYME" a
@@ -60,6 +54,7 @@
 //     token: `auth status` still says logged in (as the real CLI does) but every turn ends on authentication_failed, until
 //     `auth login` for that folder removes the file.
 //   - PROVIDERRETRY, LOGINEXPIRED and RUNCMDLATER: provider trouble and a late approval (fake-claude-trouble.mjs);
+//   - "APPBOARD" with FAKE_CLAUDE_APPS=1: a tool of its own server with an MCP Apps page (fake-claude-apps.mjs);
 // Every inbound line (and the argv it was started with) is appended to $FAKE_CLAUDE_LOG (JSONL).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,10 +62,11 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { createFakeClaudeTools } from './fake-claude-tools.mjs';
+import { fakeClaudeApps } from './fake-claude-apps.mjs';
 import { fakeRewindFiles } from './fake-claude-rewind.mjs';
-import { fakeMomoReply, fakeControlText, fakeTextOf as textOf, withoutMomoContext } from './fake-control-text.mjs';
+import { fakeMomoReply, fakeControlText, fakeTextOf as textOf, withoutMomoContext, whereReply } from './fake-control-text.mjs';
 import { fakeClaudeUsage } from './fake-claude-usage.mjs';
-import { holdWhileMarked, marked } from './fake-claude-marks.mjs';
+import { holdWhileMarked, marked, planWhenReady } from './fake-claude-marks.mjs';
 import { claudeHookResponses, claudeUsage, extraClaudeModels, heldNext, released, streamClaudeThoughts } from './fake-turn-details.mjs';
 import { holdStart, startEnvOf, scriptedToolTurns } from './fake-turn-details.mjs';
 import { diskSkills, skillCommand } from './fake-claude-skills.mjs';
@@ -102,7 +98,7 @@ const SIGNED_IN = signedIn();
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const IS_ACCOUNT = path.basename(CONFIG_DIR) !== '.claude';
 const EMAIL = IS_ACCOUNT ? `${path.basename(CONFIG_DIR)}@example.test` : 'fake-user@example.test';
-const LIMITED = marked(CONFIG_DIR, '.fake-limited');
+const limitedNow = () => marked(CONFIG_DIR, '.fake-limited'); // read per turn: a test can run the login serving a chat out of usage
 // a login whose folder holds a ".fake-usage-full" file reads as out of usage in /usage, with no turn ever refused
 const USAGE_FULL = marked(CONFIG_DIR, '.fake-usage-full');
 const STEP_MS = 15;
@@ -319,7 +315,7 @@ function record(type, extra) {
     version: VERSION,
     gitBranch: '',
     type,
-    ...extra,
+    ...(typeof extra === 'function' ? extra(parentUuid) : extra),
     timestamp: new Date().toISOString(),
   };
   parentUuid = r.uuid;
@@ -340,10 +336,11 @@ const TITLE_HELPER = /^Summarize the request below as a short chat title\b/;
 function replyFor(text) {
   // the title helper gets a short fixed title instead of an echo
   if (TITLE_HELPER.test(text)) return 'Fake chat title';
-  if (text.trim() === '/usage') return fakeClaudeUsage(Date.now(), USAGE_FULL);
+  if (text.trim() === '/usage') return fakeClaudeUsage(Date.now(), USAGE_FULL, CONFIG_DIR);
   return fakeMomoReply(withoutMomoContext(text)) ?? `fake-claude: ${withoutMomoContext(text)}`;
 }
 
+const apps = fakeClaudeApps(log);
 function init() {
   send({
     type: 'system',
@@ -360,6 +357,7 @@ function init() {
     claude_code_version: VERSION,
     output_style: 'default',
     agents: [],
+    ...apps.init,
     skills: SKILLS,
     plugins: [],
     uuid: randomUUID(),
@@ -450,7 +448,7 @@ async function runGoal(msg, args, started) {
   };
   synthetic(`Goal set: ${args}`);
   // the goal stays set; the first round needs a model call this login can't make
-  if (LIMITED || expired()) return (LIMITED ? limitReached : authFailed)(started);
+  if (limitedNow() || expired()) return (limitedNow() ? limitReached : authFailed)(started);
   // BGWAIT: the goal's turn yields while a background agent still runs (the CI watch that wakes it later), so the app
   // must keep the goal active rather than report it stopped before the agent's notification resumes it.
   if (args.includes('BGWAIT')) {
@@ -751,7 +749,7 @@ async function runTurn(msg) {
     init();
     return runReview(msg, (review[1] ?? '').trim(), Date.now());
   }
-  if (runLocalCommand(msg, { log, init, send, result, sessionId, uuid: randomUUID })) return;
+  if (await runLocalCommand(msg, { log, init, send, result, sessionId, uuid: randomUUID, record, configDir: CONFIG_DIR, sleep })) return;
   const goalCmd = /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (goalCmd) {
     snapshot(msg.uuid),
@@ -771,14 +769,15 @@ async function runTurn(msg) {
       ...(msg.origin ? { origin: msg.origin } : {}),
     });
   init(), log({ kind: 'turn', text: original, model: resolvedModel(), mode: permissionMode, pid: process.pid }); // the model, mode and process each turn ran on
-  if (LIMITED && !TITLE_HELPER.test(text) && text.trim() !== '/usage') return limitReached(started);
+  if (limitedNow() && !TITLE_HELPER.test(text) && text.trim() !== '/usage') return limitReached(started);
   if (expired() && !TITLE_HELPER.test(text)) return authFailed(started);
-  let reply = replyFor(original);
+  let reply = whereReply(replyFor(original), original, process.cwd(), transcript);
   const extra = TITLE_HELPER.test(text) ? '' : await trouble(text, started);
   if (extra === null) return;
   reply += extra;
   const mcpCall = /MCPCALL (\S+)/.exec(text);
   if (mcpCall) reply += await callSdkMcp(mcpCall[1]);
+  apps.turn(text, { record, send, sessionId });
   // a message made of several "CUCALL ..." lines runs each, in order, in this turn; otherwise the first CUCALL in it
   const cuCalls = cuCallsOf(text);
   // CUSTEPS: the calls show as tool calls, and an interrupt ends the turn at once
@@ -798,7 +797,7 @@ async function runTurn(msg) {
     log({ kind: 'mcp', server: 'sage', permission });
     reply += ` [repo sage: ${permission}]`;
   }
-  if (permissionMode === 'plan' && text.includes('PLAN')) reply += await presentPlan(text);
+  if (permissionMode === 'plan' && text.includes('PLAN')) reply += await planWhenReady(text, presentPlan);
   // the app's title helper sees the prompt too; it doesn't act on it
   const helper = TITLE_HELPER.test(text);
   if (!helper && text.includes('CMDCHANGE')) {
@@ -922,7 +921,7 @@ const control = {
       agents: [],
       output_style: 'default',
       available_output_styles: ['default'],
-      models: MODELS,
+      models: [...MODELS, ...JSON.parse(process.env.FAKE_CLAUDE_MORE_MODELS || '[]')],
       account: ACCOUNT,
       fast_mode_state: 'off',
       fast_mode_disabled_reason: 'extra_usage_disabled',
@@ -948,6 +947,7 @@ const control = {
   },
   rename_session: (r) => renameSession({ transcript, sessionId, persist }, r),
   mcp_status: () => ({ mcpServers: mcpNames().map((name) => ({ name, status: 'connected', scope: 'user' })) }),
+  ...apps.control,
   rewind_files: (r) => fakeRewindFiles(r, log),
   stop_task: (r) => {
     endTask(r.task_id, 'stopped');

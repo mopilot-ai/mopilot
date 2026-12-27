@@ -1,11 +1,9 @@
-// The draft card's Send and the Tasks pane's channel title, in the real renderer on fake Claude Code for an invited account (MOPILOT_MOMO_DEV=1) with the shell, channels and the Tasks panel on, using the fake mail accounts the E2E runs register (electron/momo/connectors/fakeMail.cjs: mail is kept in memory, nothing is reached). (a) A channel's Tasks pane is titled "Tasks in #<channel>". (b) A draft with no send-capable connector connected has no From and no Send; once the fake accounts are signed in through the real loopback flow it has Edit and Send (the account asked with chips with two accounts), Open in Mail gone; pressing Send is the approval (no MoMo approval card appears) and the card ends read only with "Asked to send", "You chose Send" and a sent line, no buttons and no Undo. Every state is saved as a picture (draft-send-<n>-<state>.png) in the test's output folder. Needs a Mac: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS.
+// The draft card's Send and the Tasks pane's channel title, in the real renderer on fake Claude Code for an invited account (MOPILOT_MOMO_DEV=1) with the shell, channels and the Tasks panel on, using the fake mail accounts the E2E runs register (electron/momo/connectors/fakeMail.cjs: mail is kept in memory, nothing is reached). (a) A channel's Tasks pane is titled "Tasks in #<channel>". (b) A draft with no send-capable connector connected has no From and no Send; once the fake accounts are signed in through the real loopback flow it has Edit and Send (the account asked with chips with two accounts), Open in Mail gone; pressing Send is the approval (no MoMo approval card appears) and the card ends read only with "Asked to send", "You chose Send" and a sent line, no buttons and no Undo. Every state is saved as a picture (draft-send-<n>-<state>.png) in the test's output folder.
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { captureExternal } from './fixtures/externalUrls';
 import { sizeViewport } from './fixtures/window';
 import { goToMomoSettings, goToMomoView, momoChatSession, openMomo } from './fixtures/momo';
-
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 
 const CHANNEL = 'Reading';
 const HOME = 'Test mail (home)';
@@ -115,6 +113,19 @@ test.describe('the draft card sends from a connected mail account', () => {
       'Open in Mail has a visible label',
     ).toBeGreaterThan(4.5);
     await shot('no-send-connector');
+
+    // Edit › To: Done keeps the new address on the card, and Edit again puts the first one back
+    for (const to of ['alex@example.com', REPLY.to[0]!]) {
+      await card.getByRole('button', { name: 'Edit', exact: true }).click();
+      await card.getByRole('textbox', { name: 'To' }).fill(to);
+      await card.getByRole('button', { name: 'Done', exact: true }).click();
+      await expect(card).toContainText(to);
+    }
+    // × takes the card away
+    await send(`CUCALL momo_draft ${JSON.stringify({ ...REPLY, subject: 'Re: to dismiss' })}`);
+    const spare = chat.locator('[data-kind="momoDraft"]').filter({ hasText: 'Re: to dismiss' });
+    await spare.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(spare.getByRole('button', { name: 'Dismiss', exact: true })).toHaveCount(0);
 
     // the fake mail accounts sign in through the real loopback flow (as momo-connectors.spec.ts does)
     const connect = async (label: string) => {

@@ -399,3 +399,13 @@ select.text-input.acp-form-select {
   opacity: 0.45;
   cursor: default;
 }
+
+/* inline code in a question and its options */
+.question-card :is(.question-title, .question-option-label, .question-option-desc) code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  overflow-wrap: anywhere;
+}

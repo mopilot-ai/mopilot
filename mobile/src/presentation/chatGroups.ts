@@ -1,5 +1,6 @@
 // How the chat list is laid out: one section per project, each sub-session under the chat that started it; a search narrows all.
 import { chatFamilies } from '../../../shared/chatFamilies.mjs';
+import { rowTitle } from './homeRows';
 
 type GroupChat = {
   id: string;
@@ -30,9 +31,7 @@ export const projectName = (project: string | null | undefined) => project || NO
 /** Chats that match the search (by title or project name), one section per project in the order the computer listed them, as Claude's Code list groups them; each chat is listed once. */
 export function groupChats<T extends GroupChat>(chats: T[], search: string): ChatSections<T> {
   const needle = search.trim().toLowerCase();
-  const shown = needle
-    ? chats.filter((chat) => `${chat.title ?? 'Untitled chat'}\n${projectName(chat.project)}`.toLowerCase().includes(needle))
-    : chats;
+  const shown = needle ? chats.filter((chat) => `${rowTitle(chat)}\n${projectName(chat.project)}`.toLowerCase().includes(needle)) : chats;
   // a sub-session is nested under the chat that started it while that chat is listed too, as the Mac's sidebar nests it
   const byId = new Map(shown.map((chat) => [chat.id, chat]));
   const families = chatFamilies(

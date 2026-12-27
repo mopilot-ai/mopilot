@@ -48,7 +48,7 @@ test('ChatDeletion gets the real Claude delete helper with inert dependencies; n
   const factories: Record<string, unknown> = {
     './delete.cjs': { createDeleteSession },
     './isolation.cjs': { apartSetters: () => ({}) },
-    './linkedFork.cjs': { createLinkedClaudeFork: () => async () => ({}) },
+    './folderMoves.cjs': { folderMoves: () => ({}) },
     './forks.cjs': { createForks: () => ({ register: () => {}, claim: () => {} }) },
     './rename.cjs': { createRename: () => async () => {} },
     './userTitle.cjs': { createUserTitle: () => async () => null },

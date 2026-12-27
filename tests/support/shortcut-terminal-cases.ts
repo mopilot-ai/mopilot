@@ -7,7 +7,16 @@ import { window as domWindow } from './dom.ts';
 const window = domWindow as unknown as Window & typeof globalThis;
 
 export function registerTerminalPaneCases(fx: any) {
-  const { reset, mount, cmd, unmount } = fx;
+  const { reset, mount, cmd, unmount, state } = fx;
+  test('the bottom panel command shows the panel and hides it again', async () => {
+    reset();
+    await mount();
+    for (const open of [true, false]) {
+      await cmd('toggle-bottom-panel');
+      assert.equal(state().bottomPanelOpen, open);
+    }
+    await unmount();
+  });
   test('a terminal tab takes its split keys by key or by menu; a terminal without split panes leaves the menu key to the app', async () => {
     reset({ route: { name: 'thread', id: 'a' }, prefs: { fontSize: 14, codeFontSize: 12, keybindings: {} } });
     await mount();
@@ -29,6 +38,8 @@ export function registerTerminalPaneCases(fx: any) {
     await press(split, { key: 'w', code: 'KeyW', metaKey: true, shiftKey: true });
     await press(split, { key: ']', code: 'BracketRight', metaKey: true, altKey: true });
     await press(split, { key: '[', code: 'BracketLeft', metaKey: true, altKey: true });
+    // the pane moves have no default keys: run by id (a key the person gives them)
+    for (const side of ['left', 'right', 'up', 'down']) await cmd('shortcut', `move-terminal-pane-${side}`);
     // a sign-in's terminal: the menu key is the key's app action (⌘D has none), not a split nobody takes
     solo.focus();
     await cmd('shortcut', { id: 'split-terminal-right', combo: '⌘D' });
@@ -40,6 +51,10 @@ export function registerTerminalPaneCases(fx: any) {
       'close-terminal-pane',
       'next-terminal-pane',
       'prev-terminal-pane',
+      'move-terminal-pane-left',
+      'move-terminal-pane-right',
+      'move-terminal-pane-up',
+      'move-terminal-pane-down',
     ]);
     wrap.remove();
     await unmount();

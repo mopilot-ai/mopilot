@@ -18,7 +18,7 @@ const PROJECTS = [
   { id: 'p2', name: 'Beta', roots: [{ path: '/work/beta-repo' }] },
   { id: 'p3', name: 'Gamma', roots: [] },
 ];
-const store = fakeStore<any>({ savedProjects: PROJECTS, newChatProjectId: null });
+const store = fakeStore<any>({ savedProjects: PROJECTS, newChatProjectId: null, prefs: {} });
 let current: any = null;
 let folder: string | null = null;
 let created: string | null = null;
@@ -26,12 +26,14 @@ const calls: any[] = [];
 stubStore({
   useStore: store.useStore,
   setState: store.setState,
+  get: store.getState,
   newChatGoal: (s: any) => (current && s.newChatProjectId !== 'none' ? { kind: 'project', project: current } : null),
   createProject: async (p: string) => (calls.push(['create', p]), created),
 });
 installNativeStub({ dialog: { openFolder: async () => (calls.push(['openFolder']), folder) } });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
 const { ProjectMenu } = await import('../src/components/composer/ProjectMenu.tsx');
+const { closeClone, useCloneDialog } = await import('../src/store/cloneDialog.ts');
 
 let closes = 0;
 const menu = (open: boolean, placement?: any) => createElement(ProjectMenu, { anchor: null, open, onClose: () => closes++, placement });
@@ -39,7 +41,7 @@ const rows = (host: Element) => [...host.querySelectorAll('.menu-scroll .menu-it
 const titles = (host: Element) => rows(host).map((r) => r.querySelector('.menu-title')!.textContent);
 const input = (host: Element) => host.querySelector('input') as HTMLInputElement;
 const reset = (state: any = {}) => {
-  store.reset({ savedProjects: PROJECTS, newChatProjectId: null, ...state });
+  store.reset({ savedProjects: PROJECTS, newChatProjectId: null, prefs: {}, ...state });
   current = null;
   folder = null;
   created = null;
@@ -119,6 +121,16 @@ test('clicking a project chooses it; the current project is checked unless "no p
   await unmount();
 });
 
+test('"Clone a repository…" closes the menu and opens the dialog', async () => {
+  reset();
+  const { host, unmount } = await render(menu(true));
+  await click([...host.querySelectorAll('.menu-item')].find((e) => e.textContent === 'Clone a repository…'));
+  assert.equal(closes, 1);
+  assert.deepEqual(useCloneDialog.getState().request, {});
+  closeClone();
+  await unmount();
+});
+
 test('"New project" closes, then creates a project from the chosen folder and selects it', async () => {
   reset({ newChatProjectId: 'p1', newChatCwd: '/tmp/x' });
   const { host, unmount } = await render(menu(true));
@@ -150,4 +162,19 @@ test('reopening clears the search and the highlight', async () => {
   assert.equal(input(host).value, '');
   assert.deepEqual(titles(host), ['Alpha', 'Beta beta-repo', 'Gamma']);
   await unmount();
+});
+
+test('"Don\'t work in a project" goes where Settings starts such chats, unless this computer was picked for the draft', async () => {
+  const studio = { id: 'ssh:studio', name: 'Studio' };
+  reset({ newChatProjectId: 'p1', newChatCwd: null, prefs: { newChatMachine: studio, hostFolders: { [studio.id]: '/srv/b' } } });
+  const none = (host: Element) => [...host.querySelectorAll('.menu-item')].find((e) => e.textContent!.includes("Don't work in a project"));
+  const { host, unmount } = await render(menu(true));
+  await click(none(host));
+  assert.deepEqual([store.getState().newChatProjectId, store.getState().newChatHost?.id], [null, studio.id]);
+  await unmount();
+  reset({ newChatProjectId: 'p1', newChatCwd: null, newChatOnThisMac: true, newChatHost: null, prefs: { newChatMachine: studio } });
+  const again = await render(menu(true));
+  await click(none(again.host));
+  assert.deepEqual([store.getState().newChatProjectId, store.getState().newChatHost], ['none', null]);
+  await again.unmount();
 });

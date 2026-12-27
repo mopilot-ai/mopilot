@@ -139,7 +139,7 @@ test('coming back to a harness the chat used resumes it with only what happened 
     runtime: { c1: { turns: [1, 2, 3, 4, 5] } },
   });
   const s = await sheet();
-  assert.match($('p').textContent!, /conversation and workspace carry over/);
+  assert.match($('p').textContent!, /conversation and workspace are sent/);
   assert.equal($('.ss-cols'), null);
   assert.ok(!$('.ss-more'));
   await s.unmount();

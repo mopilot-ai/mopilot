@@ -6,13 +6,19 @@ import { createElement as h, act } from 'react';
 import { render, click, byText, type, press, flush } from './support/shell-chrome-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 import type { MollyBot, MollyState } from '../shared/model/molly';
+import { stubBotLeaves } from './support/botLeaves.ts';
+import { popoverStubs } from './support/stubs.ts';
 
 const navigations: any[] = [];
 const toasts: any[] = [];
+stubBotLeaves(mock);
+mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStubs({ item: 'button', closeOnPick: true }) });
 mock.module('../src/lib/flags.ts', {
   namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex', 'claude'] },
 });
-mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined, openPath: () => {}, openMessageLink: () => {} },
+});
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
 mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 let openThreadImpl: () => Promise<void> = async () => undefined;
@@ -65,11 +71,9 @@ function bot(patch: Partial<MollyBot> = {}): MollyBot {
   };
 }
 
-async function choose(el: Element | null, value: string) {
-  const w = (globalThis as any).window;
+async function blur(el: Element | null) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
-    el!.dispatchEvent(new w.Event('change', { bubbles: true }));
+    el!.dispatchEvent(new (globalThis as any).window.FocusEvent('focusout', { bubbles: true }));
   });
   await flush();
 }
@@ -174,7 +178,7 @@ test('Memory saves SOUL.md, forgets a fact and undoes it', async (t) => {
   assert.deepEqual((native.callsTo('molly.memoryForget')[0] as any).slice(0, 2), ['b1', 'Likes tests']);
   await click(byText(view.host, 'Undo'));
   assert.deepEqual((native.callsTo('molly.memoryUndo')[0] as any).slice(0, 2), ['b1', 7]);
-  assert.match(view.host.textContent ?? '', /undone|restore/);
+  assert.match(view.host.textContent ?? '', /undone|[Rr]estore/);
   await view.unmount();
 });
 
@@ -215,8 +219,14 @@ test('Chats opens the Home Chat, lists a chat and shows one open', async (t) => 
 test('Settings saves the bot and pauses it', async (t) => {
   const state: MollyState = { ok: true, dir: '/tmp', bots: [bot()] };
   const { native, view } = await page(t, state, { update: async () => bot({ paused: true }) }, 'settings');
-  await click(byText(view.host, 'Save'));
-  assert.equal((native.callsTo('molly.update')[0] as any)[0], 'b1');
+  assert.equal(
+    [...view.host.querySelectorAll('button')].some((b) => b.textContent === 'Save'),
+    false,
+    'no Save button: each change is saved at once',
+  );
+  await type(view.host.querySelector('input[aria-label="Name"]'), 'Scout');
+  await blur(view.host.querySelector('input[aria-label="Name"]'));
+  assert.deepEqual((native.callsTo('molly.update')[0] as any).slice(0, 2), ['b1', { name: 'Scout' }]);
   await click(byText(view.host, 'Pause'));
   assert.equal((native.callsTo('molly.update')[1] as any)[1].paused, true);
   await view.unmount();
@@ -302,9 +312,11 @@ test('an item without a question or links still comments, closes and shows its l
       }),
     ],
   };
-  const { native, view } = await page(t, state, { itemClose: async () => plain, itemUpdate: async () => plain }, 'home');
-  assert.match(view.host.textContent ?? '', /Working → Planned/);
-  assert.match(view.host.textContent ?? '', /pr: https/);
+  const { native, view } = await page(t, state, { itemClose: async () => plain, itemSay: async () => plain }, 'home');
+  // rows are closed: title and status, nothing of the details
+  assert.doesNotMatch(view.host.textContent ?? '', /pr\/2/);
+  await click(byText(view.host, 'Quiet item'));
+  assert.match(view.host.textContent ?? '', /Pull request: https/);
   assert.match(view.host.textContent ?? '', /Closed \(1\)/);
   assert.match(view.host.textContent ?? '', /Done item/);
   assert.match(view.host.textContent ?? '', /Bare item/);
@@ -317,7 +329,7 @@ test('an item without a question or links still comments, closes and shows its l
   await press(input, 'Enter');
   await type(input, 'A note');
   await click(byText(view.host, 'Comment'));
-  assert.equal((native.callsTo('molly.itemUpdate')[0] as any)[1], 2);
+  assert.deepEqual(native.callsTo('molly.itemSay')[0], ['b1', 2, 'A note']);
   await click(byText(view.host, 'New item'));
   assert.equal((byText(view.host, 'Open item') as HTMLButtonElement).disabled, true);
   await view.unmount();
@@ -348,19 +360,19 @@ test('settings can keep the bot after opening Delete, and a bot without a purpos
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats' });
   await click(byText(settings.view.host, 'Items', 'button'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'home' });
-  await type(settings.view.host.querySelector('#bot-name'), 'Scout');
-  await type(settings.view.host.querySelector('#bot-purpose'), 'Find bugs');
-  await choose(settings.view.host.querySelector('#bot-harness'), 'claude');
-  await choose(settings.view.host.querySelector('#bot-permission'), 'read-only');
-  await click(byText(settings.view.host, 'Save'));
-  assert.deepEqual((settings.native.callsTo('molly.update')[0] as any)[1], {
-    name: 'Scout',
-    purpose: 'Find bugs',
-    harness: 'claude',
-    permission: 'read-only',
-  });
+  await type(settings.view.host.querySelector('input[aria-label="Name"]'), 'Scout');
+  await blur(settings.view.host.querySelector('input[aria-label="Name"]'));
+  await type(settings.view.host.querySelector('input[aria-label="Purpose"]'), 'Find bugs');
+  await blur(settings.view.host.querySelector('input[aria-label="Purpose"]'));
+  await click(settings.view.host.querySelector('button[aria-label="Agent"]'));
+  await click(byText(settings.view.host, 'Claude Code'));
+  await click(settings.view.host.querySelector('button[aria-label="Change permissions"]'));
+  assert.deepEqual(
+    settings.native.callsTo('molly.update').map((c: any) => c[1]),
+    [{ name: 'Scout' }, { purpose: 'Find bugs' }, { harness: 'claude' }, { permission: 'read-only' }],
+  );
   await click(byText(settings.view.host, 'Resume'));
-  await click(byText(settings.view.host, 'Delete Molly'));
+  await click(byText(settings.view.host, 'Delete…'));
   await click(byText(settings.view.host, 'Keep it'));
   assert.equal(settings.native.callsTo('molly.remove').length, 0);
   await settings.view.unmount();

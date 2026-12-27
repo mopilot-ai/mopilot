@@ -190,3 +190,19 @@ test('retargeting after a scoped worktree request started prevents the prepared 
   assert.equal(callsOf('host.worktree')[0][1].expectedHostKey, 'old-scope');
   assert.equal(callsOf('acp.startHostAcpThread').length, 0);
 });
+
+test('New chat never carries a folder picked on another machine to the machine Settings starts on', async () => {
+  const { clearNewChatProject } = await import('../src/store/newChatDraft.ts');
+  set({
+    prefs: { ...state().prefs, newChatMachine: { id: 'b', name: 'B' }, lastNewChatHost: { id: 'a', name: 'A' }, hostFolders: {} },
+    newChatProjectId: null,
+    newChatCwd: null,
+    newChatHost: { id: 'a', name: 'A', path: '/home/a/app' },
+  });
+  clearNewChatProject(true);
+  assert.deepEqual([state().newChatHost?.id, state().newChatHost?.path], ['b', '']);
+  // the folder picked on the default machine itself stays
+  set({ newChatHost: { id: 'b', name: 'B', path: '/home/b/app' } });
+  clearNewChatProject(true);
+  assert.equal(state().newChatHost?.path, '/home/b/app');
+});

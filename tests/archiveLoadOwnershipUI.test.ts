@@ -6,9 +6,14 @@ import { act, createElement, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { stubStore } from './support/stubs.ts';
 const requests: { resolve: (value: any) => void; reject: (error: any) => void }[] = [];
+const restarts: number[] = [];
 stubStore({
   useStore: (select: any) => select({ archived: [], savedProjects: [] }),
   loadArchived: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+  restartCodexIfDown: async () => {
+    restarts.push(requests.length);
+    throw new Error('still down');
+  },
   unarchiveThread: async () => {},
   deleteThread: async () => {},
   threadTitle: () => '',
@@ -64,6 +69,19 @@ test('unexpected loader rejection ends loading, reports a retry, and successful 
   await flush();
   assert.match(el.textContent!, /No archived chats/);
   assert.doesNotMatch(el.textContent!, /startup failed/);
+  await act(async () => root.unmount());
+  el.remove();
+});
+
+test("Retry after Codex's part failed restarts Codex first, and reads again even if it stays down", async () => {
+  const { el, root } = await render();
+  requests[0].resolve([{ source: 'Codex', error: 'quit', restart: true }]);
+  await flush();
+  restarts.length = 0;
+  await act(async () => [...el.querySelectorAll('button')].find((x) => x.textContent === 'Retry')!.click());
+  await flush();
+  assert.deepEqual(restarts, [1], 'restarted before the second read');
+  assert.equal(requests.length, 2);
   await act(async () => root.unmount());
   el.remove();
 });

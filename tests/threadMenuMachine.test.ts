@@ -25,6 +25,7 @@ mockSource('src/store/hostAgent.ts', {
 });
 mockSource('src/lib/hostChats.ts', {
   useHostChats: () => chats,
+  onMachineNow: (id: string | null) => !!id && chats.owners.has(id),
   machineOfChat: (c: Chats, id: string | null) => (!id ? '' : c.status === 'unknown' || !c.answered ? null : (c.owners.get(id) ?? '')),
 });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines, resolved: true }) });
@@ -39,12 +40,14 @@ stubStore({
   openPaneTab: record('pane'),
   useStore: store.useStore,
   setState: store.setState,
+  get: store.getState,
   nativeOf: (id: string) => id,
   archiveThread: record('archive'),
   forkThread: record('fork'),
   openInSplit: record('split'),
   toastFailure: () => () => undefined,
   toast: record('toast'),
+  renameThread: record('rename'),
   navigate: record('navigate'),
 });
 let pages = false;
@@ -213,4 +216,18 @@ test('the row menu offers the pull request’s page while the pages are on, and 
   assert.deepEqual(calls.find(([name]) => name === 'navigate')?.[1], { name: 'review' });
   await view.unmount();
   pages = false;
+});
+
+test('Move to project is for a chat of this Mac that has an agent', async () => {
+  const offered = async (id: string, there: typeof THIS_MAC) => {
+    chats = there;
+    const view = await open(chat(id, '/work'));
+    await click(item('Open in'));
+    const found = labels().includes('Move to project…') || !!item('Move to project…');
+    await view.unmount();
+    return found;
+  };
+  assert.equal(await offered('codex/chat', THIS_MAC), true);
+  assert.equal(await offered(MACHINE_CHAT, ON_STUDIO), false);
+  assert.equal(await offered('terminal:claude:1', THIS_MAC), false);
 });

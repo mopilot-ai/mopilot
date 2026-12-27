@@ -93,6 +93,8 @@ export const baseState = () => ({
   prefs: { showReasoning: true, theme: 'dark', fontSize: 14 } as Record<string, any>,
   home: '/Users/me',
   navigationBookmarks: {} as Record<string, string[]>,
+  readingPlaces: {} as Record<string, any>,
+  chatMoved: {} as Record<string, any>,
   drafts: {} as Record<string, any>,
 });
 export let state: any = baseState();

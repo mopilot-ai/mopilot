@@ -6,7 +6,7 @@ import { TITLES } from '../relay/src/notifier.mjs';
 import { apnsBody } from '../relay/src/pushPayload.mjs';
 import { createPushNotifier } from '../host/src/pushNotifier.mjs';
 import { PUSH_TITLES } from '../mobile/src/push/kinds';
-import { CATEGORY_SPECS } from '../mobile/src/push/actions';
+import { categorySpecs } from '../mobile/src/push/actions';
 
 const sorted = (xs: string[]) => [...xs].sort();
 const message = (kind: string) =>
@@ -24,7 +24,7 @@ test('only a done push may say a chat finished', () => {
 });
 
 test('every lock-screen category the relay names is one the phone registers, and the kinds without one are the quiet ones', () => {
-  const registered = new Set(CATEGORY_SPECS.map((c) => c.id));
+  const registered = new Set(categorySpecs(false).map((c) => c.id));
   const without: string[] = [];
   for (const kind of PUSH_KINDS) {
     const { category } = (apnsBody(message(kind)) as any).aps;

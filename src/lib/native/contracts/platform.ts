@@ -117,6 +117,8 @@ export interface PtySpawnOptions {
   rows?: number;
   /** no interactive terminal view answers for it (a one-off command): on Windows it answers ConPTY's start-up question itself */
   selfAnswer?: boolean;
+  /** `command` opens a shell the person types into (ssh to a machine): it runs nothing of its own, and what they run there cannot be read */
+  interactive?: boolean;
 }
 
 export type PtyEvent = { id: string; type: 'data'; data: string } | { id: string; type: 'exit'; exitCode: number; signal: number | null };
@@ -135,7 +137,9 @@ export interface LocalSpeechFailure {
 }
 
 export type UpdateState = {
-  status: 'idle' | 'checking' | 'downloading' | 'ready' | 'installing' | 'error' | 'unsupported';
+  status: 'idle' | 'checking' | 'waiting' | 'downloading' | 'ready' | 'installing' | 'error' | 'unsupported';
+  /** what a download waits for */
+  waiting?: 'wifi' | 'power';
   version: string;
   available: {
     version: string;

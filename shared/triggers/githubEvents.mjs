@@ -1,5 +1,8 @@
 // A GitHub trigger's current events through GitHub CLI (argv only, the signed-in account's `@me`): failed checks on my open pull requests, reviews requested from me, issues assigned to me or carrying a label. Pure over a `run`, so the app's code-host provider and a Host poll alike.
 import { shown } from '../quotedTask.mjs';
+import { ghProblem } from './ghProblem.mjs';
+
+export { ghProblem };
 
 /** One gh call's limit. */
 export const GH_MS = 30_000;
@@ -21,26 +24,6 @@ const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 
  * @typedef {{ ok: true, events: TriggerEvent[], complete?: boolean } | { ok: false, reason: 'sign-in' | 'rate-limited' | 'unavailable' | 'failed', error: string }} Look
  * `complete`: the look read every item that matches (fewer than its limit, none unreadable), so one it missed is gone.
  */
-
-/**
- * Why a gh call failed, in words for the Scheduled page.
- * @param {{ stdout: string, stderr: string }} r
- * @returns {Extract<Look, { ok: false }>}
- */
-export function ghProblem(r) {
-  const said = `${r.stderr}\n${r.stdout}`;
-  if (/rate limit|HTTP 429|abuse detection/i.test(said))
-    return { ok: false, reason: 'rate-limited', error: 'GitHub is limiting requests right now. MoPilot looks again in a few minutes.' };
-  if (/gh auth login|not logged in|authentication required|bad credentials|HTTP 401|token .*(expired|revoked)/i.test(said))
-    return {
-      ok: false,
-      reason: 'sign-in',
-      error: 'GitHub CLI isn’t signed in, or its sign-in was revoked. Run `gh auth login` in a terminal.',
-    };
-  if (/ENOENT|command not found|executable file not found|is not recognized/i.test(said))
-    return { ok: false, reason: 'unavailable', error: 'GitHub CLI (gh) isn’t installed. Install it, then run `gh auth login`.' };
-  return { ok: false, reason: 'failed', error: 'GitHub CLI couldn’t look for events. MoPilot tries again.' };
-}
 
 /** A JSON answer, or null. @param {string} text */
 function parsed(text) {

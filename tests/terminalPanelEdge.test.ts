@@ -89,8 +89,10 @@ test('the panel sizes within the column it shares with the chat, and a column th
   column = 500;
   await act(async () => lane.forEach((o) => o.cb()));
   assert.equal(panel.style.height, '300px');
+  // a taller one gives back what it took (the docked computer-use panel is such a short window)
   column = 600;
   await act(async () => lane.forEach((o) => o.cb()));
+  assert.equal(panel.style.height, '400px');
   // a second press replaces a drag under way, and an unmount mid-drag stops it (#2049)
   await act(async () => (fire(edge, 'pointerdown', 500), fire(edge, 'pointerdown', 500)));
   column = 300; // the column's observer leaves a drag's height to the drag (checked below)
@@ -99,5 +101,5 @@ test('the panel sizes within the column it shares with the chat, and a column th
   await r.unmount();
   await frame();
   await act(async () => fire(edge, 'pointerup', 0));
-  assert.equal(panel.style.height, '300px', 'neither the observer nor the gone drag wrote to it');
+  assert.equal(panel.style.height, '400px', 'neither the observer nor the gone drag wrote to it');
 });

@@ -1,4 +1,4 @@
-// A phone's chat list never waits on a slow Git, a stuck harness or a hung disk: Git's numbers come later, each harness's list is the last good one at once, and the first read of a list has a deadline.
+// A phone's chat list never waits on a slow Git, a stuck harness or a hung disk: Git's numbers come later, each harness's list is the last good one at once, and the first read of a list has a deadline. The command line, told nothing later, waits and hears what is missing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -20,6 +20,19 @@ test('a list whose Git numbers never come still answers at once, without the num
   assert.ok(!('changes' in answer.chats[0]), 'no numbers for this list');
 });
 
+test('a search is handed to the list and repeated in the answer, so a phone knows this Mac looked; a plain list repeats nothing', async () => {
+  const asked: unknown[][] = [];
+  const recent = async (...args: unknown[]) => (asked.push(args), [{ id: 'c9', title: 'Login' }]);
+  const r = rig({ ops: { recent } });
+  const found = await r.service.call(phone, 'chats.recent', { limit: 100, query: ' login ' });
+  assert.equal(found.query, 'login');
+  assert.equal('query' in (await ask(r)), false);
+  assert.deepEqual(asked, [
+    [101, false, 0, 'login'],
+    [51, false, 0, undefined],
+  ]);
+});
+
 test('a reader that throws, answers late or is missing leaves the list as it was; the numbers it has are sent', async () => {
   const thrown = rig({
     ops: {
@@ -39,6 +52,71 @@ test('a reader that throws, answers late or is missing leaves the list as it was
   assert.deepEqual((await ask(quick)).chats[0].changes, { added: 3, removed: 1 });
   const nothing = rig({ ops: { review: { statsFor: async () => undefined } } });
   assert.equal((await ask(nothing)).chats.length, 1, 'a reader with no answer is no numbers');
+});
+
+test('the command line, told nothing later, waits for each harness’s list and hears which one is missing; a phone does neither (#6568)', async () => {
+  let t = 0;
+  let list = [{ key: 'claude:1' }];
+  const slow = async () => {
+    await sleep(40);
+    return list;
+  };
+  const sources = createPhoneSources({ claude: slow, codex: never }, { now: () => t, coldMs: 5, warmMs: 5, freshMs: 10 });
+  assert.match((await readAll(sources, false)).claude.message, /claude list timed out/, 'right after a start: nothing yet');
+  const all = await readAll(sources, false, 400);
+  assert.deepEqual(all.claude, [{ key: 'claude:1' }]);
+  assert.match(all.codex.message, /codex list timed out/);
+  // out of date (a chat was just started): the phone takes what is kept, the command line the new list
+  list = [{ key: 'claude:2' }];
+  t = 20;
+  assert.deepEqual(await sources.claude(false), [{ key: 'claude:1' }]);
+  assert.deepEqual(await sources.claude(false, 400), [{ key: 'claude:2' }]);
+  // a list this fresh is answered at once
+  list = [{ key: 'claude:3' }];
+  assert.deepEqual(await sources.claude(false, 400), [{ key: 'claude:2' }]);
+
+  // through the service: only the command line asks for that, and only its answer names what is missing
+  const missing = { harness: 'codex', error: 'codex list timed out' };
+  const asked: any[] = [];
+  const recent = async (...args: any[]) => (asked.push(args[4]), args[4]?.unavailable.push(missing), [{ id: 'c9', title: 'Login' }]);
+  const r = rig({ ops: { recent } });
+  const cli = await r.service.call({ kind: 'cli' }, 'chats.recent', { limit: 5 });
+  assert.deepEqual([cli.chats[0].id, cli.unavailable, asked[0].waitMs], ['c9', [missing], 15_000]);
+  assert.equal('unavailable' in (await ask(r)), false);
+  assert.equal(asked[1], undefined);
+  const whole = rig({ ops: { recent: async () => [] } });
+  assert.equal('unavailable' in (await whole.service.call({ kind: 'cli' }, 'chats.recent', { limit: 5 })), false);
+});
+
+test('while the command line waits, a chat that changes costs it nothing, and a list that is kept never stands in for one that failed (#6568)', async () => {
+  let generation = 0;
+  let answer: () => Promise<any[]> = async () => [{ key: 'claude:1' }];
+  const sources = createPhoneSources(
+    { claude: () => sleep(20).then(() => answer()) },
+    { generation: () => generation, coldMs: 5, warmMs: 5 },
+  );
+  const whileAChatChanges = (waitMs?: number) => {
+    const list = sources.claude(false, waitMs);
+    generation++;
+    return list;
+  };
+  // nothing kept yet, and one kept from before: the read it waited for, though that one is not kept
+  assert.deepEqual(await whileAChatChanges(400), [{ key: 'claude:1' }]);
+  assert.deepEqual(await sources.claude(false, 400), [{ key: 'claude:1' }]);
+  answer = async () => [{ key: 'claude:1' }, { key: 'claude:2' }];
+  generation++;
+  assert.deepEqual(await whileAChatChanges(400), [{ key: 'claude:1' }, { key: 'claude:2' }]);
+  // failed, not even with an error, or too late: said, where a phone keeps its last good list
+  for (const [bad, why] of [
+    [() => Promise.reject(new Error('agent down')), /agent down/],
+    [() => Promise.reject('plain text'), /plain text/],
+    [never, /claude list timed out/],
+  ] as const) {
+    answer = bad;
+    generation++;
+    await assert.rejects(sources.claude(false, 60), why);
+    assert.deepEqual(await sources.claude(false), [{ key: 'claude:1' }]);
+  }
 });
 
 test('a harness list that never answers is let go after the first deadline, and the next list has what it found', async () => {

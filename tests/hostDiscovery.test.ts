@@ -75,34 +75,34 @@ const BROWSE = `Browsing for _ssh._tcp.local.
 DATE: ---Sun 01 Nov 2026---
 16:55:10.587  ...STARTING...
 Timestamp     A/R    Flags  if Domain               Service Type         Instance Name
-16:55:10.588  Add        3  14 local.               _ssh._tcp.           DUs-MacBook-Pro
+16:55:10.588  Add        3  14 local.               _ssh._tcp.           JOs-MacBook-Pro
 16:55:10.589  Add        3  14 local.               _ssh._tcp.           Gone box
-16:55:10.700  Add        2  14 local.               _ssh._tcp.           Du’s Mac mini
+16:55:10.700  Add        2  14 local.               _ssh._tcp.           Jo’s Mac mini
 16:55:10.800  Add        2  14 local.               _ssh._tcp.           Odd port
 16:55:10.810  Add        2  14 local.               _ssh._tcp.           Silent
 16:55:10.820  Add        2  14 local.               _ssh._tcp.           Twin (2)
 16:55:10.900  Rmv        0  14 local.               _ssh._tcp.           Gone box
 `;
 const reached = (host: string, port = 22) =>
-  `Lookup Du’s Mac mini._ssh._tcp.local\nDATE: ---Sun 01 Nov 2026---\n16:55:21.577  ...STARTING...\n16:55:21.584  Du’s\\032Mac\\032mini._ssh._tcp.local. can be reached at ${host}.:${port} (interface 14)\n`;
+  `Lookup Jo’s Mac mini._ssh._tcp.local\nDATE: ---Sun 01 Nov 2026---\n16:55:21.577  ...STARTING...\n16:55:21.584  Jo’s\\032Mac\\032mini._ssh._tcp.local. can be reached at ${host}.:${port} (interface 14)\n`;
 
 test('Bonjour gives the machines that advertise ssh here, by their own names, without this Mac, a removed one or another port', async () => {
   const run = async (bin: string, args: string[]) => {
     if (args[0] === '-B') return BROWSE;
     if (args[0] === '-G')
-      return args[2] === 'Dus-Mac-mini.local' ? '20:06:57.014  Add  40000002      14  Dus-Mac-mini.local.   192.168.86.151   4500\n' : '';
+      return args[2] === 'Jos-Mac-mini.local' ? '20:06:57.014  Add  40000002      14  Jos-Mac-mini.local.   192.168.86.151   4500\n' : '';
     const name = args[1];
-    if (name === 'DUs-MacBook-Pro') return reached('DUs-MacBook-Pro.local');
-    if (name === 'Du’s Mac mini') return reached('Dus-Mac-mini.local');
+    if (name === 'JOs-MacBook-Pro') return reached('JOs-MacBook-Pro.local');
+    if (name === 'Jo’s Mac mini') return reached('Jos-Mac-mini.local');
     if (name === 'Odd port') return reached('odd.local', 2222);
-    if (name === 'Twin (2)') return reached('dus-macbook-pro-2.local');
+    if (name === 'Twin (2)') return reached('jos-macbook-pro-2.local');
     return '';
   };
-  assert.deepEqual(await fromBonjour({ run, self: async () => 'DUs-MacBook-Pro\n' }), [
+  assert.deepEqual(await fromBonjour({ run, self: async () => 'JOs-MacBook-Pro\n' }), [
     {
       source: 'network',
-      name: 'Du’s Mac mini',
-      destination: 'Dus-Mac-mini.local',
+      name: 'Jo’s Mac mini',
+      destination: 'Jos-Mac-mini.local',
       detail: '',
       address: '192.168.86.151',
     },
@@ -112,9 +112,9 @@ test('Bonjour gives the machines that advertise ssh here, by their own names, wi
   assert.deepEqual(
     all.map((f: any) => [f.name, f.address]),
     [
-      ['DUs-MacBook-Pro', 'DUs-MacBook-Pro.local'],
-      ['Du’s Mac mini', '192.168.86.151'],
-      ['Twin', 'dus-macbook-pro-2.local'],
+      ['JOs-MacBook-Pro', 'JOs-MacBook-Pro.local'],
+      ['Jo’s Mac mini', '192.168.86.151'],
+      ['Twin', 'jos-macbook-pro-2.local'],
     ],
   );
   assert.deepEqual(await fromBonjour({ run: async () => '' }), []);
@@ -172,10 +172,10 @@ test('Bonjour gives the machines that advertise ssh here, by their own names, wi
 
 const AIRPLAY = `Browsing for _airplay._tcp.local.
 Timestamp     A/R    Flags  if Domain               Service Type         Instance Name
-20:38:55.100  Add        3  14 local.               _airplay._tcp.       Du’s Mac mini
+20:38:55.100  Add        3  14 local.               _airplay._tcp.       Jo’s Mac mini
 20:38:55.101  Add        3  14 local.               _airplay._tcp.       Office iMac
 20:38:55.102  Add        3  14 local.               _airplay._tcp.       Samsung 8 Series (55)
-20:38:55.103  Add        3  14 local.               _airplay._tcp.       DUs-MacBook-Pro
+20:38:55.103  Add        3  14 local.               _airplay._tcp.       JOs-MacBook-Pro
 20:38:55.104  Add        2  14 local.               _airplay._tcp.       Quiet Mac
 `;
 const airplayAt = (host: string, model: string) =>
@@ -189,16 +189,16 @@ test('a Mac that is here (its AirPlay names the model) but offers no ssh has Rem
     if (args[2] === '_airplay._tcp') {
       if (args[1] === 'Office iMac') return airplayAt('office-imac.local', 'iMac21,1');
       if (args[1] === 'Samsung 8 Series (55)') return airplayAt('samsung.local', 'QN55Q80');
-      if (args[1] === 'DUs-MacBook-Pro') return airplayAt('DUs-MacBook-Pro.local', 'Mac14,6');
+      if (args[1] === 'JOs-MacBook-Pro') return airplayAt('JOs-MacBook-Pro.local', 'Mac14,6');
       return '';
     }
-    return args[1] === 'Du’s Mac mini' ? reached('Dus-Mac-mini.local') : '';
+    return args[1] === 'Jo’s Mac mini' ? reached('Jos-Mac-mini.local') : '';
   };
-  const rows = await fromBonjour({ run, self: async () => 'DUs-MacBook-Pro' });
+  const rows = await fromBonjour({ run, self: async () => 'JOs-MacBook-Pro' });
   assert.deepEqual(
     rows.map((f: any) => [f.name, f.destination, f.address, f.detail, !!f.remoteLoginOff]),
     [
-      ['Du’s Mac mini', 'Dus-Mac-mini.local', 'Dus-Mac-mini.local', '', false],
+      ['Jo’s Mac mini', 'Jos-Mac-mini.local', 'Jos-Mac-mini.local', '', false],
       ['Office iMac', 'office-imac.local', '192.168.86.20', 'Remote Login is off', true],
     ],
   );
@@ -286,9 +286,9 @@ test('Tailscale gives its online macOS and Linux peers by MagicDNS name, from th
 test('a machine found here and named in the ssh config is one row that connects through the alias; what is in My machines says Added', () => {
   const mini = {
     source: 'network',
-    name: 'Du’s Mac mini',
-    destination: 'Dus-Mac-mini.local',
-    detail: 'Dus-Mac-mini.local',
+    name: 'Jo’s Mac mini',
+    destination: 'Jos-Mac-mini.local',
+    detail: 'Jos-Mac-mini.local',
     address: '192.168.86.151',
   };
   const ts = { source: 'tailscale', name: 'gpu', destination: 'gpu.ts.net', detail: 'gpu.ts.net', address: '100.64.0.5' };
@@ -309,7 +309,7 @@ test('a machine found here and named in the ssh config is one row that connects 
   assert.deepEqual(
     rows.map((r: any) => [r.source, r.name, r.destination, r.alias, r.added, r.detail]),
     [
-      ['network', 'Du’s Mac mini', 'mac-mini-test', 'mac-mini-test', true, ''],
+      ['network', 'Jo’s Mac mini', 'mac-mini-test', 'mac-mini-test', true, ''],
       ['network', 'VM', 'vm.local', '', true, 'vm.local'],
       ['tailscale', 'gpu', 'gpu', 'gpu', false, ''],
       ['config', 'oci', 'oci', '', false, 'ubuntu@1.2.3.4'],
@@ -320,11 +320,11 @@ test('a machine found here and named in the ssh config is one row that connects 
 test('discover runs the three in parallel and combines them', async (t) => {
   const home = tmp(t);
   const run = async (bin: string, args: string[]) =>
-    args[0] === '-B' ? BROWSE : bin.endsWith('scutil') ? 'nobody' : args[1] === 'Du’s Mac mini' ? reached('Dus-Mac-mini.local') : '';
+    args[0] === '-B' ? BROWSE : bin.endsWith('scutil') ? 'nobody' : args[1] === 'Jo’s Mac mini' ? reached('Jos-Mac-mini.local') : '';
   const rows = await discover({ machines: [], home, run, exists: () => false });
   assert.deepEqual(
     rows.map((r: any) => r.name),
-    ['Du’s Mac mini'],
+    ['Jo’s Mac mini'],
   );
 });
 

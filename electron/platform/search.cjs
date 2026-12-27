@@ -172,15 +172,19 @@ async function searchFiles(cwd, query, { limit = DEFAULT_LIMIT, dirs = true } = 
 }
 
 function register(ipcMain) {
-  // the Files pane's `?` filter (searchText.cjs): a window's newer search stops its older one
+  // the Files pane's `?` filter and code navigation (searchText.cjs): a window's newer search stops its older one of the
+  // same lane, so the two never stop each other
   const running = new Map();
   ipcMain.handle('platform:search:text', (e, cwd, query, opts) => {
-    const owner = e?.sender?.id ?? 0;
+    const owner = `${e?.sender?.id ?? 0}:${opts?.lane ?? ''}`;
     running.get(owner)?.abort();
     const controller = new AbortController();
     running.set(owner, controller);
     const search = require('./searchText.cjs').searchText(String(cwd || ''), String(query ?? ''), {
       limit: Math.min(Math.max(Number(opts?.limit) || 200, 1), 1000),
+      word: opts?.word === true,
+      regex: opts?.regex === true,
+      extensions: opts?.extensions,
       signal: controller.signal,
     });
     const done = () => {

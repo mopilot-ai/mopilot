@@ -24,6 +24,7 @@
   color: var(--text-3);
 }
 .remote-file {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -52,6 +53,7 @@
   font-size: var(--fs-ui);
   line-height: 1.5;
   white-space: pre;
+  user-select: text;
 }
 .remote-file-note {
   padding: 6px 12px;

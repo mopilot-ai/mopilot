@@ -57,11 +57,13 @@ async function perform(r, chatId, ps, origin, check) {
   const started = [];
   let out;
   try {
-    return (out = await r.settle(chatId, ps, origin, claimed, check, started));
+    out = await r.settle(chatId, ps, origin, claimed, check, started);
   } finally {
     for (const key of claimed) r.unclaim(key, chatId);
     releaseUnsettled(r, out, started);
   }
+  // a move nobody confirmed that the chat's access stops is never kept waiting: the message goes out on the agent the chat is on, and no retry meets the same refusal
+  return out?.held && ps?.auto && ps.auto !== 'step' ? { ready: true, dropped: true } : out;
 }
 
 module.exports = { NOT_IN_PLACE, perform, startNative };

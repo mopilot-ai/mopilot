@@ -317,6 +317,16 @@ test("an agent tab in front of this view's open pane is marked seen once; anothe
   assert.equal(seenPatch({ ...base, paneTabs: [otherChat], paneActive: 'browser-b' }), null, "another chat's tab is not in front here");
   assert.equal(seenPatch({ ...base, paneTabs: [] }), null);
   assert.equal(seenPatch({ ...base, paneTabs: [original], route: { name: 'settings' } }), null, 'no pane is drawn on Settings');
+  const beside = (focus: string) => ({
+    route: { name: 'scheduled' },
+    split: { panes: [{ chatId: 'chat1', weight: 1 }], focus, primaryWeight: 1 },
+  });
+  assert.deepEqual(
+    seenPatch({ ...base, ...beside('chat1'), paneTabs: [original] }),
+    { paneTabs: [{ ...original, seen: true }] },
+    'a split chat with the focus has its pane beside any page',
+  );
+  assert.equal(seenPatch({ ...base, ...beside('primary'), paneTabs: [original] }), null, 'the page itself has none');
   // the store marks it as soon as it is in front of the open pane (its subscription, which the app starts at boot)
   const { startAgentTabs } = await import('../src/store/panes.ts');
   startAgentTabs();
@@ -329,6 +339,14 @@ test("an agent tab in front of this view's open pane is marked seen once; anothe
   const tabs = fixture.state.paneTabs;
   store.useStore.setState({ segments: {} });
   assert.equal(fixture.state.paneTabs, tabs);
+  // brought up while the window is the docked panel, which has no pane: seen once the window is back
+  const { setDocked } = await import('../src/lib/docked.ts');
+  (globalThis as any).document ??= { documentElement: { classList: { toggle() {} } } };
+  setDocked(true);
+  store.useStore.setState({ paneTabs: [original] as any });
+  assert.equal(fixture.state.paneTabs[0].seen, undefined);
+  setDocked(false);
+  assert.equal(fixture.state.paneTabs[0].seen, true);
 });
 
 test("automatic requests front a seen tab only while the pane is open; a closed pane stays the user's", () => {

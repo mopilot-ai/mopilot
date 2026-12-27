@@ -3,10 +3,11 @@ import { kill } from './helpers.mjs';
 import { ACP_CATALOG, ACP_IDS } from '../harnessCatalog.mjs';
 
 /** Key prefixes this file owns (tests/flagDomains.invariant.test.ts: every flag sits in the file of its longest prefix). */
-export const PREFIXES = ['harness', 'tier', 'channel', 'native', 'codex', 'plugins'];
+export const PREFIXES = ['harness', 'tier', 'channel', 'native', 'codex', 'plugins', 'mcp'];
 
 export const DEFS = [
   kill('harness.codex.enabled', 'Codex chats'),
+  kill('mcp.apps', 'interactive cards from MCP servers (MCP Apps): off draws none, declares nothing to a server and saves nothing'),
   kill('harness.claude.enabled', 'Claude Code chats'),
   kill('tier.basic.enabled', 'the basic (ACP) harness tier'),
   ...ACP_IDS.map((id) =>

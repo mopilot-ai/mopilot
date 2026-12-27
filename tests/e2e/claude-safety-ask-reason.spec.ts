@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
-import { SAFETY_REASON } from './fixtures/fake-claude-asks.mjs';
+import { SAFETY_REASON } from './fixtures/fake-turn-details.mjs';
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 

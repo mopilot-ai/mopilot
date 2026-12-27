@@ -114,7 +114,7 @@ test('the handshake: the extension proves the secret and MoPilot proves it back;
   const welcome = peer.got.find((m) => m.type === 'welcome');
   assert.equal(welcome.proof, proofOf(secret, 'app', nonce, hello.nonce));
   await until(() => ch.peer?.open);
-  assert.deepEqual(ch.status(), { paired: true, connected: true, version: '0.3.0', asking: false });
+  assert.deepEqual(ch.status(), { paired: true, connected: true, version: '0.3.0', asking: false, host: false });
   // keepalive
   peer.send({ type: 'ping' });
   await until(() => peer.got.some((m) => m.type === 'pong'));
@@ -387,7 +387,7 @@ test('status reads a pairing that can’t be read as unpaired; marking it paired
   pairing.get = () => {
     throw new Error('locked');
   };
-  assert.deepEqual(ch.status(), { paired: false, connected: false, version: null, asking: false });
+  assert.deepEqual(ch.status(), { paired: false, connected: false, version: null, asking: false, host: false });
   pairing.get = get;
   pairing.markPaired = () => {
     throw new Error('disk full');

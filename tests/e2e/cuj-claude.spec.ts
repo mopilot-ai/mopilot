@@ -313,7 +313,9 @@ test.describe('Codex and Claude', () => {
     await page.locator('.switch-chip').getByRole('button', { name: 'Options', exact: true }).click();
     const sheet = page.locator('.switch-sheet');
     await expect(sheet.getByRole('heading', { name: 'Continue on Claude Code · Fake Sonnet' })).toBeVisible();
-    await expect(sheet).toContainText('Applies to your next message. Your conversation and workspace carry over.');
+    await expect(sheet).toContainText(
+      'Applies to your next message. Your conversation and workspace are sent; older turns may be shortened.',
+    );
     await expect(sheet.locator('.ss-privacy')).toHaveText('This conversation will be sent to Anthropic.');
     await page.getByRole('button', { name: 'Switch', exact: true }).click();
     await expect(page.getByText('Next message continues on')).toBeVisible();
@@ -345,7 +347,7 @@ test.describe('Codex and Claude', () => {
     // back on Codex: the conversation carries over, its session resumes with only what happened since (spans below)
     await pickModel(page, 'Codex', 'Fake Model One');
     await page.locator('.switch-chip').getByRole('button', { name: 'Options', exact: true }).click();
-    await expect(page.locator('.switch-sheet')).toContainText('Your conversation and workspace carry over.');
+    await expect(page.locator('.switch-sheet')).toContainText('Your conversation and workspace are sent; older turns may be shortened.');
     await page.getByRole('button', { name: 'Switch', exact: true }).click();
     await send(page, 'back on codex');
     await expect(transcript(page).getByText('Back on Codex', { exact: true })).toBeVisible();

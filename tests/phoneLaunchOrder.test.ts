@@ -2,11 +2,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 
-const flagPath = '../mobile/src/ui/flag';
 const transitionPath = '../mobile/src/transition';
 const sharePath = '../mobile/src/recentShare';
 const stepsPath = '../mobile/src/startSteps';
-const { createPhoneUiFlag } = await import(flagPath);
 const { afterTransition, beginTransition, endTransition, enableTransitionDeferral, TRANSITION_MAX_MS } = await import(transitionPath);
 const { askRecent, sharedRecent, SHARE_MS } = await import(sharePath);
 const { marked, restoreAccount } = await import(stepsPath);
@@ -14,13 +12,6 @@ const { marked, restoreAccount } = await import(stepsPath);
 afterEach(() => {
   enableTransitionDeferral(false);
   mock.timers.reset();
-});
-
-test('A: a store build loads without waiting for the keychain delete', async () => {
-  let wrote = false;
-  const flag = createPhoneUiFlag({ read: async () => null, write: () => ((wrote = true), new Promise(() => undefined)) }, null, false);
-  await flag.load();
-  assert.equal(wrote, true);
 });
 
 test('B: the token, the hosts and the pairs are asked side by side, after the account', async () => {

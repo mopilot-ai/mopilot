@@ -5,6 +5,7 @@
 import { isReReport, type ReviewFinding } from '../../shared/reviewFindings.mjs';
 import { internalReply } from '../../shared/modelFraming.mjs';
 import { withOptions } from '../../shared/momoOptions.mjs';
+import { compactionRow, mergeCompactions } from '../lib/compactionRow';
 
 /**
  * A turn's item as these rules read it: a ThreadItem, or one Sage's translators built (a status
@@ -56,17 +57,20 @@ const text = (it: ItemLike | null | undefined) => String(it?.text ?? '').trim();
  * - Compaction: the app-server doesn't say who started it (X5). One Sage recorded as the user's
  *   carries trigger 'manual'; a turn holding nothing but the compaction is the user's too, since an
  *   automatic one happens inside a normal turn.
+ * - Compactions side by side are one row (mergeCompactions).
  * - MoMo's chats (`momo`): Claude Code's own records ("No response requested.") are no reply of MoMo's and are dropped;
  *   a reply's last `Options: A | B | C` line leaves its text and comes as `options` (the answer chips).
  */
 export function presentItems<T extends ItemLike>(items: T[], momo = false): T[] {
   const reviews = new Set(items.filter((i) => i?.type === 'exitedReviewMode').map((i) => String(i.review ?? '').trim()));
   const onlyCompaction = items.length > 0 && items.every((i) => i?.type === 'contextCompaction');
-  return items
+  const present = items
     .filter((i) => !(i?.type === 'agentMessage' && reviews.size && reviews.has(text(i))))
     .filter((i) => !(momo && i?.type === 'agentMessage' && internalReply(i.text)))
     .map((i) => (momo && i?.type === 'agentMessage' ? (withOptions(i) as T) : i))
     .map((i) => (i?.type === 'contextCompaction' && onlyCompaction && !i.trigger ? { ...i, trigger: 'manual' } : i));
+  // compactions side by side are one row (src/lib/compactionRow.ts)
+  return mergeCompactions(present);
 }
 
 /**
@@ -103,8 +107,7 @@ export function endCard(card: TurnCard | null, items: (ItemLike | null | undefin
 }
 
 /** What the divider says for a compaction. */
-export const compactionLabel = (item: ItemLike | null | undefined) =>
-  item?.trigger === 'manual' ? 'Context compacted' : 'Context automatically compacted';
+export const compactionLabel = (item: ItemLike | null | undefined) => compactionRow(item ?? {}, undefined).label;
 
 /** A command a chat left running in the background (thread/backgroundTerminals/list, X10). */
 export interface BackgroundTerminal {

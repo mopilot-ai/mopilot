@@ -54,6 +54,19 @@ for (const harnesses of ['codex', 'claude'] as const) {
       await page.keyboard.press('Escape');
       await card.getByRole('button', { name: 'Open plan', exact: true }).click();
       await expect(pane).toContainText('propose a small change');
+      // Done closes the editor and keeps the comment; Delete annotation takes it out of the draft again
+      await pane.getByRole('button', { name: 'Comment on lines', exact: true }).click();
+      await pane.getByRole('button', { name: 'Comment on plan line 1', exact: true }).click();
+      await comment.fill('A third note');
+      await pane.getByRole('button', { name: 'Done', exact: true }).click();
+      await expect(comment).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'View 3 annotations', exact: true })).toBeVisible();
+      await pane.getByRole('button', { name: 'Comment on plan line 2', exact: true }).click();
+      await comment.fill('A fourth note');
+      await expect(page.getByRole('button', { name: 'View 4 annotations', exact: true })).toBeVisible();
+      await pane.getByRole('button', { name: 'Delete annotation', exact: true }).click();
+      await expect(comment).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'View 3 annotations', exact: true })).toBeVisible();
       for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 682 });
         await shootBoth(page, harness.app, `plan-pane-${width}`);

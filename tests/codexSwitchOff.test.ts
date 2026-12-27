@@ -51,6 +51,7 @@ test('switched off, neither app-server starts: the start fails as a binary that 
       assert.equal(appServer.status, 'exited');
       // what a binary that could not be spawned says: the connection leaves such a Codex down, with no restart and no banner
       assert.deepEqual(heard, [{ kind: 'error', error: 'spawn codex ENOENT' }]);
+      assert.equal(appServer.startError, 'spawn codex ENOENT');
       // Settings and the app's own start-up still read which copy would run
       assert.match(String(await appServer.findBin()), /codex$/);
     }

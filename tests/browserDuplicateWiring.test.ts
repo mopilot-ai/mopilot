@@ -123,7 +123,7 @@ test('production capture reserves a fresh view in the source session before its 
   const untouched = h.views.bind('occupied', h.sender, { url: 'about:blank' });
   assert.throws(() => h.call('captureHistory', 'guest', 'occupied'), /already exists/);
   assert.equal(h.views.entryOf(untouched.id).wc.destroyed, false);
-  h.views.closed.add('closed');
+  h.views.closed.set('closed', false);
   assert.throws(() => h.call('captureHistory', 'guest', 'closed'), /already exists/);
   h.views.bind = () => null;
   assert.throws(() => h.call('captureHistory', 'guest', 'refused'), /Could not create/);

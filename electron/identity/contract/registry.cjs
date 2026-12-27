@@ -72,6 +72,8 @@ function instance(o) {
     // its plan's size in plan units (shared/remainingCapacity.mjs planUnits); null: not known
     units: typeof o.units === 'number' && o.units > 0 ? o.units : null,
     active: !!o.active,
+    // the user paused it from automatic switching: it keeps what it serves and is no pick for anything automatic
+    ...(o.paused ? { paused: true } : {}),
   };
 }
 

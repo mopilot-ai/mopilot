@@ -41,16 +41,77 @@ test('request forms retain multiple choices and typed values until answered', as
   );
   await click('A');
   await click('B');
-  await click('✓ A');
-  await inputText('Your answer', 'custom');
+  await click('A');
+  await inputText('Something else', 'custom');
+  const picked = (label: string) => host.querySelector(`[aria-label="${label}"]`)!.getAttribute('aria-checked');
   await click('Ex');
   await click('Yes');
+  assert.deepEqual(['Ex', 'Why', 'Yes', 'No'].map(picked), ['true', 'false', 'true', 'false'], 'an option is marked as a question’s is');
   await inputText('note', 'hello');
   await inputText('count', 'oops');
   await inputText('count', '42');
   await click('Submit');
-  assert.deepEqual(answers[0], { key: 'submit', values: { q: ['custom'], choice: 'x', flag: true, note: 'hello', count: 42 } });
+  assert.deepEqual(answers[0], { key: 'submit', values: { q: ['B', 'custom'], choice: 'x', flag: true, note: 'hello', count: 42 } });
   assert.match(host.textContent!, /Finish this request/);
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test('a form’s option is a value and is drawn as it is written; a question’s option keeps its Markdown', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const sent: any[] = [];
+  const card = {
+    title: 'Which file?',
+    questions: [{ id: 'q', question: 'Run', options: [{ label: '`npm test`' }] }],
+    schema: { properties: { file: { enum: ['__init__.py', '**/dist/**'] } } },
+    choices: [{ key: 'submit', label: 'Submit' }],
+  };
+  await act(async () =>
+    root.render(createElement(RequestCard, { card, answer: async (_key: string, values: any) => (sent.push(values), true) })),
+  );
+  assert.match(host.textContent!, /__init__\.py/);
+  assert.match(host.textContent!, /\*\*\/dist\/\*\*/);
+  assert.ok(host.querySelector('[aria-label="__init__.py"]'), 'and is read aloud as it is');
+  assert.ok(host.querySelector('[aria-label="npm test"]'), 'an agent’s words stay words');
+  await click('__init__.py');
+  await click('Submit');
+  assert.equal(sent[0].file, '__init__.py');
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test('your own words take the place of a single choice, are not the option’s name, and come back when the field is used again', async () => {
+  const sent: any[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const card = {
+    title: 'Q',
+    questions: [
+      { id: 'where', question: 'Where?', isOther: true, options: [{ label: 'Per item' }, { label: 'At the end' }] },
+      { id: 'more', question: 'More?', isOther: true }, // no choices at all: your words are the answer
+    ],
+    choices: [{ key: 'submit', label: 'Send answers' }],
+  };
+  const answer = async (_key: string, values: any) => !!sent.push(values);
+  await act(async () => root.render(createElement(RequestCard, { card, answer })));
+  const field = () => document.querySelector<HTMLInputElement>('input[placeholder="Something else"]')!;
+  const on = () => [...document.querySelectorAll('button[aria-checked="true"]')].map((b) => b.getAttribute('aria-label'));
+  await click('Per item');
+  assert.deepEqual([on(), field().dataset.text], [['Per item'], ''], 'the field does not repeat the option');
+  await inputText('Something else', 'after the discount');
+  assert.deepEqual([on(), field().dataset.text], [[], 'after the discount']);
+  await click('At the end');
+  assert.deepEqual([on(), field().dataset.text], [['At the end'], ''], 'the option is the answer now');
+  await act(async () => field().focus());
+  assert.deepEqual([on(), field().dataset.text], [[], 'after the discount'], 'nothing typed is lost to a tap');
+  await click('Next');
+  assert.equal(field().dataset.text, '', 'the next question starts with its own empty field');
+  await inputText('Something else', '  only the checkout ');
+  await click('Send answers');
+  assert.deepEqual(sent, [{ where: ['after the discount'], more: ['only the checkout'] }]);
   await act(async () => root.unmount());
   host.remove();
 });

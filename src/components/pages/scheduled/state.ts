@@ -14,15 +14,25 @@ export const useSched = create<{
   editing: Automation | null;
   filter: 'all' | 'active' | 'paused';
   query: string;
-}>(() => ({ list: null, selected: null, editing: null, filter: 'all', query: '' }));
+  /** why the tasks couldn't be read, for a page with none to show */
+  failed: string | null;
+}>(() => ({ list: null, selected: null, editing: null, filter: 'all', query: '', failed: null }));
 
 const taskLoader = createLatestLoader(
-  (current) =>
-    listAutomations((message) => {
+  async (current) => {
+    const errors: string[] = [];
+    const list = await listAutomations((message) => {
+      errors.push(message);
       if (current()) toast(message, 'error');
-    }),
-  (list) => useSched.setState({ list }),
-  (error) => toast(`Couldn't load scheduled tasks: ${errorText(error)}`, 'error'),
+    });
+    return { list, errors };
+  },
+  // nothing listed and something unreadable: the page says why, not "no tasks"
+  ({ list, errors }) => useSched.setState({ list, failed: list.length ? null : (errors[0] ?? null) }),
+  (error) => {
+    useSched.setState({ failed: errorText(error) });
+    toast(`Couldn't load scheduled tasks: ${errorText(error)}`, 'error');
+  },
 );
 
 /** Read the task list again; errors are toasted and the last list stays. Older replies cannot replace it. */

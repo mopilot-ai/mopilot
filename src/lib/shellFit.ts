@@ -6,7 +6,7 @@ import { CHAT_MIN_WIDTH, SUMMARY_SLOT_WIDTH } from './splitClamp';
 
 export type ShellPanel = 'sidebar' | 'summary';
 export type ShellFit = Record<ShellPanel, boolean>;
-type PanelState = Pick<AppState, 'sidebarOpen' | 'summaryOpen' | 'shellFit' | 'shellForced'>;
+type PanelState = Pick<AppState, 'sidebarOpen' | 'summaryOpen' | 'shellFit' | 'shellForced' | 'diffPanel'>;
 
 /**
  * Room for each panel in a window `viewport` CSS pixels wide (zoom divides them), the summary island giving way first:
@@ -32,13 +32,21 @@ export function forcedAfter(forced: AppState['shellForced'], fit: ShellFit, chat
 
 const OPEN = { sidebar: 'sidebarOpen', summary: 'summaryOpen' } as const;
 
+/** The side pane takes the summary's lane (components/panels/SummarySlot.ts). */
+const covered = (s: PanelState, panel: ShellPanel) => panel === 'summary' && !!s.diffPanel?.open;
+
 /** The panel is on screen: the user has it open, and it fits or the user opened it at this width anyway. */
-export const panelShown = (s: PanelState, panel: ShellPanel) => s[OPEN[panel]] && (s.shellFit[panel] || !!s.shellForced[panel]);
+export const panelShown = (s: PanelState, panel: ShellPanel) =>
+  s[OPEN[panel]] && !covered(s, panel) && (s.shellFit[panel] || !!s.shellForced[panel]);
 
 /**
  * The change that shows or hides `panel` as the user asked. Showing one that does not fit shows it anyway, so a
- * button never looks dead; hiding one sets the saved choice.
+ * button never looks dead (the summary's closes the side pane over it); hiding one sets the saved choice.
  */
 export function panelChange(s: PanelState, panel: ShellPanel, show: boolean): Partial<AppState> {
-  return { [OPEN[panel]]: show, shellForced: { ...s.shellForced, [panel]: show && !s.shellFit[panel] } };
+  return {
+    [OPEN[panel]]: show,
+    shellForced: { ...s.shellForced, [panel]: show && !s.shellFit[panel] },
+    ...(show && covered(s, panel) && { diffPanel: { ...s.diffPanel, open: false } }),
+  };
 }

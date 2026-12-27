@@ -29,6 +29,24 @@ export function sessionThread(si: ClaudeSessionInfo): Thread {
   } as unknown as Thread;
 }
 
+/**
+ * The listed sessions as chats, the newest first. A moved chat goes on in a copy of its session, and Claude Code deletes the
+ * first one, never written again, after 30 days: either stands for the chat, under the words its first one was given.
+ */
+function chatRows(list: readonly ClaudeSessionInfo[]): Map<string, Thread> {
+  const { segments, chatMoved } = getState();
+  const chatOf = new Map<string, string>();
+  for (const chat of Object.keys(chatMoved).filter(isClaudeThread)) for (const g of segments[chat] ?? []) chatOf.set(g.nativeId, chat);
+  const rows = new Map<string, Thread>();
+  for (const t of list.map(sessionThread)) {
+    const id = chatOf.get(t.id) ?? t.id;
+    const newer = rows.get(id);
+    if (!newer) rows.set(id, { ...t, id });
+    else if (t.id === id) rows.set(id, { ...newer, name: t.name, preview: t.preview, createdAt: t.createdAt });
+  }
+  return rows;
+}
+
 const sessionInfo = new Map<string, Thread>();
 /** The most sessions one listing reads. */
 const LIST_CAP = 5000;
@@ -41,12 +59,12 @@ export async function loadClaudeThreads() {
     const cut = { truncated: false };
     const list = await readAllPages((offset, limit) => native.claude.list({ limit, offset }), 200, LIST_CAP, cut);
     launchMark('chats:claude', list.length, true);
+    const rows = chatRows(list);
     const archived = getState().claudeArchived;
     setState((s) => {
       const threads = { ...s.threads };
       const order = [...s.threadOrder];
-      for (const si of list) {
-        const t = sessionThread(si);
+      for (const t of rows.values()) {
         if (!visible.allows(t.id)) continue;
         sessionInfo.set(t.id, t);
         if (archived[t.id]) continue;
@@ -65,7 +83,7 @@ export async function loadClaudeThreads() {
     });
     // what the page cap or a failed page cut off is not known to be gone, and an empty list says little while the login is not read yet
     confirmList({
-      listed: list.map((si) => claudeThreadId(si.sessionId)),
+      listed: rows.keys(),
       owns: isClaudeThread,
       complete:
         !cut.truncated && list.length < LIST_CAP && (list.length > 0 || ['ready', 'apikey'].includes(getState().claude.status.state)),

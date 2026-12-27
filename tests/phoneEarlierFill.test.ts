@@ -1,4 +1,4 @@
-// An open chat fills the rows above its snapshot in the background (#5379): silently (no busy row, no error), in order, in memory, up to a cap of rows and bytes, and politely (not while a turn streams, the app is away, a finger is down, or just after a failure).
+// An open chat asks for the rows above its snapshot ahead of the reader (#5379): only while fewer than `ahead` rows are held, silently (no busy row, no error), in order, in memory, and politely (not while a turn streams, the app is away, a finger is down, or just after a failure).
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useEffect } from 'react';
@@ -8,14 +8,14 @@ import { waitFor } from './support/waitFor';
 const useEarlierPath = '../mobile/src/remote/useEarlier';
 const { useEarlier, backfill, BACKFILL_PAGE, FILL_RETRIES } = await import(useEarlierPath);
 
-// the test kit holds every other phone test's fill off (rows 0): this file turns it on and puts the kit's values back
+// the test kit holds every other phone test's fill off (ahead 0): this file turns it on and puts the kit's values back
 const defaults = { ...backfill };
 afterEach(() => {
   Object.assign(backfill, defaults);
   (globalThis as any).__phoneAppState = undefined;
 });
 /** The same loop at a fiftieth of the pace, so that "nothing is asked" is watched over many ticks. */
-const quick = (extra: object = {}) => Object.assign(backfill, { rows: 1000, gap: 5, retry: 20, retryMax: 40 }, extra);
+const quick = (extra: object = {}) => Object.assign(backfill, { ahead: 1000, gap: 5, retry: 20, retryMax: 40 }, extra);
 
 const id = (n: number) => `r${String(n).padStart(5, '0')}`;
 const thread = (top: number, turnStatus = 'idle') => ({
@@ -55,7 +55,9 @@ async function mount(request: any, first: any) {
     const api = useEarlier(request, 'c');
     out.api = api;
     seen.push({ busy: api.busy, error: api.error });
-    useEffect(() => api.fill(t), [api.fill, t]);
+    // as the chat screen does: more rows are asked for while fewer than `ahead` are held
+    const need = api.rows.length < backfill.ahead;
+    useEffect(() => api.fill(t, need), [api.fill, t, need]);
     return null;
   };
   const root = createRoot(document.createElement('div'));
@@ -207,24 +209,14 @@ test('the fill waits while a turn streams, while the app is away and while a fin
   await t.done();
 });
 
-test('the fill stops at its byte cap, keeping the rows it held', async () => {
-  quick({ bytes: 3000 });
-  const { request, calls } = rig((p) => page(start(p), 100, true));
-  const t = await mount(request, thread(5000));
-  await until(() => calls.length >= 1);
-  await pause(150);
-  assert.equal(calls.length, 1, 'one page of about 10 KB is past a cap of 3 KB');
-  assert.equal(t.out.api.rows.length, 100);
-  await t.done();
-});
-
-test('the fill stops at its row cap', async () => {
-  quick({ rows: 250 });
+test('the fill stops once as many rows are held as are wanted ahead', async () => {
+  quick({ ahead: 250 });
   const { request, calls } = rig((p) => page(start(p), 100, true));
   const t = await mount(request, thread(5000));
   await until(() => t.out.api.rows.length >= 250);
   await pause(150);
   assert.equal(calls.length, 3, '100, 200, 300 rows held: past 250, no more');
+  assert.equal(t.out.api.rows.length, 300);
   await t.done();
 });
 
@@ -252,7 +244,7 @@ test('the reader asking while a fill page is on its way waits for it, shows load
 });
 
 test("a list that cannot hold the reader's place adds nothing above it", async () => {
-  quick({ rows: 0 });
+  quick({ ahead: 0 });
   const { request } = rig(() => page(100, 10));
   const t = await mount(request, thread(5000));
   let revealed = 0;
@@ -267,7 +259,7 @@ test("a list that cannot hold the reader's place adds nothing above it", async (
 });
 
 test('a chat that is still laying out after its opening asks for nothing above, however near the top a no-finger report says the view is (#6044)', async () => {
-  quick({ rows: 0 });
+  quick({ ahead: 0 });
   const { request, calls } = rig(() => page(100, 10));
   const t = await mount(request, thread(5000));
   const before = calls.length;

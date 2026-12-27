@@ -19,6 +19,7 @@ import { previewToolSpecs } from '../tool-specs.ts';
 const require = createRequire(import.meta.url);
 
 const dp = require('../../../electron/capabilities/browser/devPreview.cjs');
+export const { endsWithProcess, processEnds } = require('../../../electron/platform/endsWithProcess.cjs');
 
 const {
   DevPreviews,

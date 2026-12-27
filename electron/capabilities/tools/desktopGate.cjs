@@ -4,7 +4,8 @@ const { ToolError } = require('../contract/registry.cjs');
 const { helperError } = require('./computer.cjs');
 const P = require('../contract/desktopPolicy.cjs');
 const { DesktopAccess } = require('./desktopAccess.cjs');
-const { checkAct, mayAct, stopped, shuttingDown } = require('../contract/actionGuard.cjs');
+const { checkAct, mayAct, stopped, shuttingDown, stopSignal } = require('../contract/actionGuard.cjs');
+const { SCREEN, waitingStrip } = require('./deskQueue.cjs');
 const { noGoError, helperRefusal, refuseSelf } = require('../contract/controlRefusals.cjs');
 
 /** What the activity bar calls a hold on the desktop before the app it acts in is known. */
@@ -13,6 +14,8 @@ const ANY_APP = 'your Mac';
 /** How long after a person's Esc the screen's return still brings MoPilot forward on the stopped chat. */
 const FRONT_MS = 15_000;
 const TAKEOVER_REASON = "Working in the background isn't enough for this step: it needs the real pointer and keyboard.";
+/** The wait key of an app another chat may work in. */
+const appKey = (/** @type {string | undefined} */ bundleId) => `app:${String(bundleId).toLowerCase()}`;
 /** @typedef {import('./desktop.cjs').DesktopHost} DesktopHost */
 
 /** @typedef {InstanceType<typeof import('./desktop.cjs').DesktopControl>} DesktopControl the control these methods run on */
@@ -280,26 +283,67 @@ class DesktopGate extends DesktopAccess {
   }
 
   /**
-   * Takes the desktop for the chat: one chat at a time, refused at once (not queued) while another holds
-   * it. `appName` (null: not known yet) is what the activity bar names; `bundleId` the app it acts in.
+   * Takes the desktop for the chat: one chat at a time. While another chat holds it (or works in this app in the background)
+   * it throws the busy refusal with the place in line it needs (`waits`): inside the queue all chats' calls share nothing waits,
+   * so input() leaves that queue and waits its turn (deskQueue.cjs). `appName` (null: not known yet) is what the activity bar
+   * names; `bundleId` the app it acts in.
    * @param {string} chatId
    * @param {string | null} appName
    * @param {string} [bundleId]
    * @this {DesktopControl}
    */
   async acquire(chatId, appName, bundleId) {
-    const cu = this.cu;
     // a stopped call never takes the desktop (back), nor acts while the chat still holds it
     checkAct('taking the desktop');
+    const cu = this.cu;
+    const busy = () => this.busyError(chatId, appName, bundleId);
+    const line = {
+      chatId,
+      wants: bundleId ? [SCREEN, appKey(bundleId)] : [SCREEN],
+      holds: () => {
+        // a lock is granted per (chat, turn) token: one a turn kept after it ended or was stopped is free again
+        const holder = cu.liveHolder();
+        const app = this.appLocked(bundleId, '');
+        return [...(holder ? [{ chat: holder, key: SCREEN }] : []), ...(app ? [{ chat: app, key: appKey(bundleId) }] : [])];
+      },
+      busy,
+      ...waitingStrip(cu, chatId, appName || ANY_APP),
+      signal: stopSignal(),
+    };
+    if (!cu.queue.clear(line)) throw Object.assign(busy(), { waits: { line, what: appName || 'The screen' } });
+    await this.takeDesktop(chatId, appName);
+  }
+
+  /**
+   * What a call is told when it waited as long as it may, or the wait would close a circle: today's refusal.
+   * @param {string} chatId
+   * @param {string | null} appName
+   * @param {string} [bundleId]
+   * @this {DesktopControl}
+   */
+  busyError(chatId, appName, bundleId) {
     // another chat works in this app in the background (desktop_app_*): full-screen input would collide with it
     if (this.appLocked(bundleId, chatId))
-      throw new ToolError(
+      return new ToolError(
         `Another chat is working in ${appName} in the background. Wait for it to finish, or work in another app.`,
         'busy',
       );
-    // a lock is granted per (chat, turn) token: one a turn kept after it ended or was stopped is free again
-    const holder = cu.liveHolder();
-    if (holder === chatId) {
+    return new ToolError(
+      'Another chat is controlling this Mac. Only one chat can control the desktop at a time: wait for it to finish (the user can stop it with Esc), then try again.',
+      'busy',
+    );
+  }
+
+  /**
+   * The desktop is free (or the chat's): it takes it, and the helper's lock.
+   * @param {string} chatId
+   * @param {string | null} appName
+   * @this {DesktopControl}
+   */
+  async takeDesktop(chatId, appName) {
+    checkAct('taking the desktop');
+    const cu = this.cu;
+    if (cu.liveHolder() === chatId) {
       // the chat moved on to another granted app: the activity bar names the app it controls now
       // (a take-over or a reading note stays until it ends)
       if (appName && cu.app !== appName) {
@@ -309,11 +353,6 @@ class DesktopGate extends DesktopAccess {
       }
       return;
     }
-    if (holder)
-      throw new ToolError(
-        'Another chat is controlling this Mac. Only one chat can control the desktop at a time: wait for it to finish (the user can stop it with Esc), then try again.',
-        'busy',
-      );
     if (cu.closed) throw shuttingDown();
     cu.controlling = chatId;
     try {

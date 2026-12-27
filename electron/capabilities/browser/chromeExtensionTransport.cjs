@@ -14,7 +14,28 @@ const OPTIONS_PAGE = `${EXTENSION_ORIGIN}/options.html`;
 const PROTOCOL_NAME = 'mopilot-chrome';
 const PROTOCOL_VERSION = 1;
 const MEMBERSHIP_CAPABILITY = 'tab-membership-v1';
-const { PANEL_TAB_CAPABILITY, DOWNLOAD_SAVE_CAPABILITY } = require('../../chrome-extension/src/protocol.mjs');
+const {
+  PANEL_TAB_CAPABILITY,
+  DOWNLOAD_SAVE_CAPABILITY,
+  PANEL_MENTION_CAPABILITY,
+  TAB_REQUEST_CAPABILITY,
+  TAB_DRAFT_CAPABILITY,
+  STANDBY_CAPABILITY,
+  IN_USE_CODE,
+} = require('../../chrome-extension/src/protocol.mjs');
+
+/** What the extension may report: a short list of short names (anything else is dropped, never trusted). */
+const MAX_CAPABILITIES = 32;
+const CAPABILITY_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/**
+ * The capabilities an `auth` message names: each valid name once, none when the list is not a list of strings.
+ * @param {unknown} value @returns {string[]}
+ */
+function capabilitiesOf(value) {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) return [];
+  return [...new Set(value.filter((entry) => CAPABILITY_NAME.test(entry)))].slice(0, MAX_CAPABILITIES);
+}
 
 /** The proof `role` gives for nonces a and b (the extension's src/protocol.mjs computes the same). */
 function proofOf(secret, role, a, b) {
@@ -27,11 +48,17 @@ function pairingCode({ port, secret }) {
 }
 
 /**
- * The options page of the extension `id` offering a one-time claim code for the port's pairing (never the secret).
- * @param {number} port @param {string} token @param {string} [id] the dev key's when not named
+ * How the address of a page that only wakes a paired extension ends (#6648): a chat's tab then takes the page's place
+ * (chrome-extension/src/wakePage.mjs). An extension from before it (0.3.9) leaves the page open.
  */
-function claimUrl(port, token, id = EXTENSION_ID) {
-  return `${originOf(id)}/options.html#pair=${encodeURIComponent(claimCode(port, token))}`;
+const wakes = (/** @type {boolean} */ wake) => (wake ? '&wake=1' : '');
+
+/**
+ * The options page of the extension `id` offering a one-time claim code for the port's pairing (never the secret).
+ * @param {number} port @param {string} token @param {string} [id] the dev key's when not named @param {boolean} [wake]
+ */
+function claimUrl(port, token, id = EXTENSION_ID, wake = false) {
+  return `${originOf(id)}/options.html#pair=${encodeURIComponent(claimCode(port, token))}${wakes(wake)}`;
 }
 
 /** The one-time claim code for the port's pairing, as the page or the native host hands it to the extension. */
@@ -42,10 +69,10 @@ function claimCode(/** @type {number} */ port, /** @type {string} */ token) {
 /**
  * The options page of the extension `id` when the native host hands over the claim code (#1632): the page's URL, which
  * reaches Chrome on its command line, then carries no code at all.
- * @param {string} [id]
+ * @param {string} [id] @param {boolean} [wake]
  */
-function hostPairUrl(id = EXTENSION_ID) {
-  return `${originOf(id)}/options.html#pair=host`;
+function hostPairUrl(id = EXTENSION_ID, wake = false) {
+  return `${originOf(id)}/options.html#pair=host${wakes(wake)}`;
 }
 
 /** The extension's one connection: the handshake, then its messages by chat. */
@@ -53,14 +80,18 @@ class ExtensionPeer extends EventEmitter {
   /**
    * @param {any} ws a WsConnection @param {string} secret @param {number} authMs
    * @param {(token: unknown) => string | null} claim the pairing code for a valid one-time claim code, else null
+   * @param {() => boolean} occupied whether another extension is connected now (a standby connection never replaces it)
    */
-  constructor(ws, secret, authMs, claim) {
+  constructor(ws, secret, authMs, claim, occupied) {
     super();
+    this.occupied = occupied;
     this.ws = ws;
     this.secret = secret;
     this.claim = claim;
     this.authed = false;
     this.memberships = false;
+    /** @type {string[]} everything the extension said it has, once it proved the secret (an older one names at most tab-membership-v1) */
+    this.capabilities = [];
     /** @type {string | null} the extension's version, once it proved the secret */
     this.version = null;
     /** @type {ReturnType<typeof adminPatterns>} the Chrome administrator's blocked sites, from the handshake */
@@ -78,13 +109,26 @@ class ExtensionPeer extends EventEmitter {
         type: 'hello',
         protocol: PROTOCOL_VERSION,
         nonce: this.nonce,
-        capabilities: [MEMBERSHIP_CAPABILITY, PANEL_TAB_CAPABILITY, DOWNLOAD_SAVE_CAPABILITY],
+        capabilities: [
+          MEMBERSHIP_CAPABILITY,
+          PANEL_TAB_CAPABILITY,
+          DOWNLOAD_SAVE_CAPABILITY,
+          PANEL_MENTION_CAPABILITY,
+          TAB_REQUEST_CAPABILITY,
+          TAB_DRAFT_CAPABILITY,
+          STANDBY_CAPABILITY,
+        ],
       }),
     );
   }
 
   get open() {
     return this.authed && this.ws.open;
+  }
+
+  /** Whether the extension is connected now and reported the capability (a feature is on only when MoPilot offers it too: see `hello`). */
+  can(/** @type {string} */ name) {
+    return this.open && this.capabilities.includes(name);
   }
 
   #message(text) {
@@ -114,12 +158,18 @@ class ExtensionPeer extends EventEmitter {
         this.close(4401, 'unauthorized');
         return;
       }
+      // a profile that was replaced only asks whether anybody is connected: it never takes the place of one that is
+      if (m.standby === true && this.occupied()) {
+        this.close(IN_USE_CODE, 'in use');
+        return;
+      }
       clearTimeout(this.timer);
       this.authed = true;
       this.memberships =
         Array.isArray(m.capabilities) &&
         m.capabilities.every((value) => typeof value === 'string') &&
         m.capabilities.filter((value) => value === MEMBERSHIP_CAPABILITY).length === 1;
+      this.capabilities = capabilitiesOf(m.capabilities);
       this.version = typeof m.version === 'string' ? m.version.slice(0, 40) : null;
       // the Chrome administrator's blocked sites (chrome-extension/src/policy.mjs)
       this.policy = adminPatterns(m.policy);
@@ -188,6 +238,7 @@ class ChatPort extends EventEmitter {
 
 module.exports = {
   sameText,
+  capabilitiesOf,
   ExtensionPeer,
   ChatPort,
   proofOf,

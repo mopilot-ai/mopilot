@@ -27,7 +27,8 @@ export function useFreshBasics() {
   useEffect(() => void detectBasicHarnesses(), []);
 }
 
-export async function recheckBasic(id?: string) {
+/** `answer`: say what the check found even when nothing changed, for a Re-check the person pressed. */
+export async function recheckBasic(id?: string, answer = false) {
   const owner = ++generation;
   setState((state) => ({
     basicHarnesses: state.basicHarnesses.map((harness) =>
@@ -40,6 +41,9 @@ export async function recheckBasic(id?: string) {
     adoptBasicHarnesses(list);
     const missing = id ? list.find((harness) => harness.id === id && harness.state === 'missing') : undefined;
     if (missing) toast(`${missing.label} still isn't found. Install it, or set its path`);
+    const found = answer ? list.find((harness) => harness.id === id && harness.state !== 'missing') : undefined;
+    if (answer && !id) toast('Checked again.');
+    if (found) toast(found.state === 'admitted' ? `${found.label} is ready.` : found.reason || `${found.label} isn’t ready yet.`);
   } catch (error) {
     if (owner === generation) toast(errorText(error), 'error');
   }

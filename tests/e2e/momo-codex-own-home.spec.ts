@@ -64,7 +64,7 @@ test('a MoMo Codex chat keeps its rollout in MoMo’s home and still runs after 
         })),
       }));
     throw new Error(
-      `no rollout under ${harness.dir}; seen ${JSON.stringify(seen)}; flag ${harness.env.FAKE_CODEX_ROLLOUTS}; starts ${JSON.stringify(starts)}; turn threads ${JSON.stringify(turnThreads)}; saved ${JSON.stringify(saved)}; files ${files.join(' | ')}`,
+      `no rollout under ${harness.dir}; flag ${harness.env.FAKE_CODEX_ROLLOUTS}; starts ${JSON.stringify(starts)}; turn threads ${JSON.stringify(turnThreads)}; saved ${JSON.stringify(saved)}; files ${files.join(' | ')}`,
       { cause: error },
     );
   }

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 const feedPath = '../mobile/src/presentation/followFeed';
 const catchUpPath = '../mobile/src/catchUp';
 const { startCatchUp, catchingUp, CATCH_UP_MS } = await import(catchUpPath);
-const { RESYNC_MS, RETRY_MS, FIRST_RETRY_MS, QUIET_FAILURE, CATCH_UP_FLUSH_MS, FRAME_MS } = await import(feedPath);
+const { RESYNC_MS, RESYNC_BURST, RESYNC_SPAN_MS, RESYNC_SLOW_MS, RETRY_MS, FIRST_RETRY_MS, QUIET_FAILURE, CATCH_UP_FLUSH_MS, FRAME_MS } =
+  await import(feedPath);
 import { live, rig, snap } from './support/followFeedRig.ts';
 const threadPath = '../mobile/src/presentation/thread';
 const followPath = '../mobile/src/presentation/follow';
@@ -461,4 +462,38 @@ test('a first read whose answer this phone cannot read, or whose computer change
   await odd.settle();
   assert.deepEqual(odd.failed, [{ message: UNREADABLE, quiet: false }]);
   assert.equal(odd.timers(), 0);
+});
+
+test('a turn whose every event is outside the live turn does not read the chat several times a second: a few quick reads, then one every other second, and quick again after a while', async () => {
+  let at = 0;
+  let feedSeq = 0;
+  const r = rig(
+    Array.from({ length: 60 }, () => snap({ feedSeq: 1_000_000 })),
+    { now: () => at },
+  );
+  const stale = () => r.event({ ...live(2_000_000 + ++feedSeq), live: false });
+  const stream = async (ms: number) => {
+    for (const end = at + ms; at < end; ) {
+      stale();
+      at += 100;
+      await r.tick(100);
+    }
+  };
+  r.feed.start();
+  await r.settle();
+  await stream(10_000);
+  const first = r.reads() - 1;
+  assert.ok(first >= RESYNC_BURST && first <= RESYNC_BURST + 5, `${first} reads in ten seconds of an event every tenth`);
+  await stream(20_000);
+  const later = r.reads() - 1 - first;
+  assert.ok(later >= 6 && later <= 12, `${later} reads in the next twenty seconds`);
+  // one is still on its way: let it answer, then nothing comes for a while
+  at += RESYNC_SLOW_MS + RESYNC_SPAN_MS;
+  await r.tick(RESYNC_SLOW_MS + RESYNC_SPAN_MS);
+  const before = r.reads();
+  stale();
+  at += RESYNC_MS;
+  await r.tick(RESYNC_MS);
+  assert.equal(r.reads(), before + 1, 'the first wait again');
+  r.feed.stop();
 });

@@ -7,6 +7,8 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { openStore, acknowledgeDamage } = require('../../molly/store/index.cjs');
 const { createMolly } = require('../../molly/service.cjs');
 const { registerMollyTools } = require('../../molly/tools.cjs');
+const { createWorkers } = require('../../molly/workers.cjs');
+const { ProjectsStore } = require('../../platform/projects.cjs');
 const { confineRequestChats } = require('../../molly/requestChats.cjs');
 const { setBotContextProvider } = require('../../molly/contract/context.cjs');
 const { ChatStarter } = require('../../platform/chatStart.cjs');
@@ -22,11 +24,16 @@ const { createHookSource } = require('../../molly/asks/webhooks.cjs');
 const { botSettings } = require('../../../shared/molly/settings.mjs');
 const { createSlackAsks } = require('../../molly/asks/slack.cjs');
 const { createBotGroups } = require('../../molly/groups.cjs');
+const { createAgentFailing } = require('../../molly/agentFailing.cjs');
 const { createBotsPhone } = require('../../molly/phone.cjs');
 const { setBotsPhone } = require('../../molly/contract/phone.cjs');
 const { slackManifest, createAppUrl } = require('../../../shared/molly/slack.mjs');
-const { savedHarnessKind } = require('../../../shared/defaultHarness.mjs');
-const { chooseHarness } = require('../../session/orchestration/autoHarness.cjs');
+const { NEED_KEYS } = require('../../../shared/attention.mjs');
+const { createSessionSettings } = require('../sessionSettings.cjs');
+const { addHook, addGuard } = require('../../session/hookChain.cjs');
+const { switchLabel } = require('../../session/switchAdapters.cjs');
+const acpQuirks = require('../../harness/quirks/index.cjs');
+const { newBotHarness, canRun } = require('../newBotHarness.cjs');
 
 /** Where bot home folders live: the person's own folder, readable and editable. */
 const botsRoot = (home = os.homedir()) => path.join(home, '.mopilot', 'bots');
@@ -43,9 +50,9 @@ function keepDatabasePrivate(fsOps, file) {
 /**
  * @param {{ handle: (channel: string, fn: (...args: any[]) => unknown) => void }} ipcMain
  * @param {{ app: { getPath: (name: 'userData') => string }, readState: () => any, broadcastAll: (channel: string, payload?: unknown) => void,
- *           announceRunChat: (event: any) => void, live: any, run?: any, claude?: any, handle: (channel: string, fn: (...args: any[]) => unknown) => void }} deps
+ *           announceRunChat: (event: any) => void, live: any, run?: any, claude?: any, shell: { showItemInFolder: (path: string) => void }, handle: (channel: string, fn: (...args: any[]) => unknown) => void }} deps
  * @param {{ enabled?: () => boolean, fsOps?: any, now?: () => number, newId?: () => string, openDb?: (file: string) => any,
- *           root?: string, createStarter?: () => any, store?: any, readPr?: (url: string, cwd: string) => Promise<any>, sources?: Record<string, any>,
+ *           root?: string, projects?: () => { name?: string, path: string }[], createStarter?: () => any, store?: any, readPr?: (url: string, cwd: string) => Promise<any>, sources?: Record<string, any>,
  *           flag?: (key: string) => boolean, webhook?: any, safeStorage?: any, fetch?: any, WebSocket?: any, setTimer?: any, clearTimer?: any }} [o] for tests
  */
 function register(ipcMain, deps, o = {}) {
@@ -85,6 +92,8 @@ function register(ipcMain, deps, o = {}) {
   // a request chat's session gets none of its harness's own tools or the user's MCP servers
   const confinesRequests = confineRequestChats(deps.claude, () => live.chats);
 
+  // the agent a bot nobody named one for runs on now: the first one, and New bot's suggestion
+  const pickAgent = () => newBotHarness(live, () => readState()?.prefs);
   const service = createMolly({
     enabled,
     openStore: () => {
@@ -97,7 +106,8 @@ function register(ipcMain, deps, o = {}) {
     chats: live.chats,
     chatStarter: o.createStarter ? o.createStarter() : makeStarter(),
     controller: live.controller,
-    send: (chatId, item) => live.controller.send(chatId, item, null, true),
+    // what the owner said on an item is their own message, admitted as one typed in the chat is
+    send: (chatId, item) => live.controller.send(chatId, live.peerRuntime?.userTurn?.(chatId, item) ?? item, null, true),
     prefs: () => readState()?.prefs ?? {},
     broadcast: (channel, payload) => broadcastAll(channel, payload),
     onError: (e) => noteIgnored('open the Molly database', e),
@@ -108,6 +118,20 @@ function register(ipcMain, deps, o = {}) {
     readPr: o.readPr ?? ((url, cwd) => readPullRequest(run, cwd, url, true)),
     markUnattended: (chatId, scheduled) => live.sessions?.patch?.(chatId, { scheduled }),
     confinesRequests,
+    stopChat: (chatId) => live.controller.stopChat(chatId),
+    // a chat on another machine goes on there when this app closes
+    running: (chatId) => live.controller.state.running(chatId) && !live.controller.remote?.owns?.(chatId),
+    ending: () => live.exitGate?.passed === true,
+    agentName: (kind) => switchLabel(kind, acpQuirks),
+    // a bot's Home Chat follows its agent: the app's own in-place switch, settled at the chat's next message
+    moveHome: (chatId, to) =>
+      createSessionSettings({
+        live,
+        prefs: () => readState()?.prefs ?? {},
+        usable: (kind) => canRun(live, kind),
+      }).switchHarness(chatId, to),
+    pickAgent,
+    agentRuns: (kind) => canRun(live, kind),
   });
   live.molly = service;
   // requests from outside (B6, B7): each source read from this computer with the owner's own sign-ins
@@ -176,41 +200,83 @@ function register(ipcMain, deps, o = {}) {
   live.mollyPhone = { ...phone, view: async () => (await prepareFirst(), phone.view()) };
   const unsetPhone = setBotsPhone(() => (service.enabled ? live.mollyPhone : null));
   setBotContextProvider((chatId) => service.context(chatId));
+  // a bot's workers: started in the project its owner means (the saved projects, read each time), by the orchestrator that starts every linked chat
+  const projectsFile = path.join(app.getPath('userData'), 'projects.json');
+  const workers = createWorkers({
+    service,
+    orchestrator: () => live.orchestrator,
+    projects: o.projects ?? (() => new ProjectsStore(projectsFile).list().projects),
+  });
   if (live.capabilities && typeof live.capabilities.register === 'function')
-    registerMollyTools(live.capabilities, { service, owner: (ctx) => ownerOf(live.chats?.records, ctx), asks, groups });
+    registerMollyTools(live.capabilities, { service, owner: (ctx) => ownerOf(live.chats?.records, ctx), asks, groups, workers });
+  if (live.controller) {
+    // a folder the owner wrote to a bot in one of its chats is one they named to it (workers.cjs)
+    addGuard(live.controller, 'beforeDispatch', (e) => {
+      try {
+        workers.dispatching(e);
+      } catch (error) {
+        noteIgnored('note a folder a bot’s owner named', error);
+      }
+    });
+    // a bot that edited MEMORY.md or SOUL.md with its file tool shows on the Memory page when its turn ends
+    addHook(live.controller, 'onFinished', (e) => {
+      try {
+        service.turnEnded(e.chatId, e);
+      } catch (error) {
+        noteIgnored('read a bot’s memory after its turn', error);
+      }
+      try {
+        groups.turnEnded(e.chatId, e);
+      } catch (error) {
+        noteIgnored('tell a room its member’s turn ended', error);
+      }
+    });
+    const agentFailing = createAgentFailing({ ...service.internals, broadcast: (channel) => broadcastAll(channel) });
+    addHook(live.controller, 'onFailure', (chatId, failure) => {
+      try {
+        agentFailing(chatId, failure);
+      } catch (error) {
+        noteIgnored('remember why a bot’s turn failed', error);
+      }
+    });
+    addHook(live.controller.state, 'publish', (e) => {
+      if (!NEED_KEYS.some((k) => Object.hasOwn(e?.patch ?? {}, k))) return;
+      try {
+        service.turnChanged(e.chatId);
+      } catch (error) {
+        noteIgnored('remember which chats a bot’s workers run in', error);
+      }
+    });
+  }
   const stopService = service.start();
   const stopAsks = asks.start();
   followSlack();
   const slackTimer = setInterval(followSlack, 60_000);
   slackTimer.unref?.();
+  // a switch in Settings > Labs reaches every part at once: the store closes or opens, Slack connections follow, pages read again
+  live.mollyFollow = () => {
+    if (service.sync()) service.recoverCutOff();
+    else groups.stop();
+    followSlack();
+    broadcastAll('molly:changed');
+  };
   const stop = () => {
     stopService();
     stopAsks();
+    groups.stop();
     clearInterval(slackTimer);
+    live.mollyFollow = null;
     slack.stopAll();
     unsetPhone();
   };
 
   // errors come back as values, so the window sees the message and its code (the bridge's call() rethrows them)
   const handle = (channel, fn) => deps.handle(channel, fn);
-  // a bot made without a harness named (the first one, New bot) runs where start_session's harness "auto" would put a
-  // session (autoHarness.cjs): a subscription with usage left before pay per use, the default harness for new chats
-  // first among equals; that default when none can, or before the orchestrator is up
-  const harnessForNewBot = async () => {
-    const own = savedHarnessKind(readState()?.prefs);
-    if (!live.orchestrator) return own;
-    try {
-      return (await chooseHarness(live.orchestrator, null, { own })).harness;
-    } catch (e) {
-      if (/** @type {any} */ (e)?.code !== 'no_harness') noteIgnored('pick the harness for a new bot', e);
-      return own;
-    }
-  };
   /** @type {Promise<void> | null} the first bot's harness being picked: a second read of the page waits for it */
   let firstBot = null;
   const prepareFirst = () =>
     (firstBot ??= (async () => {
-      if (service.needsFirst()) service.makeFirst(await harnessForNewBot());
+      if (service.needsFirst()) service.makeFirst(await pickAgent());
     })().finally(() => {
       firstBot = null;
     }));
@@ -232,19 +298,32 @@ function register(ipcMain, deps, o = {}) {
       })),
     };
   });
-  handle('molly:create', async (input) => service.createBot(input?.harness ? input : { ...input, harness: await harnessForNewBot() }));
-  handle('molly:update', (id, patch) => service.updateBot(id, patch));
+  // what a new bot starts with, shown on the New bot screen before it is made: its agent and its permission
+  handle('molly:newBotDefaults', async () => ({
+    harness: await pickAgent(),
+    permission: readState()?.prefs?.permission || 'default',
+  }));
+  handle('molly:create', async (input) => service.createBot(input?.harness ? input : { ...input, harness: await pickAgent() }));
+  handle('molly:update', async (id, patch) => {
+    const before = service.bot(id)?.harness;
+    const bot = service.updateBot(id, patch);
+    if (bot.harness === before) return bot;
+    await service.followHarness(id);
+    return service.bot(id);
+  });
   handle('molly:remove', (id) => service.removeBot(id));
   handle('molly:openChat', (id, role) => service.openChat(id, role));
-  handle('molly:itemAdd', (botId, input) => service.addItem(botId, input));
-  handle('molly:itemUpdate', (botId, number, patch) => service.updateItem(botId, number, patch, { actor: 'owner' }));
+  handle('molly:itemAdd', (botId, input) => service.ownerOpens(botId, input));
+  handle('molly:itemSay', (botId, number, text) => service.ownerSays(botId, number, text));
   handle('molly:itemClose', (botId, number, options) => service.closeItem(botId, number, { ...options, actor: 'owner' }));
+  handle('molly:itemContinue', (botId, number) => service.continueItem(botId, number));
   handle('molly:itemLink', (botId, number, kind, ref) => service.linkItem(botId, number, kind, ref));
   handle('molly:memoryForget', (botId, fact) => service.forgetMemory(botId, fact));
   handle('molly:memoryUndo', (botId, id) => service.undoMemory(botId, id));
   handle('molly:soulUpdate', (botId, text) => service.updateSoul(botId, text));
   handle('molly:suggestDismiss', (botId, id) => service.dismissSuggestion(botId, id));
   handle('molly:suggestStart', (botId, id) => service.startSuggestion(botId, id));
+  handle('molly:waitRetry', (botId, id) => service.retryWait(botId, id));
   handle('molly:waitCancel', (botId, id) => service.cancelWait(botId, id));
   handle('molly:settings', (botId, patch) => service.setSettings(botId, patch));
   handle('molly:runNow', (botId, kind) => service.runNow(botId, kind));
@@ -284,6 +363,12 @@ function register(ipcMain, deps, o = {}) {
   handle('molly:groupUpdate', (id, patch) => groups.update(id, patch));
   handle('molly:groupRemove', (id) => groups.remove(id));
   handle('molly:groupPost', (id, text) => groups.post(id, text));
+  // the kept copy of a damaged store, shown in the file manager; its path never reaches the page
+  handle('molly:revealCopy', () => {
+    const copy = /** @type {any} */ (service.error)?.setAside;
+    deps.shell.showItemInFolder(copy && fsOps.existsSync(copy) ? copy : file);
+    return true;
+  });
   handle('molly:acknowledge', () => {
     acknowledgeDamage(file, fsOps);
     service.clearError();

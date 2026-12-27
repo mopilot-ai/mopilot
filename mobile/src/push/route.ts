@@ -19,7 +19,9 @@ export type HostCard = { chatId: string; requestId: string };
 
 export interface Locator {
   pairs: string[];
-  /** Connect to the computer of `pairId` and list the ids of its recent chats, reading further pages until `found` says the ids read so far hold what is wanted. */
+  /** The ids of the chats in the list this phone keeps of `pairId`: looked through first, with no computer asked. */
+  known?(pairId: string): Promise<string[]>;
+  /** Ask the computer of `pairId` for the ids of its recent chats, reading further pages until `found` says the ids read so far hold what is wanted. */
   chatIds(pairId: string, found: (ids: string[]) => boolean): Promise<string[]>;
   /** The ids of MoMo's open channels on `pairId` (empty while channels are off or the Mac has none); a channel's card push names its channel by chatRef of that id. */
   channelIds?(pairId: string): Promise<string[]>;
@@ -32,12 +34,19 @@ export interface Locator {
 }
 
 /**
- * `machineOffline` carries the pair id itself. Any other kind carries chatRef(pair, chat), which no relay can invert, so each paired
- * computer's chat list is searched in turn until a handle matches. A computer that is offline is skipped, not fatal. null means the
- * app opens its home screen.
+ * `machineOffline` carries the pair id itself. Any other kind carries chatRef(pair, chat), which no relay can invert, so the lists this
+ * phone keeps, then each paired computer's own chat list, are searched in turn until a handle matches. A computer that is offline is
+ * skipped, not fatal. null means the app opens its home screen.
  */
 export async function locateTarget(payload: PushPayload, l: Locator): Promise<Target | null> {
   if (payload.kind === 'machineOffline') return l.pairs.includes(payload.ref) ? { pairId: payload.ref } : null;
+  const named = (pairId: string, ids: string[]) => ids.find((id) => chatRef(pairId, id) === payload.ref);
+  const opens = (pairId: string, chatId: string): Target => momoTarget(payload, pairId) ?? { pairId, chatId };
+  for (const pairId of l.pairs) {
+    const chatId = named(pairId, (await l.known?.(pairId)) ?? []);
+    if (!l.current()) return null;
+    if (chatId) return opens(pairId, chatId);
+  }
   // a push from a Host names a waiting card: open it on that Host's pair, at the card the sealed blob named when it did
   for (const pairId of l.hostPairs ?? []) {
     let cards: HostCard[];
@@ -63,7 +72,7 @@ export async function locateTarget(payload: PushPayload, l: Locator): Promise<Ta
         continue;
       }
       if (!l.current()) return null;
-      const channel = channels.find((id) => chatRef(pairId, id) === payload.ref);
+      const channel = named(pairId, channels);
       if (channel) return momoTarget(payload, pairId, channel);
     }
   }
@@ -75,8 +84,8 @@ export async function locateTarget(payload: PushPayload, l: Locator): Promise<Ta
       continue;
     }
     if (!l.current()) return null;
-    const chatId = ids.find((id) => chatRef(pairId, id) === payload.ref);
-    if (chatId) return momoTarget(payload, pairId) ?? { pairId, chatId };
+    const chatId = named(pairId, ids);
+    if (chatId) return opens(pairId, chatId);
   }
   // MoMo's main chat is not in the chat list: its push opens MoMo on the first paired computer (MoMo runs on one Mac)
   return payload.kind === 'momoNeedsYou' && l.pairs.length ? momoTarget(payload, l.pairs[0]) : null;

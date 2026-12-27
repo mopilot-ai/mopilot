@@ -1,10 +1,14 @@
 // The pull request page's conversation: the description, who reviewed or was asked, comments and review verdicts oldest first, and the inline threads by file with resolved ones folded.
+import { useState } from 'react';
 import { HostMarkdown } from './HostMarkdown';
 import { openLink } from '../../../session/open';
 import { relativeTime } from '../../../lib/format';
-import { threadsByFile, unresolvedCount } from '../../../lib/prPage';
+import { addressRequest, threadsByFile, unresolvedCount } from '../../../lib/prPage';
+import { useChatStarting } from './prChat';
 import type { PageComment, PageReviewer, PullRequestPage } from '../../../lib/native/codePages';
 import type { ReviewThread } from '../../../../shared/prReviewThreads.mjs';
+import { PrThreadActions, type ReplyDrafts } from './PrThreadActions';
+import type { PrActionApi } from './usePrAction';
 import styles from './prPage.module.css';
 
 const VERDICT: Record<PageComment['kind'], string> = {
@@ -22,7 +26,9 @@ const REVIEWER: Record<PageReviewer['state'], string> = {
 
 const when = (at: string | null) => (at ? ` · ${relativeTime(Date.parse(at) / 1000)}` : '');
 
-function Thread({ thread }: { thread: ReviewThread }) {
+function Thread({ thread, api, drafts }: { thread: ReviewThread; api: PrActionApi; drafts: ReplyDrafts }) {
+  // a resolved thread with a reply being typed comes back unfolded
+  const [unfold] = useState(() => drafts.byThread[thread.id]?.open);
   const place = thread.line === null ? 'outdated' : `line ${thread.line}`;
   const body = thread.comments.map((c) => (
     <div key={c.id} className={styles.reply}>
@@ -38,21 +44,31 @@ function Thread({ thread }: { thread: ReviewThread }) {
     </div>
   ));
   return thread.resolved ? (
-    <details className={styles.thread}>
+    <details className={styles.thread} open={unfold}>
       <summary>
         Resolved · {place} · {thread.comments[0].author}
       </summary>
       {body}
+      <PrThreadActions thread={thread.id} resolved api={api} drafts={drafts} />
     </details>
   ) : (
     <div className={styles.thread}>
       <div className={styles.place}>{place}</div>
       {body}
+      <PrThreadActions thread={thread.id} resolved={false} api={api} drafts={drafts} />
     </div>
   );
 }
 
-export function PrConversation({ page, address }: { page: PullRequestPage; address: (() => void) | null }) {
+interface Props {
+  page: PullRequestPage;
+  address: (() => void) | null;
+  api: PrActionApi;
+  drafts: ReplyDrafts;
+}
+
+export function PrConversation({ page, address, api, drafts }: Props) {
+  const addressing = useChatStarting(addressRequest(page));
   const unresolved = unresolvedCount(page);
   return (
     <div className={styles.conversation}>
@@ -87,8 +103,8 @@ export function PrConversation({ page, address }: { page: PullRequestPage; addre
           <div className={styles.sectionHead}>
             <h2>Review comments{unresolved ? ` · ${unresolved} unresolved` : ''}</h2>
             {unresolved > 0 && address && (
-              <button type="button" className="btn-pill" onClick={address}>
-                Address in new chat
+              <button type="button" className="btn-pill" disabled={addressing} aria-busy={addressing} onClick={address}>
+                {addressing ? 'Starting…' : 'Address in new chat'}
               </button>
             )}
           </div>
@@ -96,7 +112,7 @@ export function PrConversation({ page, address }: { page: PullRequestPage; addre
             <div key={file.path} className={styles.fileThreads}>
               <div className={styles.path}>{file.path}</div>
               {file.threads.map((t) => (
-                <Thread key={t.id} thread={t} />
+                <Thread key={t.id} thread={t} api={api} drafts={drafts} />
               ))}
             </div>
           ))}

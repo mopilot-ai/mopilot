@@ -61,7 +61,8 @@ export function registerNavigation() {
     assert.equal(head.querySelector('.cp-file-actions')!.getAttribute('role'), 'presentation');
     await act(async () => label(r.host, 'Hide files').click());
     assert.equal((one(r.host, '.cp-files') as HTMLElement).hidden, true);
-    await act(async () => label(r.host, 'Hide files').click());
+    // hidden, the button is named for what it does next
+    await act(async () => label(r.host, 'Show files').click());
     assert.equal((one(r.host, '.cp-files') as HTMLElement).hidden, false);
   });
 
@@ -70,6 +71,16 @@ export function registerNavigation() {
     await act(async () => typeInto(one(r.host, '.cp-filter input') as HTMLInputElement, 'NEW'));
     assert.deepEqual(sections(r.host), ['new.py']);
     assert.equal(r.host.querySelectorAll('.cp-file-row').length, 1);
+    const input = one(r.host, '.cp-filter input') as HTMLInputElement;
+    const escape = () => act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    // nothing matching is said, and Escape gives the list back; with nothing typed Escape is left to the app
+    await act(async () => typeInto(input, 'zzz'));
+    assert.match(one(r.host, '.cp-diffs').textContent!, /No files match/);
+    await escape();
+    assert.equal(input.value, '');
+    assert.ok(sections(r.host).length > 1);
+    await escape();
+    assert.equal(input.value, '');
   });
 
   test('jumping scrolls a file into view, from the file list, the jump menu or the requested file', async (t) => {

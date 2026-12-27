@@ -1,12 +1,12 @@
 // MoMo's page, behind its name in the header (ChatGPT dots' profile): who MoMo is and whether it runs, what needs you, its routines, what it knows, its sources and its settings; each part shows only when the Mac offers its method.
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import { Icon } from '../components/Icon';
 import { Tap } from '../ui/ds/Tap';
 import type { MobileRuntime } from '../contracts';
 import { BottomSheet } from '../components/BottomSheet';
 import { BrainPicker } from '../components/BrainPicker';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { Spark } from '../components/Spark';
 import { useKnownMachines } from '../remote/knownMachines';
 import { MomoComputers } from './MomoComputers';
 import { ErrorLine, useStyles } from '../components/ui';
@@ -27,6 +27,7 @@ import { suggestionsShown, type Suggestion } from '../momo/suggestionsContract';
 import { useTranslation } from '../ui/i18n';
 import { AboutYouPage, type Act, EffortPage, LearnedPage, ProactivityPage, QuietHoursPage, RoutinePage } from './MomoPageParts';
 import { typo } from '../typography';
+import { radii } from '../ui/ds/tokens';
 
 type Page =
   | { kind: 'main' }
@@ -217,13 +218,13 @@ export function MomoPage({
               style={{
                 width: 56,
                 height: 56,
-                borderRadius: 28,
+                borderRadius: radii.composer,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: theme.surface,
               }}
             >
-              <Spark size={30} />
+              <Icon name="sparkles" glyph="✦" size={26} color={theme.ink} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ ...typo.bodySemibold, color: theme.ink }}>{state?.name ?? 'MoMo'}</Text>
@@ -235,7 +236,13 @@ export function MomoPage({
                 accessibilityLabel={paused ? 'Resume' : 'Pause'}
                 disabled={busy || !online}
                 onPress={() => act((a) => a.setPaused(!paused))}
-                style={{ minHeight: 36, paddingHorizontal: 16, borderRadius: 18, justifyContent: 'center', backgroundColor: theme.sunken }}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 16,
+                  borderRadius: radii.surface,
+                  justifyContent: 'center',
+                  backgroundColor: theme.sunken,
+                }}
               >
                 <Text style={{ ...typo.subhead, color: theme.ink }}>{paused ? 'Resume' : 'Pause'}</Text>
               </Tap>
@@ -391,6 +398,7 @@ export function MomoPage({
               onPress={brainSet ? () => setPage({ kind: 'effort' }) : undefined}
             />
           </Group>
+          {!brainSet && <Text style={[styles.muted, { paddingHorizontal: 16 }]}>Change these on your Mac.</Text>}
           {brainSet && <BrainPicker runtime={runtime} api={api} done={main} />}
         </View>
       )}

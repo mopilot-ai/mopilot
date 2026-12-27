@@ -74,6 +74,19 @@ test('a re-check of a harness that is still missing says so, since its row shows
   assert.equal(called('toast').length, 1, 'found this time: no toast');
 });
 
+test('a Re-check the person pressed answers what it found, even when nothing changed', async () => {
+  for (const found of [{ state: 'admitted' }, { state: 'signin', reason: 'Set an API key first' }, { state: 'error' }]) {
+    fx.state.basicHarnesses = [harness(found)];
+    fx.native.acp = { recheck: async () => [harness(found)] };
+    await acp.recheckBasic('kimi', true);
+  }
+  assert.deepEqual(called('toast'), [['Kimi Code is ready.'], ['Set an API key first'], ['Kimi Code isn’t ready yet.']]);
+  await acp.recheckBasic('nobody', true);
+  assert.equal(called('toast').length, 3);
+  await acp.recheckBasic(undefined, true);
+  assert.deepEqual(called('toast').at(-1), ['Checked again.']);
+});
+
 test("loginCommand: the method's terminal auth, else the quirks login, else none", () => {
   const term = { id: 'term', _meta: { 'terminal-auth': { command: 'kimi', args: ['login'], label: 'Kimi sign-in' } } };
   assert.deepEqual(acp.loginCommand(harness({ authMethods: [term] }) as any, 'term'), {
@@ -335,6 +348,11 @@ test('a chat’s Sign in sends a command to confirm to its Settings page; any ot
   fx.state.basicHarnesses = [harness({ bin: '/u/kimi', login: ['kimi', 'login'] })];
   acp.signInBasic('kimi');
   assert.equal(called('openPaneTab').length, 1);
+  // from Settings, which shows no panes, the window goes where the terminal is
+  fx.state.route = { name: 'settings' };
+  acp.signInBasic('kimi');
+  assert.deepEqual(called('navigate').at(-1), [{ name: 'home' }]);
+  assert.equal(called('openPaneTab').length, 2);
 });
 
 test('whether a key is saved is asked of main; no answer reads as none', async () => {

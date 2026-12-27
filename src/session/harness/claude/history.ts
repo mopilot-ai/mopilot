@@ -14,6 +14,12 @@ import { withoutRecoveredAuthErrors } from './accounts';
 import { flushHeld } from './items';
 import { beginHistoryOpen, readStableTranscript } from '../../../store/transcriptRead';
 
+/** A tail turn the read closed with only its message and nothing timed after it: the quit cut it off before Claude did anything, so it reads Stopped, not completed (#6462). */
+const cutOffTail = (t: TurnState): TurnState =>
+  t.status === 'completed' && !((t.durationMs ?? 0) > 0) && t.items.length > 0 && t.items.every((i) => i.type === 'userMessage')
+    ? { ...t, status: 'interrupted', completedAt: null, durationMs: null }
+    : t;
+
 /**
  * A page of a Claude session's turns, built in main and reported under the chat that owns it: the latest `limit`
  * turns, the ones before the turn `before`, or all of them without a limit (native.claude.turns).
@@ -31,7 +37,7 @@ export async function readClaudeTurns(
     closedTail: TurnState | null;
   };
   const withDiff = (turn: TurnState) => (turn.id in diffs ? { ...turn, diff: diffs[turn.id] } : turn);
-  const tail = read.closedTail ? withoutRecoveredAuthErrors(chatId, [withDiff(read.closedTail)])[0] : null;
+  const tail = read.closedTail ? withoutRecoveredAuthErrors(chatId, [cutOffTail(withDiff(read.closedTail))])[0] : null;
   return { turns: withoutRecoveredAuthErrors(chatId, read.turns.map(withDiff)), olderCursor: read.olderCursor, closedTail: tail };
 }
 

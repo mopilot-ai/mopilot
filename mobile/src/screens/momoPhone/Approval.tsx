@@ -1,14 +1,16 @@
 // The approval card (To, Attached, quoted body; Send, Edit, Don't send; expired; answered on another device) and the inline rule suggestion with Undo.
 import { say } from '../../momoPhone/say';
 import { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { typo } from '../../typography';
 import type { MomoApprovalView } from '../../../../shared/momoView';
 import type { PhoneView } from '../../momoPhone/types';
 import { approvalView, suggestionView } from '../../momoPhone/viewModels';
 import { Pill } from '../MomoPill';
-import { ActPill, ButtonRow, Actions, Body, Card, Serif, Title, type Act } from './parts';
+import { ActPill, ButtonRow, Actions, Body, Card, Words, Title, type Act } from './parts';
+import { radii } from '../../ui/ds/tokens';
+import { TextInput } from '../../ui/ds/TextInput';
 
 export function ApprovalCardView({ card, now, act }: { card: MomoApprovalView; now: number; act: Act }) {
   const theme = useTheme();
@@ -42,14 +44,14 @@ export function ApprovalCardView({ card, now, act }: { card: MomoApprovalView; n
             color: theme.ink,
             marginTop: 8,
             minHeight: 88,
-            borderRadius: 14,
+            borderRadius: radii.control,
             padding: 10,
             backgroundColor: theme.sunken,
           }}
         />
       ) : (
         <View style={{ marginTop: 8, borderLeftWidth: 2, borderLeftColor: theme.line, paddingLeft: 10 }}>
-          <Serif>{v.body}</Serif>
+          <Words>{v.body}</Words>
         </View>
       )}
       {editing ? (

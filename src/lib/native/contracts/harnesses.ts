@@ -207,6 +207,8 @@ export type ClaudeEvent =
       text: string;
       want: { model: string | null; effort: string | null; permission: string; fast: boolean; account: string };
       elsewhere: ElsewhereApp[];
+      /** a compaction main started on its own: it moves the chat nowhere and names no last message */
+      silent?: true;
     }
   | { key: string; kind: 'turnFailed'; chatId: string; clientId: string; error: string }
   | { key: string; kind: 'steered'; chatId: string; text: string; attachments: Attachment[]; clientId: string }

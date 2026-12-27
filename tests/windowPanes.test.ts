@@ -211,3 +211,22 @@ test('close_terminal on a tab the user split ends only the chat’s own pane: th
   assert.deepEqual(close(id3), { outcome: 'closed', tab_id: id3 });
   assert.equal(st().paneTabs.find((t) => t.id === id3)!.termFocus, 'v');
 });
+
+test('show_pane terminal finds a pane the person moved to a tab of its own or into another, not the tab that has its old id', () => {
+  store.useStore.setState({
+    paneTabs: [
+      // t1's first pane left it: the tab keeps the id
+      { id: 't1', kind: 'terminal', ownerChat: 'top', termLayout: { pane: 'other' } },
+      {
+        id: 'u',
+        kind: 'terminal',
+        ownerChat: 'top',
+        termLayout: { dir: 'row', ratio: 0.5, a: { pane: 'u' }, b: { pane: 't1' } },
+      },
+    ] as any,
+    paneActive: 't1',
+  });
+  assert.deepEqual(show({ pane: 'terminal', tabId: 't1' }), { outcome: 'shown' });
+  assert.equal(st().paneActive, 'u');
+  assert.deepEqual(show({ pane: 'terminal', tabId: 'gone' }), { outcome: 'no_tab' });
+});

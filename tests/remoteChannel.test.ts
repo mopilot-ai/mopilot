@@ -421,7 +421,7 @@ test('relay events: a removal that cannot be saved closes the connection and kee
 
 test('stop: the channel lets go of the relay and the list, and forgets its pairs', async () => {
   const r = await rig();
-  assert.equal(r.relay.listeners(), 5);
+  assert.equal(r.relay.listeners(), 6);
   r.channel.stop();
   assert.equal(r.relay.listeners(), 0);
   assert.deepEqual(r.channel.pairs(), []);

@@ -2,9 +2,11 @@
 const { contentBlocks } = require('../../../shared/contentBlocks.mjs');
 const { isSyntheticAssistant } = require('../../../shared/claudeItems/failures.mjs');
 const { claudeResultErrors, claudeResultFailed } = require('../../../shared/claudeResult.mjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 
 /**
- * The text of a helper query's reply, or a throw with the failure. A query that can't run (the account is at its limit,
+ * The text of a helper query's reply (a saved secret in it as its name and dots: a note is written from the chat's own
+ * transcript, which holds what its commands printed), or a throw with the failure. A query that can't run (the account is at its limit,
  * the login lapsed) is answered by a synthetic assistant message holding the error as text ("You've hit your monthly
  * spend limit ..."): that is a failure to report, never a title or a note to keep.
  * @param {AsyncIterable<any>} q
@@ -29,8 +31,8 @@ async function helperReply(q) {
       break;
     }
   }
-  if (failure) throw new Error(failure);
-  return text.trim();
+  if (failure) throw new Error(redactor.text(failure));
+  return redactor.text(text.trim());
 }
 
 module.exports = { helperReply };

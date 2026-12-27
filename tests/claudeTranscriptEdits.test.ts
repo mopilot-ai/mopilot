@@ -14,7 +14,7 @@ test('fork retains tool results, metadata, synthetic prompts and assistant messa
     { uuid: 'goal', type: 'user', isSynthetic: true },
     { type: 'user', message: { content: 42 } },
     null,
-    { uuid: 'a2', type: 'assistant' },
+    { uuid: 'a2', type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } },
     { uuid: 'p2', type: 'user', message: { content: [{ type: 'image' }] } },
     { uuid: 'p3', type: 'user', message: { content: [null, { type: 'text' }] } },
   ];

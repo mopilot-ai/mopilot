@@ -1,7 +1,7 @@
 // Chat-targeted queue recovery retains drafts when no composer is mounted and preserves existing append callers.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadStore, resetAll } from './support/store-harness.ts';
+import { impl, loadStore, resetAll } from './support/store-harness.ts';
 const { store: S, resetState } = await loadStore();
 beforeEach(() => {
   resetState();
@@ -66,4 +66,21 @@ test('a receiver that retires without acknowledging falls back once to the origi
   } finally {
     window.removeEventListener('composer-insert', retired);
   }
+});
+
+test('a message that comes back gives its secret back as a chip, and the box the words alone', async () => {
+  const { secretNote } = await import('../shared/secretShape.mjs');
+  const { chipsOf } = await import('../src/store/secretChips.ts');
+  impl['secrets.list'] = async () => [{ id: 's1', name: 'API_KEY', chatId: 'origin', usedAt: 1 }];
+  const note = secretNote([{ name: 'API_KEY', path: '/data/secrets/files/0123456789abcdef01234567/API_KEY' }]);
+  S.giveBackToComposer('origin', `deploy it\n\n${note}`);
+  assert.equal(S.useStore.getState().drafts.origin.text, 'deploy it');
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(
+    chipsOf('origin').map((c) => [c.name, c.from]),
+    [['API_KEY', 's1']],
+  );
+  // the new chat's box belongs to no chat whose secret it could be
+  S.giveBackToComposer(null, `deploy it\n\n${note}`);
+  assert.equal(S.useStore.getState().drafts.home.text, 'deploy it');
 });

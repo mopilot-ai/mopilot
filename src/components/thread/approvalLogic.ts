@@ -56,12 +56,20 @@ export function scopeCopy(
   return { ask: `Allow ${agent} to ${site ? 'use' : 'control'} `, what, tail: `${place}?`, ...(always ? { saved } : {}) };
 }
 
+type KeyTarget = { tagName?: string; isContentEditable?: boolean; closest?(s: string): unknown };
+
+/** Inside a dialog, unless it is a card's own confirmation: that is part of the card, which keeps answering there. */
+function inDialog(t: KeyTarget | null): boolean {
+  const dialog = t?.closest?.('[role="dialog"], [role="alertdialog"]') as { closest(s: string): unknown } | null | undefined;
+  return !!dialog && !dialog.closest('.approval-card');
+}
+
 /** Releasing ⌘ or ↩ cancels a hold in progress. */
 export const endsHold = (key: string) => key === 'Enter' || key === 'Meta';
 
-/** A field that is taking text keeps its keys. */
-export function isTypingTarget(t: { tagName?: string; isContentEditable?: boolean } | null): boolean {
-  return t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || !!t?.isContentEditable;
+/** A field that is taking text keeps its keys, and so does a dialog over the chat: no card behind it answers them. */
+export function isTypingTarget(t: KeyTarget | null): boolean {
+  return t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA' || !!t?.isContentEditable || inDialog(t);
 }
 
 /** A focused control that Enter activates by itself (Deny, the options chevron, a menu item): Enter is its own. */
@@ -207,3 +215,11 @@ export function warningLine(apps: { name: string; warning?: string | null }[]): 
 export function ghostCount(total: number): number {
   return Math.min(2, Math.max(0, total - 1));
 }
+
+/**
+ * A card's autofocus, unless a dialog is over the chat: a card that arrives then would take the focus from it, and the
+ * next Enter would approve what nobody saw.
+ */
+export const cardAutoFocus = (el: HTMLElement | null) => {
+  if (el && !el.ownerDocument.querySelector('[aria-modal="true"], .sketch-backdrop')) el.focus();
+};

@@ -187,6 +187,14 @@ test('the machine heading starts a chat on the machine and opens its settings', 
   await page.getByRole('menuitem', { name: 'Color' }).hover();
   await expect(page.getByRole('menuitemcheckbox', { name: 'Purple' })).toBeChecked();
   await shootBoth(page, harness.app, 'host-by-machine-menu');
+  // the machine's own mute item: it turns into Unmute, and back
+  await page.getByRole('menuitem', { name: 'Mute notifications' }).click();
+  await group.locator('.project-row').hover();
+  await group.getByRole('button', { name: 'Actions for box' }).click();
+  await page.getByRole('menuitem', { name: 'Unmute notifications' }).click();
+  await group.locator('.project-row').hover();
+  await group.getByRole('button', { name: 'Actions for box' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Mute notifications' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Manage connection' }).click();
   const row = page.locator('.machine-item[data-machine="ssh:me@box"]');
   await expect(row).toHaveClass(/settings-row-found/, { timeout: 15_000 });

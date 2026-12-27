@@ -55,6 +55,7 @@ function register(ipcMain, { importer, enabled, openExternal, chooseFile, trash 
       results: await importer().run({
         jobId: text(req?.jobId),
         sites: Array.isArray(req?.sites) ? req.sites.slice(0, 5000).map((s) => text(s)) : [],
+        ...(req?.profile ? { profile: text(req.profile) } : {}),
       }),
     })),
   );

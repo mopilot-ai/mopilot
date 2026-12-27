@@ -73,8 +73,9 @@ export function PeerMessages({
   const initialTitles = useStore((s) => s.chatInitialTitles);
   // MoMo's chats take no part in messages between chats (they are in no list): nothing to read or show (#2288)
   const momo = useMomoChat(chatId);
-  // one dialog per chat: a side pane showing a chat a pane of the window shows leaves it to that pane
-  const deferred = useStore((s) => inPane && visibleChats(s).includes(chatId));
+  // one dialog per chat: a side pane showing a chat a pane of the window shows leaves it to that pane. A view with its
+  // own button (no composer, as Quick Chat) keeps the dialog that button opens
+  const deferred = useStore((s) => inPane && !entry && visibleChats(s).includes(chatId));
   const composing = !readOnly && !deferred;
   // the title kept with the message names a chat no window lists (an archived one); never a raw id
   const title = (id: string, kept?: string | null) => (threads[id] ? threadTitle(threads[id], initialTitles) : (kept ?? 'another chat'));
@@ -143,11 +144,13 @@ export function PeerMessages({
         all.push(...page.chats);
         cursor = page.nextCursor;
       } while (cursor);
+      // opened again with nobody named (its button, the composer's + menu): the chat chosen for the kept draft, while it can still be chosen
+      const chosen = selected || all.find((c) => c.id === peerDraft(chatId).target)?.id || '';
       setTargets(all);
-      setTarget(selected ?? '');
+      setTarget(chosen);
       setReplyTo(null);
       setOpen(true);
-      if (!restoring) patchPeerDraft(chatId, { target: selected ?? '', replyTo: null, open: true });
+      if (!restoring) patchPeerDraft(chatId, { target: chosen, replyTo: null, open: true });
     } catch (error) {
       if (current()) toast(peerErrorMessage(error), 'error');
     }

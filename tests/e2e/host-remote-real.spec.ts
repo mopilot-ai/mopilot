@@ -10,7 +10,6 @@ import { send } from './fixtures/mm3Journey';
 import { cheapModel, shownIn } from './fixtures/realAgents';
 import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only: it uses the real agents of the machine it runs on');
 
 const where = (name: string) => {

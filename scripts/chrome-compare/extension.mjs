@@ -57,6 +57,8 @@ export function cdpPipe(input, output) {
     },
     /** Ends the client: every call fails with `error` (Chrome could not start, or went away). @param {Error} error */
     fail,
+    /** Why the pipe is gone; null while it is there. */
+    gone: () => gone,
     /** @param {string} method @param {(params: any, sessionId?: string) => void} f */
     on(method, f) {
       listeners.set(method, [...(listeners.get(method) ?? []), f]);
@@ -97,27 +99,11 @@ async function started(cdp, id, waitMs, pollMs) {
   }
 }
 
-/**
- * Starts the arm's Chrome on its own scratch profile with the extension loaded unpacked, and answers its pairing page.
- * @param {{ spawn: typeof import('node:child_process').spawn, bin: string, userDataDir: string, extensionDir: string,
- *           url?: string, log?: (s: string) => void, retryMs?: number, closeMs?: number, startMs?: number, startPollMs?: number }} o
- *   retryMs: how long to wait before running the pairing script again when the page was still loading
- *   closeMs: how long Chrome gets to close before it is killed
- *   startMs: how long the loaded extension may take to show up as a target in Chrome (startPollMs between looks)
- * @returns {Promise<{ id: string, cdp: ReturnType<typeof cdpPipe>, pairings: () => Promise<number>, closeTabs: () => Promise<number>, close: () => Promise<void> }>}
- */
-export async function startExtensionChrome({
-  spawn,
-  bin,
-  userDataDir,
-  extensionDir,
-  url = 'about:blank',
-  log = () => undefined,
-  retryMs = 300,
-  closeMs = 5000,
-  startMs = 10_000,
-  startPollMs = 250,
-}) {
+/** How many times Chrome is started: on a CI Mac it once quit within seconds of its start (the first write to its pipe failed with EPIPE). */
+const STARTS = 2;
+
+/** Starts one Chrome with a DevTools pipe. @param {{ spawn: any, bin: string, userDataDir: string, url: string, log: (s: string) => void, closeMs: number }} o */
+function launchChrome({ spawn, bin, userDataDir, url, log, closeMs }) {
   const child = spawn(
     bin,
     [
@@ -151,20 +137,61 @@ export async function startExtensionChrome({
     if (closed !== 'closed') child.kill();
     await waitForProcessExit(child, stopped, closeMs);
   };
-  let id;
-  try {
-    ({ id } = await cdp.send('Extensions.loadUnpacked', { path: extensionDir }));
+  return { child, cdp, stopped, close };
+}
+
+/**
+ * Starts the arm's Chrome on its own scratch profile with the extension loaded unpacked, and answers its pairing page.
+ * @param {{ spawn: typeof import('node:child_process').spawn, bin: string, userDataDir: string, extensionDir: string, answers?: boolean,
+ *           url?: string, log?: (s: string) => void, retryMs?: number, closeMs?: number, startMs?: number, startPollMs?: number }} o
+ *   answers: whether it answers that page (the end-to-end tests press what a user would, themselves)
+ *   retryMs: how long to wait before running the pairing script again when the page was still loading
+ *   closeMs: how long Chrome gets to close before it is killed
+ *   startMs: how long the loaded extension may take to show up as a target in Chrome (startPollMs between looks)
+ * @returns {Promise<{ id: string, cdp: ReturnType<typeof cdpPipe>, pairings: () => Promise<number>, closeTabs: () => Promise<number>, close: () => Promise<void> }>}
+ */
+export async function startExtensionChrome({
+  spawn,
+  bin,
+  userDataDir,
+  extensionDir,
+  answers = true,
+  url = 'about:blank',
+  log = () => undefined,
+  retryMs = 300,
+  closeMs = 5000,
+  startMs = 10_000,
+  startPollMs = 250,
+}) {
+  const load = async (cdp) => {
+    let { id } = await cdp.send('Extensions.loadUnpacked', { path: extensionDir });
     // Chrome has answered with an id and then not kept the extension in some runs (10 chats failed on "not installed"): load it once more, then stop
     if (!(await started(cdp, id, startMs, startPollMs))) {
       log('ext: the extension did not start; loading it again');
       ({ id } = await cdp.send('Extensions.loadUnpacked', { path: extensionDir }));
       if (!(await started(cdp, id, startMs, startPollMs))) throw new Error(`the extension ${id} did not start in Chrome`);
     }
-  } catch (e) {
-    // a Chrome that started but could not load the extension does not stay behind
-    await close();
-    throw e;
+    return id;
+  };
+  let id, chrome;
+  for (let tries = 1; !id; tries++) {
+    chrome = launchChrome({ spawn, bin, userDataDir, url, log, closeMs });
+    try {
+      id = await load(chrome.cdp);
+    } catch (e) {
+      const quit = chrome.child.pid && chrome.cdp.gone();
+      // its own exit code, before closing it ends one that only lost its pipe
+      if (quit) await Promise.race([chrome.stopped, new Promise((r) => setTimeout(r, closeMs).unref())]);
+      const { exitCode, signalCode } = chrome.child;
+      // a Chrome that started but could not load the extension does not stay behind
+      await chrome.close();
+      if (!quit || tries >= STARTS) throw e;
+      log(
+        `ext: Chrome quit as it started (${/** @type {Error} */ (e).message}; code ${exitCode}, signal ${signalCode}); starting it again`,
+      );
+    }
   }
+  const { cdp, close } = chrome;
   const page = `chrome-extension://${id}/options.html`;
   let pairings = 0;
   const seen = new Set();
@@ -204,8 +231,7 @@ export async function startExtensionChrome({
     const p = pair(t.targetId).finally(() => answering.delete(p));
     answering.add(p);
   };
-  cdp.on('Target.targetCreated', onTarget);
-  cdp.on('Target.targetInfoChanged', onTarget);
+  if (answers) for (const event of ['Target.targetCreated', 'Target.targetInfoChanged']) cdp.on(event, onTarget);
   await cdp.send('Target.setDiscoverTargets', { discover: true });
   log(`ext: loaded MoPilot's extension ${id} into ${userDataDir}`);
   return {

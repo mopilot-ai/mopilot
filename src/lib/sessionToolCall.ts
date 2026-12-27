@@ -12,6 +12,8 @@ export type SessionToolCall =
       title: string;
       name: string;
       worktree: boolean;
+      /** the project whose folder it shares, when that is not the chat's own (a bot's worker) */
+      project?: string;
       context: string;
       fallback: string | null;
       error: string | null;
@@ -31,7 +33,8 @@ type CallItem = {
   arguments?: unknown;
 };
 
-const TOOLS = new Set(['start_session', 'hand_off_to_session', 'dismiss_task']);
+// bot_worker_start is a bot's way of starting a linked session (electron/molly/workers.cjs): one card, like start_session
+const TOOLS = new Set(['start_session', 'hand_off_to_session', 'dismiss_task', 'bot_worker_start']);
 
 /** The item as one of MoPilot's session tool calls (its tool name), or null. */
 function ownCall(item: unknown): { it: CallItem; tool: string } | null {
@@ -66,8 +69,11 @@ export function sessionCallLine(item: unknown): { kind: SessionCallKind; text: s
   if (!own) return null;
   const { it, tool } = own;
   const args = (it.arguments ?? {}) as { initiation?: unknown; proposal_id?: unknown };
-  const kind: SessionCallKind =
-    tool === 'dismiss_task'
+  // a bot's start in a turn its owner did not begin only leaves a card: its result says so, not its arguments
+  const carded = tool === 'bot_worker_start' && it.status === 'completed' && resultOf(it)?.status === 'proposed';
+  const kind: SessionCallKind = carded
+    ? 'suggest'
+    : tool === 'dismiss_task'
       ? 'dismiss'
       : tool === 'hand_off_to_session'
         ? 'handoff'
@@ -98,6 +104,15 @@ export function sessionCallLine(item: unknown): { kind: SessionCallKind; text: s
             : STARTED_UNANSWERED
           : line.done,
   };
+}
+
+/** What the call answered, when it is JSON; else null. */
+function resultOf(it: CallItem): { status?: unknown } | null {
+  try {
+    return JSON.parse(toolOutput(it).text) as { status?: unknown } | null;
+  } catch {
+    return null;
+  }
 }
 
 /** The answer an offer's call came back with ("here" or "new_session"), and whether its countdown chose it; or null. */
@@ -132,6 +147,7 @@ export function sessionToolCall(item: unknown): SessionToolCall | null {
       title: text(out.title),
       name: text(out.name),
       worktree: out.worktree === true,
+      ...(text(out.project) ? { project: text(out.project) } : {}),
       context: text(out.context),
       fallback: text(out.context_fallback) || null,
       error: out.status === 'not_started' ? text(out.error) || 'It did not take its brief yet' : null,

@@ -4,7 +4,8 @@
 // for CLAIM_MS, and a new offer replaces it. The extension asks the verified native host on install, at startup and on
 // its alarm while it isn't paired (src/background.mjs). With no offer of the user's, main answers PENDING and raises the
 // question; the extension asks again every few seconds. Allow offers a claim as good as Settings' Pair, which the next
-// ask takes; Not now leaves the extension's asks unanswered until the user pairs from Settings or MoPilot restarts.
+// ask takes; Not now leaves the extension's asks unanswered until the user pairs from Settings, presses Connect on the
+// extension's own page, or MoPilot restarts. A step that waits for an extension that can't come back by itself hears it.
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { sameText, claimCode } = require('./chromeExtensionTransport.cjs');
@@ -28,6 +29,8 @@ class PairOffers extends EventEmitter {
     this.asking = false;
     /** the user said Not now: the extension's own asks raise nothing more this run */
     this.declined = false;
+    /** the page MoPilot opened to wake the extension asked for a pairing: whatever code it had works no more */
+    this.lost = false;
   }
 
   /** Offers a new claim code, replacing any earlier one; resolves with its token. */
@@ -59,15 +62,26 @@ class PairOffers extends EventEmitter {
   /**
    * What the native host hands the extension at `port`: the open claim's code; for an ask the extension made by itself
    * (`auto`), only a claim the user offered, else PENDING while the question is up (raised now, unless declined or the
-   * extension is connected); null otherwise.
-   * @param {{ auto: boolean, port: number, connected: boolean }} o
+   * extension is connected, or comes by itself); null otherwise.
+   * @param {{ auto: boolean, port: number, connected: boolean, paired?: boolean, tried?: unknown, by?: 'user' | 'page' }} o
+   *   paired: the extension proved the pairing once; tried: the port its code names, where it reached nobody; by: the user
+   *   pressed Connect in the extension, which takes back a Not now, or the page MoPilot opened to wake it asks (another
+   *   profile's extension may ask too, by itself, while the paired one is only away)
    * @returns {string | typeof PENDING | null}
    */
-  forHost({ auto, port, connected }) {
+  forHost({ auto, port, connected, paired = false, tried, by }) {
     const c = this.#open();
     if (c && (!auto || c.user)) return claimCode(port, c.token);
-    if (!auto || connected || this.declined) return null;
-    if (!this.asking) this.#set(true);
+    if (!auto || connected || (paired && tried === port)) return null;
+    const pressed = by === 'user';
+    if (pressed) this.declined = false;
+    if (by === 'page' && !this.lost) {
+      this.lost = true;
+      // a Not now from before is the answer for the step that opened this page
+      if (this.declined) this.emit('change', false, false);
+    }
+    if (this.declined) return null;
+    if (!this.asking || pressed) this.#set(true, pressed);
     this.timers.clearTimeout(this.stale);
     this.stale = this.timers.setTimeout(() => this.asking && this.#set(false), STALE_MS);
     this.stale?.unref?.();
@@ -83,16 +97,27 @@ class PairOffers extends EventEmitter {
     return true;
   }
 
+  /** Whether the extension may come back by itself: it proved `pairing`, and hasn't lost its code since. */
+  comesBack(/** @type {{ paired: boolean } | null} */ pairing) {
+    return !!pairing?.paired && !this.lost;
+  }
+
+  /** Whether the user's Not now is the answer for a step that waits for the extension: nothing else brings it. */
+  refused(/** @type {{ paired: boolean } | null} */ pairing) {
+    return this.declined && !this.comesBack(pairing);
+  }
+
   /** The extension connected, or the user paired from Settings: the question goes, and a later ask may raise it again. */
   reset() {
     this.declined = false;
+    this.lost = false;
     if (this.asking) this.#set(false);
   }
 
-  #set(asking) {
+  #set(/** @type {boolean} */ asking, pressed = false) {
     if (!asking) this.timers.clearTimeout(this.stale);
     this.asking = asking;
-    this.emit('change', asking);
+    this.emit('change', asking, pressed);
   }
 }
 

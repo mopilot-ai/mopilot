@@ -167,28 +167,44 @@ class GifRecorder {
         'Nothing is recorded in this chat. Call this tool with action "start_recording", work in the tab, then "stop_recording" and "export".',
         'bad_args',
       );
-    let kept = s.frames;
-    const decode = (f) => {
-      const img = this.images.fromBuffer(f.jpeg);
-      return img.getSize().width > this.width ? img.resize({ width: this.width }) : img;
-    };
-    // sizes first, the pixels one frame at a time while encoding: never every frame's bitmap at once
-    const sizes = new Map(s.frames.map((f) => [f, decode(f).getSize()]));
-    for (;;) {
-      const frames = kept.map((f, i) => ({
-        ...sizes.get(f),
-        load: () => decode(f).toBitmap(),
-        delayMs: i + 1 < kept.length ? Math.min(LONGEST_MS, kept[i + 1].at - f.at) : LAST_MS,
-      }));
-      const out = await encodeGif(frames);
-      if (out.gif.length > this.maxBytes && kept.length > 2) {
-        kept = kept.filter((_, i) => i % 2 === 0 || i === kept.length - 1);
-        continue;
-      }
-      const file = writeGif(root, out.gif, name);
-      const ms = frames.reduce((sum, f) => sum + f.delayMs, 0);
-      return { file, frames: out.frames, width: out.width, height: out.height, ms, bytes: out.gif.length, skipped: s.skipped };
+    const out = await encodeFrames({
+      images: this.images,
+      frames: s.frames.map((f) => ({ at: f.at, jpeg: () => f.jpeg })),
+      width: this.width,
+      maxBytes: this.maxBytes,
+    });
+    const file = writeGif(root, out.gif, name);
+    return { file, frames: out.frames, width: out.width, height: out.height, ms: out.ms, bytes: out.gif.length, skipped: s.skipped };
+  }
+}
+
+/**
+ * Encodes JPEG frames into a GIF (gifEncode.cjs) at most `width` wide, from every other frame again while it is over `maxBytes`: a recording's export and a
+ * turn trace's Save as GIF (devtools/traceGif.cjs) share it.
+ * @param {{ images: { fromBuffer: (buf: Buffer) => any }, frames: { at: number, jpeg: () => Buffer }[], width: number, maxBytes: number }} o
+ *   frames: each one's time and a reader of its JPEG (a trace's frames are files, read one at a time)
+ * @returns {Promise<{ gif: Buffer, frames: number, width: number, height: number, ms: number }>}
+ */
+async function encodeFrames({ images, frames: all, width, maxBytes }) {
+  let kept = all;
+  const decode = (f) => {
+    const img = images.fromBuffer(f.jpeg());
+    return img.getSize().width > width ? img.resize({ width }) : img;
+  };
+  // sizes first, the pixels one frame at a time while encoding: never every frame's bitmap at once
+  const sizes = new Map(all.map((f) => [f, decode(f).getSize()]));
+  for (;;) {
+    const frames = kept.map((f, i) => ({
+      ...sizes.get(f),
+      load: () => decode(f).toBitmap(),
+      delayMs: i + 1 < kept.length ? Math.min(LONGEST_MS, kept[i + 1].at - f.at) : LAST_MS,
+    }));
+    const out = await encodeGif(frames);
+    if (out.gif.length > maxBytes && kept.length > 2) {
+      kept = kept.filter((_, i) => i % 2 === 0 || i === kept.length - 1);
+      continue;
     }
+    return { gif: out.gif, frames: out.frames, width: out.width, height: out.height, ms: frames.reduce((sum, f) => sum + f.delayMs, 0) };
   }
 }
 
@@ -263,4 +279,4 @@ function gifTool({ tabs, recorder, uploadRoot, pageGate }) {
   };
 }
 
-module.exports = { GifRecorder, gifTool, writeGif, WIDTH, GAP_MS, MAX_FRAMES, SUBFOLDER };
+module.exports = { GifRecorder, gifTool, writeGif, encodeFrames, WIDTH, GAP_MS, MAX_FRAMES, SUBFOLDER };

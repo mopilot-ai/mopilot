@@ -5,6 +5,10 @@ import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { native } from '../../lib/native';
 import { ignoring } from '../../lib/ignored';
+import { fileName } from '../../lib/paths';
+import { PictureNotes } from './notes/PictureNotes';
+import { useNotesTarget, type NotesTarget } from './notes/notesTarget';
+import { usePinchImage } from '../../lib/usePinchZoom';
 
 /**
  * A right-click on a picture whose file is known: main's menu for it, with Show in Finder (electron/app/contextMenu.cjs).
@@ -57,12 +61,32 @@ export function ZoomableImage({
   );
 }
 
-export function ImageLightbox({ src, alt, path, onClose }: { src: string; alt?: string; path?: string; onClose: () => void }) {
+type Preview = { src: string; alt?: string; path?: string; onClose: () => void };
+
+/** The preview, and from it the notes editor where the picture's chat can take what it makes. */
+export function ImageLightbox(props: Preview) {
+  const target = useNotesTarget();
+  const [noting, setNoting] = useState<NotesTarget | null>(null);
+  // read while rendering: the preview inside takes the focus before an effect here would run
+  const [previous] = useState(() => document.activeElement as HTMLElement);
+  useEffect(() => () => previous.focus({ preventScroll: true }), [previous]);
+  if (!noting) return <LargeImage {...props} onNotes={target && (() => setNoting(target))} />;
+  return <PictureNotes target={noting} src={props.src} name={pictureName(props)} onClose={() => setNoting(null)} onAdded={props.onClose} />;
+}
+
+/** What the list of notes calls the picture: its file's name where it has one. */
+function pictureName({ src, path, alt }: Preview) {
+  if (path) return fileName(path);
+  if (src.startsWith('codex-asset:')) return fileName(decodeURIComponent(src.split(/[?#]/)[0]));
+  return alt || 'picture';
+}
+
+function LargeImage({ src, alt, path, onClose, onNotes }: Preview & { onNotes?: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const notesRef = useRef<HTMLButtonElement>(null);
+  const { ref, zoomed, style, fit } = usePinchImage();
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
     closeRef.current!.focus({ preventScroll: true });
-    return () => previous.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -70,7 +94,8 @@ export function ImageLightbox({ src, alt, path, onClose }: { src: string; alt?: 
       if (e.key === 'Tab') {
         e.preventDefault();
         e.stopPropagation();
-        closeRef.current!.focus({ preventScroll: true });
+        const buttons = Array.from(closeRef.current!.parentElement!.querySelectorAll('button'));
+        buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + 1) % buttons.length].focus({ preventScroll: true });
         return;
       }
       if (e.key !== 'Escape') return;
@@ -82,7 +107,8 @@ export function ImageLightbox({ src, alt, path, onClose }: { src: string; alt?: 
   }, [onClose]);
   return createPortal(
     <div
-      className="lightbox"
+      ref={ref}
+      className={`lightbox ${zoomed ? 'zoomed' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={alt ? `Image preview: ${alt}` : 'Image preview'}
@@ -92,7 +118,17 @@ export function ImageLightbox({ src, alt, path, onClose }: { src: string; alt?: 
       <button ref={closeRef} className="lightbox-close icon-btn" onClick={onClose} aria-label="Close">
         <X size={18} />
       </button>
-      <img className="lightbox-image" src={src} alt={alt ?? ''} draggable={false} onContextMenu={fileImageMenu(src, path)} />
+      {onNotes && (
+        <button ref={notesRef} type="button" className="btn-pill lightbox-notes" onClick={onNotes}>
+          Add notes
+        </button>
+      )}
+      {zoomed && (
+        <button type="button" className="btn-pill lightbox-fit" onClick={fit}>
+          Fit
+        </button>
+      )}
+      <img className="lightbox-image" style={style} src={src} alt={alt ?? ''} draggable={false} onContextMenu={fileImageMenu(src, path)} />
     </div>,
     document.body,
   );

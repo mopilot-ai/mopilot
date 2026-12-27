@@ -2,6 +2,7 @@
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { configPlanOf } = require('../../shared/host/chatAcpView.mjs');
 const { hostFamilyOfHarness } = require('../../shared/host/chatIds.mjs');
+const { namesNoMode } = require('../../shared/effectivePermission.mjs');
 const {
   HOST_PERMISSIONS,
   hostPermissionOf,
@@ -9,7 +10,7 @@ const {
   hostPermissionFamily,
   startingHostMode,
 } = require('../../shared/host/permissions.mjs');
-/** @param {{ chatId: string, hostId: string, opts: any, model?: unknown, permission?: unknown, chat?: { permission?: string | null, pendingSwitch?: unknown, hostAcp?: unknown }, item?: { followUp?: string }, kind?: string, planOk?: (harness: string) => boolean, permissionsOf?: (harness: string) => readonly string[] | null | undefined, userDefault?: string, starting?: boolean }} o `starting`: the chat's first message starts it here (this Mac's default mode is for that only); `planOk`: whether the machine's Host says it takes Plan for this agent (`planMode` on the agent's row); `permissionsOf`: the anchors it says it can set on the agent (absent: an older Host, and an ACP pick is kept off the message); `userDefault`: this Mac's default permission, the mode a chat with no pick and no mode of its own starts in */
+/** @param {{ chatId: string, hostId: string, opts: any, model?: unknown, permission?: unknown, chat?: { permission?: string | null, plan?: boolean, pendingSwitch?: unknown, hostAcp?: unknown }, item?: { followUp?: string }, kind?: string, planOk?: (harness: string) => boolean, permissionsOf?: (harness: string) => readonly string[] | null | undefined, userDefault?: string, starting?: boolean }} o `starting`: the chat's first message starts it here (this Mac's default mode is for that only); `planOk`: whether the machine's Host says it takes Plan for this agent (`planMode` on the agent's row); `permissionsOf`: the anchors it says it can set on the agent (absent: an older Host, and an ACP pick is kept off the message); `userDefault`: this Mac's default permission, the mode a chat with no pick and no mode of its own starts in */
 function remotePicks({
   chatId,
   hostId,
@@ -49,7 +50,10 @@ function remotePicks({
   const fallback = own ? null : (told ?? (starting && startsOnAnAnchor && allowed.length ? offered : null));
   const chosen = picked && allowed.includes(picked) ? picked : null;
   // a Plan that is only a setting of the agent is already on there (the composer set it with `chat.setConfigOption`): the message carries no Plan, and no mode that would leave it
-  const inPlan = !!kept.plan && !planOk(harness) && configPlanOf(chat?.hostAcp)?.on === true;
+  const settingOn = !planOk(harness) && configPlanOf(chat?.hostAcp)?.on === true;
+  // as on This Mac (session/planTurn.cjs beginTurnPlan); a Plan the Host does not take for this agent is not asked for
+  if (namesNoMode(kept) && (settingOn || (chat?.plan === true && planOk(harness)))) kept.plan = true;
+  const inPlan = !!kept.plan && settingOn;
   if (inPlan) delete kept.plan;
   const mode = inPlan ? null : (chosen ?? fallback);
   // a message with Plan on asks a Host that takes it to hold Plan; one the Host does not take for this agent keeps `plan`, and the send refuses it with its words

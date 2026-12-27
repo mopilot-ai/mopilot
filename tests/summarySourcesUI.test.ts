@@ -160,6 +160,12 @@ test('Cancel and Escape restore the add button; composition and other keys leave
     await act(() => one(host, 'button', 'Cancel').click());
     assert.equal(host.querySelector('form'), null);
     assert.equal(document.activeElement, one(host, '[title="Add source"]'));
+    // the row that opened the form closes it: it says whether the form is open
+    await open(host);
+    assert.equal(one(host, '[title="Add source"]').getAttribute('aria-expanded'), 'true');
+    await open(host);
+    assert.equal(host.querySelector('form'), null);
+    assert.equal(one(host, '[title="Add source"]').getAttribute('aria-expanded'), 'false');
     assert.deepEqual(deliveries, []);
   } finally {
     window.removeEventListener('keydown', onKey);

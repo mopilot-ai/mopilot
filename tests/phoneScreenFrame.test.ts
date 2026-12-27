@@ -7,9 +7,11 @@ import { scripted } from './support/phone/m3';
 const uiPath = '../mobile/src/components/ui';
 const framePath = '../mobile/src/remote/frameLift';
 const appPath = '../mobile/src/MobileApp';
+const ownerPath = '../mobile/src/chat/keyboardOwner';
 const { ScreenFrame } = await import(uiPath);
 const { useFrameLift, useComposerGrowth } = await import(framePath);
 const { MobileApp } = await import(appPath);
+const { claimKeyboard, setFrontChat } = await import(ownerPath);
 
 const behaviorOf = (host: HTMLElement) => host.querySelector('[data-keyboard-behavior]')?.getAttribute('data-keyboard-behavior');
 const g = globalThis as any;
@@ -97,6 +99,24 @@ test('the app keeps its screens inside the frame', async () => {
   assert.ok(host.querySelector('[data-safe-area-provider] button[aria-label="Open chat Fix login"]'));
   await act(async () => root.unmount());
   host.remove();
+});
+
+test('while the chat in front moves itself with the keyboard the frame pads nothing, or the composer would rise twice', async () => {
+  g.__safeAreaInsets = { top: 0, bottom: 34, left: 0, right: 0 };
+  g.__phoneKeyboardHeight = 336;
+  const release = claimKeyboard('c');
+  setFrontChat('c');
+  const v = await render('ios');
+  assert.equal(liftOf(v.host), 0);
+  await act(async () => setFrontChat(null));
+  assert.equal(liftOf(v.host), 0, 'not handed over under an open keyboard: the page would jump');
+  await act(async () => g.__keyboardListeners.keyboardDidHide());
+  assert.equal(liftOf(v.host), 302, 'once it has gone down the frame lifts the page in front again');
+  await v.done();
+  release();
+  delete g.__phonePlatform;
+  delete g.__safeAreaInsets;
+  delete g.__phoneKeyboardHeight;
 });
 
 test('the frame gives what is inside it the lift its own padding is made of: one value, the same number', async () => {

@@ -16,6 +16,7 @@ const typed = (
     attachments: [...files.take(p.attachments), ...skills, ...references],
     opts: {
       human: true,
+      typed: true,
       ...(p.model ? { model: p.model } : {}),
       ...(p.effort ? { effort: p.effort } : {}),
       ...(p.chromePanelTab ? { chromePanelTab: p.chromePanelTab } : {}),

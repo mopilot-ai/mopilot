@@ -84,16 +84,21 @@ function aliasIndex(records) {
 
 /** No restart durability or ordering of other native operations is implied by this authority. */
 class ChatDeletion {
-  constructor({ store, remove, broadcast }) {
+  /** @param {{ store: any, remove: any, broadcast: (receipt: any) => unknown, folderOf?: (id: string) => unknown }} o */
+  constructor({ store, remove, broadcast, folderOf }) {
     this.store = store;
     this.remove = remove;
     this.broadcast = broadcast;
+    /** a chat's project folder, read while its native session is still there */
+    this.folderOf = folderOf;
     this.receipts = new Map();
     this.deletedKeys = new Set();
     this.certifiedIdentities = new Map();
     this.pending = new Map();
     this.protected = new Map();
     /** main's services that forget a deleted chat (the orchestration journal), added with hookChain's addHook */
+    /** @type {((chatId: string) => unknown) | null} told while the chat can still be read */
+    this.beforeDelete = null;
     this.onDeleted = (_receipt) => {
       /* no service to tell yet */
     };
@@ -183,6 +188,20 @@ class ChatDeletion {
     operation.then(forget, forget);
     return operation;
   }
+  /**
+   * Keeps the chat's folder in its retained record, so its usage still counts for its project (app/ledgerChats.cjs).
+   * A temporary chat's record lives only in memory and stays so. A failure never stops the deletion.
+   */
+  async keepFolder(id) {
+    try {
+      const folder = await /** @type {(id: string) => unknown} */ (this.folderOf)(id);
+      if (!folder || (this.store.records.has(id) && !this.store.saved(id))) return;
+      const record = this.store.record(id);
+      this.store.commit({ ...record, meta: { ...record.meta, folder } });
+    } catch (error) {
+      noteIgnored("keep a deleted chat's folder", error);
+    }
+  }
   /** Deletes one native chat; one its harness no longer has counts as deleted. */
   async removeNative(target) {
     const family = familyOf(target.kind);
@@ -195,6 +214,12 @@ class ChatDeletion {
   async run(id) {
     const targets = deletionTargets(this.store, id);
     this.protected.set(id, targets);
+    try {
+      await this.beforeDelete?.(id);
+    } catch (error) {
+      noteIgnored('note what a chat worked in before deleting it', error);
+    }
+    if (this.folderOf) await this.keepFolder(id);
     let remoteDeletionPending = false;
     let remoteDeletionOutdated = false;
     for (const target of targets.slice(1)) {

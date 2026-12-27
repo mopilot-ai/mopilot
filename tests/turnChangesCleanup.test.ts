@@ -80,6 +80,7 @@ function fixture({
     '../ignored.cjs': {
       noteIgnored: (...args: any[]) => diagnostics.push(args),
     },
+    '../../shared/secretRedact.cjs': { redactor: { value: (diff: string) => diff } },
     // the login shell's environment (#1580): none in this sandbox
     '../platform/env.cjs': { childEnv: () => ({}), gitEnv: () => ({}) },
   };

@@ -60,7 +60,6 @@ export function registerPageDiffsCases() {
       await w.call('browser_read_page', {}),
       await w.call('browser_find', { query: 'Help' }),
       await w.call('browser_computer', { action: 'screenshot' }),
-      await w.call('browser_computer', { action: 'hover', coordinate: [1, 1] }),
       await w.call('browser_tabs_context', {}),
     ])
       assert.doesNotMatch(texts(out).join('\n'), /<page_(?:diff|tree)>/);

@@ -6,7 +6,7 @@ import { native } from '../lib/native';
 import { isAbsolutePath, joinPath, relPath, sameDirectory } from '../lib/paths';
 import { get, set } from './core';
 import { closePaneTab } from './panes';
-import type { PaneTab } from './state';
+import type { AppState, PaneTab } from './state';
 
 /**
  * How long a tab whose other copy already matches waits for its worktree folder to go: removing a checkout deletes its
@@ -57,6 +57,15 @@ export function forgetFileTabCopies() {
   waiting.clear();
 }
 
+/** Where a file tab's record would point: a file inside its chat's worktree, or null for any other tab. */
+export function tabWorktree(s: Pick<AppState, 'worktreeOf' | 'threads'>, tab: PaneTab | undefined) {
+  const chat = tab?.kind === 'file' ? tab.ownerChat : undefined;
+  if (!chat || !tab?.path) return null;
+  const source = s.worktreeOf?.[chat];
+  const folder = s.threads?.[chat]?.cwd;
+  return source && folder && mainCopyPath(tab.path, folder, source) ? { chat, folder, source } : null;
+}
+
 /**
  * The file tab `id` showed `text`: a tab in its chat's worktree records what it showed, and any other tab forgets an
  * older record (it would match text the tab no longer shows). Records and waits of tabs no longer in the window go.
@@ -67,12 +76,11 @@ export function noteFileShown(id: string, text: string) {
   const open = new Set(s.paneTabs.map((t) => t.id));
   for (const map of [copies, waiting]) for (const key of map.keys()) if (!open.has(key)) map.delete(key);
   copies.delete(id);
-  const tab = s.paneTabs.find((t) => t.id === id);
-  const chat = tab?.kind === 'file' ? tab.ownerChat : undefined;
-  if (!chat || !tab?.path) return;
-  const source = s.worktreeOf[chat];
-  const folder = s.threads[chat]?.cwd;
-  if (source && folder && mainCopyPath(tab.path, folder, source)) copies.set(id, { chat, folder, source, hash: textHash(text) });
+  const at = tabWorktree(
+    s,
+    s.paneTabs.find((t) => t.id === id),
+  );
+  if (at) copies.set(id, { ...at, hash: textHash(text) });
 }
 
 /** Close the tab, forgetting its record and wait. */

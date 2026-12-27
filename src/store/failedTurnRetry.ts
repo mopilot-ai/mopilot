@@ -1,4 +1,4 @@
-// Explicit Retry for the latest failed turn, on every harness, preserving original input if the send is refused.
+// Sending a shown message again: Retry of the latest failed turn on every harness, and the pictures and files a message gives back to the composer.
 import { get, toastFailure } from './core';
 import { native } from '../lib/native';
 import { sendMessage, giveBackToComposer } from './send';
@@ -7,15 +7,32 @@ import { turnBusy } from './session/sessionState';
 import type { SessionState } from './session/sessionState';
 import type { Attachment, ThreadItem, ThreadRuntime } from './types';
 import { basename } from '../lib/paths';
+import { withoutHandoffImages } from '../../shared/handoffImages.mjs';
 import { ignoring } from '../lib/ignored';
+import { turnKey } from '../../shared/turnKey.mjs';
 
-/** Only a failed latest turn in an idle chat may be retried; historical and active work are never restarted. */
+/**
+ * A turn the app's quit cut off before the agent did anything: it holds only the message, so sending it again repeats nothing. It is the
+ * one main was running then (`cutOffTurn`), or has no end on record; a turn its person stopped is neither.
+ */
+const cutOffUntouched = (
+  t: Pick<ThreadRuntime['turns'][number], 'id' | 'status' | 'items' | 'completedAt' | 'durationMs'>,
+  cutOffTurn: string | null,
+) =>
+  t.status === 'interrupted' &&
+  (turnKey(t.id) === cutOffTurn || (t.completedAt == null && t.durationMs == null)) &&
+  t.items.every((i) => i.type === 'userMessage');
+
+/** Only a failed (or untouched, cut-off) latest turn in an idle chat may be retried; historical and active work are never restarted. */
 export function failedTurnForRetry(
   runtime: (Pick<ThreadRuntime, 'activeTurnId' | 'turns'> & { held?: ThreadRuntime['held'] }) | undefined,
   turnId: string,
+  cutOffTurn: string | null = null,
 ) {
   const turn = runtime?.turns.at(-1);
-  return !runtime?.activeTurnId && !runtime?.held && turn?.id === turnId && turn.status === 'failed' ? turn : null;
+  return !runtime?.activeTurnId && !runtime?.held && turn?.id === turnId && (turn.status === 'failed' || cutOffUntouched(turn, cutOffTurn))
+    ? turn
+    : null;
 }
 
 /** Retained input has its own recovery action; a failed transcript copy must never create a second owner. */
@@ -28,7 +45,7 @@ export function messageOf(items: ThreadItem[]): { text: string; attachments: Att
   const text: string[] = [];
   const attachments: Attachment[] = [];
   const pictures: string[] = [];
-  for (const c of user.content as { type?: string; text?: string; path?: string; name?: string; url?: string }[]) {
+  for (const c of withoutHandoffImages(user.content) as { type?: string; text?: string; path?: string; name?: string; url?: string }[]) {
     if (c?.type === 'text' && typeof c.text === 'string') text.push(c.text);
     else if (
       c?.type === 'image' &&
@@ -91,13 +108,37 @@ export async function recoverPictures(
   return { files };
 }
 
+/** A picture file with its preview read, when it has none yet. */
+export async function withPreview(a: Attachment): Promise<Attachment> {
+  if (a.kind !== 'image' || a.previewUrl) return a;
+  const previewUrl = await native.fs.readImageDataUrl(a.path).catch(ignoring("read a message's picture for its preview"));
+  return previewUrl ? { ...a, previewUrl } : a;
+}
+
+/**
+ * The pictures and files a message carried, for the composer that takes the message back to be edited: its own content, and the
+ * files it only names in text (`named`); `failed` says why a picture could not be had.
+ */
+export async function editableFiles(
+  chatId: string,
+  item: ThreadItem,
+  named: { name: string; path: string }[],
+): Promise<{ files: Attachment[] } | { failed: string }> {
+  const message = messageOf([item]);
+  const files = new Map<string, Attachment>(named.map((f) => [f.path, { kind: 'file', path: f.path, name: f.name }]));
+  for (const a of message?.attachments ?? []) files.set(a.path, a);
+  const back = await recoverPictures(chatId, message?.pictures ?? []);
+  if ('failed' in back) return back;
+  return { files: await Promise.all([...files.values(), ...back.files].map(withPreview)) };
+}
+
 /** Duplicate clicks coalesce per chat while its shared send path takes the original message. */
 const retrying = new Set<string>();
 
 /** No interruption or waiting: Retry is only an explicit new send after terminal failure. */
 export async function retryFailedTurn(chatId: string, turnId: string): Promise<boolean> {
-  const turn = failedTurnForRetry(get().runtime[chatId], turnId);
   const session = sessionOf(chatId);
+  const turn = failedTurnForRetry(get().runtime[chatId], turnId, session.cutOffTurn);
   if (!turn || !retrySessionReady(session) || retrying.has(chatId)) return false;
   const message = messageOf(turn.items);
   if (!message) return false;

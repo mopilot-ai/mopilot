@@ -4,7 +4,8 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { noteIgnored } = require('../ignored.cjs');
 const { dirSize, mapLimit } = require('./worktreeStorage.cjs');
-const { REBUILDABLE } = require('./worktreePrune.cjs');
+const { localChanges } = require('./worktreePrune.cjs');
+const { unlisted, lostRepositories } = require('./worktreeHidden.cjs');
 const { touchesRealRootUnderTest } = require('./realWorktreeRoot.cjs');
 
 /** Work git keeps in the checkout's admin folder while an operation is under way: dropped with the checkout. */
@@ -24,26 +25,6 @@ const WALKED = 20_000;
  *   what is in them, does
  * @typedef {'removed' | 'gone' | 'changed' | 'failed' | Blocker} Outcome
  */
-
-/**
- * The entries of `git status --porcelain -z`: what is changed or untracked, and what is ignored and not rebuilt by itself.
- * @param {string} stdout
- */
-function statusPaths(stdout) {
-  /** @type {{ changed: string[], ignored: string[] }} */
-  const out = { changed: [], ignored: [] };
-  const entries = stdout.split('\0');
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
-    if (!e) continue;
-    const p = e.slice(3).replace(/\/$/, '');
-    if (!e.startsWith('!! ')) out.changed.push(p);
-    else if (!REBUILDABLE.has(path.basename(p))) out.ignored.push(p);
-    // a rename or copy is followed by the path it came from
-    if (/^(?:[RC].|.[RC]) /.test(e)) i++;
-  }
-  return out;
-}
 
 /** Sizes and times of `file`, or of what is under it: enough to notice that it was written to again. */
 function traceOf(/** @type {string} */ file) {
@@ -118,7 +99,7 @@ function createCleanup(d) {
   }
 
   /** What removing `wt` would lose, and the evidence it was read from. */
-  async function lossesOf(/** @type {Listed} */ wt, /** @type {boolean} */ repoThere) {
+  async function lossesOf(/** @type {Listed} */ wt, /** @type {boolean} */ repoThere, /** @type {boolean} */ deep) {
     /** @type {Loss[]} */
     const losses = [];
     /** @type {string[]} */
@@ -132,7 +113,10 @@ function createCleanup(d) {
     // every untracked file by name, whatever this repository's status settings say
     const status = await d.git(['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching'], wt.path);
     if (!status.ok) return lose({ kind: 'unreadable' }), done();
-    const { changed, ignored } = statusPaths(status.stdout);
+    const hidden = await unlisted(d.git, wt.path);
+    if (!hidden) return lose({ kind: 'unreadable' }), done();
+    const { changed: listed, ignored, rebuilt } = localChanges(status.stdout);
+    const changed = [...new Set([...listed, ...hidden.changed])];
     if (changed.length) lose({ kind: 'uncommitted', count: changed.length }, ...changed.map((p) => `changed:${p}`));
     if (ignored.length)
       lose({ kind: 'ignored', count: ignored.length, names: ignored.slice(0, NAMED) }, ...ignored.map((p) => `ignored:${p}`));
@@ -147,14 +131,15 @@ function createCleanup(d) {
     }
     const doing = await d.git(['rev-parse', ...IN_PROGRESS.flatMap((p) => ['--git-path', p])], wt.path);
     if (doing.ok && doing.stdout.split('\n').some((p) => p && fs.existsSync(path.resolve(wt.path, p)))) lose({ kind: 'operation' });
-    // a submodule's own commits live in this checkout's admin folder, and nothing here checks them
-    if (fs.existsSync(path.join(wt.path, '.gitmodules'))) lose({ kind: 'submodules' });
+    const inside = deep ? await lostRepositories(d.git, wt.path, rebuilt) : [];
+    if (hidden.nested || inside.length)
+      lose({ kind: 'submodules' }, ...(hidden.nested ? ['submodules'] : []), ...inside.map((p) => `repository:${p}`));
     const traces = [...changed, ...ignored].map((p) => traceOf(path.join(wt.path, p)));
     return done(JSON.stringify([head.stdout, onBranch.stdout, status.stdout, traces]));
   }
 
-  /** @returns {Promise<Inspected>} */
-  async function inspect(/** @type {Listed} */ wt, /** @type {string[] | null | undefined} */ chats) {
+  /** `deep`: also walk the folders a build makes again. @returns {Promise<Inspected>} */
+  async function inspect(/** @type {Listed} */ wt, /** @type {string[] | null | undefined} */ chats, deep = true) {
     const repoThere = !!wt.repo && fs.existsSync(wt.repo);
     const ours = await madeHere(wt, repoThere);
     /** @type {Blocker | null} */
@@ -164,7 +149,7 @@ function createCleanup(d) {
     else if (chats.some((c) => under(wt.path, c))) blocker = 'inUse';
     else if (fs.existsSync(path.join(/** @type {string} */ (adminOf(wt.path)), 'locked'))) blocker = 'locked';
     // another tool's checkout is not read any further
-    const { losses, keys, seen } = ours ? await lossesOf(wt, repoThere) : { losses: [], keys: [], seen: '' };
+    const { losses, keys, seen } = ours ? await lossesOf(wt, repoThere, deep) : { losses: [], keys: [], seen: '' };
     const stamp = createHash('sha256')
       .update(JSON.stringify([wt.repo, keys, seen]))
       .digest('hex');
@@ -206,6 +191,10 @@ function createCleanup(d) {
     const wt = await find(root, p);
     return wt ? inspect(wt, await openFolders(seen)) : null;
   }
+
+  /** One just listed, as it is now: what `read` answers, without listing the root again and, unless `deep`, that walk. */
+  const readListed = async (/** @type {Listed} */ wt, /** @type {unknown} */ seen, /** @type {boolean} */ deep) =>
+    inspect(wt, await openFolders(seen), deep);
 
   /**
    * Remove one, as it is now: never a blocked one, and never with something to lose that is not among `confirmed` (the
@@ -256,7 +245,7 @@ function createCleanup(d) {
     });
   }
 
-  return { list, read, remove, register };
+  return { list, read, readListed, remove, register };
 }
 
 module.exports = { createCleanup };

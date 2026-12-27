@@ -1,10 +1,21 @@
 import Foundation
+import Speech
 
 // Streaming dictation, the parts that need no recognizer: the PCM frames main sends and the text a session has so far.
 
 /// One frame is 16 kHz mono 16-bit PCM; a frame over a second is refused (main sends about 100 ms at a time).
 public let speechStreamRate: Double = 16_000
 public let maxSpeechFrameBytes = 32_000 * 2
+
+/// One recognition request of a stream; a session makes one more after a long pause, told the same words to expect.
+public func speechStreamRequest(hints: [String]) -> SFSpeechAudioBufferRecognitionRequest {
+    let r = SFSpeechAudioBufferRecognitionRequest()
+    r.shouldReportPartialResults = true
+    r.requiresOnDeviceRecognition = true
+    if #available(macOS 13, *) { r.addsPunctuation = true }
+    r.contextualStrings = hints
+    return r
+}
 
 /// The samples of a `speech.stream.append` frame (base64, little-endian Int16). Nil when it isn't base64, is empty, has
 /// an odd byte or is too long.

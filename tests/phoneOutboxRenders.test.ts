@@ -67,7 +67,7 @@ async function mount(keepHome = true) {
   const root = createRoot(host);
   await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime })));
   await flush();
-  return { host, root, publish };
+  return { host, root, publish, runtime: s.runtime as any };
 }
 
 test('A: the four publishes of one send draw neither the app root nor the home, and the message shows in the open chat while it waits', async () => {
@@ -140,4 +140,20 @@ test('I: the outbox comparison reads what each message says, not its object, and
   const bare = { ...online, outbox: undefined } as any;
   assert.equal(onlyOutboxChanged(bare, { ...bare, phase: 'offline' }), false, 'no outbox on either side');
   assert.equal(onlyOutboxChanged(bare, { ...bare, outbox: [a] }), true, 'a first message into a runtime that had none');
+});
+
+test('W: a message being changed on the home is given up when a page opens over it: in its chat it would stay behind for good', async () => {
+  const { host, root, publish, runtime } = await mount();
+  const held: string[] = [];
+  runtime.holdSend = (_id: string, on: boolean) => held.push(on ? 'held' : 'let go');
+  await publish({ outbox: [item('queued')] });
+  await wait();
+  await click('Edit this message');
+  assert.deepEqual(held, ['held']);
+  assert.ok(host.querySelector('input[aria-label="Edit this message"]'));
+  await click('Open chat Build');
+  await wait();
+  assert.deepEqual(held, ['held', 'let go']);
+  assert.equal(host.querySelector('input[aria-label="Edit this message"]'), null, 'neither page has it open');
+  await act(async () => root.unmount());
 });

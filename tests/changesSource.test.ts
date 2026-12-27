@@ -231,13 +231,15 @@ test('what the pane remembers is keyed by the machine: one path on two machines,
 
 test('capabilities: this Mac offers everything; a machine switches off exactly what it declares, each with its reason', () => {
   const all = localChangesSource('/repo').capabilities;
-  assert.deepEqual(Object.values(all), Array(6).fill({ on: true }));
+  assert.deepEqual(Object.values(all), Array(8).fill({ on: true }));
   const machine = machineChangesSource(BOX, '/repo').capabilities;
   assert.deepEqual(machine, machineCapabilities('box'));
   assert.deepEqual(Object.keys(machine).sort(), Object.keys(all).sort());
   // Last Turn is the Host's own: on, unless the machine's Host is older than this app
-  const { lastTurn, ...off } = machine;
+  const { lastTurn, history, ...off } = machine;
+  // and so are its commits and branches
   assert.deepEqual(lastTurn, { on: true });
+  assert.deepEqual(history, { on: true });
   for (const [name, cap] of Object.entries(off)) {
     assert.equal(cap.on, false, name);
     assert.match((cap as { reason: string }).reason, /box/, `${name} says which machine`);

@@ -2,6 +2,10 @@
 import type { LinearSource } from './linear';
 import type { JiraSource } from './jira';
 import type { BranchList, GitInfo, GitStatusFile, ManagedWorktree, WorktreeCopy } from '../native';
+import type { WorktreeRules } from '../../../shared/worktreeRules.mjs';
+
+export type WorktreeRuleItem = { path: string; repo: string; branch: string; reason: string };
+export type WorktreeRemovalEntry = WorktreeRuleItem & { at: number };
 
 /** Why Settings can't delete a worktree, and what deleting one would lose (electron/platform/worktreeCleanup.cjs). */
 export type CleanupBlocker = 'foreign' | 'inUse' | 'locked' | 'unknownChats';
@@ -112,6 +116,15 @@ declare module '../native' {
       worktreeCleanupRead(root: string, path: string, chats: string[] | null): Promise<CleanupRow | null>;
       /** Delete one (its branch stays): never a blocked one, nor one with something to lose whose key is not in `confirmed`. */
       worktreeCleanupRemove(root: string, path: string, confirmed: string[], chats: string[] | null): Promise<CleanupOutcome>;
+      /** What the cleanup rules would remove now (Settings → Git). */
+      worktreeRulesPreview(rules: WorktreeRules): Promise<WorktreeRuleItem[]>;
+      /** Remove what `rules` takes away now, of the `paths` shown only. */
+      worktreeRulesRun(rules: WorktreeRules, paths: string[]): Promise<WorktreeRuleItem[]>;
+      /** The last removals the rules made, newest first, and why the last run could not look, if so. */
+      worktreeRemovals(): Promise<{ removals: WorktreeRemovalEntry[]; blocked: string | null }>;
+      /** What a rule removed from under the chat, while that folder is still gone. */
+      worktreeCleaned(chatId: string): Promise<{ path: string; branch: string } | null>;
+      onWorktreesCleaned(cb: () => void): () => void;
       /** Recreate a deleted managed worktree from its kept branch (cwd is where the chat ran; prefix: Settings' branch prefix); nothing to do when it exists. */
       worktreeRestore(
         cwd: string,
@@ -129,11 +142,25 @@ declare module '../native' {
       }>;
       /** Delete the oldest managed worktrees over `limit`, skipping ones in `keep` (chat cwds) or with changes. */
       worktreePrune(root: string, limit: number, keep: string[]): Promise<string[]>;
+      /** Clones what was typed into a new folder of `parent`; `key` names it for its progress and its stop. */
+      clone(
+        key: string,
+        source: string,
+        parent: string,
+      ): Promise<{ ok: true; path: string; existed: boolean } | { ok: false; error: string; stopped?: true }>;
+      cloneStop(key: string): Promise<boolean>;
+      onCloneProgress(cb: (p: { key: string; phase: string; percent: number }) => void): () => void;
       /** Remove an archived chat's managed worktree and delete its branch when nothing on them is lost; `kept` says why not. */
       worktreeArchive(
         cwd: string,
       ): Promise<{ ok: true; removed: boolean; deleted?: { branch: string }; kept?: string } | { ok: false; error: string }>;
-      applyPatch(cwd: string, patch: string, reverse: boolean): Promise<{ ok: boolean; code: number; stdout: string; stderr: string }>;
+      /** `chatId`: the chat whose turn it was, whose saved secrets may go back into its files. */
+      applyPatch(
+        cwd: string,
+        patch: string,
+        reverse: boolean,
+        chatId: string,
+      ): Promise<{ ok: boolean; code: number; stdout: string; stderr: string }>;
     };
   }
 }

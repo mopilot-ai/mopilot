@@ -3,6 +3,7 @@ const { openRemote } = require('../remote/runtime.cjs');
 const { accountScope } = require('../remote/accountScope.cjs');
 const { gateRemote } = require('../remote/gate.cjs');
 const { phoneAccess } = require('../remote/phoneAccess.cjs');
+const { inDarkWake } = require('../platform/darkWake.cjs');
 
 function openMobileRemote({ userData, live, safeStorage, fs, power }, makeRemote = openRemote) {
   const scope = () => accountScope(live.mopilot);
@@ -12,7 +13,7 @@ function openMobileRemote({ userData, live, safeStorage, fs, power }, makeRemote
     live,
     safeStorage,
     fs,
-    power,
+    power: power && { ...power, dark: inDarkWake },
     scope,
     // the kill switch and a signed-in account, together (electron/remote/phoneAccess.cjs)
     flagOn: phoneAccess,

@@ -17,6 +17,15 @@ function toolNeeds(name) {
   return NEEDS.find(([prefix]) => name.startsWith(prefix))?.[1] ?? null;
 }
 
+/** The capability a registered tool needs from its chat's Host: its own `needs` (null: none), else by its name. @param {{ name: string, needs?: string | null }} tool */
+const toolNeedsOf = (tool) => (tool.needs === undefined ? toolNeeds(tool.name) : tool.needs);
+
+/** The same, as the person sees it: a Host's own desktop is computer use to them too. @param {{ name: string, needs?: string | null }} tool */
+const surfaceNeedOf = (tool) => (toolNeedsOf(tool) === 'desktop' ? 'cu' : toolNeedsOf(tool));
+
+/** Whether the tool acts on what a turn's end lets go of: the in-app browser, the user's Chrome or a desktop. The older sage_browser_* tools declare no need, and drive a browser too. @param {{ name: string, needs?: string | null }} tool */
+const actsOnSurface = (tool) => tool.name.startsWith('sage_browser_') || ['iab', 'bu', 'cu'].includes(String(surfaceNeedOf(tool)));
+
 class HostScope {
   /** @param {{ capsOf: (chatId: string) => Record<string, boolean> | null | undefined, onError: (error: unknown) => void }} o capsOf: the owner Host's capabilities; null/undefined: the chat has no remote owner, every tool is served */
   constructor({ capsOf, onError }) {
@@ -63,4 +72,4 @@ class HostScope {
   }
 }
 
-module.exports = { HostScope, toolNeeds };
+module.exports = { HostScope, toolNeeds, toolNeedsOf, surfaceNeedOf, actsOnSurface };

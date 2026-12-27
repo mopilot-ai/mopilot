@@ -203,10 +203,11 @@ test('the background says whose tab group a tab is in, and a tab’s chat follow
     bg.sessions.chats.set('chat-b', { title: '', groupId: 2, tabs: new Set([13]), attached: new Set(), turn: 0 });
     bg.sessions.owner.set(13, 'chat-b');
     bg.sessions.owner.set(14, 'chat-gone');
+    bg.sessions.owner.set(15, 'new:7');
     assert.deepEqual(await ask(chrome, { type: 'tabChat', tabId: 12 }), { chat: { id: 'chat-a', title: 'Cancel booking' } });
     assert.deepEqual(await ask(chrome, { type: 'tabChat', tabId: 13 }), { chat: { id: 'chat-b', title: '' } });
     assert.deepEqual(await ask(chrome, { type: 'tabChat', tabId: 14 }), { chat: { id: 'chat-gone', title: 'MoPilot' } });
-    assert.deepEqual(await ask(chrome, { type: 'tabChat', tabId: 99 }), { chat: null });
+    for (const none of [15, 99]) assert.deepEqual(await ask(chrome, { type: 'tabChat', tabId: none }), { chat: null });
 
     await chrome.storage.session.set({ [bindingKey(20)]: { id: 'c', title: 'T' }, [bindingKey(21)]: { id: 'd', title: 'U' } });
     chrome.tabs.onRemoved.fire(20);

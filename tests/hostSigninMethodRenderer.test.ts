@@ -142,6 +142,7 @@ test('choosing keys ends the organization; choosing each machine removes the key
   await click(button(root.host, 'How machines sign inMy organization'));
   assert.equal(checked(root.host), 'My organizationAdmin');
   await choose(root.host, 'My API keys');
+  assert.match(text(root.host), /Done removes the organization sign-in saved here/, 'said before the press');
   await click(button(root.host, 'Done'));
   await flush();
   assert.equal(named('host.removeOrgAccess').length, 1);
@@ -354,4 +355,20 @@ test('W4: a policy change the app did not take is shown beside who manages the s
   await flush();
   await click(button(root.host, 'How machines sign inMy organization'));
   assert.match(text(root.host), /Managed by your organization\. The managed policy file is not valid\./);
+});
+
+test('Each machine says before the press that it removes what is saved, and Enter in a key field is Done', async (t) => {
+  responses['host.apiKeys'] = () => Promise.resolve({ openai: '…wxyz' });
+  const root = await opened('How machines sign inMy API keys');
+  t.after(() => root.unmount());
+  await choose(root.host, 'Each machine');
+  assert.match(text(root.host), /Done removes what is saved here/);
+  await choose(root.host, 'My API keys');
+  assert.doesNotMatch(text(root.host), /Done removes what is saved here/);
+  const field = input(root.host, 'Anthropic key') as HTMLInputElement;
+  await setValue(field, KEY);
+  await act(async () => void field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  await flush();
+  assert.deepEqual(named('host.setApiKey'), [['host.setApiKey', 'anthropic', KEY]]);
+  assert.equal(value(root.host), 'My API keys');
 });

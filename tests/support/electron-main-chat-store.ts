@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-// The chat-storage module stand-in used by main wiring: fresh record collections, archive generations and persistence mocks.
+// The storage module stand-ins used by main wiring: the chats store (fresh record collections, archive generations and persistence mocks) and the scheduler's run ledger.
 function mainChatStoreState(load: (...args: any[]) => unknown) {
   return {
     load,
@@ -34,4 +34,12 @@ export function mainChatStoreModule(fn: (impl?: (...args: any[]) => any) => any,
     dropUiState: fn(),
     setSaveFailureNotice: fn(),
   };
+}
+
+/** The run ledger, holding one past run of every task. */
+export function mainRunLedgerModule(fn: (impl?: (...args: any[]) => any) => any, cls: (name: string, init?: () => any) => any) {
+  const each = async function* () {
+    yield { scheduledFor: 2 };
+  };
+  return { RunLedger: cls('RunLedger', () => ({ each: fn(each) })) };
 }

@@ -3,7 +3,7 @@ const { heldError } = require('./userTurn.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { showUpload } = require('./fileChoosers.cjs');
 const { ToolError } = require('../contract/registry.cjs');
-const { deviceOf, emulationCommands, resetCommands } = require('./devices.cjs');
+const { deviceOf, emulationCommands, resetCommands, schemeCommand } = require('./devices.cjs');
 const { BUFFER_MAX, sleep, stale, oneLine } = require('./hostUtil.cjs');
 const { reveal, used } = require('./hostTabs.cjs');
 const { HostNavigation } = require('./hostNavigation.cjs');
@@ -13,6 +13,7 @@ const { levelPinch } = require('./pinchLevel.cjs');
 const { UNREADABLE_FRAME } = require('./siteRisk.cjs');
 const { execIn, peekIn } = require('./pageExec.cjs');
 const { readHidden } = require('./hiddenText.cjs');
+const { acted } = require('./pageProblems.cjs');
 const { setFiles } = require('./hostFileInput.cjs');
 
 /** How many cross-origin frames deep an action's target is followed before it counts as unreadable. */
@@ -97,12 +98,14 @@ class HostPage extends HostNavigation {
   async readPage(tab, { filter = 'visible', depth = 15, ref = null, maxChars = 50000 } = {}) {
     const lines = [];
     let truncated = false;
+    let credential = false; // some read frame holds a password or one-time-code field (pageNotes.cjs)
     let budget = maxChars;
     const expand = async (sessionId, args, indent) => {
       const out = await tab.agent('tree', { ...args, maxChars: Math.max(1000, budget) }, sessionId);
       if (out?.error === 'stale') throw stale(args.ref);
       tab.noteRefs(out.lines, sessionId);
       if (out.truncated) truncated = true;
+      if (out.credential) credential = true;
       for (const line of out.lines) {
         const m = /^\u0001FRAME (ref_\d+) (\d+)\u0001$/.exec(line);
         if (!m) {
@@ -123,7 +126,7 @@ class HostPage extends HostNavigation {
     };
     const sessionId = ref ? tab.frameOf(ref) : '';
     await expand(sessionId, { filter, depth, ref }, '');
-    return { lines, truncated: truncated || budget <= 0 };
+    return { lines, truncated: truncated || budget <= 0, credential: credential && !ref };
   }
 
   /** @this {BrowserTabs} */
@@ -145,7 +148,8 @@ class HostPage extends HostNavigation {
 
   /**
    * A ref's center in top-frame viewport coordinates (scrolled into view first unless `scroll` is false),
-   * with its size; `hit` also reports what covers its center in its own frame (`cover`, or null).
+   * with its size; `hit` also reports what covers its center in its own frame (`cover`, or null) and what keeps a click from landing
+   * there (`bar`: 'hidden', 'disabled', 'covered' or null).
    * @this {BrowserTabs}
    */
   async locate(tab, ref, { scroll = true, hit = false } = {}) {
@@ -168,22 +172,27 @@ class HostPage extends HostNavigation {
       sessionId = frame.parent;
     }
     const out = { x, y, tag: loc.tag, name: typeof loc.name === 'string' ? loc.name : '' };
-    return hit || !scroll ? { ...out, w: loc.w, h: loc.h, cover: loc.cover ?? null } : out;
+    return hit || !scroll ? { ...out, w: loc.w, h: loc.h, cover: loc.cover ?? null, bar: loc.bar ?? null } : out;
   }
 
   /**
    * A point from the model or a ref, checked against the viewport (fails closed outside it).
    * @param tab
    * @param st the viewport ({w, h})
+   * @param hit for a ref: also what is in front of it (`cover`) and what keeps a click from landing (`bar`), as locate reports
    * @returns {Promise<PagePoint>}
    * @this {BrowserTabs}
    */
-  async point(tab, st, /** @type {{ coordinate?: unknown, ref?: string | null }} */ { coordinate, ref }) {
+  async point(tab, st, /** @type {{ coordinate?: unknown, ref?: string | null }} */ { coordinate, ref }, { hit = false } = {}) {
     let x;
     let y;
     let name = '';
-    if (ref) ({ x, y, name } = await this.locate(tab, ref));
-    else if (Array.isArray(coordinate) && coordinate.length === 2 && coordinate.every((n) => Number.isFinite(Number(n))))
+    /** @type {{ x: number, y: number, name: string, cover?: string | null, bar?: string | null } | null} */
+    let seen = null;
+    if (ref) {
+      seen = await this.locate(tab, ref, { hit });
+      ({ x, y, name } = seen);
+    } else if (Array.isArray(coordinate) && coordinate.length === 2 && coordinate.every((n) => Number.isFinite(Number(n))))
       [x, y] = coordinate.map(Number);
     else throw new ToolError('Give a coordinate [x, y] or a ref.', 'bad_args');
     if (x < 0 || y < 0 || x >= st.w || y >= st.h)
@@ -191,7 +200,8 @@ class HostPage extends HostNavigation {
         `(${Math.round(x)}, ${Math.round(y)}) is outside the ${st.w}x${st.h} viewport. Scroll first, or take a new screenshot.`,
         'outside_viewport',
       );
-    return name ? { x, y, name } : { x, y };
+    const at = name ? { x, y, name } : { x, y };
+    return hit && seen ? { ...at, cover: seen.cover, bar: seen.bar } : at;
   }
 
   /**
@@ -352,6 +362,7 @@ class HostPage extends HostNavigation {
     if (tab.dialog?.own != null) {
       // the page's own dialog (pageDialogs.cjs): the user may have answered it in the pane first
       const d = tab.dialog;
+      acted(tab); // answered here, not by a command (browserDispatch.cjs)
       const answered = this.o.dialogs?.answer(tab.backend, d.own, !!accept, promptText ?? null, 'agent');
       tab.dialog = null;
       if (!answered) return `The ${d.type} dialog "${oneLine(d.message, 200)}" had already closed.`;
@@ -393,10 +404,26 @@ class HostPage extends HostNavigation {
   /**
    * Emulates a device (devices.cjs): a preset ('mobile', 'tablet') or a size; 'desktop' ends it. The
    * size is the one CDP command that must work; touch and the user agent are best effort. The pane
-   * shows the active device (agentTabs.cjs).
+   * shows the active device (agentTabs.cjs). `color_scheme` ('light' | 'dark') sets prefers-color-scheme, alone or with a
+   * device; 'desktop' without one puts the tab's own back. The emulation lasts as long as the debugger session.
    * @this {BrowserTabs}
    */
-  async resize(tab, { width, height, preset }) {
+  async resize(tab, { width, height, preset, color_scheme: scheme }) {
+    const said = [];
+    if (!scheme || preset || width != null || height != null) said.push(await this.emulateDevice(tab, { width, height, preset }));
+    if (scheme || preset === 'desktop') {
+      // the emulation belongs to the debugger session: it ends with it, or here
+      await tab.send(...schemeCommand(scheme)).catch((error) => {
+        if (scheme) throw error;
+        noteIgnored('reset the color scheme of a browser tab', error);
+      });
+      if (scheme) said.push(`Emulating a ${scheme} color scheme (prefers-color-scheme).`);
+    }
+    return said.join(' ');
+  }
+
+  /** The size, touch and user agent half of resize. @this {BrowserTabs} */
+  async emulateDevice(tab, { width, height, preset }) {
     const ua = tab.backend.getUserAgent();
     if (preset === 'desktop') {
       const [size, ...rest] = resetCommands(ua);
@@ -467,4 +494,4 @@ async function frameByOwner(host, tab, parentSession, ownerRef) {
   return null;
 }
 
-module.exports = { HostPage };
+module.exports = { HostPage, frameByOwner };

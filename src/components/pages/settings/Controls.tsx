@@ -133,14 +133,17 @@ export function Select<T extends string>({
   width,
   icon,
   label,
+  disabled,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  /** `description`: a muted second line under the choice in the menu */
+  options: { value: T; label: string; description?: string }[];
   onChange: (v: T) => void;
   width?: number;
   icon?: ReactNode;
   /** names the control for assistive technology when no Settings row title does */
   label?: string;
+  disabled?: boolean;
 }) {
   const a = useAnchor();
   const cur = options.find((o) => o.value === value);
@@ -153,6 +156,7 @@ export function Select<T extends string>({
         ref={a.ref}
         className="select-btn"
         aria-label={label}
+        disabled={disabled}
         onClick={a.toggle}
         onPointerEnter={tip}
         onFocus={tip}
@@ -164,7 +168,7 @@ export function Select<T extends string>({
       </button>
       <Menu anchor={a.anchor} open={a.open} onClose={a.close} placement="bottom-end" width={Math.max(width ?? 0, 180)}>
         {options.map((o) => (
-          <MenuItem key={o.value} checked={o.value === value} onSelect={() => onChange(o.value)}>
+          <MenuItem key={o.value} checked={o.value === value} description={o.description} onSelect={() => onChange(o.value)}>
             {o.label}
           </MenuItem>
         ))}

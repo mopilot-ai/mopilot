@@ -11,10 +11,7 @@ export function LanguageRow() {
   const [picked, setPicked] = useState(false);
   const held = useStore((s) => picked && hasUnsentDraft(s));
   return (
-    <Row
-      title="Language"
-      desc="The language of menus, buttons and messages; your chats aren't translated. Menus change now, and a window changes when it next opens."
-    >
+    <Row title="Language" desc="Menus change now; a window changes when it next opens.">
       {picked && (
         <button
           className="btn-pill soft"

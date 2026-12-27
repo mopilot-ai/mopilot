@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { exitWithParent } from '../scripts/exit-with-parent.mjs';
 import { EXIT_WITH_PARENT } from '../scripts/test-slots.mjs';
 import { readJsonLineLog } from '../scripts/fixture-json-log.mjs';
@@ -25,6 +26,16 @@ test('the watchdog polls the parent id, exits 143 once it changes, and never hol
   assert.deepEqual(exits, []);
   tick();
   assert.deepEqual(exits, [143]);
+});
+
+test('a worker thread has no watch of its own: one that took `process` away, as a browser script’s does, runs on', async () => {
+  const code = `const { parentPort } = require('node:worker_threads');
+    delete globalThis.process;
+    setTimeout(() => parentPort.postMessage('still here'), 1500);`;
+  const worker = new Worker(code, { eval: true, execArgv: EXIT_WITH_PARENT });
+  const said = await new Promise((resolve, reject) => worker.once('message', resolve).once('error', reject));
+  await worker.terminate();
+  assert.equal(said, 'still here');
 });
 
 test("a killed command takes its test runner and the runner's test files with it", async (t) => {

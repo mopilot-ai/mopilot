@@ -117,14 +117,16 @@ test('a long chat switches harness without freezing the window or main, and hand
     `switch of a ${TURNS}-turn chat: longest window task ${picking} ms picking, ${windowTask} ms overall; main stall ${mainStall} ms`,
   );
 
-  // the switch really handed the conversation over: the oldest turns condensed, the newest verbatim
+  // the switch really handed the conversation over inside its budget: the newest turn in full, older ones shortened, the oldest only
+  // named by id (and where to read them back), so no turn is silently dropped
   const sent = harness
     .claudeLog()
     .map((l) => JSON.stringify(l))
     .find((l) => l.includes('sage-handoff'));
   expect(sent).toContain('sage-handoff');
   expect(sent).toContain('Earlier turns (condensed):');
-  expect(sent).toContain('- Turn 1: user asked');
+  expect(sent).toContain('## Turns shortened or left out');
+  expect(sent).toMatch(/Left out: t1-t\d+\./);
   expect(sent).toContain(`### Turn ${TURNS}`);
 
   expect(windowTask).toBeLessThan(MAX_STALL_MS);

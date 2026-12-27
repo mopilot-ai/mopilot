@@ -20,7 +20,8 @@ test('the document escapes its payload and script terminators, keeps the theme, 
   const window = new Window();
   try {
     window.document.write(source);
-    assert.equal(window.document.querySelectorAll('script').length, 3);
+    // the page's own three, after the one that keeps its scrolling to itself (shared/framePage.mjs)
+    assert.equal(window.document.querySelectorAll('script').length, 4);
     assert.deepEqual(JSON.parse(window.document.querySelector('#canvas-input')!.textContent!), {
       id: 'test',
       dark: true,

@@ -115,7 +115,7 @@ test('the Playwright relay has no group status; the app maps the session store t
 
 test('the extension channel names a new chat group for the chat, or plainly for the app while it has no title, never for an id', (ctx) => {
   emptyChromeFolder(ctx);
-  const setup = (chatTitle?: (chatId: string) => string | null) =>
+  const setup = (chatTitle?: (chatId: string) => string | null, onChange?: (chatId: string) => void) =>
     appRelay.setupChromeRelay({
       registry: { register: () => () => undefined },
       grants: {},
@@ -126,12 +126,24 @@ test('the extension channel names a new chat group for the chat, or plainly for 
       kind: 'extension',
       pairing: memoryPairing(),
       ...(chatTitle ? { chatTitle } : {}),
+      onChange,
     });
   const untitled = setup();
   assert.equal(untitled.relay.o.clientName('claude:5abcdefgh-1234'), 'MoPilot');
   untitled.stop();
-  const titled = setup((id) => (id === 'c1' ? 'Fix login' : null));
+  const changed: string[] = [];
+  const titled = setup(
+    (id) => (id === 'c1' ? 'Fix login' : null),
+    (id) => changed.push(id),
+  );
   assert.equal(titled.relay.o.clientName('c1'), 'Fix login');
   assert.equal(titled.relay.o.clientName('c2'), 'MoPilot');
+  // the tabs picked for a window's new chat (CM-Z67) have a group of their own, and no chat's list of tabs
+  assert.equal(titled.relay.o.clientName('new:7'), 'New chat');
+  const { shares, o } = titled.tabs;
+  assert.deepEqual([shares.titleOf('new:7'), shares.titleOf('c1'), shares.titleOf('c2')], ['a new chat', 'Fix login', null]);
+  o.onChange('new:7');
+  o.onChange('c1');
+  assert.deepEqual([changed, untitled.tabs.o.onChange], [['c1'], undefined]);
   titled.stop();
 });

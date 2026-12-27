@@ -56,19 +56,31 @@ export function packRaw(from, to, repoRoot) {
 }
 
 /**
- * Copy packed files from `from` into c8's temp directory `to`, with this checkout's root put back. Refuses two
- * compilations of one file (a .tsx compiled by another loader in some shard): c8 would merge their V8 ranges into
+ * Copy the packed files in `from` that ran one of the `changed` files (repository paths) into c8's temp directory `to`:
+ * those files' scripts alone, with this checkout's root put back. The report answers for the changed lines only, and c8
+ * merges each process into all it has so far, so with every script 9,778 files took ten minutes (2026-12-26). Refuses two
+ * compilations of one changed file (a .tsx compiled by another loader in some shard): c8 would merge their V8 ranges into
  * functions and branches neither has, so the report could pass or fail the change for code that does not exist.
+ * @param {string} from @param {string} to @param {string} repoRoot @param {string[]} changed
+ * @returns {{ files: number, kept: number }} the packed files read, and the ones copied
  */
-export function unpackRaw(from, to, repoRoot) {
+export function unpackRaw(from, to, repoRoot, changed) {
   const { href, dir } = roots(repoRoot);
+  const wanted = new Set(changed);
+  // by path: a URL may escape a bracket or not, and a module a test imports fresh (`x.ts?case=1`) is still `x.ts`
+  const keep = (/** @type {string} */ url) => wanted.has(decodeURIComponent(url.slice(URL_ROOT.length + 1).replace(/[?#].*$/, '')));
   mkdirSync(to, { recursive: true });
   /** @type {Map<string, string>} each source-mapped script's compiled line lengths and mappings, by URL */
   const compiled = new Map();
-  let count = 0;
+  let files = 0;
+  let kept = 0;
   for (const name of readdirSync(from).filter((f) => f.endsWith('.json'))) {
-    const text = readFileSync(path.join(from, name), 'utf8');
-    for (const [url, entry] of Object.entries(JSON.parse(text)['source-map-cache'] ?? {})) {
+    files++;
+    const data = JSON.parse(readFileSync(path.join(from, name), 'utf8'));
+    const result = data.result.filter((/** @type {{ url: string }} */ script) => keep(script.url));
+    if (!result.length) continue;
+    const maps = Object.entries(data['source-map-cache'] ?? {}).filter(([url]) => keep(url));
+    for (const [url, entry] of maps) {
       const compilation = JSON.stringify([entry.lineLengths, entry.data?.mappings]);
       if (compiled.has(url) && compiled.get(url) !== compilation) {
         throw new Error(
@@ -77,9 +89,10 @@ export function unpackRaw(from, to, repoRoot) {
       }
       compiled.set(url, compilation);
     }
+    const text = JSON.stringify({ ...data, result, 'source-map-cache': Object.fromEntries(maps) });
     // A merged run owns these scratch copies; keep the V8 coverage-* shape for verified post-report cleanup.
     writeFileSync(path.join(to, `coverage-${name}`), text.replaceAll(URL_ROOT, href).replaceAll(PATH_ROOT, dir));
-    count++;
+    kept++;
   }
-  return count;
+  return { files, kept };
 }

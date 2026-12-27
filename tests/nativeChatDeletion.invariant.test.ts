@@ -14,7 +14,8 @@ test("no acp:* channel a window can call deletes a basic-harness chat's transcri
   const called: string[] = [];
   // every host method answers; the test only records which ones the channels reach
   const host = new Proxy({} as Record<string, unknown>, {
-    get: (_t, name: string) => (name === 'on' ? () => {} : (...args: unknown[]) => (called.push(name), args)),
+    get: (_t, name: string) =>
+      name === 'chats' ? new Map() : name === 'on' ? () => {} : (...args: unknown[]) => (called.push(name), args),
   });
   const items = { history: () => ({ turns: [], activeTurnId: null }) };
   register({ handle: (channel: string, h: (...args: unknown[]) => unknown) => handlers.set(channel, h) }, host, {

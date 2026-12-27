@@ -18,6 +18,7 @@ const NOT_MODEL_CONTENT: Record<string, string> = {
   'electron/capabilities/browser/agentCursorLabels.cjs': 'the agent cursor label people see on the page',
   'electron/capabilities/browser/agentCursorOverlay.cjs': 'the agent cursor label people see on the page',
   'electron/capabilities/browser/chromePanelLive.cjs': "the Chrome side panel's step lines, for people",
+  'electron/capabilities/browser/chromePanelToolLines.cjs': "the side panel's and the phone's step lines, for people",
   'electron/capabilities/contract/chromePanelStep.cjs': "the Chrome side panel's step details, for people",
   'electron/capabilities/contract/policy.cjs': 'approval card text, for people',
   'electron/capabilities/contract/taintLedger.cjs': 'confirmation card text, for people',

@@ -6,6 +6,7 @@ import type {
   BrowserSuggestion,
   BrowserViewApi,
   BrowserRemoteApi,
+  ChromePick,
   ChromeState,
   ClaudeSiteState,
   CredentialAnswer,
@@ -27,6 +28,20 @@ import type {
 import type { HandoffRoute } from '../../../shared/chromeHandoff.mjs';
 import type { TurnTrace } from '../turnTrace';
 import type { DownloadAction, DownloadActResult, DownloadEntry, DownloadsView } from '../browserDownloads';
+
+export interface BrowserProfile {
+  id: string;
+  name: string;
+}
+export interface BrowserProfilesState {
+  /** false while pane tabs are not main's views: profiles are then ignored */
+  supported: boolean;
+  profiles: BrowserProfile[];
+  /** what the chat asked about uses: 'default', an id, or null for its own storage */
+  uses: string | null;
+  error?: string;
+}
+export type BrowserProfileResult = { ok: true; id?: string } | { ok: false; message: string };
 
 declare module '../native' {
   interface NativeApi {
@@ -71,9 +86,9 @@ declare module '../native' {
       /** A site the user refused, allowed for the rest of the chat in the browser that refused it: 'ask' when it is high-risk (the next call asks again), false when blocked */
       allowSiteInChat(chatId: string, origin: string, level: SiteGrant['level'], browser?: SiteBrowser): Promise<'allowed' | 'ask' | false>;
       /** Sites allowed the camera, microphone, location or notifications for good. */
-      webPermissions(): Promise<WebPermissionSite[]>;
+      webPermissions(profileId?: string): Promise<WebPermissionSite[]>;
       /** Forgets what a site was allowed for good; resolves to the sites left. */
-      forgetWebPermission(origin: string): Promise<WebPermissionSite[]>;
+      forgetWebPermission(origin: string, profileId?: string): Promise<WebPermissionSite[]>;
       /** Which browser channel agents get; resolves to the state after the switch. */
       configure(prefs: { channel: 'builtin' | 'chrome'; profileDir: string }): Promise<ChromeState>;
       /** Settings → Browser's "Use Claude in Chrome", saved by main; resolves with the value saved. */
@@ -86,6 +101,14 @@ declare module '../native' {
       /** A chat's saved turn traces (Replay), oldest first; empty while turn replays are off. */
       turnTraces(chatId: string): Promise<TurnTrace[]>;
       onTraceSaved(cb: (saved: { chatId: string; id: string; startedAt: number; endedAt: number }) => void): () => void;
+      /** Tells main which trace this window's Replay shows (null: none), so it is not deleted meanwhile. */
+      watchTrace(chatId: string, id: string | null): Promise<void>;
+      /** Save as GIF on a Replay: asks where in the window, then writes the trace's frames; null when the user cancelled */
+      saveTraceGif(chatId: string, id: string): Promise<{ file: string; frames: number; bytes: number } | null>;
+      /** Delete all replays (never the one being recorded or shown); how many went and stayed */
+      deleteTraces(): Promise<{ deleted: number; kept: number }>;
+      /** Replays were deleted: a list read before is stale */
+      onTracesDeleted(cb: () => void): () => void;
       focusPopup(webContentsId: number): Promise<void>;
       closePopup(webContentsId: number): Promise<void>;
       /** Ends the passkey requests a browser page is waiting on, as Chrome's Cancel would; resolves to how many ended */
@@ -152,7 +175,7 @@ declare module '../native' {
       removeBookmark(id: string): Promise<boolean>;
       onBookmarksChanged(cb: () => void): () => void;
       /** The saved logins of a page's site, user names only. */
-      logins(url: string): Promise<{ id: string; username: string }[]>;
+      logins(url: string, webContentsId?: number): Promise<{ id: string; username: string }[]>;
       /** Fills a saved login into a pane tab's page (after Touch ID where the Mac has it). */
       fillLogin(webContentsId: number, id: string): Promise<LoginFillStatus>;
       /** A page's in-field dropdown failed to fill, or main offers to save the password the user signed in with. */
@@ -169,7 +192,7 @@ declare module '../native' {
         /** Step 1: for cookies, unlocks the browser's key (the Mac asks) and lists the sites. */
         start(request: { source: string; profile: string; kinds: Record<ImportKind, boolean> }): Promise<ImportStarted>;
         /** Step 2: writes the categories, with the cookies of the chosen sites. */
-        run(request: { jobId: string; sites: string[] }): Promise<ImportFinished>;
+        run(request: { jobId: string; sites: string[]; profile?: string }): Promise<ImportFinished>;
         cancel(jobId: string): Promise<boolean>;
         imported(): Promise<ImportedData>;
         /** Removes the cookies an import wrote: one site, or all. Resolves to how many. */
@@ -185,6 +208,19 @@ declare module '../native' {
         trashPasswordFile(): Promise<{ ok: true } | { ok: false; code: string; message: string }>;
         onProgress(cb: (event: { jobId: string; kind: ImportKind; result: ImportKindResult }) => void): () => void;
       };
+      /** Named profiles, each with its own sign-ins, site data, site permissions and saved passwords. */
+      profiles: {
+        state(chatId?: string | null): Promise<BrowserProfilesState>;
+        create(name: string): Promise<BrowserProfileResult>;
+        rename(id: string, name: string): Promise<BrowserProfileResult>;
+        clear(id: string): Promise<BrowserProfileResult>;
+        remove(id: string): Promise<BrowserProfileResult>;
+        /** Replaces a list that can't be read with an empty one. */
+        reset(): Promise<BrowserProfileResult>;
+        /** 'default' or a profile's id; null is the chat's usual storage. */
+        pickChat(chatId: string, id: string | null): Promise<BrowserProfileResult>;
+        onChanged(cb: () => void): () => void;
+      };
       /** Agent control of the pane's tabs, by chat (electron/capabilities/browser/agentTabs.cjs). */
       agentTabs(): Promise<Record<string, AgentTabView[]>>;
       onAgentTabs(cb: (e: { chatId: string; tabs: AgentTabView[] }) => void): () => void;
@@ -199,6 +235,16 @@ declare module '../native' {
       paneHidden(chatIds: string[]): Promise<boolean>;
       /** "Done, continue" (done: sends "Done on <site>" into the chat) or giving up on a browser_request_signin hand-off; tabId null: the chat's held tab. False when none holds */
       signinDone(chatId: string, tabId: string | null, done?: boolean): Promise<boolean>;
+      /** "Open tab" on a tab held in the user's Chrome: Chrome brings it to the front. False when it could not */
+      signinOpen(chatId: string, tabId: string | null): Promise<boolean>;
+      /** "Chrome tab" in the composer: the user picks one of their open tabs in Chrome (chatId null: this window's new chat, which will run on `kind`) */
+      pickChromeTab(chatId: string | null, kind?: string): Promise<ChromePick>;
+      /** Whether a new chat's tab is picked at once; else the user picks it after sending (the connected extension holds none for a chat not started) */
+      chromePickAtOnce(): Promise<boolean>;
+      /** Calls the user's own open pick off; false when none is open */
+      cancelChromePick(chatId: string | null): Promise<boolean>;
+      /** A picked tab's chip is gone from the message (`held`: the id it names): the tab is the user's again, unless a message went out with it */
+      giveBackChromeTab(held: string): Promise<boolean>;
       /** The sites where the chat's ordinary messages are allowed for its errand, in either browser (errandGrants.cjs) */
       errands(chatId: string): Promise<ErrandAllowance[]>;
       /** Revoke on one: messages there ask again; false when it was already gone */

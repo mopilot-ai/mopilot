@@ -1,14 +1,13 @@
 // Settings › a machine › New chat (#4603): a chat started on a machine the phone reaches itself, with the Mac away: an agent its Host says is ready, an optional folder, and the first message.
 import { useState } from 'react';
 import { View } from 'react-native';
-import type { MobileRuntime } from '../contracts';
+import type { FirstMessage, MobileRuntime } from '../contracts';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { SheetFrame } from '../components/SheetFrame';
+import { SettingsFrame } from '../components/SettingsFrame';
 import { Button, Field } from '../components/ui';
 import { useMacLink } from '../macLink';
 import { lastFolder, rememberFolder } from '../remote/lastFolders';
 import { agentLine, type Machine } from '../remote/machines';
-import { useHardwareBack } from '../useHardwareBack';
 
 export function SettingsNewChat({
   machine,
@@ -20,9 +19,8 @@ export function SettingsNewChat({
   runtime: MobileRuntime;
   back: () => void;
   /** The chat started: the page closes and the chat opens. */
-  opened: (chatId: string) => void;
+  opened: (chatId: string, sent: FirstMessage) => void;
 }) {
-  useHardwareBack(back);
   const { pairId } = useMacLink();
   const [harness, setHarness] = useState<string | null>(machine.agents.find((a) => a.state === 'ready')?.id ?? null);
   const [folder, setFolder] = useState(lastFolder(pairId, machine.id) ?? '');
@@ -32,12 +30,13 @@ export function SettingsNewChat({
   const start = () => {
     const kit = runtime.direct?.chat;
     if (!kit || !harness) return;
-    const chatId = kit.launch(machine.id, kit.begin(harness), { text: text.trim(), cwd: folder.trim() });
+    const begun = kit.begin(harness);
+    const chatId = kit.launch(machine.id, begun, { text: text.trim(), cwd: folder.trim() });
     if (folder.trim()) rememberFolder(pairId, machine.id, folder.trim());
-    opened(chatId);
+    opened(chatId, { text: text.trim(), id: begun.startId });
   };
   return (
-    <SheetFrame title="New chat" onClose={back} back>
+    <SettingsFrame title="New chat" back={back}>
       <GroupLabel>{`Agent on ${machine.name}`}</GroupLabel>
       <Group>
         {machine.agents.map((agent) => (
@@ -61,6 +60,6 @@ export function SettingsNewChat({
         <Field placeholder="What should it do?" value={text} onChangeText={setText} multiline />
         <Button title="Start" onPress={start} disabled={!ready} />
       </View>
-    </SheetFrame>
+    </SettingsFrame>
   );
 }

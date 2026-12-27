@@ -1,4 +1,6 @@
 // A chat's transcript: history, scrolling, approvals, peer messages and composer orchestration (ThreadView shows it).
+import { latestMessageId, useReadingPlace } from './view/useReadingPlace';
+import { stopReadingChat } from '../../session/readAloud';
 import { markFollowing, observeBottom, ScrollFollowing } from '../../lib/streamScroll';
 import { useEffectOn } from '../../lib/effects';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -31,17 +33,17 @@ import type { PeerMessage } from '../../../shared/peerMessages';
 import { activityUx } from '../../session/activityUx';
 import { currentFamily } from '../../harness/family';
 import type { ThreadViewProps } from './ThreadView';
-import { TurnView } from './view/TurnView';
 import { TurnBox } from './TurnBox';
 import { TurnStall } from './TurnStall';
+import { CompactionStatus, CompactionFacts } from './CompactionStatus';
 import { NeedsYouStrip } from './NeedsYouStrip';
 import { ThreadNotices } from './ThreadNotices';
 import { useRunningCalls } from '../tasks/TasksPill';
 import type { ThreadRuntime, TurnState } from '../../store/types';
 import { keepNotedTurns, type NotedTurns } from './view/notedTurns';
-import { KeepAnchor, placeholderProps, useTurnWindow } from './view/turnWindow';
+import { KeepAnchor, useTurnWindow } from './view/turnWindow';
 import { useThreadEntries } from './view/threadEntries';
-import { WokenTurns } from './view/WokenTurns';
+import { TranscriptTurns } from './view/TranscriptTurns';
 import { useMessageJumps } from './view/messageJumps';
 import { useQuoteJumps } from '../../session/replyToMessage';
 import { ChatFind, useChatFindRequest } from './view/ChatFind';
@@ -66,6 +68,8 @@ export const TranscriptView = memo(function TranscriptView({
   readOnlyNote,
 }: ThreadViewProps) {
   const [peerMessages, setPeerMessages] = useState<PeerMessage[]>([]);
+  // a reply being read aloud stops with its chat's page
+  useEffect(() => () => stopReadingChat(threadId), [threadId]);
   const known = useStore((s) => !!s.threads[threadId]);
   const cwd = useStore((s) => s.threads[threadId]?.cwd ?? '');
   const rt = useStore(useShallow((s) => shownRuntime(s.runtime[threadId])));
@@ -105,7 +109,7 @@ export const TranscriptView = memo(function TranscriptView({
   const leftBottom = useCallback(() => setAtBottom(false), []);
   const jumps = useMessageJumps({ scrollRef, turns, follow, onJump: leftBottom });
   const navigationTarget = jumps.target;
-  const navigateTo = jumps.navigateTo;
+  const { navigateTo, again: jumpAgain } = jumps;
   useQuoteJumps(threadId, turns, navigateTo);
   const space = useResponseSpace(threadId);
   const find = useChatFindRequest(threadId, scrollRef);
@@ -184,6 +188,18 @@ export const TranscriptView = memo(function TranscriptView({
       historyGeneration.current++;
     };
   });
+  const following = useCallback(() => stick.current.following, []);
+  const notePlace = useReadingPlace({
+    threadId,
+    loaded: !!rt?.loaded,
+    newest: latestMessageId(turns),
+    scrollRef,
+    following,
+    jumpTarget: navigationTarget,
+    navigateTo,
+    // asked for after a frame, by when it exists; this hook's effects run before the arrival's below
+    loadOlder: () => requestOlder(),
+  });
   // the turns unfolded in this visit of the chat: kept while they leave the window, not when the chat opens again
   const unfolded = useRef({ chat: threadId, turns: new Set<string>() });
   if (unfolded.current.chat !== threadId) unfolded.current = { chat: threadId, turns: new Set() };
@@ -228,7 +244,7 @@ export const TranscriptView = memo(function TranscriptView({
       afterPaint: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
       isCurrent: () => scrollRef.current === scroll && currentThreadId.current === threadId && historyGeneration.current === generation,
       target: () => navigationTarget.current,
-      navigate: (id) => navigateTo(id, true),
+      navigate: jumpAgain,
       onError: (error: unknown) => toast(`Couldn't load earlier messages: ${errorText(error)}`, 'error'),
     });
     historyLoad.current = operation;
@@ -243,7 +259,7 @@ export const TranscriptView = memo(function TranscriptView({
       }
     });
     return operation;
-  }, [threadId, navigateTo, follow, navigationTarget]);
+  }, [threadId, jumpAgain, follow, navigationTarget]);
 
   // a turn added at the end (a send, from any window or harness) goes near the top of the view with room for its reply,
   // which grows there without moving the view, as in Claude and ChatGPT desktop (#1779)
@@ -279,6 +295,7 @@ export const TranscriptView = memo(function TranscriptView({
     measureFrame.current ||= requestAnimationFrame(() => {
       measureFrame.current = 0;
       space.measure();
+      notePlace();
     });
     follow(stick.current.scrolled(el) && !navigationTarget.current && !historyLoad.current);
     if (el.scrollTop < 200 && rt?.hasOlder && !navigationTarget.current && !historyLoad.current) void requestOlder();
@@ -341,46 +358,26 @@ export const TranscriptView = memo(function TranscriptView({
                           entry={!composer}
                           onMessages={setPeerMessages}
                         />
-                        <KeepAnchor scrollRef={scrollRef} mounted={turnWindow.mounted} hold={holdAnchor}>
-                          {entries.map((entry, i) => {
-                            const t = slots[i];
-                            const full = turnWindow.mounted.has(t.id);
-                            const last = i === entries.length - 1;
-                            const turnView = (turn: TurnState) => (
-                              <ArrivalContext.Provider value={turnArrival(turn.id)}>
-                                <TurnView
-                                  turn={turn}
-                                  cwd={cwd}
-                                  threadId={threadId}
-                                  ux={ux}
-                                  isLast={last && entry.kind === 'turn'}
-                                  live={turn.id === liveId}
-                                  readOnly={turnsReadOnly}
-                                  questionAnswers={questionAnswers.get(turn.id)!}
-                                  dockedQuestion={last && entry.kind === 'turn' ? docked?.id : undefined}
-                                  narration={narrationPriors.get(turn.id)}
-                                  runningCalls={runningCalls}
-                                />
-                              </ArrivalContext.Provider>
-                            );
-                            return (
-                              <div
-                                key={`${threadId}\n${entry.kind}\n${t.id}`}
-                                className="turn-slot"
-                                data-turn-slot={t.id}
-                                ref={turnWindow.slotRef(t.id)}
-                                {...placeholderProps(t, full, entry.kind !== 'turn', turnWindow.heightOf)}
-                              >
-                                {full &&
-                                  (entry.kind === 'turn' ? (
-                                    turnView(t)
-                                  ) : (
-                                    <WokenTurns entry={entry} renderTurn={turnView} target={jumps.turn} />
-                                  ))}
-                              </div>
-                            );
-                          })}
-                        </KeepAnchor>
+                        <CompactionFacts threadId={threadId}>
+                          <KeepAnchor scrollRef={scrollRef} mounted={turnWindow.mounted} hold={holdAnchor}>
+                            <TranscriptTurns
+                              entries={entries}
+                              slots={slots}
+                              threadId={threadId}
+                              cwd={cwd}
+                              ux={ux}
+                              liveId={liveId}
+                              turnsReadOnly={turnsReadOnly}
+                              questionAnswers={questionAnswers}
+                              docked={docked}
+                              narrationPriors={narrationPriors}
+                              runningCalls={runningCalls}
+                              turnArrival={turnArrival}
+                              turnWindow={turnWindow}
+                              jumpTarget={jumps.turn}
+                            />
+                          </KeepAnchor>
+                        </CompactionFacts>
                         {!readOnly && <NeedsYouStrip threadId={threadId} />}
                         {/* the task list: a turn's native plan or the agent's own (update_task_list) */}
                         <TurnBox threadId={threadId} readOnly={readOnly} turns={turns} />
@@ -388,6 +385,7 @@ export const TranscriptView = memo(function TranscriptView({
                         <div className="turn-status-slot" ref={setStatusSlot} />
                         {/* a stalled turn's banner goes with its status line, under the task list */}
                         <TurnStall threadId={threadId} readOnly={readOnly} />
+                        <CompactionStatus threadId={threadId} readOnly={readOnly} />
                         {!readOnly && <PrCount key={threadId} chatId={threadId} />}
                         {!readOnly && <ThreadNotices threadId={threadId} />}
                         <div className="thread-bottom-spacer" />
@@ -434,6 +432,7 @@ export const TranscriptView = memo(function TranscriptView({
               rendered={turnWindow.mounted}
               onLoadOlder={requestOlder}
               onNavigate={navigateTo}
+              heading={jumps.heading}
             />
             {!readOnly && !hasApproval && (
               <SelectionToolbar key={`selection:${threadId}`} containerRef={scrollRef} threadId={threadId} inPane={inPane} />

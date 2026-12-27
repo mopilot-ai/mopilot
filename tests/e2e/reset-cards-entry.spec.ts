@@ -117,6 +117,15 @@ test('reset cards refresh on page entry, disclosure reopening and return, with r
   await expect(first).toContainText('Updated reset');
   await expect(wallet.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
 
+  // Use reset asks first; saying no spends nothing
+  const asked = page.waitForEvent('dialog');
+  const use = first.getByRole('button', { name: 'Use reset', exact: true }).click();
+  const question = await asked;
+  expect(question.message()).toContain('This cannot be undone');
+  await question.dismiss();
+  await use;
+  await expect(first.getByRole('button', { name: 'Use reset', exact: true })).toBeEnabled();
+
   const beforePageEntry = await reads();
   await openSettingsSection(page, 'general');
   await openSettingsSection(page, 'accounts');

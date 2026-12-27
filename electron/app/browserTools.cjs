@@ -14,9 +14,8 @@ const { BrowserWindows } = require('../capabilities/browser/windows.cjs');
 const { BrowserTabs } = require('../capabilities/browser/host.cjs');
 const { createHostTabs } = require('./hostTabsWiring.cjs');
 const { remoteBrowserFactory } = require('./remoteBrowserWiring.cjs');
-const { registerAgentTabs } = require('../capabilities/browser/agentTabs.cjs');
-const { CredentialHandoff, registerCredentialIpc } = require('../capabilities/browser/credentials.cjs');
-const { CredentialStore } = require('../capabilities/browser/credentialStore.cjs');
+const { registerAgentTabs, browserHostEntries } = require('../capabilities/browser/agentTabs.cjs');
+const { CredentialHandoff, registerCredentialIpc, sheetNeeds } = require('../capabilities/browser/credentials.cjs');
 const { createLoginAssist } = require('../capabilities/browser/loginAssist.cjs');
 const { touchIdConfirm } = require('../capabilities/browser/userFill.cjs');
 const { registerBrowserTools: registerBrowserHostTools, inAppBrowserEnabled } = require('../capabilities/browser/hostTools.cjs');
@@ -29,14 +28,15 @@ const { BrowserStorage } = require('../capabilities/browser/storage.cjs');
 const { registerClaudeSignIn } = require('../capabilities/browser/claudeSite.cjs');
 const { createBrowserData } = require('../capabilities/browser/data.cjs');
 const { createImporter } = require('../capabilities/browser/import/service.cjs');
-const { WebPermissions, dialogAsk } = require('../capabilities/browser/webPermissions.cjs');
+const { dialogAsk } = require('../capabilities/browser/webPermissions.cjs');
 const { PaneViews } = require('../capabilities/browser/views.cjs');
 const { startMemoryGuard } = require('./memoryGuardWiring.cjs');
 const { PageDialogs, installPageDialogs, leaveAsk, PAGE_DIALOG_CHANNEL } = require('../capabilities/browser/pageDialogs.cjs');
 const { installFormPosts } = require('../capabilities/browser/formPosts.cjs');
 const { PageHang } = require('../capabilities/browser/pageHang.cjs');
-const { browserPartition } = require('../../shared/browserStorage.mjs');
-const { chatModel } = require('../capabilities/computerUse.cjs');
+const { createBrowserProfileWiring } = require('./browserProfilesWiring.cjs');
+const { addHook } = require('../session/hookChain.cjs');
+const { chatModelOf } = require('./computerAccess.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { chromeLinkApplies } = require('../session/segmentScope.cjs');
 const { vendorChromeOf } = require('../../shared/controllerPlan.mjs');
@@ -113,9 +113,6 @@ function createBrowserTools({
   /** The built-in browser's partitions: the shared profile and chats' own (Settings → Browser → Storage). */
   /** @type {InstanceType<typeof BrowserStorage> | null} */
   let browserStorage = null;
-  /** What pages in every browser partition may use (camera, microphone, location...): webPermissions.cjs. */
-  /** @type {InstanceType<typeof WebPermissions> | null} */
-  let webPermissions = null;
   // the native dialog goes on the window showing the page: a view's (none while parked), else a <webview>'s host
   const pageWindow = (wc) =>
     paneViews?.entryOf(wc) ? paneViews.windowOf(wc) : wc?.hostWebContents ? BrowserWindow.fromWebContents(wc.hostWebContents) : null;
@@ -128,38 +125,22 @@ function createBrowserTools({
   const askLeave = leaveAsk(dialog, pageWindow);
   /** The window a view tab shows in for the passkey picker: null while parked, undefined for a page that is not a view. */
   const viewWindow = (wc) => (paneViews?.entryOf(wc) ? paneViews.windowOf(wc) : undefined);
-  /** A user's view tab in a chat's pane, as WebPermissions' driver sees it: the user drives it. */
-  const paneDriver = (wc) => {
-    const chatId = paneViews?.chatOf(wc);
-    return chatId && live.sessions?.has(chatId) ? { chatId, tabId: '', agent: false } : null;
-  };
-  const pagePermissions = () =>
-    (webPermissions ??= new WebPermissions({
-      file: path.join(app.getPath('userData'), 'capabilities', 'browser-web-permissions.json'),
-      driver: (wc) => browserTabs?.driver(wc) ?? paneDriver(wc),
-      // a page the user drives in a chat's tab (an agent's, or a view tab in its pane) asks on that chat's card; a tab of no chat, on a native dialog
-      ask: (req) =>
-        req.chatId
-          ? live.computerUse.broker.ask(req.chatId, 'browserPermission', {
-              harness: live.controller.ref(req.chatId).kind,
-              origin: req.origin,
-              permissions: req.permissions,
-            })
-          : askNative(req),
-      note: (chatId, text) => browserTabs?.change(chatId, text),
-      // a frame's link to an app: the pane offers "Open in app"
-      external: (wc, url) => browserWindows?.external(wc, url),
-    }));
   /** History and bookmarks (electron/capabilities/browser/data.cjs). */
   const browserData = createBrowserData({ userData: () => app.getPath('userData'), safeStorage });
-  /** MoPilot's own saved logins (credentialStore.cjs): the agent's credential sheet, the user's key button and imports share one. */
-  /** @type {InstanceType<typeof CredentialStore> | null} */
-  let logins = null;
-  const loginStore = () =>
-    (logins ??= new CredentialStore({ file: path.join(app.getPath('userData'), 'capabilities', 'browser-logins.json'), safeStorage }));
+  /** Named profiles: the registry, and each one's saved logins and site permissions (browserProfilesWiring.cjs). */
+  const named = (live.browserProfiles = createBrowserProfileWiring({
+    app,
+    safeStorage,
+    live,
+    storage: () => uiPrefs().browserStorage,
+    supported: () => viewTabsOn(),
+    broadcast: broadcastAll,
+    panels: () => panelStorage(),
+    pages: { tabs: () => browserTabs, chatOf: (wc) => paneViews?.chatOf(wc), windows: () => browserWindows, ask: askNative },
+  }));
   /** Saved logins under a page's sign-in fields and "Save password?" after the user signs in (loginAssist.cjs), in the user's tabs. */
   const loginAssist = createLoginAssist({
-    store: loginStore,
+    store: named.loginsFor,
     confirm: touchIdConfirm(systemPreferences),
     // only asked on a page's signal, after startup: registerBrowserTools has made browserTabs by then
     isAgent: (wc) => !!browserTabs.driver(wc)?.agent,
@@ -173,7 +154,8 @@ function createBrowserTools({
     (importer ??= createImporter({
       userData: () => app.getPath('userData'),
       data: browserData,
-      logins: loginStore,
+      logins: named.loginStore,
+      target: named.importTarget,
       session: () => session.fromPartition(BROWSER_PARTITION),
       broadcast: broadcastAll,
     }));
@@ -183,9 +165,11 @@ function createBrowserTools({
     (browserStorage ??= new BrowserStorage({
       fromPartition: (p) => session.fromPartition(p),
       clearHistory: browserData.clearHistory,
-      // a chat's own partition gets what the shared profile has: agent and user downloads, the passkey account picker, web permissions
-      configure: (ses) => {
-        pagePermissions().install(ses);
+      profileExists: named.exists,
+      profilePartitions: named.partitions,
+      // a partition gets what the shared profile has: agent and user downloads, the passkey account picker, web permissions (a profile's own)
+      configure: (ses, partition) => {
+        named.permissionsOf(partition).install(ses);
         installPageDialogs(ses);
         installFormPosts(ses, webContents);
         ses.on('will-download', onBrowserDownload);
@@ -209,10 +193,16 @@ function createBrowserTools({
     w.webContents.send('app:command', command, arg);
     return true;
   };
-  /** A view tab for an agent's chat, in the partition its chat's tabs use (Settings → Browser → Storage), or a duplicate's with its `history`; null with views off. */
-  const spawnView = (chatId, history = /** @type {{ entries: any[], index: number } | null} */ (null)) => {
+  /** A view tab for an agent's chat, in its chat's partition, or a duplicate's (`from`: its source's backend) with its `history`; null with views off. */
+  const spawnView = (
+    chatId,
+    history = /** @type {{ entries: any[], index: number } | null} */ (null),
+    from = /** @type {any} */ (null),
+  ) => {
     if (!viewTabsOn() || !paneViews) return null;
-    const entry = paneViews.create({ partition: browserPartition(uiPrefs().browserStorage, chatId), url: 'about:blank', history });
+    // a duplicate stays in its source page's storage
+    const where = from ? { session: from.contents.session } : { partition: named.partitionFor(undefined, chatId) };
+    const entry = paneViews.create({ ...where, url: 'about:blank', history });
     entry.keep = true;
     return entry.wc;
   };
@@ -247,7 +237,7 @@ function createBrowserTools({
     });
   };
   // where a panel session's download goes, which page's navigation it was, and the pane's Downloads list (browserDownloads.cjs)
-  const shared = { app, session, ipcMain, shell, broadcast: broadcastAll };
+  const shared = { app, session, ipcMain, shell, broadcast: broadcastAll, dialog, BrowserWindow, nativeImage };
   const { onBrowserDownload, setupDownloads } = browserDownloads({ ...shared, partition: BROWSER_PARTITION, tabs: () => browserTabs });
 
   /** Browser control: the built-in browser over CDP, or Your Chrome through @playwright/mcp, each behind its remote switch. */
@@ -287,6 +277,7 @@ function createBrowserTools({
     const chatFolder = (kind, chatId) => chatFolderOf(dir, kind, chatId);
     // they hold copies of the user's files: gone with the chat, and aged out (chatFolders.cjs)
     retainChatFolders({ root: dir, chats: live.chats, deletion: live.chatDeletion });
+    if (live.chatDeletion) addHook(live.chatDeletion, 'onDeleted', named.dropChat);
     const windowFor = (owner) => {
       const own = owner && !owner.isDestroyed() ? BrowserWindow.fromWebContents(owner) : null;
       if (own && windows.has(own)) return own;
@@ -340,14 +331,13 @@ function createBrowserTools({
         shown: (tab) => seenByUser(pageWindow(tab.wc), paneViews?.entryOf(tab.wc) ? 'front' : tab.layer),
       }),
       // screenshots sized for the chat's current model, as desktop screenshots are (IAB-07)
-      modelOf: (chatId) => chatModel(live.controller.ref(chatId).kind, live.chats.record?.(chatId), uiPrefs()),
+      modelOf: chatModelOf(live, uiPrefs),
     });
     // a machine's chats use that machine's browser: one RemoteTabs per Host, made when a chat first needs it (electron/app/hostTabsWiring.cjs)
     live.remoteBrowserTabs = remoteBrowserFactory({
       live,
       nativeImage,
-      chatModel,
-      uiPrefs,
+      modelOf: chatModelOf(live, uiPrefs),
       hang: pageHang,
       tell: tellWindow,
       windows: appWindowList,
@@ -360,8 +350,8 @@ function createBrowserTools({
     hostTabs = createHostTabs({ live, local: browserTabs });
     agentTabs ??= registerAgentTabs({
       ipcMain,
-      tabs: () => browserTabs,
       hosts: () => hostTabs,
+      entries: () => browserHostEntries({ browserTabs, hostTabs, chromeRelay }),
       desktops: () => live.computerUse?.hostDesktop?.tabs,
       grants: () => browserGrants,
       broadcast: broadcastAll,
@@ -370,16 +360,18 @@ function createBrowserTools({
     });
     live.agentTabsChanged = agentTabs.changed;
     const folders = (chatId) => ({ uploads: chatFolder('browser-uploads', chatId), downloads: chatFolder('browser-downloads', chatId) });
-    const traces = createTurnTraces({ ipcMain, readState, isFlagEnabled, broadcastAll, hostTabs, dir, browserGrants }); // G5, both browsers
+    const traces = createTurnTraces({ ipcMain, readState, isFlagEnabled, broadcastAll, hostTabs, dir, browserGrants, electron: shared }); // G5, both browsers
     if (isFlagEnabled('shared.browser.parityTools')) {
       // browser_request_credentials: the sheet in the chat, and logins saved in MoPilot's own store
       const credentials = (live.credentialHandoff = new CredentialHandoff({
-        store: loginStore(),
-        onChange: (list) => broadcastAll('browser:credentialRequestsChanged', list),
+        store: named.loginStore(),
+        storeFor: named.loginsFor,
+        onChange: sheetNeeds(live, (list) => broadcastAll('browser:credentialRequestsChanged', list)),
       }));
       registerCredentialIpc({ ipcMain, handoff: credentials });
       registerBrowserHostTools(traces.recording(live.routines.recording(live.capabilities, hostTabs.routed())) /* G4, G5 */, {
         tabs: hostTabs.routed(),
+        profiles: named.agentText,
         grants: browserGrants,
         credentials,
         memory: browserData,
@@ -416,7 +408,7 @@ function createBrowserTools({
         token: () => chromeTokens.get(browserPrefs.profileDir),
         profileDir: () => browserPrefs.profileDir,
         images: { fromBuffer: (buf) => nativeImage.createFromBuffer(buf) },
-        modelOf: (chatId) => chatModel(live.controller.ref(chatId).kind, live.chats.record?.(chatId), uiPrefs()),
+        modelOf: chatModelOf(live, uiPrefs),
         confirm: confirmCall(live, 'chrome'),
         folders,
         isFlagEnabled,
@@ -424,11 +416,10 @@ function createBrowserTools({
         // the extension's saved pairing and its native host's launcher live here (app/chromeRelay.cjs extensionFiles)
         files: { dir, safeStorage, packaged: app.isPackaged },
         traces,
-        ...chromeRelayNotices({ changed: () => live.capabilityHealth?.changed(), notifier: () => live.notifier, appWindows }),
+        ...chromeRelayNotices({ changed: () => live.capabilityHealth?.changed(), notifier: () => live.notifier, appWindows, live }),
         chatTitle: (chatId) => live.codex?.chatName(chatId) || null,
         busy: (chatId) => !!live.sessions?.running(chatId), // a running chat keeps its Chrome tabs; an idle one lets go
         controller: live.controller, // a Chrome tab's Stop is the chat's Esc; a reply's named tabs stay at let-go
-        panel: (m, reply) => live.chromePanel?.handle(m, reply), // Chrome's side panel (app/chromePanel.cjs)
       });
       chromeRelay = relayed;
       // at will-quit: a quit the exit gate holds back (a turn running, the user cancels) keeps Chrome control
@@ -529,7 +520,8 @@ function createBrowserTools({
       openExternal: (url) => shell.openExternal(url),
       systemLanguages: app.getPreferredSystemLanguages.bind(app),
     });
-    pagePermissions().install(session.fromPartition(BROWSER_PARTITION));
+    named.sweep();
+    named.pagePermissions().install(session.fromPartition(BROWSER_PARTITION));
     installPageDialogs(session.fromPartition(BROWSER_PARTITION));
     installFormPosts(session.fromPartition(BROWSER_PARTITION), webContents);
     // whether the shared profile is signed in to claude.ai: main follows it with no window open (claudeSite.cjs)
@@ -540,7 +532,8 @@ function createBrowserTools({
       WebContentsView,
       BrowserWindow,
       session: (p) => session.fromPartition(p),
-      partition: (p) => panelStorage().partition(p),
+      partition: (p, chat) => panelStorage().partition(named.partitionFor(p, chat)),
+      partitionOf: named.pagePartition,
       windowOf: (sender) => {
         const w = sender && !sender.isDestroyed() ? BrowserWindow.fromWebContents(sender) : null;
         return w && windows.has(w) ? w : null;
@@ -587,8 +580,9 @@ function createBrowserTools({
         prefs.webSecurity = true;
         prefs.webviewTag = false;
         Object.assign(prefs, webMcpPrefs()); // a page's own tools (WebMCP, webmcp.cjs) with their switch, as views and popups
-        // the shared profile, or the chat's own partition the pane asked for (Settings → Browser → Storage)
+        // the partition the pane asked for (a profile's, a chat's own), else the shared profile; never for a deleted profile
         const partition = panelStorage().partition(params.partition);
+        if (!partition) return void ev.preventDefault();
         prefs.partition = partition;
         params.partition = partition;
       });
@@ -607,7 +601,7 @@ function createBrowserTools({
   return {
     browserData,
     browserImporter,
-    loginStore,
+    loginStore: named.loginStore,
     loginAssist,
     panelStorage,
     panelSessions,

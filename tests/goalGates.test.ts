@@ -51,6 +51,7 @@ test('a peer message waits for a paused Codex goal that no window reported, and 
     state: (id: string) => store.get(id),
     goalStatus: (id: string) => store.goalStatus(id),
     ref: () => ({ kind: 'codex' }),
+    elsewhere: async () => false,
     availability: () => null,
   });
   own.B = 'paused';

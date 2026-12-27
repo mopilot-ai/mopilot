@@ -1,7 +1,7 @@
 // The browser pane's find bar (⌘F with the page or pane focused, as Claude Desktop's and the ChatGPT app's): a term's
 // matches through Chromium's find in the page (a <webview>'s own, main's for a view), ⌘G / ⇧⌘G or Enter / ⇧Enter between
 // them, Esc to close; a navigation to another document closes it.
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from '../../ui/icons';
 import { useEffectOn } from '../../../lib/effects';
 import { comboFromEvent } from '../../../lib/format';
@@ -19,11 +19,13 @@ export interface PageFind {
   focusKey: number;
   query: string;
   /** the current match and how many the page has, once Chromium reported them for the term */
-  count: { active: number; total: number } | null;
+  count: { active: number; total: number; more?: boolean } | null;
   command(action: FindAction): void;
   search(query: string): void;
   step(forward: boolean): void;
   close(): void;
+  /** a find key of the surface's own, beside the browser pane's (the terminal's) */
+  ownAction?(e: Parameters<typeof findActionFor>[0], bindings: Record<string, string | null>): FindAction | null;
 }
 interface FoundEvent extends Event {
   result?: { requestId?: number; activeMatchOrdinal?: number; matches?: number };
@@ -140,11 +142,17 @@ function stop(page: WebviewElement | null) {
 }
 
 /** The bar while find is open; a closed one renders (and subscribes to) nothing. */
-export function FindBar({ find }: { find: PageFind }) {
-  return find.open ? <OpenFindBar find={find} /> : null;
+export function FindBar({ find, label = 'Find in page', extra }: FindBarProps) {
+  return find.open ? <OpenFindBar find={find} label={label} extra={extra} /> : null;
+}
+/** `label` names the field; `extra` is a toggle of the surface's own, before the buttons (the terminal's match case). */
+interface FindBarProps {
+  find: PageFind;
+  label?: string;
+  extra?: ReactNode;
 }
 
-function OpenFindBar({ find }: { find: PageFind }) {
+function OpenFindBar({ find, label, extra }: FindBarProps & { label: string }) {
   const input = useRef<HTMLInputElement>(null);
   const bindings = useStore((s) => s.prefs.keybindings);
   useEffectOn([find.focusKey], () => {
@@ -153,33 +161,40 @@ function OpenFindBar({ find }: { find: PageFind }) {
   });
   const { count } = find;
   return (
-    <div className="browser-find" role="search">
+    <div
+      className="browser-find"
+      role="search"
+      // on the bar, not the field: after a click the focus is on a button, where Escape would close the pane under it
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        // the find keys work here too (the app's own would find in the chat, or enter Full view)
+        const action = find.ownAction?.(e.nativeEvent, bindings) ?? findActionFor(e.nativeEvent, bindings);
+        if (action) {
+          e.preventDefault();
+          find.command(action);
+        } else cancelOnEscape(e, find.close);
+      }}
+    >
       <Search size={14} className="chat-find-icon" aria-hidden="true" />
       <input
         ref={input}
         className="chat-find-input"
-        aria-label="Find in page"
-        placeholder="Find in page"
+        aria-label={label}
+        placeholder={label}
         value={find.query}
         spellCheck={false}
         autoComplete="off"
         onChange={(e) => find.search(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          // the pane's find keys work in the field too (the app's ⌘F would find in the chat)
-          const action = findActionFor(e.nativeEvent, bindings);
-          if (action) {
-            e.preventDefault();
-            find.command(action);
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            find.step(!e.shiftKey);
-          } else cancelOnEscape(e, find.close);
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing || findActionFor(e.nativeEvent, bindings)) return;
+          e.preventDefault();
+          find.step(!e.shiftKey);
         }}
       />
       <span className="chat-find-count" aria-live="polite">
-        {find.query && count ? (count.total ? `${count.active} of ${count.total}` : 'No results') : ''}
+        {find.query && count ? (count.total ? `${count.active} of ${count.total}${count.more ? '+' : ''}` : 'No results') : ''}
       </span>
+      {extra}
       <button
         type="button"
         className="icon-btn xs"

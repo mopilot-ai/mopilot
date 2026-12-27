@@ -7,6 +7,7 @@ import { toast, toastFailure } from '../store/core';
 /** What Connect tells the user, by what main did (electron/capabilities/browser/chromeExtension.cjs pair). */
 export const PAIR_RESULT: Record<ChromePairResult, [string, 'info' | 'error']> = {
   opened: ['Opened in Chrome. If MoPilot then asks, click Allow in MoPilot.', 'info'],
+  offered: ['Opened in Chrome. Finish connecting there.', 'info'],
   connected: ['Already connected.', 'info'],
   missing: ['The extension isn’t installed in this Chrome profile.', 'error'],
   off: ['Turn the extension on in chrome://extensions, then try again.', 'error'],

@@ -15,7 +15,7 @@ const {
 } = require('./esm.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { ReceiptAcker } = require('../../shared/remote/ack.mjs');
-const { skipsSeal, refusedFrame, phoneHeard } = require('./awayEvents.cjs');
+const { skipsSeal, refusedFrame, phoneHeard, tellMissed } = require('./awayEvents.cjs');
 const { catchUpFrom, forgetWalked } = require('./catchUp.cjs');
 const { SessionPauses, PAUSES, RESYNC_EVENT, newCounts, ended } = require('./sessionPause.cjs');
 
@@ -91,6 +91,10 @@ class RemoteChannel {
       this.o.relay.on('frame', (/** @type {unknown} */ f) => this.#receive(f)),
       this.o.relay.on('event', (/** @type {any} */ e) => this.#relayEvent(e)),
       this.o.relay.on('error', (/** @type {any} */ e) => this.#frameRefused(e)),
+      // a real loss, and at most one for each connection: told every time
+      this.o.relay.on('missed', (/** @type {string} */ pairId) => {
+        if (this.sessions.has(pairId)) tellMissed(this.now(), (notice) => this.#send(pairId, notice, true));
+      }),
       // a new relay connection brings the unacknowledged frames again, so paused sessions are ready for them
       // a fresh socket delivers its backlog from its first frame (right after the hello), so paused sessions are open as soon as one is being made
       this.o.relay.on('open', () => this.pauser.reopenAll()),

@@ -9,12 +9,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { tabBuffers } from './support/tabBuffers.ts';
 
 const require = createRequire(import.meta.url);
 const flags = require('../electron/platform/flags.cjs');
 const W = require('../electron/capabilities/browser/webmcp.cjs');
 const { webmcpTools, pageToolNotes } = require('../electron/capabilities/browser/webmcpTools.cjs');
 const { createBrowserTools } = require('../electron/capabilities/browser/hostTools.cjs');
+const { doing } = require('../electron/capabilities/browser/pageProblems.cjs');
 const { createChromeTools } = require('../electron/capabilities/browser/chromeTools.cjs');
 const { sensitiveTool } = require('../electron/capabilities/browser/siteRisk.cjs');
 const { isToolHidden, hiddenToolMessage, ToolVisibility } = require('../electron/capabilities/visibility.cjs');
@@ -59,6 +61,7 @@ function host(o: { answer?: boolean | 'never'; risk?: string } = {}) {
     return Promise.resolve(handlers[method]?.(params) ?? {});
   };
   const tab: any = {
+    ...tabBuffers(),
     id: 'tab_aaaaaa',
     url: 'https://shop.test/',
     title: 'Shop',
@@ -78,6 +81,7 @@ function host(o: { answer?: boolean | 'never'; risk?: string } = {}) {
     settle: async () => {},
     awaitUser: (_t: any, p: Promise<any>) => p,
     list: () => [tab],
+    current: () => tab,
     state: () => '<browser_state/>',
   };
   const grants: any = {
@@ -360,7 +364,9 @@ test('CM-K56: a long page tool runs detached: its call id at once, its answer by
     started,
     /^Started page tool "add_to_cart" in tab_aaaaaa as call I1\. Get its answer with browser_page_tool \{"result": "I1"\}/,
   );
+  assert.equal(doing(h.tab), 'page');
   assert.match(text(await tools.browser_page_tool.handler({ result: 'I1', timeout: 1 }, ctx())), /is still running/);
+  assert.equal(doing(h.tab), 'action', 'what the page does while the agent waits for its tool is the action’s');
   h.event('WebMCP.toolResponded', { invocationId: 'I1', status: 'Completed', output: 'Added C3' });
   assert.match(text(await tools.browser_page_tool.handler({ result: 'I1' }, ctx())), /answered[\s\S]*Added C3/);
   await assert.rejects(tools.browser_page_tool.handler({ result: 'I1' }, ctx()), (e: any) => e.code === 'bad_args');

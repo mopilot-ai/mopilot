@@ -1,10 +1,11 @@
 // The apps Open in can send a file or folder to, by name, and which of them to offer.
 import type { OpenApp } from '../../shared/model/store';
+import { fileManager } from './platform';
 
 export type { OpenApp };
 
 export const OPEN_APPS = [
-  { value: 'finder', label: 'Finder' },
+  { value: 'finder', label: fileManager() },
   { value: 'vscode', label: 'VS Code' },
   { value: 'cursor', label: 'Cursor' },
   { value: 'zed', label: 'Zed' },

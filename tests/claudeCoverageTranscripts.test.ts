@@ -166,7 +166,7 @@ test('checkpoints come from snapshots of user messages; fork keeps the whole tur
     { type: 'user', isSynthetic: true, uuid: 's1', message: { content: 'goal' } },
     { type: 'user', uuid: 'n1', message: { content: 42 } },
     { type: 'system' },
-    { type: 'assistant', uuid: 'a2' },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'done' }] } },
     { type: 'user', uuid: 'p2', message: { content: [{ type: 'image' }] } },
     { type: 'assistant', uuid: 'a3' },
     {},
@@ -254,13 +254,8 @@ test('search matches titles and prompts, then transcripts, bounded in count and 
   // and only for 2.5 seconds
   mock.timers.enable({ apis: ['Date'], now: 0 });
   try {
-    const late = {
-      sessionId: 'slow',
-      get customTitle() {
-        mock.timers.tick(3000);
-        return '';
-      },
-    };
+    // the time passes as the search reads this title, not as the list hands its row out
+    const late = { sessionId: 'slow', customTitle: { toString: () => (mock.timers.tick(3000), '') } };
     fakes.sdk.listSessions = async () => [late, { sessionId: 's-body' }];
     assert.deepEqual(await t.call('claude:search', 'needle'), []);
   } finally {

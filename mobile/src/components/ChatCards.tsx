@@ -12,11 +12,7 @@ import { WaitingCard } from './WaitingCard';
 import { RiskNote } from './RiskNote';
 import { splitApprovalRisk } from '../presentation/approvalRisk';
 import { typo } from '../typography';
-import { chatV2 } from '../ui/chatFlag';
-import { Enter } from './Motion';
-import { useContext } from 'react';
-import { ChatLinkContext } from '../chatLinks';
-import { Subsessions, SubsessionsContext } from '../ui/transcript/Subsessions';
+import { approvalStack, type Stack } from './approvalCardModel';
 
 /** An answered approval: a check (or a cross for a refusal), where and how it was answered, and the command in mono (else the question). */
 export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?: string; by: 'phone' | 'mac' }) {
@@ -48,47 +44,54 @@ export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?
   );
 }
 
-/** `live`: the chat is read and on screen, so a card that joins now is new: the rebuilt chat screen lets it rise into place. Cards there as the chat opens do not move. */
-export function ChatCards({ cards, live = false }: { cards: ReturnType<typeof useCards>; live?: boolean }) {
-  const v2 = chatV2();
-  const subs = useContext(SubsessionsContext);
-  const openChat = useContext(ChatLinkContext);
+/** A card waiting behind the one that is up: one grey line, so the card above never moves under the thumb. */
+export function NextLine({ text }: { text: string }) {
+  const theme = useTheme();
   return (
-    <>
-      {cards.shown.map((card) => {
-        const key = cardKey(card);
-        const drawn = drawCard(cards, card, key);
-        return v2 && drawn ? (
-          // `hold`: a card never glides when earlier messages join above it, as the rows' own wrappers do not (#4734)
-          <Enter key={key} fade={live} rise hold>
-            {drawn}
-          </Enter>
-        ) : (
-          drawn
-        );
-      })}
-      {v2 && <Subsessions rows={subs} open={openChat} />}
-    </>
+    <Text numberOfLines={1} style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 4, paddingBottom: 10 }}>
+      {text}
+    </Text>
   );
 }
 
-function drawCard(cards: ReturnType<typeof useCards>, card: CardData, key: string) {
+/** `held`: the chat is not read over the present connection yet, so no card sends an answer. */
+export function ChatCards({ cards, chatId, held = false }: { cards: ReturnType<typeof useCards>; chatId?: string; held?: boolean }) {
+  // several approvals: one card at a time, the oldest first; the others are one line each until their turn
+  const stack = approvalStack(
+    cards.shown.filter((c) => isApproval(c) && c.where !== 'mac-only'),
+    (k) => k in cards.settled,
+  );
+  return <>{cards.shown.map((card) => drawCard(cards, card, cardKey(card), stack, held, chatId))}</>;
+}
+
+function drawCard(cards: ReturnType<typeof useCards>, card: CardData, key: string, stack: Stack, held: boolean, chatId?: string) {
   if (card.where === 'mac-only') return <WaitingCard key={key} card={card} />;
   if (cards.isOpenPlan(card))
     return cards.closedPlans.includes(key) ? <PlanReminder key={key} card={card} open={() => cards.openPlan(card)} /> : null;
   const answered = key in cards.settled;
-  if (isApproval(card))
-    return answered ? (
-      <ResolvedApproval key={key} card={card} by={cards.receipts[key]?.by ?? 'mac'} choice={cards.receipts[key]?.choice} />
-    ) : (
-      <ApprovalCard key={key} card={card} answer={(choice) => cards.answerCard(card, choice)} comment={cards.comment} />
+  if (isApproval(card)) {
+    if (answered)
+      return <ResolvedApproval key={key} card={card} by={cards.receipts[key]?.by ?? 'mac'} choice={cards.receipts[key]?.choice} />;
+    if (key in stack.next) return <NextLine key={key} text={stack.next[key] as string} />;
+    return (
+      <ApprovalCard
+        key={key}
+        card={card}
+        position={stack.position}
+        held={held}
+        answer={(choice) => cards.answerCard(card, choice)}
+        comment={cards.comment}
+      />
     );
+  }
   return (
     <RequestCard
       key={key}
       card={card}
+      chatId={chatId}
       answered={answered}
       receipt={cards.receipts[key]}
+      held={held}
       answer={(choice, values) => cards.answerCard(card, choice, values)}
     />
   );

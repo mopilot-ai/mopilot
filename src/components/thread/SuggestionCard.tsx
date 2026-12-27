@@ -22,6 +22,7 @@ import { ChevronDown, X } from '../ui/icons';
 import { ShimmerSpan } from '../ui/ShimmerBand';
 import { Popover } from '../ui/Popover';
 import { openChatFrom } from '../../session/openChat';
+import { useWrittenOut } from './arrival';
 
 type Proposed = Extract<SessionToolCall, { kind: 'proposed' }>;
 type Action = 'start' | 'dismiss' | 'here';
@@ -35,6 +36,13 @@ export const PLACE: Record<SideSessionProposal['place'], string> = {
   worktree: 'In a worktree',
   folder: 'In this folder',
 };
+
+/** The same, naming the folder a bot's worker starts in: it is not the chat's. */
+function placeWords(place: SideSessionProposal['place'], folder: string | undefined): string {
+  const name = folder?.split(/[\\/]/).filter(Boolean).pop();
+  if (!name || place === 'fork') return PLACE[place];
+  return place === 'worktree' ? `In a worktree of ${name}` : `In ${name}`;
+}
 
 /** A settled row's words. */
 const SETTLED: Record<string, string> = {
@@ -129,7 +137,7 @@ function SuggestionRow({
   threadId,
   readOnly,
   keys,
-  noWorktree,
+  noWorktree: chatNoWorktree,
   always,
   onAlways,
 }: {
@@ -150,6 +158,9 @@ function SuggestionRow({
   const foreign = !!proposal && proposal.parentId !== threadId;
   readOnly = readOnly || foreign;
   const status = proposal?.status ?? 'open';
+  // a bot's worker starts in a folder of its own: that one is checked for a worktree, not the chat's
+  const ownNoWorktree = useWorktreeSupport(proposal?.folder ?? null, !!proposal?.folder && status === 'open');
+  const noWorktree = proposal?.folder ? ownNoWorktree : chatNoWorktree;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const parentWorking = useStore((s) => !!s.runtime[threadId]?.activeTurnId);
@@ -209,12 +220,12 @@ function SuggestionRow({
           parentId={threadId}
           readOnly={readOnly}
           title={proposal.title}
-          fallback={PLACE[proposal.place]}
+          fallback={placeWords(proposal.place, proposal.folder)}
         />
       </div>
     );
   const prompt = proposal?.prompt ?? '';
-  const place = proposal ? PLACE[placeOf(proposal.place, noWorktree)] : '';
+  const place = proposal ? placeWords(placeOf(proposal.place, noWorktree), proposal.folder) : '';
   // where it runs opens the start options (worktree, harness), so the row needs no button of its own for them
   const placeLabel =
     proposal && status === 'open' && !readOnly ? (
@@ -351,17 +362,33 @@ function headline(calls: Proposed[], started: number) {
   return { text: calls[0].offer ? 'Start this in its own session?' : 'New session', started: 0 };
 }
 
-/** The sessions a turn proposed, after its reply, each once. */
-export function TurnSuggestions({
-  calls,
-  threadId,
-  readOnly = false,
-}: {
+interface SuggestionsProps {
   calls: Proposed[];
   threadId: string;
   /** a chat shown read-only: its proposals show what became of them, with nothing to click */
   readOnly?: boolean;
-}) {
+}
+
+/** A task that somebody started, whose card is live. */
+const UNDER_WAY = new Set<string | undefined>(['starting', 'briefing', 'started']);
+
+/** The sessions a turn proposed, after its `reply`, each once. `writing`: the turn runs, so its reply is not all there. */
+export function TurnSuggestions({
+  calls,
+  writing = false,
+  reply,
+  ...rest
+}: SuggestionsProps & { writing?: boolean; reply?: { id: string; text?: string } | null }) {
+  const proposals = useOrchestrationSelect((v) => v.proposals);
+  const written = useWrittenOut(writing, reply);
+  // An offer asks while its call waits for the answer, and a task that is under way shows what became of it. The agent's
+  // own suggestions wait for nobody, one it took back least of all: every line typed above them would move them from
+  // under the pointer.
+  const shown = written ? calls : calls.filter((c) => c.offer || UNDER_WAY.has(proposals[c.taskId!]?.status));
+  return shown.length > 0 && <Suggestions calls={shown} {...rest} />;
+}
+
+function Suggestions({ calls, threadId, readOnly = false }: SuggestionsProps) {
   const proposals = useOrchestrationSelect((v) => v.proposals);
   const [all, setAll] = useState(false);
   const [starting, setStarting] = useState(false);

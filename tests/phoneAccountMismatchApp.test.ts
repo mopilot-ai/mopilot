@@ -59,7 +59,7 @@ test('the card for another account signs the phone out and closes the sheet, and
   try {
     await act(async () => root.render(createElement(MobileApp, { runtime })));
     await flush();
-    await click('Add a computer');
+    // signed in with no computer: the pairing page opened by itself
     g.__clipboardText = OTHER;
     await click('Paste');
     assert.match(host.textContent!, /This computer uses b\*\*\*@y\.com\. You're signed in as ann@example\.com\./);

@@ -51,6 +51,17 @@ export type ContextSnapshot = {
   cost: { amount: number; currency: string } | null;
   baseline: number | null;
   stale: null | 'compacted' | 'refresh-failed';
+  /** the prompt cache's last use and lifetime (Claude Code only): shared/cacheIdle.mjs */
+  cache?: { at: number; ttlMs: number } | null;
+  /** the sizes of the compactions the chat's rows show, newest last */
+  compactions?: CompactionFact[];
+};
+export type CompactionFact = {
+  id: string /** the summary line's id, which a transcript read back shows the compaction by */;
+  saved?: string;
+  before: number | null;
+  after: number | null;
+  auto?: true;
 };
 export type TokenReport = {
   at: number;
@@ -80,3 +91,8 @@ export function addBreakdowns(a: TokenBreakdown | null | undefined, b: TokenBrea
 export function costOf(v: unknown): { amount: number; currency: string } | null;
 export function withClaudeBreakdown(prev: ContextSnapshot, reply: unknown, at: number): ContextSnapshot | null;
 export function sinceBreakdown(s: ContextSnapshot | null | undefined): number;
+export function withCache(prev: ContextSnapshot, at: number, ttlMs: number): ContextSnapshot;
+export function withCompaction(
+  prev: ContextSnapshot,
+  f: { id: string; saved?: string; before?: unknown; after?: unknown; auto?: boolean },
+): ContextSnapshot;

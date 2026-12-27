@@ -9,7 +9,7 @@ import { noteIgnored } from '../../lib/ignored';
 import { annotateScripts, readSignal, type MarkSummary } from '../../lib/annotateOverlay';
 import { cropRect, pageAnnotationAttachment, NOTE_LIMIT, type RawPage } from '../../lib/pageAnnotations';
 import { useEffectOn } from '../../lib/effects';
-import { busyField, imeComposing } from '../../lib/focus';
+import { busyField, cancelOnEscape } from '../../lib/focus';
 import { pluralize } from '../../lib/format';
 
 /**
@@ -95,11 +95,13 @@ export function AnnotateBar({
       } else if (s) escape.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !imeComposing(e) && (e.target as Element | null)?.closest?.('.browser-pane')) escape.current();
+      // taken here: the window's own Escape would hide the side pane, and the question with it
+      if ((e.target as Element | null)?.closest?.('.browser-pane')) cancelOnEscape(e, () => escape.current());
     };
     wv.addEventListener('console-message', onConsole);
     wv.addEventListener('did-navigate', leave);
-    window.addEventListener('keydown', onKey);
+    // capture: ahead of the app's listener, which was added first
+    window.addEventListener('keydown', onKey, true);
     run(wv, annotateScripts.install(signal)).catch(() => {
       toast("Couldn't annotate this page. Reload it and try again.", 'error');
       leave();
@@ -107,7 +109,7 @@ export function AnnotateBar({
     return () => {
       wv.removeEventListener('console-message', onConsole);
       wv.removeEventListener('did-navigate', leave);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       // navigation may already have removed the isolated overlay
       run(wv, annotateScripts.destroy()).catch((e) => noteIgnored('remove the page annotation overlay', e));
     };

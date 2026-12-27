@@ -25,6 +25,7 @@ const { detach } = require('./lifecycle.cjs');
 const { closeProposal, supersedeOffers } = require('./proposals.cjs');
 const { cleanupSharedNotes } = require('./childSetup.cjs');
 const { start, offer, handOff, act } = require('./entrypoints.cjs');
+const { startAuthority } = require('./startPolicy.cjs');
 const { queuedRemoved, queueDropped, journalQueued, queuedNote } = require('./userRemoval.cjs');
 
 /** Family messages one turn of a chat may send to one member. */
@@ -66,12 +67,14 @@ class Orchestrator {
    * @param [o.lapsed] (kind) => boolean: a harness can't run because its sign-in expired (shared/remainingCapacity.mjs signInLapsed)
    * @param [o.lacks] (kind, need) => boolean: a harness can't do what a brief needs now (computer use)
    * @param [o.childOptions] (parentId, kind, args) => inherited native settings
+   * @param [o.workerStarted] (parentId, chatId, item) => links a bot's new worker to its item (molly/workers.cjs)
    * @param [o.prepareNotes] (rootId) => private shared-notes directory and grants
    * @param [o.cleanupNotes] (rootId) => retire an unreferenced shared-notes directory
    * @param [o.grantParentNotes] (parentId, path) => parent access to the shared notes on its current adapter
    * @param [o.notesDirectory] (rootId) => exact private shared-notes path, without filesystem effects
    * @param [o.approveStart] (parentId, {count, continued, signal}) => user's current approval
    * @param [o.notifyOffer] (parentId, title) => system notification for a new-task offer
+   * @param [o.boxAsked] (chatId) => a wrap-up box asks the user something
    * @param [o.remotelyDriven] (chatId) => boolean: the chat is linked to claude.ai (Remote Control), so no wake-up starts it
    * @param [o.runningCap] () => how many of one chat's linked sessions run at once, or null (runningCap.cjs)
    * @param [o.watchdog] () => whether stalled linked sessions are told of (watchdog.cjs)
@@ -117,6 +120,11 @@ class Orchestrator {
   turnOf(chatId) {
     const rt = this.o.controller.rt(chatId);
     return rt.inputToken ?? rt.token;
+  }
+
+  /** Whether a start could run now in `chatId`: its turn carries the user's word, or is the app's continuation of it. */
+  mayStart(chatId) {
+    return !!startAuthority(this, chatId);
   }
 
   /** A start, a proposal or a hand-off needs the user's word: a turn the user began. */
@@ -232,6 +240,20 @@ class Orchestrator {
     }
     if (this.journal.child(chatId))
       this.noteTurn(chatId, { inputToken, text, how: completed ? 'finished' : stopped ? 'stopped' : 'failed', person });
+  }
+
+  /**
+   * A silent turn of a chat (main's own compaction of it) ended (ChatController onFreed): nothing is noted to a parent and no
+   * watch runs, but what waited for the chat to be free goes on, as at the end of any turn: a stop in progress, the slot, the queue, a wake-up.
+   */
+  freed(chatId) {
+    this.stopping.delete(chatId);
+    if (this.unavailable) return;
+    keepWhileDraining(this, chatId);
+    this.o.defer(() => {
+      this.pump();
+      this.maybeWake(chatId);
+    });
   }
 
   /** A chat's turn started waiting on the user (ChatController onAwaitingUser): its parent's wake is checked once it settles. */

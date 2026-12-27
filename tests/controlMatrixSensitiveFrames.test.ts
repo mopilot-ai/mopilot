@@ -239,9 +239,9 @@ test('CM-J16: guard: every executor judges an action by one frame-following read
   // Your Chrome's reader follows the focus into a frame
   assert.match(read('chromeIntent.cjs'), /focusedInFrame\(snapshotText\)/);
   // the plugin's raw key events are named by one reader (Enter's keypress and the space bar too, #1384), never by hand
-  // browser_script's steps go through the same action gate as browser_computer
+  // a script's steps go through the same action gate as browser_computer, in either browser
   assert.match(
-    read('hostTools.cjs'),
+    read('hostScript.cjs'),
     /act: async \(tab, action\) => \{\s+const asked = await explained\(actionGate\(tab, asking, action\)(?:, refused)?\)/,
   );
   const backend = read('iabBackend/backend.cjs');

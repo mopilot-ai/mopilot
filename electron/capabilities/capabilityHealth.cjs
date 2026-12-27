@@ -143,13 +143,15 @@ function yourChromeHealth({ chosen, active, extension, extensionUrl = null }) {
  * over the relay to the Playwright Extension (step 1, browser/chromeRelay.cjs) or MoPilot's own extension
  * (step 2, browser/chromeExtension.cjs).
  * @param {{ enabled: boolean, running: boolean, extension?: string | null, extensionUrl?: string | null,
- *           kind?: 'relay' | 'extension', paired?: boolean, connected?: boolean, asking?: boolean,
- *           installed?: 'on' | 'off' | 'missing' | null, installUrl?: string | null, name?: string | null }} f
+ *           kind?: 'relay' | 'extension', paired?: boolean, connected?: boolean, asking?: boolean, host?: boolean,
+ *           installed?: 'on' | 'off' | 'missing' | null, enhanced?: boolean, installUrl?: string | null, name?: string | null }} f
  *   enabled: a switch is on now; running: it was set up at startup (the switches are read once); kind: the channel;
  *   extension: the Playwright Extension's installed version, null when it isn't found in Chrome (the relay);
  *   paired, connected: MoPilot's own extension proved the pairing secret once, and is connected now; asking: it
- *   asked through its native host and waits for the user's Allow (chromePairOffers.cjs);
- *   installed: MoPilot's own extension in the Chrome profile it pairs in (null: unread or unknown); installUrl: its
+ *   asked through its native host and waits for the user's Allow (chromePairOffers.cjs); host: this system has that
+ *   host (macOS), else the user finishes in Chrome (#6654);
+ *   installed: MoPilot's own extension in the Chrome profile it pairs in (null: unread or unknown); enhanced: that
+ *   profile's Enhanced protection is on, so the store warns before it adds the extension (#6560); installUrl: its
  *   Web Store page, where the build has one (#1632); name: the name the user gave this Chrome (Name this Chrome)
  * @returns {SurfaceHealth & { name?: string }}
  */
@@ -162,7 +164,9 @@ function chromeRelayHealth({
   paired = false,
   connected = false,
   asking = false,
+  host = true,
   installed = null,
+  enhanced = false,
   installUrl = null,
   name = null,
 }) {
@@ -194,7 +198,7 @@ function chromeRelayHealth({
       return {
         state: 'permission',
         usable: true,
-        reasonCode: 'chrome.install',
+        reasonCode: enhanced && installUrl ? 'chrome.installEnhanced' : 'chrome.install',
         reason: "MoPilot's Chrome extension isn't installed in the Chrome profile MoPilot uses.",
         fix: installUrl ? { kind: 'chromeInstall', label: 'Add to Chrome' } : null,
       };
@@ -210,7 +214,7 @@ function chromeRelayHealth({
       return {
         state: 'permission',
         usable: true,
-        reasonCode: 'chrome.pair',
+        reasonCode: host ? 'chrome.pair' : 'chrome.pairInChrome',
         reason: "MoPilot's Chrome extension isn't paired yet: the first browser step opens its pairing page in Chrome.",
         fix: null,
       };

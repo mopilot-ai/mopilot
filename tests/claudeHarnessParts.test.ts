@@ -28,7 +28,10 @@ let artifactsSet: (on: boolean) => Promise<any> = async (on) => ({ on, killed: f
 let remoteRead: () => Promise<boolean> = async () => false;
 let remoteSet: (on: boolean) => Promise<boolean> = async (on) => on;
 stubStore({ getState: store.get, navigate: rec('navigate'), setPrefs: rec('setPrefs'), useStore: store.useStore });
+// the names the user gave logins, as main keeps them
+let noted: Record<string, { name?: string }> = {};
 installNativeStub({
+  accountMeta: { list: async () => noted, onChanged: () => () => undefined },
   routing: {
     providers: async () => ({ providers: [], keys: 'ok' }),
     configs: async () => ({
@@ -255,15 +258,34 @@ test('rows hand the CLI found to the version row, then the cloud toggle and the 
   await r.unmount();
 });
 
+test('the banner calls a login by the name the user gave it, the others too, and by email when it has none', async () => {
+  noted = { '["claude","L1"]': { name: 'Work' }, '["claude","o1"]': { name: 'Home' } };
+  signedOut = { email: 'a@x', login: 'L1', others: ['o1', 'o2'].map((id) => ({ id, email: `${id}@x` })) };
+  const route = store.get().route;
+  store.set({ route: { name: 'thread', id: 't1' } });
+  const r = await mount(h(P.Banner));
+  await flush(2);
+  assert.equal(r.host.querySelector('[role=alert]')?.textContent?.includes('sign-in for Work has expired'), true);
+  const others = [...r.host.querySelectorAll<HTMLElement>('.btn-pill')].slice(0, 2);
+  assert.deepEqual(
+    others.map((b) => `${b.textContent} | ${b.title}`),
+    ['Use Home | Home', 'Use o2@x | o2@x'],
+  );
+  noted = {};
+  (await import('../src/session/harness/accountMeta.ts')).resetAccountMeta();
+  signedOut = null;
+  store.set({ route });
+  await r.unmount();
+});
+
 test('the banner stays hidden until the login lapsed, then offers the other accounts, a re-check and the terminal sign-in', async () => {
   signedOut = null;
   calls.length = 0;
   const r = await mount(h(P.Banner));
   assert.equal(r.host.innerHTML, '');
-  assert.deepEqual(calls, [
-    ['useComposerFamily', null],
-    ['signedOut', null],
-  ]);
+  await flush(1);
+  // it reads the family and the lapsed login, again once the notes on logins have been read, and does nothing else
+  assert.deepEqual([...new Set(calls.map((c) => c[0]))], ['useComposerFamily', 'signedOut']);
 
   signedOut = { email: 'a@x', login: 'L1', others: [{ id: 'o1', email: null }] };
   store.set({ route: { name: 'thread', id: 't1' } });
@@ -329,7 +351,13 @@ test('the banner stays hidden until the login lapsed, then offers the other acco
 test('the advanced section is one version row (no separate CLI location), the cloud, artifacts and Remote Control rows', async () => {
   const r = await mount(h(ClaudeAdvanced));
   // Re-check moved to the page header; "Choose another…" in the version row replaced the CLI location row
-  assert.deepEqual(rows(r.host), ['Version', 'Use cloud provider', 'Artifacts and designs', 'Connect new sessions to Remote Control']);
+  assert.deepEqual(rows(r.host), [
+    'Version',
+    'Use cloud provider',
+    'Artifacts and designs',
+    'Connect new sessions to Remote Control',
+    'Compact long idle chats before their cache expires',
+  ]);
   assert.equal(byText(r.host, 'button', 'Re-check'), undefined);
   assert.equal(r.host.querySelector('input'), null);
   await r.unmount();

@@ -17,7 +17,9 @@ export function SelectionChip({
   onEdit,
   onRemoveSelection,
   align = 'start',
+  threadId = null,
 }: {
+  threadId?: string | null;
   selections: Selection[];
   onRemove?: () => void;
   onEdit?: (index: number, comment: string) => void;
@@ -97,6 +99,7 @@ export function SelectionChip({
                   <div className={`selection-pop-text${'diff' in s && s.diff ? ' code' : ''}`}>{s.text}</div>
                   {editing === index && onEdit ? (
                     <AnnotationComment
+                      threadId={threadId}
                       key={s.annotationId ?? index}
                       initial={s.annotation}
                       onSave={(comment) => {

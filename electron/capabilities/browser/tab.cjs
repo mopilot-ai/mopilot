@@ -1,12 +1,11 @@
 // One browser host tab (or adopted popup) and its CDP session: events, frames, the page agent world and refs.
 const { noteIgnored } = require('../../ignored.cjs');
 const { ToolError } = require('../contract/registry.cjs');
-
-const { sendTabCommand, rendererGone } = require('./browserDispatch.cjs');
+const { sendTabCommand, noteOp, rendererGone } = require('./browserDispatch.cjs');
 const { assertCdpTarget } = require('./cdp.cjs');
 const { PAGE_AGENT_SOURCE } = require('./pageAgent.cjs');
 const { readThroughClosedRoots } = require('./closedShadow.cjs');
-const { PASSKEY_SIGNAL } = require('./passkeys.cjs');
+const { noteLine, requestEntry, endRequest } = require('./tabEntries.cjs');
 const { AUTO_ATTACH, framesOf } = require('./documentScripts.cjs');
 const { BUFFER_MAX, PAGE_BACKDROP, stale, oneLine } = require('./hostUtil.cjs');
 const { isHolding, releaseHeld, forgetHeld } = require('./heldInput.cjs');
@@ -59,6 +58,7 @@ class Tab {
     this.refFrame = new Map(); // ref -> session id ('' for the top frame)
     this.refHints = new RefHints(); // what each ref named, to re-resolve it after a reload
     this.listening = false;
+    this.heard = { from: 0, lines: new Set() }; // since when the debugger is attached, and the console lines known (tabEntries.cjs)
     this.failure = null;
     this.emulated = null;
     this.navigating = false;
@@ -104,6 +104,7 @@ class Tab {
     if (!dbg.isAttached()) dbg.attach('1.3');
     if (this.listening) return;
     this.listening = true;
+    this.heard.from = Date.now();
     dbg.on('message', this.onMessage);
     dbg.on('detach', this.onDetach);
     const quiet = (m, p) =>
@@ -209,69 +210,20 @@ class Tab {
     void send('Runtime.runIfWaitingForDebugger');
   }
 
-  #push(list, entry) {
-    list.push(entry);
-    if (list.length > BUFFER_MAX) list.shift();
-  }
-
   #event(method, p, sessionId) {
     switch (method) {
-      case 'Runtime.consoleAPICalled': {
-        const text = (p.args || [])
-          .map((a) =>
-            a.value !== undefined
-              ? typeof a.value === 'string'
-                ? a.value
-                : JSON.stringify(a.value)
-              : a.unserializableValue || a.description || a.type,
-          )
-          .join(' ');
-        // the passkey watch's own reports to main (passkeys.cjs), not the page's
-        if (text.startsWith(PASSKEY_SIGNAL)) break;
-        const frame = p.stackTrace?.callFrames?.[0];
-        const level =
-          p.type === 'error' || p.type === 'assert' ? 'error' : p.type === 'warning' ? 'warning' : p.type === 'debug' ? 'debug' : 'log';
-        this.#push(this.console, { at: Date.now(), level, text, source: frame ? `${frame.url}:${frame.lineNumber + 1}` : '' });
+      case 'Runtime.consoleAPICalled':
+      case 'Runtime.exceptionThrown':
+      case 'Log.entryAdded':
+        noteLine(this, method, p);
         break;
-      }
-      case 'Runtime.exceptionThrown': {
-        const d = p.exceptionDetails || {};
-        this.#push(this.console, {
-          at: Date.now(),
-          level: 'error',
-          text: d.exception?.description || d.text || 'Uncaught exception',
-          source: d.url ? `${d.url}:${(d.lineNumber ?? 0) + 1}` : '',
-        });
-        break;
-      }
-      case 'Log.entryAdded': {
-        const e = p.entry || {};
-        this.#push(this.console, {
-          at: Date.now(),
-          level: e.level === 'warning' ? 'warning' : e.level === 'error' ? 'error' : e.level === 'verbose' ? 'debug' : 'log',
-          text: e.text || '',
-          source: e.url || e.source || '',
-        });
-        break;
-      }
       case 'Network.requestWillBeSent': {
         const id = `${sessionId}:${p.requestId}`;
         if (!this.network.has(id)) {
           this.netOrder.push(id);
           if (this.netOrder.length > BUFFER_MAX) this.network.delete(this.netOrder.shift());
         }
-        this.network.set(id, {
-          id: p.requestId,
-          sessionId,
-          method: p.request?.method || 'GET',
-          url: p.request?.url || '',
-          type: p.type || '',
-          started: Date.now(),
-          status: null,
-          mime: '',
-          error: null,
-          ms: null,
-        });
+        this.network.set(id, requestEntry(p, sessionId, this, this.network.get(id)));
         if (!/WebSocket|EventSource/.test(p.type || '')) this.inflight.add(id);
         this.lastNet = Date.now();
         break;
@@ -289,10 +241,7 @@ class Tab {
       case 'Network.loadingFailed': {
         const id = `${sessionId}:${p.requestId}`;
         const r = this.network.get(id);
-        if (r) {
-          r.ms = Date.now() - r.started;
-          if (method === 'Network.loadingFailed') r.error = p.canceled ? 'canceled' : p.errorText || 'failed';
-        }
+        if (r) endRequest(r, method, p);
         this.inflight.delete(id);
         this.lastNet = Date.now();
         break;
@@ -384,6 +333,7 @@ class Tab {
   async agent(op, args = {}, sessionId = '', onDispatch = /** @type {(() => void) | null} */ (null)) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const contextId = await this.#world(sessionId);
+      noteOp(this, op, args);
       let r;
       try {
         r = await readThroughClosedRoots(this, op, contextId, sessionId, (again) =>

@@ -1,0 +1,54 @@
+{
+  "name": "react-native-enriched-markdown",
+  "version": "1.2.0-t3.21",
+  "description": "Markdown-based Rich Text solution for React Native",
+  "license": "MIT",
+  "author": "Gregory Moskaliuk <mosckalyuck@gmail.com> (https://github.com/hryhoriiK97)",
+  "homepage": "https://enriched.swmansion.com/markdown",
+  "codegenConfig": {
+    "name": "EnrichedMarkdownTextSpec",
+    "type": "all",
+    "jsSrcsDir": "src",
+    "ios": {
+      "components": {
+        "EnrichedMarkdownText": {
+          "className": "EnrichedMarkdownText"
+        },
+        "EnrichedMarkdown": {
+          "className": "EnrichedMarkdown"
+        },
+        "EnrichedMarkdownTextInput": {
+          "className": "EnrichedMarkdownTextInput"
+        },
+        "EnrichedMarkdownBlockSlot": {
+          "className": "EnrichedMarkdownBlockSlot"
+        }
+      },
+      "modulesProvider": {
+        "EnrichedMarkdownParser": "EnrichedMarkdownParserProvider"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pingdotgg/enriched-markdown.git"
+  },
+  "main": "./lib/module/index.js",
+  "react-native": "./lib/module/index",
+  "source": "./src/index.tsx",
+  "types": "./lib/typescript/src/index.d.ts",
+  "files": [
+    "src",
+    "lib",
+    "ios",
+    "cpp",
+    "common",
+    "*.podspec",
+    "react-native.config.js",
+    "NOTICE"
+  ],
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  }
+}

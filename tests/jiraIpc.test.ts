@@ -33,10 +33,10 @@ test('connect, status and disconnect go through main, and the tools see the same
     { safeStorage: safe, fetch },
   );
   const call = (name: string, ...a: unknown[]) => handlers.get(name)!({}, ...a);
-  assert.deepEqual(await call('jira:status'), { connected: false, site: null, last4: null });
+  assert.deepEqual(await call('jira:status'), { connected: false, site: null, last4: null, name: null });
   // an email that isn't text counts as none: a Server or Data Center token
   assert.deepEqual(await call('jira:connect', 'https://jira.corp', 7, 'pat-9876'), { ok: true, name: 'Ada' });
-  assert.deepEqual(await call('jira:status'), { connected: true, site: 'https://jira.corp', last4: '9876' });
+  assert.deepEqual(await call('jira:status'), { connected: true, site: 'https://jira.corp', last4: '9876', name: 'Ada' });
   assert.equal((await currentJira().find('ENG-1', { bare: true })).state, '', 'a status without a name reads as none');
   assert.deepEqual(await call('jira:disconnect'), { ok: true });
   assert.equal((await call('jira:status')).connected, false);

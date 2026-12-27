@@ -38,7 +38,6 @@ beforeEach(() => {
   resetCtl();
   useStore.setState(defaultState(), true);
 });
-
 test('general toggles and selects write their prefs', async () => {
   const { host, unmount } = await section('general');
   const expectPrefs = async (action: () => Promise<any>, want: any) => {
@@ -55,6 +54,7 @@ test('general toggles and selects write their prefs', async () => {
   await expectPrefs(() => toggle(host, 'iOS Simulator'), { simulatorIos: false });
   await expectPrefs(() => toggle(host, 'Android Emulator'), { simulatorAndroid: false });
   await expectPrefs(() => toggle(host, 'Show reasoning'), { showReasoning: false });
+  await expectPrefs(() => toggle(host, 'Open chats where you left off'), { reopenWhereLeft: true });
   await expectPrefs(() => toggle(host, 'Apply code review fixes automatically'), { autoApplyReviewFixes: true });
   await expectPrefs(() => toggle(host, 'Resume after quota resets'), { autoContinueOnLimit: false });
   await expectPrefs(() => toggle(host, 'Switch harness at a usage limit'), { autoSwitchHarnessOnLimit: true });
@@ -136,7 +136,6 @@ test('task folder shows a shortened path and changes only when a folder is picke
   assert.equal(text(row(host, 'Task folder').querySelector('.settings-path')), '/tmp/tasks');
   await unmount();
 });
-
 test('open-in lists installed apps plus the current one, each with a cached icon', async () => {
   prefs({ openDestination: 'zed' });
   let installed!: (v: any) => void;
@@ -163,7 +162,6 @@ const act2 = async (fn: () => any) => {
   fn();
   await flush();
 };
-
 test('appearance mode, accent presets and the advanced sizes', async () => {
   const { host, unmount } = await section('appearance');
   await click(host.querySelector('.mode-thumb.dark')!);
@@ -183,6 +181,7 @@ test('appearance mode, accent presets and the advanced sizes', async () => {
   await setValue(row(host, 'Foreground').querySelector('input')!, '#123456');
   assert.deepEqual(lastPrefs(), { fgOverride: '#123456' });
   assert.equal(host.querySelector('.settings-row .settings-row-title')!.textContent, 'Mode');
+  const shown = () => [...host.querySelectorAll('.settings-row-title')].some((t) => text(t) === 'Chat font size');
   await click(button(host, 'Reset to default'));
   assert.deepEqual(lastPrefs(), {
     accent: null,
@@ -192,23 +191,24 @@ test('appearance mode, accent presets and the advanced sizes', async () => {
     themePreset: null,
     fontSize: 14,
     codeFontSize: 12,
+    lineHeight: 'normal',
+    chatWidth: 'normal',
+    wrapCode: false,
   });
-  assert.equal(
-    [...host.querySelectorAll('.settings-row-title')].some((t) => text(t) === 'Chat font size'),
-    false,
-  );
+  assert.equal(shown(), false);
   await click(button(host, 'Advanced'));
   await pick(row(host, 'Chat font size'), '16px');
   assert.deepEqual(lastPrefs(), { fontSize: 16 });
   await pick(row(host, 'Code font size'), '13px');
   assert.deepEqual(lastPrefs(), { codeFontSize: 13 });
+  await pick(row(host, 'Line height'), 'Relaxed');
+  assert.deepEqual(lastPrefs(), { lineHeight: 'relaxed' });
+  await pick(row(host, 'Chat width'), 'Wide');
+  assert.deepEqual(lastPrefs(), { chatWidth: 'wide' });
   await toggle(host, 'Wrap long lines');
   assert.deepEqual(lastPrefs(), { wrapCode: true });
   await click(button(host, 'Advanced'));
-  assert.equal(
-    [...host.querySelectorAll('.settings-row-title')].some((t) => text(t) === 'Chat font size'),
-    false,
-  );
+  assert.equal(shown(), false);
   await unmount();
 });
 

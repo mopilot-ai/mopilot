@@ -29,9 +29,9 @@ export class FakeSocket {
   recv(m: unknown) {
     this.onmessage?.({ data: typeof m === 'string' ? m : JSON.stringify(m) });
   }
-  hello(pairs: unknown[] = []) {
+  hello(pairs: unknown[] = [], more: object = {}) {
     this.open();
-    this.recv({ t: 'hello', device: 'mac-1', kind: 'desktop', pairs });
+    this.recv({ t: 'hello', device: 'mac-1', kind: 'desktop', pairs, ...more });
   }
   serverClose(code: number) {
     this.onclose?.({ code });

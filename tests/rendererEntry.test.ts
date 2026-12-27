@@ -95,7 +95,7 @@ test('Quick Chat renders without booting the main window', () => {
   // Quick Chat's store reaches the harnesses the same way
   assert.deepEqual(calls, ['runtime', 'handlers', 'errors', 'root:root']);
   assert.equal(rendered[1].type === ErrorBoundary, true);
-  assert.equal(rendered[1].props.children.type === Mini, true);
+  assert.equal(rendered[1].props.children[0].type === Mini, true);
 });
 
 test('a boot that fails partway is reported and the window says so', async () => {

@@ -21,11 +21,12 @@ const SECRET = 'a-private-line-seeded-by-the-test';
 const REFUSALS = new Set(['momo_home_away', 'momo_grant_lapsed', 'momo_unavailable', 'not_home']);
 const who = { principal: () => ({ fingerprint: 'fp-desktop', name: 'Mac', kind: 'desktop' }) };
 
+/** The files that last: a lock goes with the write that holds it, and one of the seeding may still be there. */
 const listing = (dir: string): string[] =>
   fs.existsSync(dir)
     ? fs
         .readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((e) => e.isFile())
+        .filter((e) => e.isFile() && !e.name.endsWith('.lock'))
         .map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
         .sort()
     : [];

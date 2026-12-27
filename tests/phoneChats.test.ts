@@ -3,72 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoneChats, keyOf } from '../shared/remote/phoneChats.mjs';
 import { PhoneHostError } from '../shared/remote/phoneHost.mjs';
-
-const ev = (turnId: string, event: object) => ({ t: 'event', family: 'acp', event: { turnId, ...event } });
-const start = (t: string, text: string) =>
-  ev(t, { kind: 'turnStart', user: { id: `u-${t}`, clientId: t, content: [{ type: 'text', text }] } });
-const said = (t: string, text: string) =>
-  ev(t, { kind: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
-const done = (t: string) => ev(t, { kind: 'turnEnd', stopReason: 'end_turn' });
-const hello = (o: any = {}) => ({
-  t: 'hello',
-  seq: 0,
-  rev: 3,
-  epoch: 4,
-  generation: 'g1',
-  snapshot: { rev: 3, items: [start('t1', 'hi'), said('t1', 'hello'), done('t1')] },
-  inFlightEphemeral: [],
-  ...o,
-});
-const durable = (rev: number, item: object, extra: object = {}) => ({ t: 'durable', seq: rev, rev, item, ...extra });
-
-function rig(
-  o: {
-    frames?: any[];
-    subscribe?: (p: any) => void;
-    history?: (p: any) => any;
-    send?: (p: any) => any;
-    stop?: (p: any) => any;
-    start?: (p: any) => any;
-  } = {},
-) {
-  const emitted: any[] = [];
-  const calls: any[] = [];
-  const moved: string[] = [];
-  const session: any = {
-    async subscribe(p: any) {
-      calls.push(['subscribe', p]);
-      o.subscribe?.(p);
-      for (const frame of o.frames ?? [hello()]) chats.onEvent('m1', { event: 'frame', chatId: p.chatId, frame });
-      return { subscribed: true };
-    },
-    async history(p: any) {
-      calls.push(['history', p]);
-      return o.history?.(p);
-    },
-    async send(p: any) {
-      calls.push(['send', p]);
-      return o.send ? o.send(p) : { turnId: 'tx' };
-    },
-    async stop(p: any) {
-      calls.push(['stop', p]);
-      return o.stop ? o.stop(p) : { stopped: true };
-    },
-    async start(p: any) {
-      calls.push(['start', p]);
-      return o.start ? o.start(p) : { chatId: p.chatId };
-    },
-  };
-  const chats = createPhoneChats({
-    host: async () => session,
-    hostKeyOf: (m: string) => (m === 'm1' ? 'a'.repeat(64) : null),
-    emit: (chatId: string, event: any) => emitted.push({ chatId, ...event }),
-    cardsMoved: (machineId: string) => moved.push(machineId),
-    now: () => 1000,
-  });
-  return { chats, emitted, calls, session, moved };
-}
-const frame = (chatId: string, f: object) => ({ event: 'frame', chatId, frame: f });
+import { done, durable, ev, frame, hello, rig, said, start } from './support/phone/host-chats.ts';
 
 test('follow answers with finished turns as rows and the epoch the Host named, then live frames become feed events', async () => {
   const r = rig();
@@ -161,25 +96,6 @@ test("a hello that clips the log is filled from the Host's pages, pinned to its 
   await assert.rejects(endless.chats.follow('m1', 'c1'), /invalid/);
 });
 
-test('text the Host has not finished shows live, and a promoted or retracted key makes the Thread read the chat again', async () => {
-  const r = rig({ frames: [hello({ inFlightEphemeral: [{ key: 'k1', deltas: [{ text: 'par' }, {}], truncated: false }] })] });
-  const snap = await r.chats.follow('m1', 'c1');
-  assert.deepEqual(snap.items, [{ id: 'e-k1', type: 'agentMessage', text: 'par' }]);
-  assert.equal(snap.history.length, 2);
-  r.chats.onEvent('m1', frame('c1', { t: 'delta', seq: 5, key: 'k1', delta: { text: 'tial' } }));
-  r.chats.onEvent('m1', frame('c1', { t: 'delta', seq: 6, key: 'k2', delta: { text: 'new' } }));
-  r.chats.onEvent('m1', frame('c1', { t: 'delta', seq: 7, key: 'k2', delta: {} }));
-  assert.deepEqual(
-    r.emitted.map((e) => e.ev),
-    ['items.delta', 'items.append'],
-  );
-  r.chats.onEvent('m1', frame('c1', durable(4, said('t1', 'partial'), { promotes: 'k1' })));
-  r.chats.onEvent('m1', frame('c1', { t: 'retract', seq: 8, key: 'k2' }));
-  r.chats.onEvent('m1', frame('c1', { t: 'retract', seq: 9, key: 'nope' }));
-  const stale = r.emitted.filter((e) => e.live === false);
-  assert.equal(stale.length, 2);
-});
-
 test('a gap, a frame that cannot be read and a closed stream make the Thread read again; the next follow starts clean', async () => {
   const r = rig();
   await r.chats.follow('m1', 'c1');
@@ -190,9 +106,11 @@ test('a gap, a frame that cannot be read and a closed stream make the Thread rea
   assert.equal(r.emitted.filter((e) => e.live === false).length, 3);
   const again = await r.chats.follow('m1', 'c1');
   assert.equal(again.history.length, 2);
-  // not followed: a bad frame or gap is only remembered
-  r.chats.unfollow('c1');
-  assert.equal(r.chats.has('c1'), false);
+  // not followed: a bad frame or gap is told to nobody
+  assert.deepEqual(r.chats.unfollow('c1'), { unfollowed: true });
+  r.chats.onEvent('m1', frame('c1', durable(12, said('t1', 'jump'))));
+  r.chats.onEvent('m1', frame('c1', { t: 'nonsense', seq: 1 }));
+  assert.equal(r.emitted.filter((e) => e.live === false).length, 3);
   assert.deepEqual(r.chats.unfollow('nope'), { unfollowed: true });
 });
 
@@ -337,4 +255,25 @@ test('a card raised, withdrawn or closed by its turn ending on an open chat tell
   // an item that is not an event (the Host's own summary items) is not a card
   push(10, { t: 'summary', text: 'x' });
   assert.equal(r.moved.length, 4);
+});
+
+test('the lane is told when a chat begins or stops being followed through a machine, so a session nothing follows can be let go of', async () => {
+  const r = rig();
+  assert.equal(r.chats.holds('m1'), false);
+  await r.chats.follow('m1', 'c1');
+  assert.deepEqual(r.held, ['m1']);
+  assert.equal(r.chats.holds('m1'), true);
+  assert.equal(r.chats.holds('m2'), false, 'another machine is not held by it');
+  // the Host closes the stream, the machine's session ends, and the chat is let go of: each is a change
+  r.chats.onEvent('m1', { event: 'closed', chatId: 'c1' });
+  assert.deepEqual([r.held.length, r.chats.holds('m1')], [2, false]);
+  await r.chats.follow('m1', 'c1');
+  r.chats.sessionEnded('m1');
+  assert.deepEqual([r.held.length, r.chats.holds('m1')], [4, false]);
+  await r.chats.follow('m1', 'c1');
+  r.chats.unfollow('c1');
+  assert.deepEqual([r.held.length, r.chats.holds('m1')], [6, false]);
+  // a chat that was never followed has nothing to tell
+  r.chats.unfollow('nobody');
+  assert.equal(r.held.length, 6);
 });

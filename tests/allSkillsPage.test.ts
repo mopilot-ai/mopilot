@@ -264,3 +264,13 @@ test('without Codex its skills are not read and its absence is not an error', as
   assert.doesNotMatch(r.host.textContent!, /Couldn't read/);
   assert.deepEqual(cards(r.host).map(name), ['Both', 'Claude Only']);
 });
+
+test('Escape closes the skill’s detail', async () => {
+  const r = await mount(h(AllSkills));
+  await flush();
+  await click(cardOf(r.host, 'Claude Only'));
+  await act(async () => void window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' })));
+  assert.ok(r.host.querySelector('[role=dialog]'), 'another key leaves it');
+  await act(async () => void window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })));
+  assert.equal(r.host.querySelector('[role=dialog]'), null);
+});

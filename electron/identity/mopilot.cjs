@@ -9,7 +9,8 @@ const UNAVAILABLE = 'MoPilot accounts are not part of this build.';
  * What main and the windows read of the account, in either build (the private account has more).
  * @typedef {{ id: string, email: string, name?: string | null, image?: string | null, internal?: boolean, features?: string[] }} MoPilotUser
  * @typedef {{ signedIn: boolean, signingIn: boolean, user: MoPilotUser | null, balanceMicros: number | null,
- *   shareUsageData: boolean | null, modelCaps: Record<string, MoPilotModelCaps> | null, checkedAt: number | null, unavailable?: true }} MoPilotStatus
+ *   shareUsageData: boolean | null, modelCaps: Record<string, MoPilotModelCaps> | null, checkedAt: number | null,
+ *   signedOut?: 'ended' | 'disabled' | 'unreadable' | null, unavailable?: true }} MoPilotStatus
  * @typedef {{ refreshToken: string, gatewayKey: string, user: MoPilotUser, deviceId: string }} MoPilotCreds
  * @typedef {{ fast: boolean, wires: string[], service_tiers: string[], drops: string[] }} MoPilotModelCaps
  */
@@ -35,6 +36,7 @@ class NoMoPilotAccount {
       shareUsageData: null,
       modelCaps: null,
       checkedAt: null,
+      signedOut: null,
       // the windows hide what needs the account
       unavailable: true,
     };

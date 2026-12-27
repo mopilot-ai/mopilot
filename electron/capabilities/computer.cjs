@@ -352,8 +352,8 @@ class ComputerHelper extends EventEmitter {
     return this.call('speech.request', { language }, { timeoutMs: 120000 });
   }
   /** {text, locale}: on-device recognition of a base64 WAV. `language`: 'en', 'zh', ... or 'auto' (system locale). */
-  speechTranscribe(audioBase64, language) {
-    return this.call('speech.transcribe', { audio: audioBase64, language }, { timeoutMs: 180000 });
+  speechTranscribe(audioBase64, language, hints) {
+    return this.call('speech.transcribe', { audio: audioBase64, language, hints }, { timeoutMs: 180000 });
   }
   /** Replaces the helper's extra deny list (the built-in rules stay): a running helper gets it now, a relaunched one at launch. */
   setDeny(bundleIds) {

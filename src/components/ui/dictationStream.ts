@@ -38,6 +38,7 @@ export async function startStream(o: {
   lang: string;
   stream: MediaStream;
   onCaption(text: string): void;
+  hints?: string[];
 }): Promise<LocalStream | null> {
   const Ctx = (window as Window & { AudioContext?: typeof AudioContext }).AudioContext;
   if (!Ctx) return null;
@@ -74,7 +75,8 @@ export async function startStream(o: {
     void ctx.close().catch(ignoring('close the dictation stream audio'));
   };
   try {
-    await native.speech.streamStart(o.capture, o.lang, o.engine);
+    const more: [string[]?] = o.hints?.length ? [o.hints] : [];
+    await native.speech.streamStart(o.capture, o.lang, o.engine, ...more);
   } catch (error) {
     // this Mac: no Speech Recognition grant yet (the whole recording asks), no model, an older helper; ChatGPT: not
     // signed in, no connection, or the switch is off

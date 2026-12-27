@@ -105,7 +105,7 @@ test('unbounded unique cursors fail closed and Settings reports incomplete enume
   assert.equal(page, 200);
   assert.deepEqual(S.useStore.getState().claudeArchived, { target: 7 });
   page = 0;
-  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'Codex archive pagination limit reached' }]);
+  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'Codex archive pagination limit reached', restart: true }]);
   assert.equal(page, 200);
 });
 
@@ -115,7 +115,7 @@ test('a later page failure is surfaced by Settings rather than reporting a parti
     if (p.cursor) throw new Error('page unavailable');
     return { data: [{ id: 'partial' }], nextCursor: 'page-2' };
   };
-  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'page unavailable' }]);
+  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'page unavailable', restart: true }]);
   assert.deepEqual(S.useStore.getState().archived, []);
 });
 
@@ -137,7 +137,7 @@ test('a multi-cursor cycle ends with failure, and idle archives do not start Cod
   const cursors = ['A', 'B', 'A'];
   let page = 0;
   impl['api.threadList'] = async () => ({ data: [], nextCursor: cursors[page++] });
-  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'Invalid Codex archive cursor' }]);
+  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'Invalid Codex archive cursor', restart: true }]);
   assert.equal(page, 3);
   S.useStore.setState({ conn: 'idle' });
   impl['claude.archivedCodexMissing'] = () => false;
@@ -168,7 +168,7 @@ test('loadArchived merges Codex archive with Sage archived chats, newest first',
   );
   impl['api.threadList'] = () => Promise.reject(new Error('x'));
   // what could be read still shows, and the list that couldn't is named rather than passed off as empty
-  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'x' }]);
+  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: 'x', restart: true }]);
   assert.deepEqual(
     st().archived.map((t) => t.id),
     ['cl', 'dup'],
@@ -211,4 +211,24 @@ test('loadArchived lists archived basic-tier chats from main and names a harness
   calls.length = 0;
   assert.deepEqual(await S.loadArchived(), []);
   assert.equal(callsOf('acp.archivedAcpThreads').length, 0);
+});
+
+test('a Codex that is not installed or turned off adds no failure line to the archive', async () => {
+  impl['api.threadList'] = async () => {
+    throw new Error("Codex isn't connected");
+  };
+  S.useStore.setState({ conn: 'error', connError: 'spawn codex ENOENT' } as any);
+  assert.deepEqual(await S.loadArchived(), []);
+  S.useStore.setState({ conn: 'error', connError: 'Codex app-server exited (1)' } as any);
+  impl['flags.isEnabled'] = (k: string) => k !== 'harness.codex.enabled';
+  assert.deepEqual(await S.loadArchived(), []);
+  impl['flags.isEnabled'] = () => true;
+});
+
+test('a Codex that is installed but not connected still shows its failure line', async () => {
+  impl['api.threadList'] = async () => {
+    throw new Error("Codex isn't connected");
+  };
+  S.useStore.setState({ conn: 'error', connError: 'Codex app-server exited (1)' } as any);
+  assert.deepEqual(await S.loadArchived(), [{ source: 'Codex', error: "Codex isn't connected", restart: true }]);
 });

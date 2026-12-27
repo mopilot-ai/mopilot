@@ -87,7 +87,7 @@ export function createFakeMomo({
     { id: 'f2', text: 'Release notes go out on Thursdays', expiresAt: null },
     { id: 'f3', text: 'Flight to Lisbon on the 3rd', expiresAt: now() - 86_400_000 },
   ];
-  const docs = { aboutYou: 'Du builds MoPilot. Prefers short answers.', persona: 'Calm, brief, practical.', unreadable: [] };
+  const docs = { aboutYou: 'Jo builds MoPilot. Prefers short answers.', persona: 'Calm, brief, practical.', unreadable: [] };
   const routines = [
     { id: 'r1', name: 'Morning brief', schedule: 'Weekdays 08:30', paused: false },
     { id: 'r2', name: 'Weekly cleanup', schedule: 'Fridays 17:00', paused: true },

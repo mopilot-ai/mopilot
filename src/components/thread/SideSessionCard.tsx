@@ -8,6 +8,7 @@ import { ChatLink } from '../markdown/ChatLink';
 import { ReceivedMessage } from './ReceivedMessage';
 import { chatHarnessLabel } from '../../store/chats';
 import { copyText } from '../../session/clipboard';
+import { CopyFace, HIDDEN_COPY_LABEL, useHiddenCopy } from '../../session/hiddenCopy';
 import { ChevronDown, Copy } from '../ui/icons';
 import { harnessInfo } from '../../harness/registry';
 import type { HarnessKind } from '../../harness/adapter';
@@ -20,6 +21,7 @@ function sourceHarness(delivery: { harness?: string }, chatId: string) {
 /** A brief's task and context are separate steps; legacy deliveries keep their complete body as the task. */
 function BriefStep({ label, title, text }: { label: string; title?: string; text: string }) {
   const [open, setOpen] = useState(false);
+  const hidden = useHiddenCopy();
   const long = text.length > 600 || text.split('\n').length > 6;
   return (
     <div className="side-session-brief-step">
@@ -29,10 +31,12 @@ function BriefStep({ label, title, text }: { label: string; title?: string; text
         <button
           type="button"
           className="icon-btn"
-          aria-label={`${label} actions`}
-          onClick={() => copyText(text, `Copied ${label.toLowerCase()}`)}
+          aria-label={hidden.armed === null ? `${label} actions` : HIDDEN_COPY_LABEL}
+          onClick={() => hidden.pass(text) && copyText(text, `Copied ${label.toLowerCase()}`)}
         >
-          <Copy size={13} />
+          <CopyFace asking={hidden.armed !== null}>
+            <Copy size={13} />
+          </CopyFace>
         </button>
       </div>
       <div className={long && !open ? 'side-session-text folded' : 'side-session-text'}>{text}</div>

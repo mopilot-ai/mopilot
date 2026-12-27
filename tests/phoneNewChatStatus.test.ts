@@ -1,14 +1,14 @@
-// The line New chat says under its greeting (mobile/src/presentation/newChatStatus.ts): a machine picked before the Mac has listed its machines waits; causes about this Mac do not.
+// The line New chat says under its greeting (mobile/src/presentation/newChatStatus.ts): what is still being read, a real cause, or nothing; and whose side is away while the computer cannot be reached.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const path = '../mobile/src/presentation/newChatStatus';
-const { newChatStatus } = await import(path);
+const { awayLine, newChatStatus } = await import(path);
 
 const ready = { id: 'claude', label: 'Claude Code' };
 const base = {
   start: { harnesses: [ready], projects: [], caps: {} },
   error: null,
-  where: { loading: false, remote: false, machine: null, harnesses: [ready] },
+  where: { remote: false, machine: null, harnesses: [ready] },
   busy: false,
   uploading: false,
   harness: 'claude',
@@ -17,12 +17,14 @@ const base = {
   permission: null,
 };
 
-test('a machine picked while the Mac has not listed its machines says it loads; a cause about this Mac still shows', () => {
-  assert.equal(newChatStatus({ ...base, where: { ...base.where, loading: true } }), 'Loading options from your computer…');
-  assert.match(
-    newChatStatus({ ...base, start: { ...base.start, harnesses: [] }, where: { ...base.where, loading: true } }),
-    /No agent is ready on your computer/,
-  );
+test('while the computer cannot be reached the line says whose side is away and what comes next, as one sentence each', () => {
+  assert.equal(awayLine({ name: 'Studio', line: 'Reconnecting…' }), 'Reconnecting… You can start this chat once it is back.');
+  assert.equal(awayLine({ name: 'Studio', line: 'Studio · Asleep' }), 'Studio · Asleep. You can start this chat once it is back.');
+  assert.equal(awayLine({ name: 'Studio', line: null }), 'Studio is not connected. You can start this chat once it is back.');
+});
+
+test('before the computer has answered it loads; a computer with no agent, or whose answer failed, says so', () => {
+  assert.match(newChatStatus({ ...base, start: { ...base.start, harnesses: [] } }), /No agent is ready on your computer/);
   assert.equal(newChatStatus({ ...base, start: null }), 'Loading options from your computer…');
   assert.match(newChatStatus({ ...base, start: null, error: 'x' }), /Could not load/);
 });

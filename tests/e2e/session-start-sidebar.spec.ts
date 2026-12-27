@@ -27,7 +27,6 @@ async function heldProject(h: Harness) {
 
 for (const family of ['codex', 'claude', 'acp'] as const) {
   test.describe(family, () => {
-    if (family === 'acp') test.skip(process.platform !== 'darwin', 'ACP admission needs the macOS sage-mcp build');
     test.use({
       harnesses: family === 'acp' ? 'none' : family,
       seed: {

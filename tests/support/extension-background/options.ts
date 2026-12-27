@@ -25,15 +25,25 @@ export function registerOptions() {
       [{ status: 'unpaired', asking: true }, 'wait', 'Allow it in MoPilot to finish connecting.', false],
       [{ status: 'connected', asking: true }, 'ok', 'Connected to MoPilot', false],
       [{ status: 'unpaired', error: 'That code expired. Press Connect.' }, 'error', 'That code expired. Press Connect.', true],
-      [{ status: 'weird' }, 'off', '', false],
-      [undefined, 'off', '', false],
+      // Windows and Linux, where MoPilot has no native host: nothing here can open MoPilot, and Connect is in MoPilot (#6654)
+      [{ status: 'offline', byHand: true }, 'off', "MoPilot isn't open.", false],
+      [{ status: 'unpaired', byHand: true }, 'off', "Press Connect in MoPilot's Settings → Browser.", false],
+      [{ status: 'unauthorized', byHand: true }, 'off', "Press Connect in MoPilot's Settings → Browser.", false],
+      // MoPilot is open and trusts no host here (#6672)
+      [{ status: 'offline', byHand: true, refused: true }, 'off', "Press Connect in MoPilot's Settings → Browser.", false],
+      // a status the page doesn't know, or none yet: never a blank line
+      [{ status: 'weird' }, 'wait', 'Connecting…', false],
+      [undefined, 'wait', 'Connecting…', false],
     ];
     for (const [r, tone, text, connect] of cases) {
-      const { launch: _launch, ...v } = viewOf(r);
+      const { launch: _launch, download: _download, ...v } = viewOf(r);
       assert.deepEqual(v, { tone, text, connect }, JSON.stringify(r));
     }
+    // an error keeps whatever button its state has
+    assert.deepEqual(viewOf({ status: 'offline', error: 'x' }), { ...VIEWS.offline, tone: 'error', text: 'x' });
     // MoPilot isn't open: the page offers to open it, and says so while it starts
     assert.equal(viewOf({ status: 'offline' }).launch, true);
+    assert.equal(viewOf({ status: 'offline', byHand: true }).launch, undefined);
     assert.deepEqual(viewOf({ status: 'offline', starting: true }), VIEWS.starting);
     assert.equal(viewOf({ status: 'connected', starting: true }).text, 'Connected to MoPilot');
     for (const v of Object.values(VIEWS) as any[]) assert.ok(v.text.length <= 48, `short like the vendors': ${v.text}`);
@@ -64,21 +74,74 @@ export function registerOptions() {
     assert.equal(p.els.connect.hidden, true);
   });
 
-  test('a code MoPilot offered goes into Advanced, opened, out of the address bar; Pair sends it', async () => {
+  test('a code MoPilot offered: the page says who asks, and Connect uses it once; what it comes to stands on the line (#6654)', async () => {
+    const code = `mopilot-claim:1:47615:${'t'.repeat(32)}`;
+    for (const status of ['unpaired', 'offline', 'unauthorized']) {
+      const p = page(`#pair=${encodeURIComponent(code)}`);
+      p.chrome.reply = () => ({ status, port: null, byHand: true });
+      const { refresh, ready } = startOptions(p.g);
+      await ready;
+      assert.deepEqual([p.els.line.textContent, p.els.connect.hidden, p.els.download.hidden], [VIEWS.offered.text, false, true]);
+      p.chrome.reply = (m: any) => ({ status, port: null, byHand: true, ...(m.type === 'pair' ? { error: 'That code expired.' } : {}) });
+      await p.els.connect.listeners.click();
+      assert.deepEqual(p.chrome.log.at(-1), ['runtime.sendMessage', { type: 'pair', code }]);
+      // the code is spent: what shows is the state without it, with what came of it
+      assert.deepEqual([p.els.line.textContent, p.els.connect.hidden], ['That code expired.', true], status);
+      await refresh();
+      assert.equal(p.els.line.textContent, 'That code expired.');
+    }
+    // the extension still tries the port MoPilot had before, where another program keeps it waiting: the code is the way on, and once that is tried it is Connecting…
+    const held = page(`#pair=${encodeURIComponent(code)}`);
+    held.chrome.reply = () => ({ status: 'connecting', port: 47000, byHand: false });
+    const { ready: told, refresh: again } = startOptions(held.g);
+    await told;
+    assert.deepEqual([held.els.line.textContent, held.els.connect.hidden], [VIEWS.offered.text, false]);
+    held.chrome.reply = () => ({ status: 'connecting', port: 47615 });
+    await again();
+    assert.deepEqual([held.els.line.textContent, held.els.connect.hidden], ['Connecting…', true]);
+    // it connected without the code (MoPilot was only closed for a while): the code isn't offered again later
+    const p = page(`#pair=${encodeURIComponent(code)}`);
+    p.chrome.reply = () => ({ status: 'connected', port: 47615 });
+    const { refresh, ready } = startOptions(p.g);
+    await ready;
+    assert.equal(p.els.line.textContent, 'Connected to MoPilot');
+    p.chrome.reply = () => ({ status: 'offline', port: 47615, byHand: true });
+    await refresh();
+    assert.equal(p.els.line.textContent, VIEWS.closed.text);
+  });
+
+  test('the code MoPilot offered is also in Advanced, out of the address bar; Pair sends it', async () => {
     for (const code of [protocol.pairingCode(47615, SECRET), `mopilot-claim:1:47615:${'t'.repeat(32)}`]) {
       const p = page(`#pair=${encodeURIComponent(code)}`);
       await startOptions(p.g).ready;
       assert.deepEqual(p.history.replaceState.mock.calls[0].arguments, [null, '', '/options.html']);
       assert.equal(p.els.code.value, code);
-      assert.equal(p.els.advanced.open, true);
+      assert.equal(p.els.advanced.open, false, 'Connect is all it takes');
       assert.match(p.els.hint.textContent, /offered this code/);
       await p.els.pair.listeners.click();
       assert.deepEqual(p.chrome.log.at(-1), ['runtime.sendMessage', { type: 'pair', code }]);
+      // Enter in the field presses Pair, but not the one that ends an input method's composition
+      const sent = p.chrome.log.length;
+      p.els.code.listeners.keydown({ key: 'a' });
+      p.els.code.listeners.keydown({ key: 'Enter', isComposing: true });
+      assert.equal(p.chrome.log.length, sent);
+      // what is wrong with a code is said under it; the line above stays the connection's
+      p.chrome.reply = () => ({ status: 'offline', error: 'That code expired. Press Connect.' });
+      p.els.code.listeners.keydown({ key: 'Enter' });
+      await tick();
+      assert.deepEqual(p.chrome.log.at(-1), ['runtime.sendMessage', { type: 'pair', code }]);
+      assert.equal(p.els.hint.textContent, 'That code expired. Press Connect.');
+      assert.equal(p.els.line.textContent, VIEWS.offline.text);
+      p.chrome.reply = () => ({ status: 'connecting', port: 47615 });
+      await p.els.pair.listeners.click();
+      assert.deepEqual([p.els.hint.textContent, p.els.line.textContent], ['', VIEWS.connecting.text]);
     }
     const odd = page('#pair=junk');
     await startOptions(odd.g).ready;
     assert.equal(odd.els.code.value, '');
+    assert.equal(odd.els.advanced.open, true, 'where its line stands');
     assert.equal(odd.els.hint.textContent, "That isn't a MoPilot pairing code.");
+    assert.equal(odd.els.line.textContent, VIEWS.unpaired.text);
     const none = page();
     await startOptions(none.g).ready;
     assert.equal(none.history.replaceState.mock.callCount(), 0);
@@ -154,9 +217,11 @@ export function registerOptions() {
     await tick(2);
     assert.equal(later.timers.timeouts.length, 0, 'pinned and connected: nothing more to follow');
     // an error stays: no follow-up overwrites it
-    later.chrome.reply = () => ({ status: 'unpaired', error: 'x' });
+    later.chrome.reply = (m: any) => ({ status: 'unpaired', ...(m.type === 'try' ? { error: 'x' } : {}) });
     await later.els.try.listeners.click();
-    assert.equal(later.timers.timeouts.length, 0);
+    await follow()!.f();
+    await tick(2);
+    assert.equal(later.els.line.textContent, 'x');
     reply = { status: 'unpaired' };
     // without #welcome the checklist stays hidden
     const plain = page();

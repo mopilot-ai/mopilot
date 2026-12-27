@@ -122,7 +122,7 @@ test('the memory pass and the aliases are data-only chats: no tools, never a pas
 
 test("in the app, a data-only chat gets no tool and no memory context; MoMo's background service runs the aliases", async () => {
   const w = world({ allowed: true, deletion: true });
-  await w.call('momoMemory:add', 'Du likes tea');
+  await w.call('momoMemory:add', 'Jo likes tea');
   w.chats.commit({ id: 'mc', segments: [{ kind: 'claude', nativeId: 's1', start: 0, count: null }], meta: { momo: 'main' } });
   w.chats.commit({ id: 'al', segments: [{ kind: 'claude', nativeId: 's2', start: 0, count: null }], meta: { momo: 'aliases' } });
   w.chats.commit({ id: 'mp', segments: [{ kind: 'claude', nativeId: 's3', start: 0, count: null }], meta: { momo: 'memory' } });
@@ -132,7 +132,7 @@ test("in the app, a data-only chat gets no tool and no memory context; MoMo's ba
   assert.ok(names('mc').includes('momo_history_search'));
   assert.deepEqual(names('al'), []);
   assert.deepEqual(names('mp'), []);
-  assert.match(momoContextFor('mc', { session: 's1', query: 'tea' }) ?? '', /Du likes tea/);
+  assert.match(momoContextFor('mc', { session: 's1', query: 'tea' }) ?? '', /Jo likes tea/);
   assert.equal(momoContextFor('al', { session: 's2', query: 'tea' }), null);
   assert.equal(momoContextFor('mp', { session: 's3', query: 'tea' }), null);
   // each turn's end reaches the aliases, and MoMo going off stops them
@@ -156,11 +156,11 @@ test("in the app, a data-only chat gets no tool and no memory context; MoMo's ba
   assert.deepEqual(w.m.backgroundBudget.byKind(), { memory: 0, aliases: 0, nudges: 0 });
   // the writer's facts source reads the app's own memory, and its aliases reach the memory's search
   const [item] = w.m.factAliases.source.needing(5);
-  assert.equal(item.text, 'Du likes tea');
+  assert.equal(item.text, 'Jo likes tea');
   await w.m.factAliases.source.set([{ item, aliases: '喝茶 绿茶' }]);
   assert.deepEqual(
     w.m.memory.search('喝茶').map((f: any) => f.text),
-    ['Du likes tea'],
+    ['Jo likes tea'],
   );
   await w.m.close();
   setMomoContextProvider(null);

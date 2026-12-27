@@ -27,10 +27,12 @@ export const settles = (r: Sent) => !!r.final || speechSettles(r);
 /** The clip on one service; null once the recording was given up (`live` false) so nothing more is said. */
 export async function sendClip(
   engine: DictationEngine,
-  o: { blob: Blob; lang: string; owner: string; live: () => boolean; progress: SendProgress; waitMs: number },
+  o: { blob: Blob; lang: string; owner: string; live: () => boolean; progress: SendProgress; waitMs: number; hints?: string[] },
 ): Promise<Sent | null> {
   try {
     let sent: Promise<Sent>;
+    // the vocabulary's words, when there are any
+    const more: [string[]?] = o.hints?.length ? [o.hints] : [];
     if (engine === 'local') {
       // macOS asks on the first use: the composer says so while it waits, and a refusal ends this service here
       const gate = await speechGate(o.lang);
@@ -46,7 +48,7 @@ export async function sendClip(
       } else if (gate !== 'ready') return { error: SPEECH_TEXT[gate] };
       const wav = await recordingToWav(o.blob);
       if (!o.live()) return null;
-      sent = native.speech.transcribe(o.owner, wav, 'audio/wav', o.lang, engine, o.waitMs);
+      sent = native.speech.transcribe(o.owner, wav, 'audio/wav', o.lang, engine, o.waitMs, ...more);
     } else if (takesWav(engine)) {
       const wav = await recordingToWav(o.blob);
       if (!o.live()) return null;
@@ -54,7 +56,7 @@ export async function sendClip(
     } else {
       const audio = new Uint8Array(await o.blob.arrayBuffer());
       if (!o.live()) return null;
-      sent = native.speech.transcribe(o.owner, audio, 'audio/webm', o.lang === 'auto' ? undefined : o.lang, engine, o.waitMs);
+      sent = native.speech.transcribe(o.owner, audio, 'audio/webm', o.lang === 'auto' ? undefined : o.lang, engine, o.waitMs, ...more);
     }
     // a service that never answers still ends the wait, and main stops its request then too
     const answered = await withTimeout(sent, o.waitMs);

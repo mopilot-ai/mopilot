@@ -1,15 +1,19 @@
 // A tap's search for the chat or channel ids on the computer it names, retried through a reconnect that is not this tap's own failure.
 import type { MobileRuntime } from '../contracts';
-import { ConnectionCancelled } from '../reconnect';
+import { ConnectionCancelled } from '../linkErrors';
 
 /** The pages of the chat list read for a tap, newest first, and the most it will read (10 pages of 50): a push for an older chat must still find it. */
 const TAP_PAGE = 50;
 const TAP_PAGES = 10;
 
-/** Opens the computer for a tap. A connection that the app's own reconnect (the app just came back to the front) replaced is not a failure: the tap looks again, and goes on once that one is online. @param current whether this tap is still the latest */
+/**
+ * Waits for the computer on screen, or chooses the one asked for while there is none; any other computer is asked as it is, by its pair: looking for
+ * a chat puts no computer on screen. A connection that the app's own reconnect (the app just came back to the front) replaced is not a failure: the
+ * tap looks again, and goes on once that one is online. @param current whether this tap is still the latest
+ */
 export async function reach(runtime: MobileRuntime, pairId: string, current: () => boolean, retries = 2): Promise<void> {
-  const s = runtime.snapshot();
-  if (s.phase === 'online' && s.selectedPair === pairId) return;
+  const { phase, selectedPair } = runtime.snapshot();
+  if (selectedPair && (selectedPair !== pairId || phase === 'online')) return;
   try {
     await runtime.connect(pairId);
   } catch (error) {
@@ -23,7 +27,7 @@ export async function chatIds(runtime: MobileRuntime, pairId: string, current: (
   if (!current()) return [];
   const ids: string[] = [];
   for (let page = 0; page < TAP_PAGES; page++) {
-    const result = (await runtime.request('chats.recent', { limit: TAP_PAGE, offset: page * TAP_PAGE })) as {
+    const result = (await runtime.request('chats.recent', { limit: TAP_PAGE, offset: page * TAP_PAGE }, pairId)) as {
       chats?: Array<{ id?: unknown }>;
       more?: unknown;
     } | null;
@@ -39,7 +43,10 @@ export async function chatIds(runtime: MobileRuntime, pairId: string, current: (
 export async function channelIds(runtime: MobileRuntime, pairId: string, current: () => boolean) {
   await reach(runtime, pairId, current);
   if (!current()) return [];
-  const list = (await runtime.request('momo.channels.list', {})) as { enabled?: unknown; channels?: Array<{ id?: unknown }> } | null;
+  const list = (await runtime.request('momo.channels.list', {}, pairId)) as {
+    enabled?: unknown;
+    channels?: Array<{ id?: unknown }>;
+  } | null;
   if (list?.enabled !== true) return [];
   return (list.channels ?? []).flatMap((c) => (typeof c.id === 'string' ? [c.id] : []));
 }

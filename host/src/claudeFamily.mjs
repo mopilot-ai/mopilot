@@ -252,6 +252,14 @@ export function createClaudeFamily({ sdk, tools = null, leases = null, orgKey = 
       },
       noteUser: bridge.noteUser,
       /**
+       * A move the chat's access stopped was dropped at the send: the turn that began while another agent's choice was held (the stream took it for that agent's) runs on Claude Code, so the stream is told of its start now.
+       * @param {string} chatId
+       */
+      dropped(chatId) {
+        const turn = ctx.state.get(chatId).turn;
+        if (turn === 'running' || turn === 'awaitingUser') bridge.patched({ chatId, patch: { turn } });
+      },
+      /**
        * What the goal bar does to the chat's goal (`chat.goal`), run by the app's own adapter as on this Mac: the goal now. A Codex goal's edit and budget have no form on Claude Code, whose goal is the CLI's own.
        * @param {{ chatId: string, action: string, human?: boolean }} p
        */

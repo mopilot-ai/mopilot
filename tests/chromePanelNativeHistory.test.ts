@@ -128,6 +128,10 @@ test('main’s panel reads a chat back from its harness and follows it live; a f
     approvals: [],
   });
   assert.equal((await ask('read', { chatId: 'gone' })).error, "That chat isn't in MoPilot.");
+  // nor is a paired device's chat: it has a turn and cards here, but is no chat of this Mac
+  states.patch('device', { turn: 'running' });
+  live.remoteOwners = { get: (id: string) => (id === 'device' ? { id } : null) };
+  assert.equal((await ask('read', { chatId: 'device' })).error, "That chat isn't in MoPilot.");
   // the chats read are followed: their reply streams to the connection that asked
   live.controller.onLiveEvent('codex', { method: 'item/agentMessage/delta', params: { threadId: 'th-1', delta: 'Hel' } });
   live.controller.onLiveEvent('codex', { method: 'item/agentMessage/delta', params: { threadId: 'th-2', delta: 'no' } });
@@ -141,7 +145,7 @@ test('main’s panel reads a chat back from its harness and follows it live; a f
   live.controller.chatOf = chatOf;
   // a follow-up: the user's own message, to a chat MoPilot has
   assert.deepEqual((await ask('send', { chatId: 'th-1', text: 'and Osaka?' })).result, { sent: true });
-  assert.deepEqual(sent.at(-1), ['th-1', { text: 'and Osaka?', attachments: [], opts: { human: true }, followUp: 'queue' }]);
+  assert.deepEqual(sent.at(-1), ['th-1', { text: 'and Osaka?', attachments: [], opts: { human: true, typed: true }, followUp: 'queue' }]);
   assert.equal((await ask('send', { chatId: 'gone', text: 'hi' })).error, "That chat isn't in MoPilot.");
   // no harness at all (a chat id with no record, its state from a window): neither label nor model
   live.controller.ref = () => undefined;

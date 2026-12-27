@@ -368,7 +368,7 @@ test('a Stop in the middle of a streamed message keeps what was sent and ends th
   const id = await r.start();
   await r.app.idle();
   const snapshot = await r.ops.items(id, 5);
-  assert.equal(snapshot.items[0].text, "I'll check the ", 'the message keeps what was sent');
+  assert.equal(snapshot.items[1].text, "I'll check the ", 'the reply, after the message it answers, keeps what was sent');
   assert.equal(snapshot.liveTurn?.status, 'interrupted');
   assert.equal(r.ops.turn(id), 'idle');
 });

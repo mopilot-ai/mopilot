@@ -1,9 +1,10 @@
-// Edit-and-resend on Claude Code with `chat.rewindKeepFiles` (on here, with every flag in development): the rewind question offers Cancel, Keep files and Restore files; Cancel changes nothing, Keep files goes back in the conversation without a file restore, Restore files restores them. Runs against fake-claude.mjs, which lists notes.txt as the changed file and logs each rewind.
+// Edit-and-resend on Claude Code with `chat.rewindKeepFiles`: the rewind question offers Cancel, Keep files and Restore files; Cancel changes nothing, Keep files goes back in the conversation without a file restore, Restore files restores them. Runs against fake-claude.mjs, which lists notes.txt as the changed file and logs each rewind.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
+import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');
@@ -17,7 +18,7 @@ async function send(page: Page, text: string) {
 }
 
 test.describe('Claude Code', () => {
-  test.use({ harnesses: 'claude' });
+  test.use({ harnesses: 'claude', seed: { uiState: SYSTEM_THEME } });
   test('editing a message asks Cancel, Keep files or Restore files; Keep files restores no file', async ({ page, harness }) => {
     await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
     await send(page, 'first step');
@@ -35,6 +36,7 @@ test.describe('Claude Code', () => {
     // Claude Code keeps no undo for a restore, so the question does not offer one
     await expect(dialog(page)).not.toContainText('undo it afterwards');
     await expect(dialog(page).getByRole('button')).toHaveText(['Cancel', 'Keep files', 'Restore files']);
+    await shootBoth(page, harness.app, 'rewind-question');
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(transcript(page).getByText('fake-claude: second step', { exact: true })).toBeVisible();

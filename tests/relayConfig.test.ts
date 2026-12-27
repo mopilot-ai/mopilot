@@ -27,7 +27,8 @@ test('defaults: port, 7-day mailbox, no push, issuer of the desktop JWT', () => 
     maxInFlight: 32,
   });
   assert.equal(c.pairJoinMs, 180_000);
-  assert.equal(c.pingMs, 30_000);
+  assert.equal(c.pingMs, 10_000);
+  assert.equal(c.offlinePushMs, 120_000);
   assert.ok(Object.isFrozen(c));
 });
 

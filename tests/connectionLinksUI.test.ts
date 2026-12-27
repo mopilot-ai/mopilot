@@ -143,7 +143,7 @@ test('a link changes nothing while add UI is open or working, and applies again 
   // open and idle: what the person may be typing is not overwritten
   await setValue(field(view.host), 'typed');
   calls.length = 0;
-  for (const link of [ssh({ destination: 'evil' }), { kind: 'invalid' }, { kind: 'tab', tab: 'ssh' }, code()]) await offer(link);
+  for (const link of [ssh({ destination: 'evil' }), { kind: 'invalid' }, { kind: 'tab', tab: 'other' }, code()]) await offer(link);
   assert.deepEqual(toasts(), Array(4).fill(BUSY));
   assert.deepEqual(went(), [], 'no navigation, which would unmount a sheet');
   assert.equal(field(view.host).value, 'typed');
@@ -165,7 +165,7 @@ test('a link changes nothing under any dialog, one of another surface too', asyn
   document.body.append(dialog);
   t.after(() => dialog.remove());
   calls.length = 0;
-  await offer({ kind: 'tab', tab: 'ssh' });
+  await offer({ kind: 'tab', tab: 'other' });
   assert.deepEqual([toasts(), went()], [[BUSY], []]);
 });
 
@@ -226,8 +226,8 @@ test('a bad link, a tab link, pairing by code off, and no Host each say or show 
   const view = await open(t);
   await offer({ kind: 'invalid' });
   assert.ok(toasts().includes(BAD_LINK));
-  await offer({ kind: 'tab', tab: 'ssh' });
-  assert.deepEqual(went().at(-1), { name: 'settings', section: 'connections', tab: 'ssh' });
+  await offer({ kind: 'tab', tab: 'other' });
+  assert.deepEqual(went().at(-1), { name: 'settings', section: 'connections', tab: 'other' });
   ctl.flags['host.codePair'] = false;
   await offer(code());
   assert.ok(toasts().includes(NO_CODE_PAIRING));

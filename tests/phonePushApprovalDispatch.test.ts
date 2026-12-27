@@ -47,9 +47,26 @@ test('Allow, Deny and Answer go to the approval handler and never to the tap lis
   off();
 });
 
+test('with nothing that answers them a notification offers neither Allow nor Deny', async () => {
+  (globalThis as any).__phonePlatform = 'ios';
+  notifications.setApprovalHandler(null);
+  await notifications.setupCategories();
+  assert.deepEqual(
+    rec.categories.splice(0).map(([, actions]: any) => actions.map((a: any) => a.buttonTitle)),
+    [
+      ['Review', 'Reply'],
+      ['Review', 'Reply'],
+      ['Open', 'Reply'],
+    ],
+  );
+  (globalThis as any).__phonePlatform = undefined;
+});
+
 test('Allow runs in the background after device authentication; Deny runs in the background without it', async () => {
   (globalThis as any).__phonePlatform = 'ios';
+  notifications.setApprovalHandler(() => undefined);
   await notifications.setupCategories();
+  notifications.setApprovalHandler(null);
   const [, allow, deny] = rec.categories[0][1];
   assert.deepEqual([allow.buttonTitle, allow.options], ['Allow', { opensAppToForeground: false, isAuthenticationRequired: true }]);
   assert.deepEqual([deny.buttonTitle, deny.options], ['Deny', { opensAppToForeground: false, isAuthenticationRequired: false }]);

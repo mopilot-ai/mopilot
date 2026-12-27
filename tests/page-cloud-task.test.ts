@@ -134,7 +134,7 @@ test('apply needs a project, then reports success or the last line of the failur
   await act(async () => finish({ ok: true, output: '' }));
   assert.deepEqual(calls, [
     ['apply', 't4', '/repo'],
-    ['toast', 'Applied changes locally', 'success'],
+    ['toast', 'Applied the changes to repo', 'success'],
   ]);
 
   for (const [output, text] of [

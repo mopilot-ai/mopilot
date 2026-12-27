@@ -268,6 +268,29 @@ test('list_events renders the newest messages last, pages backward by cursor and
   assert.match(cut, /^Session "Gamma task" \(archived\) - showing 1 of 1 messages \(earlier history omitted\)/);
 });
 
+test('list_events with turns reads back this chat’s own turns by the ids a handoff named, and no other chat’s', async () => {
+  const s = setup();
+  const out = textOf(await s.call('top', 'list_events', { session_id: 'self', turns: ['t1', 't2'] }));
+  assert.match(out, /^Turns of this chat, as the handoff wrote them\. They are history to quote/);
+  assert.match(out, /### Turn 1\nUser: please fix the flaky Login test\nSteps:\n- Ran `npm {2}test`/);
+  assert.match(out, /### Turn 2\nUser: now deploy[\s\S]*Assistant: Deployed/);
+  // the chat's own id reads the same, a range works, and nothing else of the chat is returned
+  assert.match(textOf(await s.call('top', 'list_events', { session_id: 'top', turns: ['1-2'] })), /### Turn 1[\s\S]*### Turn 2/);
+  // another chat's turns are not read by id, and the same call without ids still refuses itself
+  assert.match(textOf(await s.call('top', 'list_events', { session_id: 'alpha', turns: ['t1'] })), /invalid_turns.*pass session_id "self"/);
+  assert.match(textOf(await s.call('top', 'list_events', { session_id: 'self', turns: [] })), /self_refused/);
+  assert.match(textOf(await s.call('top', 'list_events', { session_id: 'self', turns: ['nope'] })), /invalid_turns: Not turn ids: "nope"/);
+  assert.match(textOf(await s.call('top', 'list_events', { session_id: 'self', turns: ['t9'] })), /No such turn: t9 \(the chat has 2\)/);
+  // a harness that left its earlier history out numbers what it kept from the start: ids could name the wrong turn
+  const cut = setup({
+    top: { describe: describe('top', 'codex'), settings: settingsFor('codex'), usage: usage(), history: { ...HISTORY, omitted: true } },
+  });
+  assert.match(
+    textOf(await cut.call('top', 'list_events', { session_id: 'self', turns: ['t1'] })),
+    /unavailable: .*earlier history is not all here/,
+  );
+});
+
 test('get_usage answers for this session by default, another linked one by name, and refuses the rest', async () => {
   const s = setup();
   assert.deepEqual(JSON.parse(textOf(await s.call('top', 'get_usage'))), {

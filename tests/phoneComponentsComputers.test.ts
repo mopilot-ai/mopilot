@@ -72,15 +72,16 @@ test('while the Mac is away the home page keeps its shape: no computer cards or 
     'no cards, no banner, no red reason',
   );
   assert.doesNotMatch(host.textContent!, /Your chats, connected to your computer\./, 'not the waiting page');
-  assert.match(host.textContent!, /Your computer is offline\. Your chats show here once it reconnects\./);
+  assert.match(host.textContent!, /Your chats show here once your computer is connected again\./);
   assert.equal(host.querySelector('button[aria-label^="Studio Mac, "]'), null, 'no computer card on the page with nothing kept');
   await click('Settings');
   assert.match(host.textContent!, /Studio MacAsleep/);
   assert.match(host.textContent!, /LaptopAvailable/);
-  await click('Close');
+  await click('Back');
   s.state.snap = { ...s.state.snap, phase: 'online', selectedPair: 'p2', error: null };
   await act(async () => listeners.forEach((f) => f()));
   await flush();
-  assert.doesNotMatch(host.textContent!, /Your computer is offline/);
-  assert.ok(host.querySelector('button[aria-label="Laptop, Connected"]'), 'the computer’s card names the connected computer');
+  assert.doesNotMatch(host.textContent!, /once your computer is connected again/);
+  await click('Open menu');
+  assert.ok(host.querySelector('button[aria-label="Laptop, Connected"]'), 'the menu names the connected computer');
 });

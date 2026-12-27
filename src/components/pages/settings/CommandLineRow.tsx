@@ -9,9 +9,11 @@ import type { CliStatus } from '../../../lib/native/cli';
 /** What the row says about the command where it is now. */
 export function cliStatusText(s: CliStatus | null): string {
   if (!s) return 'Loading…';
+  if (s.needsKeychain) return 'The command line tool needs the system keychain, which is not available.';
+  if (s.link) return `${s.path} is a link. Remove it to install MoPilot's.`;
   if (s.conflict) return `Another program's mopilot is at ${s.path}. Remove it to install MoPilot's.`;
-  if (!s.installed)
-    return 'Run MoPilot from a terminal or a script: mopilot chat list, mopilot chat send, mopilot open. Needs Node.js 22 or later.';
+  if (s.other) return `The mopilot command belongs to ${s.other}. Remove it there first.`;
+  if (!s.installed) return `Control chats from a terminal. Each terminal needs your OK first.${s.node ? '' : ' Needs Node.js 22.'}`;
   const notes = [
     `Installed at ${s.path}.`,
     ...(s.onPath || s.restartTerminal ? [] : [`Add ${s.binDir} to your PATH.`]),
@@ -35,7 +37,8 @@ export function CommandLineRow() {
       live = false;
     };
   }, []);
-  if (!isEnabled('cli.enabled')) return null;
+  // not offered where main says so: on Windows, where the question can't name who asks, or while the server has it off
+  if (!isEnabled('cli.enabled') || !status?.enabled) return null;
   const act = (installing: boolean) => {
     setBusy(true);
     (installing ? native.cli.install() : native.cli.uninstall())
@@ -49,14 +52,20 @@ export function CommandLineRow() {
   return (
     <Group title="Command line tool">
       <Row title="mopilot command" desc={cliStatusText(status)}>
-        {status?.installed && (
+        {(status.installed || status.kept || status.listening) && (
           <button className="btn-pill soft" disabled={busy} onClick={() => act(false)}>
             Remove
           </button>
         )}
-        <button className="btn-pill soft" disabled={busy || !status || status.conflict} onClick={() => act(true)}>
-          {status?.installed ? 'Reinstall' : 'Install command line tool'}
-        </button>
+        {(!status?.installed || status.outdated) && (
+          <button
+            className="btn-pill soft"
+            disabled={busy || !status || status.conflict || !!status.other || status.needsKeychain}
+            onClick={() => act(true)}
+          >
+            {status?.installed ? 'Reinstall' : 'Install command line tool'}
+          </button>
+        )}
       </Row>
     </Group>
   );

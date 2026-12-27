@@ -1,6 +1,7 @@
 // The confirmation a copy button shows on itself: one check per click, held then faded out, never a stale one.
 import { useEffect, useRef, useState } from 'react';
 import { copyText } from './clipboard';
+import { useHiddenCopy } from './hiddenCopy';
 
 /**
  * How long a copied check stays before it is gone. The check fades out over the tail of it rather than
@@ -21,7 +22,8 @@ export const COPY_CHECK_MS = 2500;
  * A write that fails shows no check and takes back an earlier one (src/session/clipboard.ts says why it failed).
  * Unmounting retires the pending click too, so the hold timer never outlives the button that started it.
  */
-export function useCopyConfirm(): { copied: string | null; copy: (text: string, key?: string) => void } {
+export function useCopyConfirm(): { copied: string | null; armed: string | null; copy: (text: string, key?: string) => void } {
+  const hidden = useHiddenCopy();
   const [copied, setCopied] = useState<string | null>(null);
   const run = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -33,6 +35,7 @@ export function useCopyConfirm(): { copied: string | null; copy: (text: string, 
     [],
   );
   const copy = (text: string, key = text) => {
+    if (!hidden.pass(text, key)) return;
     const mine = ++run.current;
     const settle = (shown: string | null) => {
       if (mine !== run.current) return;
@@ -46,5 +49,5 @@ export function useCopyConfirm(): { copied: string | null; copy: (text: string, 
       () => settle(null),
     );
   };
-  return { copied, copy };
+  return { copied, armed: hidden.armed, copy };
 }

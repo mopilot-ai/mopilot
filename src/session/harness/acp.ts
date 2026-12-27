@@ -7,7 +7,7 @@ import { TURN_PAGE, olderPagesKept } from '../../store/turnPages';
 import { beginThreadVisibilityRead } from '../../store/archiveOwnership';
 import { acpThread, noteAcpSession } from '../../harness/acpSessions';
 import { native, type AcpConfigOption, type AcpEvent, type AcpSessionState } from '../../lib/native';
-import { acpCommands, composeCommands, machineCommands, resolveTyped } from '../../harness/commands';
+import { acpCommands, APP_PLAN, composeCommands, machineCommands, resolveTyped } from '../../harness/commands';
 import type { CommandInfo } from '../../harness/adapter';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
 import type { PendingRequest, Thread, ThreadItem, TurnState } from '../../store/types';
@@ -76,6 +76,9 @@ export function signInBasic(id: string) {
       // one whose arguments the agent chose is read and started on its Settings page (LoginConfirm)
       if (t.confirm) return settings(true);
       openPaneTab('terminal', { ...t, cwd: getState().home, signIn: true });
+      // Settings shows no panes: the terminal is on the chat page, as Claude Code's sign-in goes there
+      const route = getState().route.name;
+      if (route !== 'thread' && route !== 'home') navigate({ name: 'home' });
     },
     authenticate: () => {
       // the primary method its quirks name (Google sign-in), else the first the agent offers
@@ -443,15 +446,21 @@ const ACP_MANAGED_GOAL: CommandInfo = {
   dispatch: 'rpc',
 };
 
-/** The / menu and typed commands for a basic harness (commandLayer: an unlisted harness gets /xxx verbatim). */
-export function acpRegistry(id: string, commands: AcpSessionState['commands']) {
+/**
+ * The / menu and typed commands for a basic harness (commandLayer: an unlisted harness gets /xxx verbatim). `plan` is the
+ * chat's plan capability: the app's /plan is offered for one the agent has and lists no command of its own for.
+ */
+export function acpRegistry(id: string, commands: AcpSessionState['commands'], plan?: { state: string }) {
   // a machine's Claude Code or Codex keeps /goal and /init as this app's own, as a chat on this Mac does
   const agent = hostFamilyOfHarness(id);
-  const hasNativeGoal = (commands ?? []).some((c) => c.name.replace(/^\//, '') === 'goal');
-  const own = agent ? machineCommands(agent) : hasNativeGoal ? [] : [ACP_MANAGED_GOAL];
+  const lists = (name: string) => (commands ?? []).some((c) => c.name.replace(/^\//, '') === name);
+  const own = agent ? machineCommands(agent) : lists('goal') ? [] : [ACP_MANAGED_GOAL];
+  // a machine's Claude Code or Codex always: the composer refuses with its reason where the Host can't
+  if (!lists('plan') && (agent || (plan && plan.state !== 'absent'))) own.push(APP_PLAN);
   return composeCommands(acpCommands(basicLabel(id), commands ?? null, own));
 }
-export const acpTyped = (text: string, id: string, commands: AcpSessionState['commands']) => resolveTyped(text, acpRegistry(id, commands));
+export const acpTyped = (text: string, id: string, commands: AcpSessionState['commands'], plan?: { state: string }) =>
+  resolveTyped(text, acpRegistry(id, commands, plan));
 
 /** The model a basic chat runs on, as the harness names it among its config options; null when it lists none. */
 export function acpModelName(config: AcpConfigOption[] | null | undefined): string | null {

@@ -57,12 +57,12 @@ function fromLegacySegment(s) {
 }
 
 /**
- * @returns {{ archived: number | null, pinned: boolean, unread: boolean, projectId: string | null, worktreeOf: string | null,
+ * @returns {{ archived: number | null, pinned: boolean, unread: boolean, projectId: string | null, worktreeOf: string | null, section: string | null,
  *             account: { id: string, pinned: boolean } | null, config: object | null, continueModel: {owner: string, model: string | null} | null, goalHeld: unknown, notes: unknown[],
- *             computerGrants: unknown[], navigationBookmarks: unknown[], forkOf: string | null, controllerPlan: object | null, activeAt: number | null,
+ *             computerGrants: unknown[], navigationBookmarks: unknown[], readingPlace: object | null, forkOf: string | null, controllerPlan: object | null, activeAt: number | null,
  *             momo: string | null, routineId: string | null, topicId: string | null, authored: Record<string, object> | null, momoModel: string | null,
  *             momoEffort: string | null, initialTitle: string | null, rewoundAt: number | null, bot: string | null, botRole: string | null,
- *             botItem: number | null, botApart: boolean | null, fallback: object | null, autoRoutes: Record<string, object> | null, nativeSideFork?: string }}
+ *             botItem: number | null, botApart: boolean | null, fallback: object | null, autoRoutes: Record<string, object> | null, snooze: object | null, limited: object | null, movedTo: { cwd: string, ran: { cwd: string, until: number }[], left: string[], context: { key: string, text: string } | null } | null, nativeSideFork?: string }}
  */
 function emptyMeta() {
   return {
@@ -74,6 +74,8 @@ function emptyMeta() {
     initialTitle: null,
     rewoundAt: null,
     worktreeOf: null,
+    /** the sidebar section the chat is filed in (src/lib/chatSections.ts); an id no section has counts as none */
+    section: null,
     account: null,
     config: null,
     /** The model captured before a returning host handoff starts; its owner includes the segment and handoff identity. */
@@ -82,6 +84,8 @@ function emptyMeta() {
     notes: [],
     computerGrants: [],
     navigationBookmarks: [],
+    /** where the chat was left (Open chats where you left off) */
+    readingPlace: null,
     /** the chat a fork was made from (#1941): Codex lists a fork only once it has a message of its own */
     forkOf: null,
     /** who controls each surface on the chat's current segment (electron/session/controllerPlan.cjs) */
@@ -111,6 +115,14 @@ function emptyMeta() {
     fallback: null,
     /** what Auto picked for each routed turn (harness, model, effort), by turn identity (electron/autoRoute/service.cjs) */
     autoRoutes: null,
+    /** snoozed until a time, or back and not opened yet (shared/snooze.mjs): main sets it (electron/session/chatSnooze.cjs) */
+    snooze: null,
+    /** the usage limit the chat's last turn ended on, {at, resetsAt}: main sets it (electron/session/chatLimit.cjs) */
+    limited: null,
+    /** the folder a chat moved to another project works in, the folders its earlier turns ran in (each until a time), the
+     * sessions it left and the conversation its new one still needs ({cwd, ran, left, context}): main sets it
+     * (electron/session/chatMove.cjs) */
+    movedTo: null,
   };
 }
 

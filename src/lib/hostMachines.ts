@@ -80,6 +80,8 @@ export type HostMachineRow = {
   platform: 'darwin' | 'linux' | '';
   /** a cloud machine's provider record (host.cloud), absent on any other */
   cloud?: { provider: string; id: string; region: string; size: string; network: 'full' | 'limited' };
+  /** its Host runs and tests a scheduled task's "Only run if" command (it says so in its status); absent for an older Host */
+  scheduleGate?: true;
   /** waiting cards its Host last said found no phone linked to push to (it lost its relay link), present only when there are some */
   pushSkipped?: number;
   /** the machine's Host is older than the one this app carries */
@@ -229,6 +231,7 @@ export function parseMachineList(v: unknown): HostMachineList | null {
       // only an old Host or an update under way adds fields
       ...(Number.isInteger(row.pushSkipped) && (row.pushSkipped as number) > 0 && { pushSkipped: row.pushSkipped as number }),
       ...(row.pairedBy === 'code' && { pairedBy: 'code' as const }),
+      ...(row.scheduleGate === true && { scheduleGate: true as const }),
       ...(row.hostStale === true && { hostStale: true }),
       ...(row.hostNewer === true && { hostNewer: true }),
       ...(row.hostDiffers === true && { hostDiffers: true }),

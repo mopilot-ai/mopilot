@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webcrypto } from 'node:crypto';
 import { Client } from '../electron/chrome-extension/src/client.mjs';
-import { MEMBERSHIP_CAPABILITY, PROTOCOL_VERSION, proof } from '../electron/chrome-extension/src/protocol.mjs';
+import { EXTENSION_CAPABILITIES, MEMBERSHIP_CAPABILITY, PROTOCOL_VERSION, proof } from '../electron/chrome-extension/src/protocol.mjs';
 import { deferred } from './support/async-scenarios.ts';
 
 export const GUARDS = ['electron/chrome-extension/'];
@@ -55,6 +55,8 @@ async function setup(crypto: any = webcrypto, handle: any = null) {
 }
 
 const valid = [MEMBERSHIP_CAPABILITY];
+/** What auth reports: tab membership only when MoPilot offered it exactly, then everything else the extension has. */
+const reported = (membership: boolean) => [...(membership ? valid : []), ...EXTENSION_CAPABILITIES];
 const other = ['future-capability', MEMBERSHIP_CAPABILITY];
 const invalid = [
   null,
@@ -79,7 +81,7 @@ for (const [stage, value] of [
     assert.equal(auth.protocol, 1);
     assert.equal(PROTOCOL_VERSION, 1);
     const accepted = value === other;
-    assert.deepEqual(auth.capabilities, stage === 'hello' && !accepted ? undefined : valid);
+    assert.deepEqual(auth.capabilities, reported(!(stage === 'hello' && !accepted)));
     await w.welcome(stage === 'welcome' ? value : valid);
     assert.equal(w.client.status, 'connected', 'legacy authentication stays compatible');
     await w.sockets[0].receive({ chat: 'a', method: 'session.open' });
@@ -91,7 +93,7 @@ test('absent capabilities preserve old main/new extension and welcome cannot int
   const w = await setup();
   const socket = w.sockets[0];
   await socket.receive({ type: 'hello', protocol: 1, nonce: 'app' });
-  assert.equal(socket.sent[0].capabilities, undefined);
+  assert.deepEqual(socket.sent[0].capabilities, reported(false));
   await w.welcome();
   await socket.receive({ chat: 'a', method: 'session.open' });
   assert.equal(w.requests[0][2], false);
@@ -101,7 +103,7 @@ test('an unacknowledged welcome keeps legacy mode, while exact hello/auth/welcom
   for (const acknowledge of [false, true]) {
     const w = await setup();
     const auth = await w.hello();
-    assert.deepEqual(auth.capabilities, valid);
+    assert.deepEqual(auth.capabilities, reported(true));
     await w.sockets[0].receive({
       type: 'welcome',
       proof: await proof(webcrypto, 'secret', 'app', auth.nonce, 'app'),

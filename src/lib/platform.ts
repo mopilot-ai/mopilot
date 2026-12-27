@@ -11,6 +11,12 @@ export const isWin = platform === 'win32';
 /** What showing a file in the system's file manager is called there: Finder, Explorer, or a folder. */
 export const revealLabel = (p = platform) => (p === 'darwin' ? 'Show in Finder' : p === 'win32' ? 'Show in Explorer' : 'Show in folder');
 
+/** The path menu's item for it: ChatGPT's words on a Mac. */
+export const revealItem = (p = platform) => (p === 'darwin' ? 'Reveal in Finder' : revealLabel(p));
+
+/** The file manager itself; Linux has several. */
+export const fileManager = (p = platform) => (p === 'darwin' ? 'Finder' : p === 'win32' ? 'Explorer' : 'File manager');
+
 /** The primary modifier is held: ⌘ on macOS, Ctrl elsewhere. */
 export function modKey(e: { metaKey: boolean; ctrlKey: boolean }, mac = isMac) {
   return mac ? e.metaKey : e.ctrlKey;

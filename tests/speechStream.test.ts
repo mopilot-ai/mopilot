@@ -130,7 +130,7 @@ test('starting twice replaces the stream; a refused start, cancel and a closed w
   assert.notDeepEqual(await r.streams.finish('y'), { error: 'This dictation stream has ended' });
 });
 
-test('stream notifications go out as the helper’s speech event; replies and other notifications go on as before', () => {
+test('stream notifications go out as the helper’s speech event; replies and other notifications go on as before', async () => {
   const owner: any = Object.assign(new EventEmitter(), { pending: new Map() });
   const sock: any = Object.assign(new EventEmitter(), { destroy() {} });
   const messages: any[] = [];
@@ -155,6 +155,8 @@ test('stream notifications go out as the helper’s speech event; replies and ot
         .join('\n') + '\n',
     ),
   );
+  // the reader hands messages on for 4 ms and leaves the rest for the next turn, which a busy machine reaches after the first one
+  await new Promise<void>((done) => owner.jsonReader.finishInput(done));
   assert.deepEqual(speech, [
     ['speech.stream.result', { session: 's', text: 'hi' }],
     ['speech.stream.error', {}],
@@ -163,4 +165,10 @@ test('stream notifications go out as the helper’s speech event; replies and ot
     messages.map((m) => m.method ?? m.id),
     ['record.event', 1],
   );
+});
+
+test('this Mac’s stream is told the words to expect', async () => {
+  const r = rig();
+  await r.streams.start('w', 'cap', 'en', () => {}, 'local', ['MoPilot']);
+  assert.deepEqual(r.calls[0][1].hints, ['MoPilot']);
 });

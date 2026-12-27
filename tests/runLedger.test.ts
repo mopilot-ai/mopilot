@@ -85,7 +85,7 @@ test('only the newest records are kept', async (t) => {
 });
 
 test('the last run outlives pruning however many skips follow it', async (t) => {
-  const l = new RunLedger({ dir: dir(t), keep: 3 });
+  const l = new RunLedger({ dir: dir(t), keep: 3, keepSkips: 3 });
   assert.equal(await l.lastRun('t'), null);
   await l.claim('t', 1, { status: 'skipped', reason: 'missed' });
   assert.equal(await l.lastRun('t'), null, 'only skips');
@@ -93,9 +93,9 @@ test('the last run outlives pruning however many skips follow it', async (t) => 
   for (const at of [3, 4, 5, 6, 7]) await l.claim('t', at, { status: 'skipped', reason: 'previous-running' });
   assert.deepEqual(await l.times('t'), [7, 6, 5, 2]);
   assert.equal((await l.lastRun('t')).chatId, 'c');
-  // a newer run replaces it, and the old one is pruned
+  // a newer run does not push the older one out: runs and skips are counted apart, and old skips go first
   await l.claim('t', 8, { status: 'failed', reason: 'no window' });
-  assert.deepEqual(await l.times('t'), [8, 7, 6]);
+  assert.deepEqual(await l.times('t'), [8, 7, 6, 5, 2]);
   assert.equal((await l.lastRun('t')).status, 'failed');
 });
 
@@ -203,7 +203,7 @@ test('retention failure cannot turn a written claim into a rejected run', async 
   assert.equal(recentIgnored().at(-1).context, 'prune scheduled task run history');
   fs.rmSync(l.fileOf('t', 2), { recursive: true });
   await l.claim('t', 4, { status: 'started' });
-  assert.deepEqual(await l.times('t'), [4], 'later claims retry retention');
+  assert.deepEqual(await l.times('t'), [4, 1], 'later claims retry retention (the skip at 1 is under the skips’ own budget)');
 });
 
 test('manual run history survives retention failure without reserving a scheduled time', async (t) => {

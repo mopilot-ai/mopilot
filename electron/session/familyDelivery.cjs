@@ -2,6 +2,7 @@
 // the current turn, and every other case keeps it in the chat's queue with the reason, so the sender's receipt is accurate.
 const { busy } = require('./controllerEvents.cjs');
 const { queueItem } = require('./queueItem.cjs');
+const { folderMutation } = require('./folderMutation.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
 /** @typedef {'awaiting_user' | 'switch_pending' | 'no_steer' | 'earlier_queued' | 'compaction' | 'voiceConversation'} FamilyWait */
@@ -33,10 +34,13 @@ function whyWaits(ctl, chatId) {
  * @returns {Promise<{ started: boolean, steered?: boolean, queued?: boolean, held?: boolean, discarded?: boolean, waitingFor?: string, error?: string }>}
  */
 function deliverFamily(chatId, item) {
-  // a chat a Switch host is moving keeps it in the outbox with the rest (controller.send); the sender is told it is queued
-  if (this.remote.moving?.(chatId))
+  // a chat a Switch host is moving keeps it in the outbox with the rest, one whose folder is being changed in its queue (controller.send); the sender is told it is queued
+  const moving = this.remote.moving?.(chatId);
+  if (moving || folderMutation(this, chatId))
     return this.send(chatId, item, null, true).then((r) =>
-      r.action === 'queued' ? { started: false, queued: true, waitingFor: 'host' } : { started: false, error: r.error },
+      r.action === 'queued'
+        ? { started: false, queued: true, ...(moving ? { waitingFor: 'host' } : {}) }
+        : { started: false, error: r.error },
     );
   if (!busy(this.state.get(chatId))) return this.startOrKeep(chatId, queueItem(item, null));
   const waitingFor = whyWaits(this, chatId);

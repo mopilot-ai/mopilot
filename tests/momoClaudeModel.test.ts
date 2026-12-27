@@ -29,7 +29,7 @@ function turns(w: any) {
       rename: async () => {},
       info: async () => ({}),
       sessionCwd: () => '/w',
-      accounts: () => ({ active: 'du@work', accounts: [{ id: 'du@work', loggedIn: true }] }),
+      accounts: () => ({ active: 'jo@work', accounts: [{ id: 'jo@work', loggedIn: true }] }),
       metered: () => false,
     },
     state: new SessionStore(),
@@ -47,18 +47,18 @@ function turns(w: any) {
 const send = (a: any, chatId: string, n: number) => a.startTurn(chatId, ref(chatId), { id: `i${n}`, text: `hi ${n}`, opts: {} });
 
 test('after setup, a reload and a relaunch every turn runs on the brain’s model, and no /model is sent for it', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'sonnet' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'sonnet' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   assert.equal(w.chats.records.get(chatId).meta.momoModel, 'sonnet');
   const t = turns(w);
   // the window's first push knows no model for the chat yet (its settings unread)
-  t.adapter.setOwn(chatId, { model: null, effort: null, account: 'du@work' });
+  t.adapter.setOwn(chatId, { model: null, effort: null, account: 'jo@work' });
   await send(t.adapter, chatId, 1);
   assert.equal(t.sent.at(-1).model, 'sonnet');
   // a reload: the window reads the transcript's model (an older turn's) and pushes it; then one that knows only the login
-  t.adapter.setOwn(chatId, { model: 'opus', effort: 'high', account: 'du@work' });
+  t.adapter.setOwn(chatId, { model: 'opus', effort: 'high', account: 'jo@work' });
   await send(t.adapter, chatId, 2);
-  t.adapter.setOwn(chatId, { account: 'du@work' });
+  t.adapter.setOwn(chatId, { account: 'jo@work' });
   await send(t.adapter, chatId, 3);
   assert.deepEqual(
     t.sent.map((o: any) => o.model),
@@ -77,26 +77,26 @@ test('after setup, a reload and a relaunch every turn runs on the brain’s mode
   // a message's own model (a scheduled task's) still wins for its run
   assert.equal(again.adapter.settings(chatId, { model: 'haiku' }).model, 'haiku');
   // the chat's own effort goes with the model it was picked for, never onto the brain's
-  again.adapter.setOwn(chatId, { model: 'opus', effort: 'max', account: 'du@work' });
+  again.adapter.setOwn(chatId, { model: 'opus', effort: 'max', account: 'jo@work' });
   assert.deepEqual([again.adapter.settings(chatId, {}).model, again.adapter.settings(chatId, {}).effort], ['sonnet', 'high']);
-  again.adapter.setOwn(chatId, { model: 'sonnet', effort: 'low', account: 'du@work' });
+  again.adapter.setOwn(chatId, { model: 'sonnet', effort: 'low', account: 'jo@work' });
   assert.equal(again.adapter.settings(chatId, {}).effort, 'low');
   // a brain that names no model, or one on another harness, leaves no pin
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: null });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: null });
   assert.equal(w.chats.records.get(chatId).meta.momoModel, null);
   assert.equal(again.adapter.settings(chatId, {}).model, 'sonnet', 'the chat’s own pick');
 });
 
 test('a brain change reaches the next turn; a switch back from Codex lands on the brain’s model', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'sonnet' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'sonnet' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   const t = turns(w);
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'haiku' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'haiku' });
   assert.equal(t.adapter.settings(chatId, {}).model, 'haiku');
   // to Codex and back: the switch back names Sonnet, and the chat's Claude turns run on it once it lands
   await w.svc.setBrain({ harness: 'codex', account: null, model: 'gpt-5' });
   switched(w, chatId, 'codex', 'th-1');
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'sonnet' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'sonnet' });
   assert.equal(w.state.get(chatId).pendingSwitch.model, 'sonnet');
   switched(w, chatId, 'claude', 'sess-2');
   assert.equal(t.adapter.settings(chatId, {}).model, 'sonnet');
@@ -109,16 +109,16 @@ test('a brain change reaches the next turn; a switch back from Codex lands on th
 });
 
 test('a model picked in a MoMo chat’s composer is the brain’s for the main chat, the chat’s own for another', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'sonnet' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'sonnet' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
   assert.deepEqual(await w.svc.setChatModel(chatId, 'haiku', 'Haiku'), { chatId, model: 'haiku', warning: null });
-  assert.deepEqual(w.svc.getBrain(), { harness: 'claude', account: 'du@work', model: 'haiku', modelLabel: 'Haiku', effort: null });
+  assert.deepEqual(w.svc.getBrain(), { harness: 'claude', account: 'jo@work', model: 'haiku', modelLabel: 'Haiku', effort: null });
   assert.equal(w.chats.records.get(chatId).meta.momoModel, 'haiku');
   // no label: the model's id names it
   await w.svc.setChatModel(chatId, 'opus');
   assert.equal(w.svc.getBrain().modelLabel, 'opus');
   // a routine's run keeps its own, and the brain stays
-  const run = await w.svc.startBackground({ harness: 'claude', account: 'du@work', model: 'sonnet' }, { momo: 'routine' });
+  const run = await w.svc.startBackground({ harness: 'claude', account: 'jo@work', model: 'sonnet' }, { momo: 'routine' });
   await w.svc.setChatModel(run, 'haiku');
   assert.equal(w.chats.records.get(run).meta.momoModel, 'haiku');
   assert.equal(w.svc.getBrain().model, 'opus');
@@ -150,28 +150,28 @@ test('only main writes a MoMo chat’s model; it is read only for MoMo’s chats
 
 test('a window that hasn’t read a chat’s model sends only its login, and main keeps the model it had', () => {
   const models = [{ id: 'opus' }, { id: 'sonnet' }];
-  const s = (runtime: any, list = models) => ({ runtime, claudeChats: { c: { id: 'du@work' } }, claude: { models: list } });
+  const s = (runtime: any, list = models) => ({ runtime, claudeChats: { c: { id: 'jo@work' } }, claude: { models: list } });
   // settings unread, or the model list not in yet (a reload)
-  assert.deepEqual(claudeOwnOf(s({}), 'c'), { account: 'du@work' });
-  assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'sonnet' } } }, []), 'c'), { account: 'du@work' });
+  assert.deepEqual(claudeOwnOf(s({}), 'c'), { account: 'jo@work' });
+  assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'sonnet' } } }, []), 'c'), { account: 'jo@work' });
   // known: its model and effort; a model the list doesn't have, or none, is no pick of its own
   assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'sonnet', effort: 'low' } } }), 'c'), {
     model: 'sonnet',
     effort: 'low',
-    account: 'du@work',
+    account: 'jo@work',
   });
-  assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'sonnet' } } }), 'c'), { model: 'sonnet', effort: null, account: 'du@work' });
+  assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'sonnet' } } }), 'c'), { model: 'sonnet', effort: null, account: 'jo@work' });
   assert.deepEqual(claudeOwnOf(s({ c: { settings: { model: 'gone', effort: 'low' } } }), 'c'), {
     model: null,
     effort: null,
-    account: 'du@work',
+    account: 'jo@work',
   });
   assert.deepEqual(claudeOwnOf({ runtime: {}, claudeChats: {}, claude: { models } }, 'x'), { account: null });
   // a MoMo chat's model is its brain's; an effort picked for another model does not follow it
   assert.deepEqual(claudeOwnOf({ ...s({ c: { settings: { model: 'opus', effort: 'low' } } }), momoModels: { c: 'sonnet' } }, 'c'), {
     model: 'sonnet',
     effort: null,
-    account: 'du@work',
+    account: 'jo@work',
   });
   // what it reads, MoMo's models included, is what the window watches
   const st = s({});
@@ -180,11 +180,11 @@ test('a window that hasn’t read a chat’s model sends only its login, and mai
   assert.equal(ownInputsChanged({ ...st, claude: { models: [] } }, st), true);
   // main: a push without a model keeps the one it has, and an explicit null still clears it
   const t = turns(world());
-  t.adapter.setOwn('c', { model: 'sonnet', effort: 'low', account: 'du@work' });
-  t.adapter.setOwn('c', { account: 'du@home' });
-  assert.deepEqual(t.adapter.own.get('c'), { model: 'sonnet', effort: 'low', account: 'du@home' });
-  t.adapter.setOwn('c', { model: null, effort: null, account: 'du@home' });
-  assert.deepEqual(t.adapter.own.get('c'), { model: null, effort: null, account: 'du@home' });
+  t.adapter.setOwn('c', { model: 'sonnet', effort: 'low', account: 'jo@work' });
+  t.adapter.setOwn('c', { account: 'jo@home' });
+  assert.deepEqual(t.adapter.own.get('c'), { model: 'sonnet', effort: 'low', account: 'jo@home' });
+  t.adapter.setOwn('c', { model: null, effort: null, account: 'jo@home' });
+  assert.deepEqual(t.adapter.own.get('c'), { model: null, effort: null, account: 'jo@home' });
 });
 
 test('the /model command the CLI records for an SDK model switch is not a user message; one a person sent is', () => {

@@ -8,17 +8,27 @@ import { stubStore } from './support/stubs.ts';
 
 const { createElement: h, act } = await import('react');
 const calls: any[] = [];
-const store = fakeStore<any>({ threads: { kid: { id: 'kid', cwd: '/repo-wt', title: 'Fix login' } } });
+const store = fakeStore<any>({
+  threads: { kid: { id: 'kid', cwd: '/repo-wt', title: 'Fix login' }, w1: { id: 'w1', cwd: '/bots/molly', title: '' } },
+  botChats: { w1: 'b1' },
+});
 const states: Record<string, string> = {};
+let mollyChats: any[] | null = [{ chatId: 'w1', role: 'worker', item: 3 }];
+const mollyState = () => (mollyChats ? { ok: true, bots: [{ name: 'Molly', chats: mollyChats }] } : null);
 let notify: (v: any) => void = () => {};
 stubStore({
   useStore: store.useStore,
-  // a chat link's ⌥-click (session/openChat.ts)
+  getState: store.get,
   openInSplit: () => {},
   navigate: (r: any) => calls.push(['navigate', r]),
   threadTitle: (t: any) => t.title,
 });
 
+mock.module('../src/components/bots/useMolly.ts', {
+  namedExports: {
+    useMollyState: () => ({ state: mollyState(), loading: false }),
+  },
+});
 mock.module('../src/session/useChatRowState.ts', {
   namedExports: { useChatRowState: (id: string) => (states[id] ? { state: states[id] } : null) },
 });
@@ -124,4 +134,27 @@ test('a child whose title and handle are not loaded keeps its stable chat id in 
   await v.rerender(h(NeedsYouStrip, { threadId: 'other-parent' }));
   assert.equal(v.host.querySelector('.needs-you'), null, 'a parent switch retires the old family and its count');
   await v.unmount();
+});
+
+test('a worker chat that has no title yet is named by its item, not by its id', async () => {
+  const v = await render(h(NeedsYouStrip, { threadId: 'top' }));
+  states.w1 = 'approval';
+  await show({ w1: child({ name: 'worker' }) });
+  assert.match(text(v.host.querySelector('.needs-you-text')), /Request from the worker for #3/);
+  assert.doesNotMatch(text(v.host), /w1/);
+  states.w1 = 'working';
+  await show({});
+});
+
+test('a bot’s chat with no title is named by the bot when it is not a worker for an item, and by "a bot" when the page does not know it yet', async () => {
+  const v = await render(h(NeedsYouStrip, { threadId: 'top' }));
+  states.w1 = 'approval';
+  mollyChats = [{ chatId: 'w1', role: 'side', item: null }];
+  await show({ w1: child({ name: 'side' }) });
+  assert.match(text(v.host.querySelector('.needs-you-text')), /Request from Molly/);
+  mollyChats = null;
+  await show({ w1: child({ name: 'side', title: 'again' }) });
+  assert.match(text(v.host.querySelector('.needs-you-text')), /Request from a bot/);
+  states.w1 = 'working';
+  await show({});
 });

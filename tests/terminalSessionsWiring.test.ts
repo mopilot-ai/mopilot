@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createTemporarySegment } = require('../electron/app/temporarySegments.cjs');
-const { terminalCwdReader } = require('../electron/harness/terminal/chats.cjs');
+const { terminalCwdReader } = require('../electron/harness/terminal/view.cjs');
 
 test('a temporary native session is Codex’s ephemeral thread or Claude Code’s; a basic or terminal chat never is', () => {
   const codex = { meta: new Map([['th1', { ephemeral: true }]]) };

@@ -47,7 +47,7 @@ for (const [path, names] of [
   ['components/harnessPicker/HarnessPicker.tsx', ['ThreadHarnessBadge']],
   ['components/sidebar/ThreadPullRequestBadge.tsx', ['ThreadPullRequestBadge']],
   ['components/thread/GoalBar.tsx', ['GoalMark']],
-  ['components/sidebar/ThreadIndicators.tsx', ['ThreadActivityIndicator', 'ThreadForkIndicator', 'ThreadVoiceIndicator']],
+  ['components/sidebar/ThreadIndicators.tsx', ['ThreadActivityIndicator', 'ThreadForkIndicator', 'ThreadVoiceIndicator', 'RowDot']],
   ['session/sidebarShortcuts.tsx', ['SidebarChatShortcut']],
 ] as const)
   mockTsx(new URL(`../src/${path}`, import.meta.url), Object.fromEntries(names.map((name) => [name, () => null])));

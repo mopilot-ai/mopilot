@@ -10,6 +10,8 @@ const startingPath = '../mobile/src/screens/Starting';
 const { settled, waitingForRecord, withSent, initialSent, unrecordedQueue, linkHeld } = await import(sentPath);
 const { Thread } = await import(threadPath);
 const { Starting } = await import(startingPath);
+const linkPath = '../mobile/src/macLink';
+const { MacLinkProvider } = await import(linkPath);
 const { FRAME_MS } = await import('../mobile/src/presentation/followFeed');
 // a patch that follows another within a frame is drawn when the frame ends
 const frame = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, FRAME_MS + 4))));
@@ -155,6 +157,15 @@ test('the starting page shows your message and Back leaves it', async () => {
   assert.match(host.textContent!, /Fix the build/);
   await click('Back');
   assert.equal(backs, 1);
+  // the computer went away before it named the chat: the page says so under its title, as every page does
+  const state = {
+    ...{ phase: 'offline', user: { id: 'u' }, pairs: [{ pairId: 'p', name: 'Mac' }], selectedPair: 'p', presence: {} },
+    calm: { line: { kind: 'reconnecting', text: 'Reconnecting…' }, chip: null, announce: null },
+  };
+  const page = createElement(Starting, { text: 'Fix the build', back: () => {} });
+  await act(async () => root.render(createElement(MacLinkProvider, { state }, page)));
+  assert.match(host.textContent!, /Reconnecting…/);
+  await act(async () => root.unmount());
 });
 
 test('sending again in the frame of the first record does not count the arrived send twice', () => {
@@ -186,8 +197,8 @@ test('a refused in-chat send can be cancelled without revealing its optimistic c
   await flush();
   await click('Send message');
   assert.equal(times(host, 'Cancel me'), 1);
-  assert.match(host.textContent!, /Not sent: Not allowed/);
-  await click('Cancel this message');
+  assert.match(host.textContent!, /Not sent\. Not allowed/);
+  await click('Delete this message');
   assert.equal(times(host, 'Cancel me'), 0);
 });
 

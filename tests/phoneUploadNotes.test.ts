@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted, chunkReply } from './support/phone/m3';
+import { waitFor } from './support/waitFor';
 
 const hookPath = '../mobile/src/remote/useAttachments';
 const clientPath = '../mobile/src/remote/client';
@@ -59,7 +60,8 @@ test('an upload that went is told part by part on its connection, done', async (
 
 test('a part the connection lost, the wait, and the computer named by the next request: the note says each, and why the tile shows Retry', async () => {
   const waits = uploadRetry.waits;
-  uploadRetry.waits = [5];
+  // long enough for the other computer to be chosen before the part is sent again, also on a busy machine
+  uploadRetry.waits = [250];
   perf.start();
   try {
     const { runtime } = scripted((m, p) => {
@@ -73,15 +75,16 @@ test('a part the connection lost, the wait, and the computer named by the next r
     await flush();
     which = other;
     await s.draw();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    await flush();
+    await waitFor(() => last()?.result === 'retry', 'the part is sent again and refused', {
+      step: () => act(async () => new Promise((resolve) => setTimeout(resolve, 20))),
+    });
     const note = last();
     assert.deepEqual(parts(note), [
       [0, 1, 'same', 'ok'],
       [1, 1, 'same', 'lost'],
       [1, 9, 'other', 'other-computer'],
     ]);
-    assert.deepEqual([note.waits, note.result, note.reason], [[5], 'retry', 'other-computer']);
+    assert.deepEqual([note.waits, note.result, note.reason], [[250], 'retry', 'other-computer']);
     await s.done();
   } finally {
     uploadRetry.waits = waits;

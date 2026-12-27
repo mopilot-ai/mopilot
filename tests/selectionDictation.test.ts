@@ -15,6 +15,7 @@ const fixture = {
   stream: { getTracks: () => [{ stop: () => fixture.stopped++ }] },
   stopped: 0,
   requests: 0,
+  vocabulary: [] as unknown[],
   notices: [] as unknown[][],
   transcriptions: [] as unknown[][],
   recordings: [] as unknown[][],
@@ -68,7 +69,7 @@ class Recorder {
 const f = fixture;
 const stubs: Record<string, Record<string, unknown>> = {
   store: {
-    getState: () => ({ prefs: { dictationLanguage: f.language, micDeviceId: 'configured' } }),
+    getState: () => ({ prefs: { dictationLanguage: f.language, micDeviceId: 'configured', dictationVocabulary: f.vocabulary } }),
     toast: (...args: unknown[]) => f.notices.push(args),
   },
   'session/voice.ts': {
@@ -149,7 +150,8 @@ async function mount(t: any) {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
   };
-  return { host, words, render, click, close };
+  const draw = (props: any) => root.render(createElement(Dictation, props));
+  return { host, words, render, draw, click, close };
 }
 
 test('dictation uses the latest comment callback and its microphone button never submits the parent form', async (t) => {
@@ -327,4 +329,16 @@ test('transcription completing after the editor closes cannot append to a differ
   });
   assert.deepEqual(m.words, []);
   assert.deepEqual(fixture.recordings, []);
+});
+
+test('the project’s words are hints for the engine and are written into its answer', async (t) => {
+  const m = await mount(t);
+  fixture.vocabulary = [{ term: 'MoPilot', heard: ['dictated'], folder: '/p' }];
+  t.after(() => void (fixture.vocabulary = []));
+  await act(() => m.draw({ onText: (text: string) => m.words.push(text), projectFolder: () => '/p' }));
+  await m.click();
+  await m.click();
+  await fixture.pending;
+  assert.deepEqual(m.words, ['MoPilot']);
+  assert.deepEqual(fixture.transcriptions[0].at(-1), ['MoPilot']);
 });

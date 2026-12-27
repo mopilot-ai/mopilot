@@ -1,6 +1,8 @@
 // A Claude Code chat's turns as main's readers take them: a read on the turns worker, or on this thread when the worker is gone,
-// and what each reader cuts from it: a page for a window, every turn for main itself, or the replies alone.
+// and what each reader cuts from it: a page for a window, every turn for main itself, or the replies alone. The transcript holds what
+// the agent printed: a saved secret reads as its name and dots in all of it.
 const { noteIgnored } = require('../../ignored.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { historyPage, releaseHistory, allTurns: turnsOfRead } = require('../../platform/claudeHistory.cjs');
 
 /**
@@ -24,8 +26,10 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
     const chatId = typeof o.chatId === 'string' && o.chatId ? o.chatId : `claude:${sessionId}`;
     const cwd = typeof o.cwd === 'string' ? o.cwd : '';
     const asked = { liveTail: o.liveTail === true, closedTail: o.closedTail === true, open: o.open === true, limit, before };
-    const req = { sessionId, file: await findTranscript(sessionId), chatId, cwd };
-    return cutPage(req, (read) => historyPage(read, { ...asked, live: liveTurn() }));
+    // no limit: a part of a switched chat, whose turns are told from the chat's other parts by their number
+    const req = { sessionId, file: await findTranscript(sessionId), chatId, cwd, every: !limit };
+    const cut = await cutPage(req, (read) => historyPage(read, { ...asked, live: liveTurn() }));
+    return { ...cut, page: redactor.json(cut.page) };
   }
 
   /**
@@ -38,7 +42,7 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
   async function windowPage(sessionId, opts, pages) {
     const key = `claude:${sessionId}`;
     const { page, ids } = await turns(sessionId, opts, () => pages?.liveTurn(key) ?? null);
-    return { page, diffs: pages?.diffs(key, ids) ?? {} };
+    return { page, diffs: redactor.value(pages?.diffs(key, ids) ?? {}) };
   }
 
   /**
@@ -46,7 +50,7 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
    * it is cut, as a kept one leaves the cache or the worker that holds it dies: it is read again, outside the cache, where nothing
    * else can take it and a kept read that died isn't handed back.
    * @template T
-   * @param {any} req @param {(read: number, answer: { read: number, kept: boolean, whole?: boolean, dangling?: boolean, compacted?: boolean }) => T | Promise<T>} cut
+   * @param {any} req @param {(read: number, answer: { read: number, kept: boolean, whole?: boolean, dangling?: boolean }) => T | Promise<T>} cut
    * @returns {Promise<T>}
    */
   async function cutPage(req, cut, tries = 0) {
@@ -69,8 +73,8 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
    * @param {string} sessionId @param {{ chatId?: string, cwd?: string, open?: boolean }} [o]
    */
   async function allTurns(sessionId, { chatId = `claude:${sessionId}`, cwd = '', open = false } = {}) {
-    const req = { sessionId, file: await findTranscript(sessionId), chatId, cwd, uncached: true };
-    return cutPage(req, (read) => turnsOfRead(read, { open }));
+    const req = { sessionId, file: await findTranscript(sessionId), chatId, cwd, uncached: true, every: true };
+    return redactor.value(await cutPage(req, (read) => turnsOfRead(read, { open })));
   }
 
   /**
@@ -80,15 +84,14 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
    * them with its launch before them: the core names that task by guess, so a reader wanting the whole read's turns reads a larger end.
    * `open`: main runs the chat's turn now.
    * @param {string} sessionId @param {{ chatId?: string, cwd?: string, open?: boolean, bytes: number }} o
-   * @returns {Promise<{ turns: any[], whole: boolean, dangling: boolean, compacted: boolean }>}
+   * @returns {Promise<{ turns: any[], whole: boolean, dangling: boolean }>}
    */
   async function recentTurns(sessionId, { chatId = `claude:${sessionId}`, cwd = '', open = false, bytes }) {
     const req = { sessionId, file: await findTranscript(sessionId), chatId, cwd, uncached: true, recent: { bytes } };
     return cutPage(req, async (read, answer) => ({
-      turns: await turnsOfRead(read, { open }),
+      turns: redactor.value(await turnsOfRead(read, { open })),
       whole: answer.whole !== false,
       dangling: answer.dangling === true,
-      compacted: answer.compacted === true,
     }));
   }
 
@@ -101,7 +104,8 @@ function createTurnReads({ state, turnsWorker, findTranscript, readTurnPage }) {
    */
   async function replies(sessionId, opts) {
     const cwd = typeof opts?.cwd === 'string' ? opts.cwd : '';
-    return readOffMain({ sessionId, file: await findTranscript(sessionId), chatId: `claude:${sessionId}`, cwd, replies: true });
+    const req = { sessionId, file: await findTranscript(sessionId), chatId: `claude:${sessionId}`, cwd, replies: true };
+    return redactor.value(await readOffMain(req));
   }
 
   /** One request to the turns worker, read in this thread when the worker is gone. */

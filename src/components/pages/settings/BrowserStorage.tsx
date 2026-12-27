@@ -4,6 +4,7 @@
 // storage, cleared when the chat ends. A tab keeps the storage it opened with.
 import { setPrefs, toast, useStore } from '../../../store/core';
 import { storageMode } from '../../../../shared/browserStorage.mjs';
+import { useBrowserProfiles } from '../../../store/browserProfiles';
 import { Row, Select } from '../Settings';
 
 const OPTIONS: { value: 'shared' | 'session'; label: string }[] = [
@@ -13,13 +14,18 @@ const OPTIONS: { value: 'shared' | 'session'; label: string }[] = [
 
 export function BrowserStorageRow() {
   const mode = storageMode(useStore((s) => s.prefs.browserStorage));
+  const { profiles } = useBrowserProfiles();
   return (
     <Row
       title="Storage"
       desc={
         mode === 'session'
-          ? "Each chat's tabs get their own cookies and site data, cleared when the chat ends."
-          : 'Every chat shares one profile, so sign-ins carry over between chats.'
+          ? profiles.length
+            ? 'Chats with no profile get their own cookies and site data, cleared when the chat ends.'
+            : "Each chat's tabs get their own cookies and site data, cleared when the chat ends."
+          : profiles.length
+            ? 'Chats that use Default share its sign-ins and site data.'
+            : 'Every chat shares one profile, so sign-ins carry over between chats.'
       }
     >
       <Select

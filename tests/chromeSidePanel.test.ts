@@ -69,6 +69,12 @@ test('until it is connected the panel shows one state and the button that moves 
     ['unpaired', { asking: true }, 'Allow this Chrome in MoPilot', ''],
     ['connecting', {}, 'Connecting…', ''],
     ['weird', {}, 'Connecting…', ''],
+    // Windows and Linux: nothing here can open MoPilot, and Connect is in MoPilot (#6654)
+    ['offline', { byHand: true }, "MoPilot isn't running", ''],
+    ['unpaired', { byHand: true }, 'Connect to MoPilot', 'Download MoPilot'],
+    ['unauthorized', { byHand: true }, 'Connect to MoPilot', 'Download MoPilot'],
+    // MoPilot is open and trusts no host here (#6672)
+    ['offline', { byHand: true, refused: true }, 'Connect to MoPilot', 'Download MoPilot'],
   ] as const) {
     const p = panelPage({ reply: () => ({ status, ...extra }) });
     await startSidePanel(p.g).ready;
@@ -246,13 +252,21 @@ test('the tab chip follows the tab in front, can be left out, and comes back on 
 
 test('a failed request is said where it happened; a refused send keeps its text; no sidebar while not connected', async () => {
   // no chats yet; then MoPilot refusing: the line says so
+  let harnesses: any[] = [];
   const empty = panelPage({
-    reply: (m: any) => ({ status: 'connected', result: m.method === 'harnesses' ? { harnesses: [] } : { chats: [] } }),
+    reply: (m: any) => ({ status: 'connected', result: m.method === 'harnesses' ? { harnesses } : { chats: [] } }),
   });
   await startSidePanel(empty.g).ready;
   await tick();
-  assert.equal(empty.els.error.textContent, 'No harness can start a chat now. Check Settings in MoPilot.');
+  const [none, retry] = empty.els.error.children[0].children;
+  assert.equal(none.textContent, 'No harness can start a chat now. Check Settings in MoPilot.');
   assert.equal(empty.els.error.hidden, false);
+  // signed in there since: Retry finds it, with the panel left open
+  harnesses = [{ id: 'claude', label: 'Claude Code' }];
+  assert.equal(retry.textContent, 'Retry');
+  retry.listeners.click();
+  await tick();
+  assert.deepEqual([empty.els.error.hidden, empty.els.harness.value], [true, 'claude']);
   const failing = panelPage({
     reply: (m: any) => (m.type === 'panel' ? { status: 'connected', error: 'MoPilot went away. Try again.' } : { status: 'connected' }),
   });

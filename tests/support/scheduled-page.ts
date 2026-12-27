@@ -15,6 +15,7 @@ const fx = {
   list: [] as any[],
   listGate: null as Promise<void> | null,
   runResult: 'run-1' as any,
+  listErrors: [] as string[],
   runs: {} as Record<string, any[]>,
   runsFail: false,
   saveFail: null as unknown,
@@ -30,6 +31,10 @@ const fx = {
   machines: [] as any[],
   /** what the trigger watcher last saw of each task (native.automation.triggerStatus) */
   watch: {} as Record<string, any>,
+  /** what the "Only run if" Test button gets (native.automation.testGate): a result, or a function that answers for the command */
+  gateResult: { kind: 'pass', exitCode: 0, output: '' } as any,
+  /** what main adds to the answer of a save (the apps a task left because it got a command) */
+  saveExtra: {} as any,
 };
 const { createElement: h, Fragment, act } = await import('react');
 const calls: any[] = [];
@@ -82,7 +87,7 @@ const mockSave = async (a: any) => {
   if (fx.saveGate) await fx.saveGate;
   if (fx.saveFail) throw fx.saveFail;
   // main names a new task
-  const saved = { ...a, id: a.id || `made-${a.name.toLowerCase().replace(/[^a-z]+/g, '-')}` };
+  const saved = { ...a, ...fx.saveExtra, id: a.id || `made-${a.name.toLowerCase().replace(/[^a-z]+/g, '-')}` };
   const i = fx.list.findIndex((x) => x.id === saved.id);
   fx.list = i < 0 ? [...fx.list, saved] : fx.list.map((x) => (x.id === saved.id ? saved : x));
   return saved;
@@ -91,7 +96,8 @@ mock.module('../../src/lib/automations.ts', {
   namedExports: {
     // the merge onto the task as it is now is tested in automationsLib.test.ts
     saveEditedAutomation: async (initial: any, edited: any) => (calls.push(['edited', initial.id]), mockSave(edited)),
-    listAutomations: async () => {
+    listAutomations: async (onError?: (message: string) => void) => {
+      for (const message of fx.listErrors) onError?.(message);
       calls.push(['list']);
       if (fx.listGate) await fx.listGate;
       return fx.list;
@@ -134,9 +140,11 @@ mock.module('../../src/components/composer/HostFolderPicker.tsx', {
   },
 });
 installNativeStub({
+  git: { info: async (dir: string) => (dir.startsWith('/plain') ? null : { branches: [] }) },
   automation: {
     run: async (a: any) => {
       calls.push(['run', a.id]);
+      if (fx.runResult instanceof Promise) return fx.runResult;
       if (fx.runResult instanceof Error || typeof fx.runResult !== 'string') throw fx.runResult;
       return fx.runResult;
     },
@@ -146,6 +154,12 @@ installNativeStub({
       return fx.runs[id] ?? [];
     },
     apps: async () => (calls.push(['apps']), fx.appsState),
+    testGate: async (command: string, folder: string, machine?: string) => {
+      calls.push(machine ? ['testGate', command, folder, machine] : ['testGate', command, folder]);
+      const r = typeof fx.gateResult === 'function' ? fx.gateResult(command) : fx.gateResult;
+      if (r instanceof Error) throw r;
+      return r;
+    },
     triggerStatus: async (id: string) => (calls.push(['triggerStatus', id]), fx.watch[id] ?? {}),
     onChanged: (cb: () => void) => {
       changedListeners.add(cb);

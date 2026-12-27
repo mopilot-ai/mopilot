@@ -10,6 +10,7 @@ import { basename, isAbsolutePath } from '../../lib/paths';
 import { chatFolder, codexWorktreeRepo, foldClaudeWorktree, pathKey, samePath } from '../../lib/paths';
 import { DEFAULT_PREFS, projectlessFolderOf, type Thread } from '../../store/types';
 import { compareProjectKeys, groupKey, sortProjectGroups } from '../../lib/projectGroupOrder';
+import { sortManual } from '../../lib/chatSections';
 import { machineFolderKey, machineFolderOf } from '../../lib/machineFolder';
 import type { HostLocationKind } from '../../lib/hostLocation';
 import { machineProjectPath, machineProjectKey, machineProjectChatOrder } from '../../lib/machineProject';
@@ -20,6 +21,7 @@ import { useProjectPaths } from '../../lib/useProjectPaths';
 import { byActivity, byCreated, withChatRewinds } from '../../lib/chatActivity';
 import { sidebarFamilies } from '../../lib/sidebarFamilies';
 import { isOwnChat, ownOwned } from '../../lib/botChats';
+import { useAbsentChats } from '../../session/listedChats';
 import { useChatStarts, type ChatStart } from '../../lib/chatStarts';
 import { useLoadingEmpty } from '../../store/sidebarSnapshot';
 import { folderPrefsPatch } from './folderPrefs';
@@ -51,6 +53,8 @@ export interface ProjectGroupData {
   threads: Thread[];
   starting?: ChatStart[];
   saved: boolean;
+  /** its chats are all filed in sections (lib/chatSections.ts) */
+  allFiled?: boolean;
   /** Saved aliases represented by this row; removal must retire all of them. */
   projectIds?: string[];
   /** Persisted pins naming this folder by any saved id or canonical local path; unpin retires all of them. */
@@ -75,14 +79,10 @@ export interface ProjectGroupData {
 export const EMPTY_IDS: string[] = [];
 export { groupKey };
 export const RECENTS_ORDER = '@recents';
+export { sortManual };
 export const LIST_ORDER = '@list';
 export const PINNED_ORDER = '@pinned';
 export type ReorderChat = (key: string, ids: string[], from: string, target: string, after: boolean) => void;
-export function sortManual<T>(items: T[], order: string[], key: (item: T) => string) {
-  const rank = new Map(order.map((id, i) => [id, i]));
-  // New chats stay at the top; existing rows retain their order.
-  return items.sort((a, b) => (rank.get(key(a)) ?? -1) - (rank.get(key(b)) ?? -1));
-}
 export function movedTo(ids: string[], from: string, target: string, after: boolean) {
   if (from === target || !ids.includes(from) || !ids.includes(target)) return null;
   const next = ids.filter((id) => id !== from);
@@ -120,6 +120,7 @@ export function useProjectGroups(withRepositories = false) {
   const pickedProject = useStore((s) => s.newChatProjectId);
   const pickedCwd = useStore((s) => s.newChatCwd);
   const linked = useFamilyLineage();
+  const absent = useAbsentChats(linked);
   const { owners, status, answered } = useHostChats();
   const { machines } = useHostMachines();
   const cloudState = useStore((s) => (s.cloudSidebar?.account === cloudSidebarAccount(s) ? s.cloudSidebar : undefined));
@@ -175,13 +176,16 @@ export function useProjectGroups(withRepositories = false) {
     const hidden = segmentNatives(segments);
     const shown = order
       .map((id) => threads[id])
-      .filter((t): t is Thread => !!t && !t.parentThreadId && !t.ephemeral && !hidden.has(t.id) && !isOwnChat(momoChats, botChats, t.id));
+      .filter(
+        (t): t is Thread =>
+          !!t && !t.parentThreadId && !t.ephemeral && !hidden.has(t.id) && !isOwnChat(momoChats, botChats, t.id) && !absent.has(t.id),
+      );
     // The chat order places a whole family where its first listed member would appear, with the head first.
     return sidebarFamilies(
       linked,
       (chatSort === 'created' ? shown.sort(byCreated) : shown.sort(byActivity)).map((t) => t.id),
     );
-  }, [threads, order, segments, momoChats, botChats, linked, chatSort]);
+  }, [threads, order, segments, momoChats, botChats, linked, chatSort, absent]);
   const machinePathOf = useMachineCheckouts(
     [
       ...sidebarFolders,
@@ -472,7 +476,7 @@ function isHomeTarget(
 }
 
 /** Threads in ~/.mopilot/worktrees or the official app's ~/.codex/worktrees (<id>/<repo>) belong to the repo's project. */
-function inferWorktreeProject(cwd: string, projects: SavedProject[]) {
+export function inferWorktreeProject(cwd: string, projects: SavedProject[]) {
   const repo = codexWorktreeRepo(cwd || '');
   if (!repo) return null;
   return projects.find((p) => p.roots.some((r) => basename(r.path) === repo)) ?? null;

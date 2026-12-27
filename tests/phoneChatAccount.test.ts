@@ -9,7 +9,9 @@ const sheetPath = '../mobile/src/components/ChatModelSheet';
 const hookPath = '../mobile/src/remote/useChatControls';
 const clientPath = '../mobile/src/remote/client';
 const controlsPath = '../mobile/src/remote/controls';
-const { ChatModelPill, ChatModelSheets } = await import(sheetPath);
+const pillsPath = '../mobile/src/components/ChatPills';
+const { ChatModelSheets } = await import(sheetPath);
+const { ChatPills } = await import(pillsPath);
 const { useChatControls } = await import(hookPath);
 const { ownedRequest, readOptions } = await import(clientPath);
 const { setChatAccount } = await import(controlsPath);
@@ -68,7 +70,7 @@ async function mount(runtime: any) {
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, { controls: s.controls, open: () => setSheet('model') }),
+      createElement(ChatPills, { controls: s.controls, openModel: () => setSheet('model'), openPermission: () => setSheet('permission') }),
       createElement(ChatModelSheets, {
         request,
         chatId: 'c',

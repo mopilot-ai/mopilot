@@ -8,6 +8,7 @@ import { proseRuns } from '../presentation/proseRuns';
 import { useTheme } from '../theme';
 import { useTranslation } from '../ui/i18n';
 
+const NO_RUNS: ReturnType<typeof proseRuns> = [];
 type Block = Parameters<typeof proseRuns>[0][number];
 
 /**
@@ -19,11 +20,14 @@ export function SelectableRun({
   copyMessage,
   selectText,
   fallback,
+  hold = false,
 }: {
   blocks: Block[];
   copyMessage?: () => void;
   selectText?: () => void;
   fallback: ReactNode;
+  /** the reply is still arriving: React text only, and no run is made of words that change every frame */
+  hold?: boolean;
 }) {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -34,8 +38,8 @@ export function SelectableRun({
   // the system text scale, which React Native applies to a size and its line height together (and which changes with the setting)
   const { fontScale: scale } = useWindowDimensions();
   const runs = useMemo(
-    () => proseRuns(blocks, { ink: theme.ink, link: theme.info, codeBg: theme.sunken, mark: theme.ink2 }, scale),
-    [blocks, theme, scale],
+    () => (hold ? NO_RUNS : proseRuns(blocks, { ink: theme.ink, link: theme.accent, mark: theme.ink2 }, scale)),
+    [blocks, theme, scale, hold],
   );
   const entries = [
     ...(reply ? [{ id: 'ask', title: t('message.ask'), first: '1' as const, selection: '1' as const }] : []),
@@ -59,5 +63,5 @@ export function SelectableRun({
     else if (id === 'selectText') selectText?.();
     else copyMessage?.();
   };
-  return <NativeRun runs={runs} entries={entries} onEntry={onEntry} fallback={fallback} />;
+  return <NativeRun runs={runs} entries={entries} onEntry={onEntry} fallback={fallback} hold={hold} />;
 }
