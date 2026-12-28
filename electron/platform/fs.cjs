@@ -25,20 +25,20 @@ function configRoots(env = shellEnv.childEnv(), home = os.homedir()) {
   return { home, codexHome: env.CODEX_HOME || path.join(home, '.codex'), claudeRoot: sharedRoot() };
 }
 
-/** A folder's entries, for the file tree and the automations list; [] when it can't be read. */
+/** A folder's entries, for the file tree; [] for one that isn't there. One that can't be read is refused: shown empty, it would look as if nothing were in it. */
 async function readDir(p) {
   if (typeof p !== 'string' || !path.isAbsolute(p)) return [];
-  try {
-    const entries = await fs.promises.readdir(p, { withFileTypes: true });
-    return await Promise.all(
-      entries.map(async (e) => ({
-        fileName: e.name,
-        isDirectory: e.isDirectory() || (e.isSymbolicLink() && (await isDirLink(path.join(p, e.name)))),
-      })),
-    );
-  } catch {
-    return [];
-  }
+  const entries = await fs.promises.readdir(p, { withFileTypes: true }).catch((error) => {
+    if (error?.code === 'ENOENT') return [];
+    // "Permission denied.", not the errno text with the folder's path
+    throw new Error(userError(error));
+  });
+  return Promise.all(
+    entries.map(async (e) => ({
+      fileName: e.name,
+      isDirectory: e.isDirectory() || (e.isSymbolicLink() && (await isDirLink(path.join(p, e.name)))),
+    })),
+  );
 }
 
 async function isDirLink(p) {

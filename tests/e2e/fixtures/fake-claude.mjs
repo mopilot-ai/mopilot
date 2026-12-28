@@ -315,8 +315,8 @@ function record(type, extra) {
     version: VERSION,
     gitBranch: '',
     type,
-    ...(typeof extra === 'function' ? extra(parentUuid) : extra),
     timestamp: new Date().toISOString(),
+    ...(typeof extra === 'function' ? extra(parentUuid) : extra),
   };
   parentUuid = r.uuid;
   fs.mkdirSync(path.dirname(transcript), { recursive: true });

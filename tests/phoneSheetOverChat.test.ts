@@ -1,4 +1,4 @@
-// A sheet or overlay with a field that stands over a chat on the native surface lifts itself by the keyboard (the app frame pads nothing then and the dock lifts only for a field inside it): Rename chat's sheet and the plan sheet, with no caller knowing; a sheet that is handed a lift uses only that one.
+// A sheet or overlay with a field lifts itself by the keyboard wherever the app frame pads nothing, with no caller knowing: over a chat on the native surface (Rename chat's sheet, the plan sheet) and on a page of its own (New chat's Folder sheet).
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { act, createElement, createRoot } from './support/phone/component-kit';
@@ -7,7 +7,7 @@ const g = globalThis as any;
 const ownerPath = '../mobile/src/chat/keyboardOwner';
 const sheetPath = '../mobile/src/components/BottomSheet';
 const planPath = '../mobile/src/components/PlanSheet';
-const { claimKeyboard, setFrontChat } = await import(ownerPath);
+const { claimKeyboard, OutsideFrame, setFrontChat } = await import(ownerPath);
 const { BottomSheet } = await import(sheetPath);
 const { PlanSheet } = await import(planPath);
 
@@ -76,4 +76,14 @@ test('a screen whose frame lifts (no chat on the surface in front) is not lifted
   const host = await mount(createElement(BottomSheet, { open: true, title: 'Rename', onClose: () => undefined }, field()));
   await keyboardUp();
   assert.equal(padding(host), 0);
+});
+
+test("the Folder sheet of New chat, a page the frame's lift does not reach, rides above the keyboard by itself", async () => {
+  const sheet = createElement(BottomSheet, { open: true, title: 'Folder', onClose: () => undefined }, field());
+  const host = await mount(createElement(OutsideFrame.Provider, { value: true }, sheet));
+  assert.equal(padding(host), 0);
+  await keyboardUp();
+  assert.equal(moves().at(-1)!.to, 320);
+  await act(async () => listeners().keyboardWillHide({ duration: 200 }));
+  assert.equal(moves().at(-1)!.to, 0);
 });

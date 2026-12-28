@@ -9,24 +9,28 @@ const stub = (source: string) => ({ url: 'data:text/javascript,' + encodeURIComp
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/src/session/open.ts')) {
-      if (specifier === '../lib/paths' || specifier === '../lib/platform') return next(specifier + '.ts', context);
+      if (['../lib/paths', '../lib/platform', '../store/split'].includes(specifier)) return next(specifier + '.ts', context);
       if (specifier === '../lib/native')
         return stub(
           'export const native = { mopilot: { openWeb: p => (globalThis.__openCalls.push(["mopilot", p]), globalThis.__externalAnswer ?? Promise.resolve()) }, shell: { openExternal: u => (globalThis.__openCalls.push(["external", u]), globalThis.__externalAnswer ?? Promise.resolve()), reveal: p => (globalThis.__openCalls.push(["reveal", p]), globalThis.__revealAnswer ?? Promise.resolve()), openPath: p => (globalThis.__openCalls.push(["finder", p]), globalThis.__openAnswer), openIn: (d, p) => (globalThis.__openCalls.push([d, p]), globalThis.__openAnswer) } };',
         );
       // main's answer (electron/platform/messagePath.cjs) as a fake: "~" is /home/u, a relative path joins cwd,
-      // a trailing slash is a folder, and a path in globalThis.__gone (or rejected by __lookupFails) is not there
+      // a trailing slash is a folder, a path in globalThis.__gone (or rejected by __lookupFails) is not there, and one in
+      // __shown is a script or an app, which a click only shows
       if (specifier === '../lib/messagePaths')
         return stub(
-          'export const lookupMessagePath = async (p, cwd) => { if (globalThis.__lookupFails) throw new Error("bridge down"); const abs = /^~(?=$|[\\\\/])/.test(p) ? "/home/u" + p.slice(1) : /^(\\/|[A-Za-z]:[\\\\/])/.test(p) ? p : cwd ? cwd + "/" + p : null; if (!abs || (globalThis.__gone ?? []).includes(abs)) return null; return /[\\\\/]$/.test(abs) ? { path: abs.replace(/[\\\\/]+$/, ""), kind: "dir" } : { path: abs, kind: "file" }; };',
+          'export const lookupMessagePath = async (p, cwd) => { if (globalThis.__lookupFails) throw new Error("bridge down"); const abs = /^~(?=$|[\\\\/])/.test(p) ? "/home/u" + p.slice(1) : /^(\\/|[A-Za-z]:[\\\\/])/.test(p) ? p : cwd ? cwd + "/" + p : null; if (!abs || (globalThis.__gone ?? []).includes(abs)) return null; const at = abs.replace(/[\\\\/]+$/, ""); return { path: at, kind: at === abs ? "file" : "dir", opens: !(globalThis.__shown ?? []).includes(at) }; };',
         );
       if (specifier === '../store/core')
         return stub(
-          'export const useStore = { getState: () => ({ prefs: { openDestination: globalThis.__openDest ?? "finder", localUrlDestination: globalThis.__local ?? "in-app", webLinkDestination: globalThis.__web } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
+          'export const useStore = { getState: () => ({ route: { name: "home" }, prefs: { openDestination: globalThis.__openDest ?? "finder", localUrlDestination: globalThis.__local ?? "in-app", webLinkDestination: globalThis.__web } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
         );
       if (specifier === '../store/panes')
-        return stub('export const openPaneTab = (kind, tab) => globalThis.__openCalls.push([kind, tab]);');
+        return stub(
+          'export const openPaneTab = (kind, tab) => globalThis.__openCalls.push([kind, tab]); export const navigate = () => undefined;',
+        );
     }
+    if (context.parentURL?.endsWith('/src/store/split.ts') && specifier === '../lib/docked') return next(specifier + '.ts', context);
     return next(specifier, context);
   },
 });
@@ -449,6 +453,24 @@ test('a message path is looked up at the click: "~" is home, a folder opens in F
     ['finder', '/home/u/Downloads/film'],
     ['file', { path: '/home/u/notes.md', line: 3, endLine: undefined, cwd: undefined, title: 'notes.md' }],
   ]);
+});
+
+test('a click never runs what a reply names: a script or an app is shown in Finder, and an editor opens a script to read', async () => {
+  const g = globalThis as any;
+  calls.length = 0;
+  g.__shown = ['/repo/setup.command', '/repo/out/MyApp.app'];
+  try {
+    for (const dest of ['finder', 'vscode']) {
+      g.__openDest = dest;
+      await openMessagePath('setup.command', '/repo', undefined, true);
+      for (const external of [false, true]) await openMessagePath('out/MyApp.app/', '/repo', undefined, external);
+    }
+  } finally {
+    delete g.__shown;
+    delete g.__openDest;
+  }
+  const app = ['reveal', '/repo/out/MyApp.app'];
+  assert.deepEqual(calls, [['reveal', '/repo/setup.command'], app, app, ['vscode', '/repo/setup.command'], app, app]);
 });
 
 test('a message path that is gone by the click, or one main cannot look up, is a toast and opens nothing', async () => {

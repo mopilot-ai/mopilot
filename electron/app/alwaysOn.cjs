@@ -67,6 +67,7 @@ function createAlwaysOn({
   let unsubscribe = null;
   /** @type {object | null} the channel the pair listener is on */
   let listening = null;
+  let closed = false;
 
   function readPrefs() {
     const saved = readJson(file, {});
@@ -178,6 +179,8 @@ function createAlwaysOn({
   powerMonitor?.on('on-battery', tick);
   /** @param {boolean} [owned] whether the OS login item may be cleared (it is only ever cleared when this switch set it) */
   function apply(owned = prefs.loginItem) {
+    // connections stop as the app quits: that is no reason to take the login item away
+    if (closed) return;
     try {
       applyTimer();
       applyLoginItem(owned);
@@ -283,6 +286,7 @@ function createAlwaysOn({
     },
     /** Quit: the blocker and the poll go; the login item stays as the user set it. */
     close() {
+      closed = true;
       powerMonitor?.removeListener('on-ac', tick);
       powerMonitor?.removeListener('on-battery', tick);
       if (timer) clearInterval(timer);

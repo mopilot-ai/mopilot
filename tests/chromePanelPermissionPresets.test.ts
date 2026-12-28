@@ -29,7 +29,7 @@ test('ACP permission presets hide transport names in the panel while picks retai
   assert.deepEqual(now.permission.rows, [
     { id: 'build', label: 'build', detail: '' },
     { id: 'mopilot-ask', label: 'Ask for approval', detail: config.agent['mopilot-ask'].description },
-    { id: 'mopilot-full', label: 'Full access', detail: config.agent['mopilot-full'].description },
+    { id: 'mopilot-full', label: 'Full access', detail: config.agent['mopilot-full'].description, full: true },
     { id: 'plan', label: 'Read-only', detail: '' },
   ]);
   await menus.permit({ harness: 'acp:opencode', value: now.permission.rows[2].id });

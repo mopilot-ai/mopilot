@@ -65,7 +65,7 @@ test('a link on an item works, or is plain text, never a dead button', async () 
   const b = bot();
   const worker = await link(b, 'session', 'w1');
   await click(byText(worker.host, 'Open worker'));
-  const gone = await link(b, 'session', 'gone');
+  const gone = await render(h(ItemLink, { bot: b, link: { kind: 'session', ref: 'gone', gone: true } }));
   assert.equal(gone.host.querySelector('button'), null);
   assert.match(gone.host.textContent ?? '', /Worker chat was deleted/);
   assert.doesNotMatch(gone.host.textContent ?? '', /Open worker/);
@@ -101,6 +101,11 @@ test('a link on an item works, or is plain text, never a dead button', async () 
   assert.deepEqual(calls[0][1], { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' });
   assert.deepEqual(calls.at(-1)[1], { name: 'bots', botId: 'b1', tab: 'activity' });
   assert.equal(focusWait.id, 'wt1');
+  // a chat handed to the bot is an ordinary one: it opens with the other chats
+  const handed = await link(b, 'session', 'chat-1');
+  await click(byText(handed.host, 'Open chat'));
+  assert.deepEqual(calls.at(-1), ['navigate', { name: 'thread', id: 'chat-1' }]);
+  await handed.unmount();
   for (const v of [worker, gone, pr, other, bare, url, bad, mail, nope, file, missing, auto, dead, odd]) await v.unmount();
 });
 

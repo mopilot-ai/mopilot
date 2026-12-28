@@ -41,7 +41,8 @@ import { ComputerHistorySettings } from './settings/ComputerHistory';
 import { ComputerAccessSettings } from './settings/ComputerAccess';
 import { isEnabled } from '../../lib/flags';
 import { NAV, GROUPS, GROUP_LABEL, resolveSection, splitTab, type SettingsGroup } from '../../lib/settingsNav';
-import { highlight, keywordsOn, landingFor, searchSettings, tabOfWord } from '../../lib/settingsSearch';
+import { highlight, keywordsOn, searchSettings } from '../../lib/settingsSearch';
+import { landingFor, tabOfWord } from '../../lib/settingsLanding';
 import { platform } from '../../lib/platform';
 import { withKeys } from '../../lib/listKeys';
 import { searchHit, useSearchHits } from '../../lib/searchHit';
@@ -67,19 +68,11 @@ import { MomoDot } from '../momo/MomoSidebarRow';
 const MomoSettings = lazy(() => import('../momo/settings/MomoSettings'));
 /** Settings › MoMo: listed only while MoMo is allowed, and never in SECTIONS (the search palette lists those). */
 const MOMO_SECTION: Section = { id: 'momo', label: 'MoMo', group: 'App', icon: <MomoDot size={14} /> };
-/** Settings search's words, for what this computer's pages draw. */
-const WORDS = keywordsOn(platform);
-/** The same with MoMo's page's, for an account MoMo is allowed for. */
-const MOMO_KEYWORDS = {
-  ...WORDS,
-  momo: ['Brain', 'Routines', 'Proactivity', 'Quiet hours', 'Notify', 'Pause MoMo', 'Reset MoMo', 'Sources'],
-};
 
 // Superagent (S1, watch only) lists and loads only while its flag is on
 const SuperagentSettings = lazy(() => import('../superagent/SuperagentSettings'));
 /** Settings › Superagent: listed only while the flag is on, and never in SECTIONS. */
 const SUPERAGENT_SECTION: Section = { id: 'superagent', label: 'Superagent', group: 'App', icon: <Eye size={16} strokeWidth={1.6} /> };
-const SUPERAGENT_KEYWORDS = { superagent: ['Repository', 'Allowed people', 'Observe', 'Pause everything', 'GitHub', 'Rules'] };
 
 export { BinPathRow, groupBy, InlineCode, EffortsSelect } from './settings/Rows';
 export { ACCENTS } from './settings/Appearance';
@@ -171,8 +164,8 @@ function Nav() {
   if (superagent) sections.splice(sections.findLastIndex((s) => s.group === 'App') + 1, 0, SUPERAGENT_SECTION);
   // the remote switch turns computer use off everywhere, its settings too
   const shown = sections.filter((s) => s.id !== 'computer' || isEnabled('shared.computerUse.enabled'));
-  // MoMo's words are searchable only while it is listed
-  const hits = searchSettings(shown, q, { ...(momo ? MOMO_KEYWORDS : WORDS), ...(superagent ? SUPERAGENT_KEYWORDS : {}) });
+  // a page that is not listed is not found by its words either: MoMo's, Superagent's
+  const hits = searchSettings(shown, q, keywordsOn(platform, isEnabled));
   const row = (s: Section, hint: string | null, find: string | null) => (
     <button
       key={s.tab ?? s.id}

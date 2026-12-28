@@ -71,7 +71,7 @@ export function RegistryAgents() {
       title={DIRECTORY_LABEL}
       desc="Add another agent from its publisher. It must pass MoPilot’s compatibility and tool checks before you can start a chat."
     >
-      <div className="basic-row-foot">
+      <div className="basic-row-foot" data-setting="directory">
         <button
           className="btn-pill"
           disabled={loading || !!installing}

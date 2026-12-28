@@ -21,6 +21,9 @@ import {
 import { PluginLogo } from './PluginLogo';
 import { MarketplaceDialog } from './MarketplaceDialog';
 
+/** The Installed section opened whole, where a category's name would stand (no category is named so). */
+const INSTALLED = '__installed';
+
 export function PluginCatalog() {
   const { plugins, featured, loading, error } = usePlugins();
   const [q, setQ] = useState('');
@@ -51,13 +54,14 @@ export function PluginCatalog() {
         },
       ];
     }
+    if (category === INSTALLED) return [{ title: 'Installed', items: pool.filter((p) => p.installed) }];
     if (category) return [{ title: category, items: pool.filter((p) => (p.interface?.category ?? 'Other') === category) }];
     const out: { title: string; items: Plugin[]; more?: string }[] = [];
     const feat = featured.map((id) => pool.find((p) => p.id === id)).filter(Boolean) as Plugin[];
     if (feat.length) out.push({ title: 'Featured', items: feat.slice(0, 6) });
     const installed = pool.filter((p) => p.installed);
     if (installed.length)
-      out.push({ title: 'Installed', items: installed.slice(0, 6), more: installed.length > 6 ? '__installed' : undefined });
+      out.push({ title: 'Installed', items: installed.slice(0, 6), more: installed.length > 6 ? INSTALLED : undefined });
     const counts = new Map<string, number>();
     for (const p of pool) counts.set(p.interface?.category ?? 'Other', (counts.get(p.interface?.category ?? 'Other') ?? 0) + 1);
     for (const [cat] of [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8))
@@ -129,9 +133,13 @@ export function PluginCatalog() {
       )}
       {sections.map((sec) => (
         <section key={sec.title} className="plugin-section">
-          <button className="plugin-section-title" onClick={() => sec.more && sec.more !== '__installed' && setCategory(sec.more)}>
-            {sec.title} {sec.more && sec.more !== '__installed' && <ChevronRight size={14} />}
-          </button>
+          {sec.more ? (
+            <button className="plugin-section-title" onClick={() => setCategory(sec.more!)}>
+              {sec.title} <ChevronRight size={14} />
+            </button>
+          ) : (
+            <div className="plugin-section-title">{sec.title}</div>
+          )}
           <div className="plugin-rows">
             {sec.items.map((p) => (
               <PluginRow key={p.id} p={p} busy={busy === p.id} onToggle={() => toggleInstall(p)} />

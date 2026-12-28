@@ -102,6 +102,7 @@ function setupComputerUse(o) {
     chats: o.chats,
     remote: o.remote ?? null,
     onChange: (chatId) => o.broadcast('computer:changed', { chatId }),
+    onRestored: () => void sendDeny(),
   });
   const broker = new ApprovalBroker({ controller: o.controller });
   const helper = new ComputerHelper({
@@ -400,10 +401,10 @@ function setupComputerUse(o) {
       permissions: null,
       /** @type {ReturnType<typeof healthOf> | null} */
       health: null,
+      ...grants.settings(), // before the lists: it reads a file that was damaged again
       grants: { global: grants.global(), chats: /** @type {{ chatId: string, grants: ReturnType<typeof grants.chat> }[]} */ ([]) },
       machines: hostD?.approvals.settings() ?? [],
       deny: { builtIn: BUILT_IN_DENY, user: grants.deny() },
-      ...grants.settings(),
     };
     for (const [chatId, rec] of o.chats.records) {
       const list = grants.chat(chatId);
@@ -544,13 +545,11 @@ function setupComputerUse(o) {
   );
   // Settings' "Remove all" on the always-allowed apps: future requests ask again; chats keep their grants
   o.ipcMain.handle('computer:revokeAll', () => grants.clearGlobal());
-  // main's policy applies the change at once; a running helper gets it too, and a stopped or relaunched one at launch
+  // main enforces the blocked apps itself and at once; a running helper gets them too, and a stopped or relaunched one at launch
+  const sendDeny = () => helper.setDeny(grants.deny()).catch((e) => noteIgnored('send the deny list to the computer-use helper', e));
   o.ipcMain.handle('computer:setDeny', async (_e, list) => {
     const deny = grants.setDeny(list);
-    await helper.setDeny(deny).catch((error) => {
-      // main enforces the list itself; a stopped helper reads it at launch
-      noteIgnored('send the deny list to the computer-use helper', error);
-    });
+    await sendDeny();
     return deny;
   });
   o.ipcMain.handle('computer:setBriefForeground', (_e, on) => grants.setBriefForeground(on === true));

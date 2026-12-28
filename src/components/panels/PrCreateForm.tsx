@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '../../store/core';
 import type { PrDraft } from '../../lib/native/prMonitor';
 import { errorText, noteIgnored } from '../../lib/ignored';
-import { busyField, imeComposing } from '../../lib/focus';
+import { busyField, imeComposing, typingElsewhere } from '../../lib/focus';
 import type { PrMonitorApi } from '../thread/usePrMonitor';
 
 type Draft = Extract<PrDraft, { status: 'draft' }>;
@@ -81,9 +81,9 @@ export function PrCreateForm({
       owner.live = false;
     };
   }, [load]);
-  // the title is what the user came to write
+  // the title is what the user came to write, unless they went on to write elsewhere while the draft was read
   useEffect(() => {
-    if (draft) input.current?.focus();
+    if (draft && !typingElsewhere(input.current!)) input.current!.focus();
   }, [draft]);
   const submit = async (from: Draft) => {
     const owner = life.current;

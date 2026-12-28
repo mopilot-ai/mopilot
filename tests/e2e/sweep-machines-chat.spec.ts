@@ -214,7 +214,10 @@ test.describe('an agent signed out, another the Host could not check', () => {
           .map((c) => c.params.harness),
       )
       .toContain('claude');
+    // the pressed button is gone, and the keyboard with it: Escape still closes the dialog
+    await expect(dialog.getByRole('button', { name: 'Cancel signing in to Claude Code on box' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
 
     await page.getByRole('button', { name: 'New chat', exact: true }).first().click();
     await pickMachine(page, 'box');

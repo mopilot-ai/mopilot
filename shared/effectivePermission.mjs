@@ -38,6 +38,26 @@ export function effectivePermission(config, fallback, session = null) {
   );
 }
 
+/**
+ * Whether a turn runs on the permission it started with. One its harness has not named yet (`pending-…`, session/controller.cjs) is still
+ * starting: the pick stands until the harness says what it took.
+ */
+export const turnHoldsPermission = (session) =>
+  session?.runningElsewhere === true ||
+  ((session?.turn === 'running' || session?.turn === 'awaitingUser') && !String(session.activeTurn?.id).startsWith('pending-'));
+
+/**
+ * What a permission picker shows of a chat its harness runs in `mode` and its user set to `next`: the mode to name on its button (`shown`),
+ * the one under the check mark (`selected`), and what the pick waits for when it is not `shown` yet: the running turn's end, or the next
+ * message. A harness that captures a turn's sandbox reports nothing between turns, so there the pick is what comes next and shows at once,
+ * unless a turn holds the earlier one (`held`, turnHoldsPermission).
+ */
+export function permissionPick({ keepsTurnSandbox, mode, next, held }) {
+  const turnScoped = keepsTurnSandbox && mode !== 'plan' && next !== 'plan';
+  const shown = turnScoped && !held ? next : mode;
+  return { shown, selected: turnScoped ? next : mode, waits: shown === 'plan' || shown === next ? null : turnScoped ? 'turn' : 'message' };
+}
+
 /** The permission a chat stands on: its own, else the app's; Plan stands on the one it was entered from. */
 export function standingPermission(prefs, config) {
   const own = { ...prefs, ...config };

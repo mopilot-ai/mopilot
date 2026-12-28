@@ -4,7 +4,7 @@ import { afterEach, mock, test } from 'node:test';
 import { act, createElement, createRoot } from './support/phone/component-kit';
 
 const path = '../mobile/src/chat/useFieldInSight';
-const { cardOfFields, moveFor, readerMoves, useFieldInSight } = await import(path);
+const { cardOfFields, moveFor, pinnedField, readerMoves, useFieldInSight } = await import(path);
 const cardPath = '../mobile/src/components/RequestCard';
 const { RequestCard } = await import(cardPath);
 const g = globalThis as any;
@@ -24,10 +24,11 @@ test('a field under the keyboard comes up with what stands below it, one under t
 /** The hook in a page whose list stands with a field `top` down the screen and 1400 down its content; `inside` false: the field is not one of the list's. */
 async function page(list = true) {
   const moves: { y: number; animated: boolean }[] = [];
-  const place = { top: 540, inside: true };
+  const place = { top: 540, inside: true, pinned: false };
   const ref = { current: { getInnerViewRef: () => 'content', scrollTo: (to: { y: number; animated: boolean }) => void moves.push(to) } };
   const dock = { current: 60 };
-  const Page = () => (useFieldInSight(list ? ref : null, 90, dock, () => false), null);
+  let typing = false;
+  const Page = () => ((typing = useFieldInSight(list ? ref : null, 90, dock, () => place.pinned)), null);
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   await act(async () => root.render(createElement(Page)));
@@ -41,6 +42,8 @@ async function page(list = true) {
     field,
     keyboard: () => act(async () => g.__keyboardListeners.keyboardWillShow({ endCoordinates: { screenY: 458 } })),
     stands: () => act(async () => g.__keyboardListeners.keyboardDidShow?.({ endCoordinates: { screenY: 458 } })),
+    hides: () => act(async () => g.__keyboardListeners.keyboardWillHide({ endCoordinates: { screenY: 812 } })),
+    typing: () => typing,
     done: async () => {
       await act(async () => root.unmount());
       host.remove();
@@ -221,5 +224,36 @@ test('the last question of a card, with Back under its buttons, comes up as a wh
   assert.deepEqual(p.moves, [WHOLE]);
   await act(async () => root.unmount());
   host.remove();
+  await p.done();
+});
+
+test('while a field among the messages has the keyboard the page is told, so that the round arrow does not stand on the next one', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const p = await page();
+  p.field.focus();
+  assert.equal(p.typing(), false);
+  await p.keyboard();
+  await tick(50);
+  assert.equal(p.typing(), true);
+  // over to the message box, the keyboard still up
+  p.place.inside = false;
+  await p.keyboard();
+  await tick(50);
+  assert.equal(p.typing(), false);
+  // a message being changed stands pinned at the top: it is one of the list's as well
+  p.place.pinned = true;
+  let again = 0;
+  pinnedField(p.field, () => void again++);
+  await p.keyboard();
+  await tick(50);
+  assert.deepEqual([p.typing(), again], [true, 1]);
+  // the keyboard goes, and with it a look that still waited
+  p.place.pinned = false;
+  p.place.inside = true;
+  p.moves.splice(0);
+  await p.stands();
+  await p.hides();
+  await tick(400);
+  assert.deepEqual([p.typing(), p.moves], [false, []]);
   await p.done();
 });

@@ -300,8 +300,8 @@ export interface PaneTab {
   keepOutput?: boolean; // terminal tabs: the tab stays when its command ends, however it ended (a project's action)
   /** terminal tabs: text typed at the prompt but not run, so the user presses Enter */
   input?: string;
-  /** terminal tabs: a sign-in command, whose URLs open in the user's own browser */
-  signIn?: boolean;
+  signIn?: boolean; // terminal tabs: a sign-in command, whose URLs open in the user's own browser
+  account?: string; // a Claude Code sign-in's tab: the login it renews; unset while it adds one
   /** terminal tabs: environment the command runs with (a harness's sign-in may ask for some) */
   env?: Record<string, string>;
   /** terminal tabs: the split panes (unset: one pane under the tab's id) and the pane in focus */

@@ -24,6 +24,7 @@ import { selectionAttachment } from '../../lib/annotations';
 import { openPaneTab } from '../../store/panes';
 import { setElsewhere } from '../../store/threads';
 import { unhideFolder, rememberChatProject, setChatConfig } from '../../store/projects';
+import { foldClaudeWorktree } from '../../lib/paths';
 import type { ChatGoal } from '../../store/types';
 import { chatProxy } from '../../harness/adapters/proxy';
 import { addPendingTurn, rewindTurns } from '../../store/pendingTurns';
@@ -59,8 +60,7 @@ export {
   archivedClaudeThreads,
 } from './claude/threads';
 export { useClaudeCommands, useCommandProvider, useClaudeSkills, useClaudeSkillFiles } from './claude/catalog';
-import { detectClaude, claudeChatAccount, markClaudeLoginLapsed, onAccountsEvent, setAccounts } from './claude/accounts';
-import { inheritClaudeChat } from './claude/accounts';
+import { detectClaude, claudeChatAccount, inheritClaudeChat, markClaudeLoginLapsed, onAccountsEvent, setAccounts } from './claude/accounts';
 import { claudeLiveUsage } from '../../../shared/claudeRateLimit.mjs';
 import { noteLiveUsage } from './claude/usage';
 import { catalogKey } from './claude/catalog';
@@ -79,7 +79,7 @@ const fresh = new Set<string>();
 
 /** `sid`: the session id of a CLI main prewarmed for this chat (#1664), which already runs under it. */
 export function startClaudeThread(opts: { cwd: string; projectId?: string | null; ephemeral?: boolean; sid?: string | null }): string {
-  unhideFolder(opts.cwd.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '')); // a chat started in a folder removed from Projects brings it back
+  unhideFolder(foldClaudeWorktree(opts.cwd)); // a chat started in a folder removed from Projects brings it back
   const sid = opts.sid ?? crypto.randomUUID();
   const id = claudeThreadId(sid);
   fresh.add(id);
@@ -104,7 +104,7 @@ export function startClaudeThread(opts: { cwd: string; projectId?: string | null
 /** Main made a Claude chat: it shows like one started here; a durable fork (`history`) is read from disk on opening. */
 function onChatStarted(e: Extract<ClaudeEvent, { kind: 'chatStarted' }>) {
   const id = e.chatId;
-  unhideFolder(e.cwd.replace(/\/\.claude\/worktrees\/[^/]+.*$/, ''));
+  unhideFolder(foldClaudeWorktree(e.cwd));
   if (!e.history) fresh.add(id);
   const now = Math.floor(Date.now() / 1000);
   upsertThread(

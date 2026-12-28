@@ -21,7 +21,8 @@ One short line per row, in this order, saved at once with no Save button:
 - Tools: one row per server, its status as the line. Folder: its path. Pause: "Its waits and runs wait."
 - Delete <name>: "Its chats go to Archived chats. Its folder stays." While it works: "It is working: that stops. Its chats go to Archived chats."
 - A room under its last message: "<name> is answering…", "<name> needs your approval", "<name> finished without posting". A worker's request with no title: "Request from the worker for #<n>". A deleted worker's link: "Worker chat was deleted".
-- A damaged store: "Your bots could not be read. A copy was kept." (**Show the copy**, **Start again**).
+- A damaged store: "Your bots could not be read. A copy was kept." (**Show the copy**, **Start again**). One that cannot be opened now: "Another program is using the bots database.", "The disk is full." (**Try again**).
+- A paused bot's reminder, on **Try again**: "<name> is paused. Resume it, then try again."
 
 A cause (a failed run, a wait that could not be delivered, a signed-out agent) says what is wrong in plain words
 ("The bot's agent is signed out.") and never shows an error string.

@@ -1,7 +1,7 @@
 // The bookmark star beside the address bar and the Bookmarks menu: the user's own bookmarks and those imported from another browser as folders and submenus (as Chrome shows them), a search over all of them, and the entry to the import dialog. The star adds and removes.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { native, type BrowserBookmark } from '../../lib/native';
-import { noteIgnored } from '../../lib/ignored';
+import { errorText, noteIgnored } from '../../lib/ignored';
 import { isWebUrl } from '../../../shared/browser.mjs';
 import { toast } from '../../store/core';
 import { isEnabled } from '../../lib/flags';
@@ -40,7 +40,7 @@ export function BookmarkStar({ url, title }: { url: string; title: string }) {
         native.browser
           .toggleBookmark({ url, title })
           .then((r) => !r.ok && toast("Couldn't bookmark this page", 'error'))
-          .catch(() => toast("Couldn't bookmark this page", 'error'))
+          .catch((e) => toast(`Couldn't bookmark this page: ${errorText(e)}`, 'error'))
       }
     >
       <Star size={15} fill={on ? 'currentColor' : 'none'} />
@@ -133,11 +133,13 @@ export function BookmarksMenu({ onOpen }: { onOpen: (url: string) => void }) {
   const menu = useAnchor<HTMLButtonElement>();
   const [items, setItems] = useState<BrowserBookmark[]>([]);
   const [query, setQuery] = useState('');
+  // why the saved bookmarks couldn't be read: said instead of "No bookmarks yet"
+  const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     native.browser
       .bookmarks()
-      .then(setItems)
-      .catch((e) => noteIgnored('list the bookmarks', e));
+      .then((list) => (setItems(list), setError(null)))
+      .catch((e) => (setItems([]), setError(errorText(e))));
   }, []);
   useEffect(() => {
     if (!menu.open) return setQuery('');
@@ -185,7 +187,12 @@ export function BookmarksMenu({ onOpen }: { onOpen: (url: string) => void }) {
             }}
           />
         )}
-        {!items.length && <div className="menu-empty">No bookmarks yet. Star a page, or import them from another browser.</div>}
+        {error && (
+          <div className="menu-empty" role="alert">
+            Couldn't read the saved bookmarks: {error}
+          </div>
+        )}
+        {!items.length && !error && <div className="menu-empty">No bookmarks yet. Star a page, or import them from another browser.</div>}
         {query.trim() ? (
           found.length ? (
             <>

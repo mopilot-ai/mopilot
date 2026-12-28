@@ -104,7 +104,8 @@ class GrantStore {
   /**
    * @param {{ file: string, chats: { get(id: string): any, patchMeta(id: string, patch: object): boolean },
    *           remote?: { get(id: string): { appGrants: any[] } | null } | null,
-   *           onChange?: (chatId: string | null) => void, now?: () => number }} o
+   *           onChange?: (chatId: string | null) => void, onRestored?: () => void, now?: () => number }} o
+   *   onRestored: the file could not be read and now is, so the lists are the saved ones again
    *   remote: the remote owners (electron/computerAccess/owners.cjs): their grants live with them, never in the chat
    *   store, and they never get the global list
    */
@@ -117,6 +118,7 @@ class GrantStore {
       (() => {
         /* no change listener */
       });
+    this.onRestored = o.onRestored;
     this.now = o.now || Date.now;
     this.#load();
   }
@@ -135,7 +137,9 @@ class GrantStore {
     };
   }
   #refresh() {
-    if (this.writeError) this.#load(true);
+    if (!this.writeError) return;
+    this.#load(true);
+    if (!this.writeError) this.onRestored?.();
   }
   #save(data) {
     if (this.writeError)
@@ -264,9 +268,10 @@ class GrantStore {
     return this.codexNativeComputer();
   }
 
-  /** The switches Settings → Computer use shows. */
+  /** What Settings → Computer use shows beside the lists: the switches, and whether the file can't be read (read again first), so that an empty list says nothing. */
   settings() {
-    return { briefForeground: this.briefForeground(), codexNativeComputer: this.codexNativeComputer() };
+    this.#refresh();
+    return { briefForeground: this.briefForeground(), codexNativeComputer: this.codexNativeComputer(), unread: !!this.writeError };
   }
 
   /** The rung that worked last for an action in the app ('background' when nothing is remembered). */

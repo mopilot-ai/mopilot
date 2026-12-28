@@ -11,10 +11,11 @@ control-plane/design.md) as it is submitted to the Chrome Web Store. Tracked on 
 - **No `key`.** The store refuses a manifest with one and assigns the extension its own id when the item is
   created. MoPilot accepts that id beside the dev key's (`EXTENSION_ID`) once it is configured.
 - **The version** is the store's own, `STORE_VERSION` in `scripts/build-chrome-extension.mjs`, bumped once per upload:
-  each upload needs a higher `version` than the last one. 0.3.0 was submitted first, then 0.3.1 to 0.3.9 (in
-  the store since 2026-12-27); 0.3.10 (the extension comes back to a MoPilot that was away or moved, says how to connect
-  on Windows and Linux, and a Not now can be taken back) is the next upload, and 0.3.11 (Open MoPilot on Windows, with a MoPilot that has a native host there, #6672) the one after it. Neither asks for a new permission, and the store's texts and the privacy policy stay as they are. An upload
-  while a version is in review cancels that review, so the next one waits for the approval.
+  each upload needs a higher `version` than the last one. 0.3.0 was submitted first, then 0.3.1 to 0.3.9, 0.3.11 (it
+  holds 0.3.10, which was not uploaded) and 0.3.12, in the store since 2026-12-27. 0.3.13 (the page that wakes the
+  extension closes itself, #6737) is the next upload. It asks for no new permission, and the store's texts and the privacy
+  policy stay as they are. An upload while a version is in review cancels that review, so the next one waits for the
+  approval.
 
 The icons are `electron/chrome-extension/icons/icon-{16,32,48,128}.png`, scaled from `build/icon.png` (the app's
 icon, with its own transparent margin). The build fails when one is missing.
@@ -114,20 +115,10 @@ the repository. Small promotional tile 440x280: optional, none yet.
 
 ## Enhanced protection
 
-Chrome's Enhanced protection (Safe Browsing's strongest setting) only trusts extensions on Google's own list. An
-extension that isn't on it shows "This extension is not trusted by Enhanced Safe Browsing" in `chrome://extensions`, and
-adding it stops at a dialog with the same line, where **Continue to install** goes on. Google says a new developer
-usually gets there after a few months of following its policies, and that nothing speeds it up. The list isn't about the
-extension's permissions, and Chrome doesn't turn the extension off for it.
-
-- **In the app:** where the Chrome profile has Enhanced protection on, Settings → Browser, the welcome page and the
-  browser pane's Continue in Chrome say beside Add to Chrome to click Continue to install (`chrome.installEnhanced` in
-  `shared/capabilityReasons.mjs`). The text an agent gets for a missing extension leaves it out: an agent should not be
-  told to click through a security warning.
-- **Where the setting is:** in the profile's `Preferences`, under `account_values.safebrowsing` in a profile signed in to
-  Google, else under `safebrowsing`. A company's policy that turns it on isn't in the profile, so the app says nothing there.
-- **Are we on the list?** Google's update service says so in `_esbAllowlist`; #6560 has the command and what it said last.
-  Once it says `true`, take the line out of the app.
+Chrome's Enhanced protection (Safe Browsing's strongest setting) warns before it adds an extension that is not on Google's
+own list of trusted ones. Ours is on it since 2026-12-27, about ten weeks after its first version: Google's update service
+answers `_esbAllowlist: true` (#6560 has the command). Until then the app told people with that setting which button goes
+on (#6571); should the answer turn to `false` again, that pull request holds the code.
 
 ## Uninstall survey
 

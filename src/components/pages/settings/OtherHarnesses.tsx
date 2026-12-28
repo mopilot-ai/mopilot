@@ -124,7 +124,7 @@ function AvailableRow({ h }: { h: BasicHarness }) {
   // with no command for this OS, the vendor's page is where to get it
   const commands = installLines(kind, platform, null).length > 0;
   return (
-    <div className="basic-row" data-harness={h.id}>
+    <div className="basic-row" data-harness={h.id} data-setting="agent">
       <div className="basic-row-main">
         <BasicHarnessIcon id={h.id} size={22} />
         <div className="basic-row-text">

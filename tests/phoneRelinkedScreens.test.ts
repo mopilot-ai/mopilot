@@ -197,6 +197,45 @@ test('a screen that is offline follows nothing and lets go of nothing', async ()
   assert.equal(l.calls.length, 0);
 });
 
+test('why a read failed stays over the rows while the turn goes on live, until a read is answered: both chats', async () => {
+  let fails: string | null = null;
+  const l = link((m) => {
+    if (!m.endsWith('chat.follow')) return {};
+    if (fails) throw new Error(fails);
+    return snapshotOf([], { chatId: 'c1' });
+  });
+  const live = (feedSeq: number) =>
+    l.emit({ ev: 'items.append', chatId: 'c1', feedSeq, live: true, items: [{ id: `i${feedSeq}`, type: 'agentMessage', text: 'x' }] });
+  const store = createThreadStore();
+  const page = await transcript(l, store);
+  const momo = await mountHook(() => useFollowedChat(l.runtime, true, null));
+  const why = () => [page.seen.value.lost, momo.seen.value.error];
+  const rows = () => [store.get().value.items.length, momo.seen.value.thread?.items.length];
+  await live(1);
+  assert.deepEqual(
+    [rows(), why()],
+    [
+      [1, 1],
+      [null, null],
+    ],
+  );
+  fails = 'This chat is too large to read';
+  await l.relink();
+  assert.deepEqual(why(), [fails, fails]);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await live(2);
+  assert.deepEqual(
+    [rows(), why()],
+    [
+      [2, 2],
+      [fails, fails],
+    ],
+  );
+  fails = null;
+  await l.relink();
+  assert.deepEqual(why(), [null, null]);
+});
+
 test('MoMo’s chat is read again after a gap with its thread kept, and unfollowed once on leaving', async () => {
   const l = link((m) => (m === 'momo.chat.follow' ? snapshotOf([], { chatId: 'm1' }) : {}));
   const v = await mountHook(() => useFollowedChat(l.runtime, true, null));

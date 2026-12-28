@@ -78,6 +78,14 @@ test('a setting that a system does not draw is not found there, and every other 
   );
 });
 
+test('a setting that a switch keeps out of a release is not found there', () => {
+  const release = keywordsOn('darwin', (flag) => flag !== 'cli.enabled');
+  const gone = KEYWORDS.general.filter((word) => !release.general.includes(word));
+  assert.deepEqual(gone, ['mopilot command', 'Command line tool']);
+  assert.equal(release.codex.length, KEYWORDS.codex.length);
+  assert.equal(keywordsOn('linux', () => false).general.length, KEYWORDS.general.length - 4, 'with what the system does not draw');
+});
+
 test('highlight cuts a text where the query appears, every time, case-insensitively', () => {
   assert.deepEqual(highlight('Pay with API key', 'api key'), [
     { text: 'Pay with ', hit: false },

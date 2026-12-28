@@ -88,8 +88,15 @@ export const inSplitPane = (s: ViewState, chatId: string) => panesShown(s) && !!
  */
 export const laneRoute = (s: ViewState): Route['name'] => (panesShown(s) && focusedChat(s) !== null ? 'thread' : s.route.name);
 
-/** Whether an open side pane is on screen: it stands beside a chat or Home (SidePaneSlot); other pages and the docked panel (src/lib/docked.ts) have none. */
-export const sidePaneShown = (s: ViewState): boolean => !isDocked() && ['thread', 'home'].includes(laneRoute(s));
+/** Quick Chat's window (src/main.tsx): a chat alone, with nothing beside it. */
+export const inQuickChat = (): boolean => globalThis.location?.hash === '#mini';
+/**
+ * Whether what opens beside the page is seen: a chat and Home have a side pane (SidePaneSlot); MoMo, Bots and the other
+ * pages have none, nor does Quick Chat. A press there opens the thing elsewhere (src/session/open.ts).
+ */
+export const hasSidePane = (s: ViewState): boolean => !inQuickChat() && ['thread', 'home'].includes(laneRoute(s));
+/** Whether an open side pane is on screen: the docked panel (src/lib/docked.ts) hides it until the window is back. */
+export const sidePaneShown = (s: ViewState): boolean => !isDocked() && hasSidePane(s);
 export const sidePaneOpen = (s: ViewState & { diffPanel: { open: boolean } }): boolean => s.diffPanel.open && sidePaneShown(s);
 
 /** Which page the primary pane shows and which pane has focus: work that waited checks the view is still this one. */

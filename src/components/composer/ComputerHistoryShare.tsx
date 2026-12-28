@@ -8,6 +8,7 @@ import type { Attachment } from '../../store/types';
 import type { CapView } from '../../store/session/capsTypes';
 import type { ComputerHistoryMemory } from '../../lib/native/computerHistory';
 import { Modal } from '../ui/Modal';
+import { UnreadableEntries } from '../ui/UnreadableEntries';
 
 export type HistoryRange = 'today' | 'yesterday' | 'week';
 export const RANGES: { id: HistoryRange; label: string }[] = [
@@ -69,6 +70,8 @@ export function ComputerHistoryShare({
   const [off, setOff] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{ text: string; block: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // entries of the range that could not be read, so none of them is in what is shared
+  const [unreadable, setUnreadable] = useState(0);
   const usable = cap?.state === 'native' || cap?.state === 'sage';
 
   useEffect(() => {
@@ -88,9 +91,10 @@ export function ComputerHistoryShare({
     if (!enabled) return;
     let live = true;
     setAll(null);
+    setUnreadable(0);
     setOff(new Set());
     native.computerHistory.memories({ days }).then(
-      (r) => live && (r.ok ? setAll(r.memories) : setError(refusalOf(r))),
+      (r) => live && (r.ok ? (setAll(r.memories), setUnreadable(r.unreadable)) : setError(refusalOf(r))),
       (e) => live && setError(errorText(e)),
     );
     return () => {
@@ -158,7 +162,8 @@ export function ComputerHistoryShare({
             </button>
           ))}
         </div>
-        {all && !all.length && (
+        {unreadable > 0 && <UnreadableEntries count={unreadable} className="ch-share-empty" />}
+        {all && !all.length && !unreadable && (
           <p className="ch-share-empty">No memories {range === 'week' ? 'in the last 7 days' : dayLabel(days[0]).toLowerCase()}.</p>
         )}
         {!!sources.length && (

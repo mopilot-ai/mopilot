@@ -98,7 +98,7 @@ test('covers private details, copies the real text and puts everything back', as
   await harness.app.evaluate(({ Menu }) => {
     const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
       for (const i of items) {
-        if (i.label === 'Open Terminal') return i;
+        if (i.label === 'Toggle Terminal') return i;
         const sub = i.submenu && find(i.submenu.items);
         if (sub) return sub;
       }

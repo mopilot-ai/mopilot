@@ -282,7 +282,7 @@ function Dir({
           aria-label={`Retry reading ${path}`}
           onClick={() => setReadError(null)}
         >
-          Could not read folder: {readError}. Retry
+          Could not read folder: {readError.replace(/\.$/, '')}. Retry
         </button>
       )}
       {expanded &&

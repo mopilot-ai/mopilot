@@ -104,6 +104,22 @@ test("Remove all leaves the chats' own grants and the deny list alone", () => {
   }
 });
 
+test('a file that cannot be read is told apart from an empty one, and is read again once it is whole', () => {
+  const { dir, file } = tmpFile();
+  try {
+    const unread = (store: any) => store.settings().unread;
+    assert.equal(unread(new GrantStore({ file, chats: fakeChats() })), false);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{ not json');
+    const g = new GrantStore({ file, chats: fakeChats() });
+    assert.deepEqual([unread(g), g.global(), g.deny()], [true, [], []]);
+    fs.writeFileSync(file, JSON.stringify({ deny: ['com.example.bank'] }));
+    assert.deepEqual([unread(g), g.deny()], [false, ['com.example.bank']]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a corrupt or odd file loads as empty lists; bad entries are dropped', () => {
   const { dir, file } = tmpFile();
   try {

@@ -11,6 +11,8 @@ let groups: any[] = [];
 let folder: string | null = null;
 let confirmAnswer = false;
 let deleteError: Error | null = null;
+let unreadable = false;
+let listFails = false;
 (globalThis as any).confirm = (msg: string) => (calls.push(['confirm', msg]), confirmAnswer);
 
 stubStore({
@@ -21,6 +23,7 @@ stubStore({
   navigate: (r: any) => calls.push(['navigate', r]),
   setState: (p: any) => calls.push(['setState', typeof p === 'function' ? p({}) : p]),
   createProject: async (p: string) => calls.push(['create', p]),
+  loadProjects: async () => (calls.push(['load']), listFails ? null : { projects: [], unreadable }),
   deleteProject: async (id: string) => {
     calls.push(['delete', id]);
     if (deleteError) throw deleteError;
@@ -177,4 +180,26 @@ test('a project with more chats than a function argument limit still renders its
   } finally {
     await v.unmount();
   }
+});
+
+test('saved projects that cannot be read are said, not called no projects; Retry reads them again', async () => {
+  groups = [];
+  unreadable = true;
+  const v = await render(h(Projects));
+  assert.match(v.host.querySelector('.config-warning')!.textContent!, /Couldn't read the saved projects\./);
+  assert.equal(v.host.querySelector('.empty-state'), null);
+  await type(v.host.querySelector('input'), 'zzz');
+  assert.equal(v.host.querySelector('.empty-state')!.textContent, 'No matching projects');
+  await type(v.host.querySelector('input'), '');
+  unreadable = false;
+  await click(byText(v.host, 'Retry'));
+  assert.equal(v.host.querySelector('.config-warning'), null);
+  assert.equal(v.host.querySelector('.empty-state')!.textContent, 'No projects yet');
+  await v.unmount();
+  // a list main could not answer at all is left as it was
+  listFails = true;
+  const w = await render(h(Projects));
+  assert.equal(w.host.querySelector('.config-warning'), null);
+  listFails = false;
+  await w.unmount();
 });

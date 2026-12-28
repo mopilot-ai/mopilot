@@ -113,7 +113,7 @@ export async function switchClaudeAccount(id: string) {
 
 /** Add a Claude account: its sign-in runs `claude auth login` in a terminal; it appears once that finishes. */
 /** A login terminal shown inside Settings itself, so the page is not left (WP2-10). */
-export type LoginTerm = { id: string; command: string[]; title: string };
+export type LoginTerm = { id: string; command: string[]; title: string; account?: string };
 let loginTerm: LoginTerm | null = null;
 const loginSubs = new Set<() => void>();
 const setLoginTerm = (t: LoginTerm | null) => {
@@ -142,8 +142,9 @@ const signInEnded = (ids: Iterable<string>) => {
   );
 };
 
-/** The embedded terminal exited: close it and look at the sign-in again. */
+/** The embedded terminal exited: close it and look at the sign-in again, that of the login it was for. */
 export function endClaudeLoginTerm() {
+  const account = loginTerm?.account;
   setLoginTerm(null);
   // recheckClaude below reads the accounts again. Usage is read as soon as the logins are, not after the re-check's
   // model call and probe (#1582).
@@ -151,14 +152,15 @@ export function endClaudeLoginTerm() {
     .then(() => refreshClaudeAccounts())
     .then(() => refreshUsageInBackground('now'))
     .catch((error) => noteIgnored('refresh the Claude Code accounts after a sign-in', error));
-  void recheckClaude();
+  void recheckClaude(account);
 }
 
 /** The login runs in the terminal beside the chat; Settings embeds it in the page instead (D-42). */
-function openLoginTerminal(command: string[]) {
+function openLoginTerminal(command: string[], account?: string) {
   const route = getState().route.name;
-  if (route === 'settings') return setLoginTerm({ id: `claude-login-${crypto.randomUUID()}`, command, title: 'claude auth login' });
-  openPaneTab('terminal', { command, title: 'claude auth login', cwd: getState().home, signIn: true });
+  if (route === 'settings')
+    return setLoginTerm({ id: `claude-login-${crypto.randomUUID()}`, command, title: 'claude auth login', account });
+  openPaneTab('terminal', { command, title: 'claude auth login', cwd: getState().home, signIn: true, account });
   if (route !== 'thread' && route !== 'home') navigate({ name: 'home' });
 }
 
@@ -185,7 +187,7 @@ export async function reloginClaudeAccount(id: string) {
     return toast(`Couldn't start the sign-in: ${errorText(e)}`, 'error');
   }
   reloggingAccounts.add(id);
-  openLoginTerminal(command);
+  openLoginTerminal(command, id);
 }
 
 /** Forget an added account. The CLI's own login is signed out with `claude auth logout`, run in the background. */
@@ -272,7 +274,8 @@ export async function recheckClaude(account?: string, say: Say = toast) {
     if (d.state === 'ready' || d.state === 'apikey') {
       clearClaudeAuthErrors(id);
       reloggingAccounts.delete(id);
-    }
+      // the real call refused it, though `auth status` may still read it as signed in: marked until the accounts are read again
+    } else if (d.state === 'signin') markClaudeLoginLapsed(id);
   }
   if (st.state === 'signin') say('Claude Code is still signed out. Finish `claude auth login`, then re-check.', 'error');
   else if (st.state === 'ready' || st.state === 'apikey') say('Claude Code is signed in.');

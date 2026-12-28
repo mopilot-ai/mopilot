@@ -89,7 +89,9 @@
 .slash-panel .add-panel-check {
   margin-left: auto;
 }
+/* it takes the keyboard as it opens, and is no control of its own: no ring around it */
 .dialog {
+  outline: none;
   width: min(480px, calc(100vw - 80px));
   border-radius: var(--card-radius-lg);
   background: var(--composer-bg);

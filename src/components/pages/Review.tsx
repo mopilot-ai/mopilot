@@ -42,7 +42,9 @@ export function ReviewNav() {
       // a bare number names a pull request of the folder a new chat would use; its link says which repository that is
       const cwd = m.length === 3 ? undefined : currentCwdForNewChat();
       // run in a folder that is gone, gh fails with nothing to say
-      if (cwd && !(await native.git.run(cwd, ['--version'])).ok) return toast(`${basename(cwd)} isn’t there any more.`, 'error');
+      const problem = cwd ? await native.git.problem(cwd) : null;
+      if (cwd && problem?.is === 'gone') return toast(`${basename(cwd)} isn’t there any more.`, 'error');
+      if (cwd && problem?.is === 'failed') return toast(`Git failed in ${basename(cwd)}: ${problem.why}`, 'error');
       const pr = JSON.parse(await gh(args, cwd));
       const repo = m.length === 3 ? m[1] : pullRequestParts(pr.url)?.repo;
       // another host's link names no repository this page can read
@@ -59,7 +61,10 @@ export function ReviewNav() {
       <div className="side-label">{title}</div>
       {failed && (
         <div className="side-row empty-note recents" role="alert">
-          Couldn't search: {failed}
+          Couldn't search: {failed}{' '}
+          <button type="button" className="btn-pill" onClick={loadLists}>
+            Retry
+          </button>
         </div>
       )}
       {list === null &&

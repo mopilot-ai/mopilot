@@ -68,3 +68,26 @@ test('every write that opens the side pane is listed with why it may, so none op
   );
   for (const { why } of Object.values(PANE_OPENERS)) assert.ok(why.length > 20);
 });
+
+/** Where a chat is drawn: the same views stand in MoMo, Bots and Quick Chat, which have nothing beside the chat. */
+const CHAT_VIEWS = ['thread', 'tasks', 'agents', 'markdown', 'composer', 'bots', 'momo', 'mini'].map((d) => `src/components/${d}`);
+const BESIDE =
+  /\b(?:openPaneTab|openChanges|openFindingsWalk|openAgentPage|openPlanPane|openSessionPane|openAgentBrowserTab|toggleTasksPane|showPanel)\(/g;
+/** Files that need no besideChat, each with why. */
+const GATED: Record<string, string> = {
+  'src/components/thread/HandoffStrip.tsx': 'its button is left out of a view the tab never shows in (agentBrowserTabOpens)',
+  'src/components/thread/BlockedStrip.tsx': 'asks hasSidePane itself and opens the site in the browser instead',
+  'src/components/tasks/TaskList.tsx': 'stands in the side pane itself, in its Background tasks tab',
+};
+
+test('a press in a chat view that answers beside the chat goes through besideChat, so it is never silent where nothing stands there', () => {
+  const bare = CHAT_VIEWS.flatMap((dir) => sources(join(ROOT, dir))).flatMap((path) => {
+    const text = readFileSync(path, 'utf8');
+    const wrapped = (at: number) => /besideChat\([^;]*$/.test(text.slice(Math.max(0, at - 200), at));
+    return [...text.matchAll(BESIDE)].filter((m) => !wrapped(m.index)).map((m) => `${relative(ROOT, path)}: ${m[0]}`);
+  });
+  assert.deepEqual(
+    bare.filter((line) => !(line.split(':')[0] in GATED)),
+    [],
+  );
+});

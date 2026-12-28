@@ -286,7 +286,7 @@ test('signing in again from a terminal: the command opens beside the chat and th
   await claude.reloginClaudeAccount('work');
   assert.deepEqual(called('openPaneTab').at(-1), [
     'terminal',
-    { command: ['/bin/claude', 'auth', 'login'], title: 'claude auth login', cwd: '/home/me', signIn: true },
+    { command: ['/bin/claude', 'auth', 'login'], title: 'claude auth login', cwd: '/home/me', signIn: true, account: 'work' },
   ]);
   assert.equal(called('navigate').length, 0);
   // the relogging login is verified on the next re-check, then forgotten

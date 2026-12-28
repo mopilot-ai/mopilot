@@ -4,9 +4,9 @@ import { trackMenuSpace } from './panelMenuLayout.mjs';
 /**
  * @typedef {{ id: string, label: string }} Effort
  * @typedef {{ id: string, label: string, description: string | null, efforts: Effort[], defaultEffort: string | null, more: boolean }} Model
- * @typedef {{ id: string, label: string, detail: string, disabled?: string }} Permission
+ * @typedef {{ id: string, label: string, detail: string, disabled?: string, full?: boolean }} Permission `full`: the row turns on Full access (an older MoPilot marks none)
  * @typedef {{ models: Model[], model: string | null, effort: string | null, harness: string | null, automatic?: boolean, automaticEffort?: boolean, recommendedModel?: string | null, nativeModel?: boolean,
- *   harnessId?: string, switching?: boolean, basicAccount?: { email: string | null, plan: string | null }, account?: { serving?: string | null }, permission: { title: string, value: string | null, rows: Permission[] } | null }} Options
+ *   harnessId?: string, switching?: boolean, menuOwner?: string, basicAccount?: { email: string | null, plan: string | null }, account?: { serving?: string | null }, permission: { title: string, value: string | null, next?: string, rows: Permission[] } | null }} Options
  */
 
 export class PanelMenus {
@@ -29,13 +29,19 @@ export class PanelMenus {
     this.more = false;
     /** the model menu's level: the effort ('effort') or the harnesses and models ('list'); it opens on the effort */
     this.view = 'effort';
-    this.confirmFull = false;
+    /** @type {Permission | null} the Full access row its question is up for, in the menu's place */
+    this.full = null;
+    /** @type {any} that question's Cancel */
+    this.cancel = null;
+    /** @type {Permission | null} the row whose question the menu holds now */
+    this.drawn = null;
     /** the latest load: an older answer never replaces it */
     this.seq = 0;
     /** whether its question is out */
     this.asking = false;
     /** why the menus couldn't be read, as the panel says it */
     this.said = '';
+    /** @type {(string | null)[] | null} what the menus were read for: their owner, then the chat's harness, account and model */
     this.observed = null;
     /** @type {{ id: string, label: string }[]} the harnesses a chat can run on now */
     this.harnesses = [];
@@ -68,9 +74,9 @@ export class PanelMenus {
   /** Current metadata invalidates menu snapshots; sending text itself never writes the snapshot back to the chat. */
   observe(chatId, state) {
     if (this.target?.chatId !== chatId || typeof state?.harness !== 'string') return;
-    const key = JSON.stringify([state.menuOwner ?? null, state.harness, state.account ?? null, state.model ?? null]);
-    if (key === this.observed) return;
-    this.observed = key;
+    const seen = [state.menuOwner ?? null, state.harness, state.account ?? null, state.model ?? null];
+    if (JSON.stringify(seen) === JSON.stringify(this.observed)) return;
+    this.observed = seen;
     return this.load({ chatId });
   }
 
@@ -108,6 +114,8 @@ export class PanelMenus {
       const now = await this.o.request('options', target);
       if (seq !== this.seq) return;
       this.now = now;
+      // read with the owner they name: the chat's next read asks for them again only when something has changed since
+      if (now.menuOwner && this.observed) this.observed[0] = now.menuOwner;
     } catch (e) {
       if (seq !== this.seq) return;
       this.said = String(/** @type {Error} */ (e).message);
@@ -119,7 +127,7 @@ export class PanelMenus {
 
   /** Closes the two, whose rows are about to be another chat's or nobody's. The + menu has none of those and stays: a read comes by itself, not by a press. */
   #shut() {
-    this.confirmFull = false;
+    this.full = null;
     this.$('model-menu').hidden = true;
     this.$('perm-menu').hidden = true;
   }
@@ -156,10 +164,16 @@ export class PanelMenus {
     const perm = now?.permission ?? null;
     $('perm').hidden = !now;
     $('perm').disabled = !perm;
+    // a pick the running turn or the harness has not taken yet is what the next message goes with, and says so after its name
+    const picked = perm?.next ?? perm?.value;
+    const access = perm?.rows.find((r) => r.id === picked)?.label;
     // a harness without modes decides by itself what it may do
-    $('perm').textContent = perm
-      ? (perm.rows.find((r) => r.id === perm.value)?.label ?? perm.title)
-      : `Set by ${now?.harness ?? 'the harness'}`;
+    $('perm').textContent = !perm
+      ? `Set by ${now?.harness ?? 'the harness'}`
+      : access
+        ? `${access}${perm.next ? ' · next' : ''}`
+        : perm.title;
+    $('perm').title = perm?.next ? `${access} from the next turn` : '';
 
     const item = (
       /** @type {string} */ label,
@@ -294,20 +308,46 @@ export class PanelMenus {
       rows.push(line);
     }
     $('model-rows').replaceChildren(...rows);
-    $('perm-menu').replaceChildren(
-      ...(perm
-        ? [
-            head(perm.title),
-            ...perm.rows.map((r) => item(r.label, r.detail, r.id === perm.value, () => void this.permit(r.id), r.disabled)),
-            ...(this.confirmFull
-              ? [
-                  head('Full access can edit files, run commands and act on websites without approval.'),
-                  item('Enable Full access', 'Only continue if you trust this task.', false, () => void this.permit('full-access', true)),
-                ]
-              : []),
-          ]
-        : []),
-    );
+    const level = (/** @type {Permission} */ r) =>
+      item(r.label, r.id === perm?.next ? 'From the next turn' : r.detail, r.id === picked, () => void this.permit(r.id), r.disabled);
+    // a question that is up stays as it is: drawn again it would lose the focus on Cancel, or a press that began on it
+    if (!this.full) $('perm-menu').replaceChildren(...(perm ? [head(perm.title), ...perm.rows.map(level)] : []));
+    else if (this.drawn !== this.full) $('perm-menu').replaceChildren(this.#question(this.full));
+    this.drawn = this.full;
+  }
+
+  /** Full access is asked about in the menu's place: one question and its two answers, never a second Full access beside the first. */
+  #question(/** @type {Permission} */ row) {
+    const make = (/** @type {string} */ tag, /** @type {string} */ text) => {
+      const e = this.o.document.createElement(tag);
+      e.textContent = text;
+      return e;
+    };
+    const answer = (/** @type {string} */ label, /** @type {() => void} */ run) => {
+      const b = make('button', label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', (/** @type {any} */ e) => {
+        // the second press of a double click on the row lands here, and answers nothing
+        if (this.full === row && !(e.detail > 1)) run();
+      });
+      return b;
+    };
+    this.cancel = answer('Cancel', () => {
+      this.close();
+      this.$('perm').focus();
+    });
+    const on = answer('Turn on', () => void this.#apply(row.id));
+    on.className = 'primary';
+    const answers = make('div', '');
+    answers.append(this.cancel, on);
+    const [title, what] = [`Turn on ${row.label}?`, 'Edits files, runs commands and acts on websites without asking.'];
+    const box = make('div', '');
+    box.className = 'menu-ask';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', `${title} ${what}`);
+    box.append(make('strong', title), make('p', what), answers);
+    return box;
   }
 
   /**
@@ -337,8 +377,10 @@ export class PanelMenus {
           automatic: !modelId,
           ...(now.automaticEffort === undefined ? { effort } : { automaticEffort: !effort, effort: effort ?? model.defaultEffort }),
         };
+      if (now.menuOwner && this.#on(target)) return await this.#ask(target);
     } catch (e) {
-      if (this.target === target && this.now === now) this.o.onError(String(/** @type {Error} */ (e).message));
+      // menus replaced since by another change retire it
+      if (this.target === target) this.o.onError(String(/** @type {Error} */ (e).message));
     }
     this.render();
   }
@@ -361,27 +403,45 @@ export class PanelMenus {
     if (this.target === target) await this.load(target);
   }
 
-  async permit(/** @type {string} */ value, confirmed = false) {
-    const now = this.now;
-    const target = /** @type {{ harness?: string, chatId?: string }} */ (this.target);
-    if (!now?.permission) return;
-    if (confirmed && !this.confirmFull) return;
-    if (value === 'full-access' && now.permission.value !== value && !confirmed) {
-      this.confirmFull = true;
-      this.$('perm-menu').hidden = false;
+  /** A row of the permission menu picked: Full access is turned on after its question, any other at once. */
+  async permit(/** @type {string} */ value) {
+    const perm = this.now?.permission;
+    const row = perm?.rows.find((r) => r.id === value);
+    if (!perm || !row) return;
+    if ((row.full || value === 'full-access') && value !== (perm.next ?? perm.value)) {
+      this.full = row;
       this.render();
-      // the question stands last, below the fold of a menu that fills a short panel
-      this.$('perm-menu').lastChild.scrollIntoView({ block: 'nearest' });
+      // on the answer that changes nothing: an Enter still held down turns nothing on
+      this.cancel.focus();
       return;
     }
-    this.confirmFull = false;
+    await this.#apply(value);
+  }
+
+  async #apply(/** @type {string} */ value) {
+    // a row or the question was pressed, so the menus are read and have their target
+    const now = /** @type {Options} */ (this.now);
+    const target = /** @type {{ harness?: string, chatId?: string }} */ (this.target);
+    const permission = /** @type {NonNullable<Options['permission']>} */ (now.permission);
     this.close();
     try {
-      await this.o.request('permit', { ...target, value });
-      if (this.target === target && this.now === now && now.permission) this.now = { ...now, permission: { ...now.permission, value } };
+      const r = await this.o.request('permit', { ...target, value });
+      // MoPilot says when the pick waits for the next message, and what runs until then; an older one says nothing
+      if (this.target === target && this.now === now)
+        this.now = { ...now, permission: { ...permission, value, next: undefined, ...r?.permission } };
+      if (now.menuOwner && this.#on(target)) return await this.#ask(target);
     } catch (e) {
-      if (this.target === target && this.now === now) this.o.onError(String(/** @type {Error} */ (e).message));
+      if (this.target === target) this.o.onError(String(/** @type {Error} */ (e).message));
     }
     this.render();
+  }
+
+  /**
+   * Whether the panel is still on the chat a pick was made in (or on the same new chat). An open chat's menus are then read again at once:
+   * a pick can change more than its own row (it leaves Plan), and the chat's next read would close what the user has opened by then.
+   * An older MoPilot names no owner and does not say that a pick waits: there the menus stay as the pick left them.
+   */
+  #on(/** @type {{ harness?: string, chatId?: string }} */ target) {
+    return this.target?.chatId === target.chatId && this.target?.harness === target.harness;
   }
 }

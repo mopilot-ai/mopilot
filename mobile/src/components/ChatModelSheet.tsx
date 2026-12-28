@@ -9,6 +9,7 @@ import { usePickQueue } from '../remote/usePickQueue';
 import { BottomSheet } from './BottomSheet';
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import { ModelSheet } from './NewChatSheets';
+import { permissionNotes } from '../presentation/permissionWords';
 import { t } from '../ui/i18n';
 
 /** "Opus 5.5" and its effort ("High"), or nothing until the Mac names a model. */
@@ -100,6 +101,7 @@ export function ChatModelSheets({ request, chatId, controls, reload, ownHarness,
         serving={options.account?.serving}
         pickAccount={canAccount ? (id) => writeMenu(() => setChatAccount(request, chatId, id), withAccount(id)) : undefined}
         agent={methods.agent && harness ? { label: harness.label, open: () => setSheet('agent') } : undefined}
+        notes={permissionNotes(options)}
         pickModel={(id) => {
           // an effort the new model does not list is replaced by its own default
           const next = options.models.find((m) => m.id === id);

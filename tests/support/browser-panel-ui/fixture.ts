@@ -106,7 +106,6 @@ installNativeStub({
   session: { removeQueued: (...args: unknown[]) => fixture.nativeCall('removeQueued', ...args) },
   availability: {
     onChanged: sub('availability'),
-    status: (...a: unknown[]) => fixture.nativeCall('availabilityStatus', ...a),
     chromeInstall: (...a: unknown[]) => fixture.nativeCall('chromeInstall', ...a),
   },
   browser: {
@@ -255,6 +254,8 @@ const createOriginal = document.createElement.bind(document);
 };
 export async function setup(options: any = {}) {
   fixture.state = {
+    route: { name: 'home' },
+    diffPanel: { open: true },
     paneTabs: [{ id: 'tab', kind: 'browser', url: 'https://task.test/start', title: 'Task', agentChat: 'agent-chat', ...options.tab }],
     prefs: { browserFullUrl: false, ...options.prefs },
   };
@@ -307,7 +308,6 @@ export async function setup(options: any = {}) {
     'remote.input': async () => true,
     'host.forwardPort': async () => ({ localPort: 41000 }),
     chromeInstall: async () => 'chrome',
-    availabilityStatus: async () => ({ extension: { reasonCode: 'chrome.install' } }),
     ...options.handlers,
   };
   if (options.guestError) fixture.guestError = true;

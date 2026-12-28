@@ -325,6 +325,29 @@ test("a composer's shortcut goes to the focused composer as its command, and nex
   await unmount();
 });
 
+test('a menu press that can do nothing says why and runs nothing; its key runs nothing either and stays quiet, and the palette gets the same reason', async () => {
+  const { shortcutRunner } = await import('../src/session/shortcutRunner.ts');
+  reset({ route: { name: 'home' }, split: { panes: [], focus: 'primary', primaryWeight: 1 } });
+  await mount();
+  const said = () => calls.filter(([name]) => name === 'toast').map(([, text]) => text);
+  const ran = (name: string) => calls.filter(([n]) => n === name).length;
+  await cmd('shortcut', { id: 'back' });
+  await cmd('shortcut', { id: 'find-in-chat' });
+  assert.deepEqual(said(), ['Nothing to go back to', 'Open a chat first']);
+  assert.equal(ran('back'), 0);
+  assert.equal(shortcutRunner.blocked!('back'), 'Nothing to go back to');
+  await cmd('shortcut', { id: 'back', combo: '⌘[' });
+  assert.equal(ran('back'), 0);
+  assert.equal(said().length, 2, 'a key says nothing');
+  await set({ back: [{ name: 'home' }] });
+  await cmd('shortcut', { id: 'back' });
+  await cmd('shortcut', { id: 'back', combo: '⌘[' });
+  assert.equal(ran('back'), 2);
+  assert.equal(shortcutRunner.blocked!('back'), null);
+  await unmount();
+  assert.equal(shortcutRunner.blocked, null, 'a window that is gone gives none');
+});
+
 test('the open-chat-link command shows a chat this window has and says when none matches; the shortcut dispatcher is offered while the shell is mounted', async () => {
   const { shortcutRunner } = await import('../src/session/shortcutRunner.ts');
   reset({ route: { name: 'home' } });

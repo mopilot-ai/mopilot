@@ -336,9 +336,7 @@ test('browser general, data and downloads settings', async () => {
     /^Clear history, cookies and cache, or import from another browser\.$/,
   );
   const asked: unknown[] = [];
-  const onImport = (e: any) => {
-    asked.push(e.detail);
-  };
+  const onImport = (e: any) => void asked.push(e.detail);
   window.addEventListener('open-browser-import', onImport);
   await click(button(host, 'Import…'));
   window.removeEventListener('open-browser-import', onImport);
@@ -350,9 +348,11 @@ test('browser general, data and downloads settings', async () => {
     false,
   );
   ctl.confirm = true;
+  const imported = host.querySelector('[data-stub=BrowserImportData]');
   await click(button(host, 'Clear browsing data'));
   await flush();
   assert.deepEqual(calls.slice(-2), [['browser.clearData'], ['toast', 'Browsing data cleared']]);
+  assert.notEqual(host.querySelector('[data-stub=BrowserImportData]'), imported, 'what imports brought is read again');
   // a clear that failed part way says so, not that it cleared
   responses['browser.clearData'] = () => Promise.reject(new Error('cache is busy'));
   await click(button(host, 'Clear browsing data'));

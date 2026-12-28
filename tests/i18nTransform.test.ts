@@ -203,7 +203,9 @@ test('a name that merely ends like an id is still interface text', () => {
 
 test('every string in a search list is interface text, one word too, except what isn’t words', () => {
   const source = `export const KEYWORDS = { general: ['Language', 'Follow-up behavior: Queue', 'AGENTS.md'] };`;
-  assert.deepEqual(wrap(source, 'src/lib/settingsSearch.ts').messages, ['Language', 'Follow-up behavior: Queue']);
+  // both lists: a hit carries the translated word, which the landing table must hold too
+  for (const file of ['src/lib/settingsSearch.ts', 'src/lib/settingsLanding.ts'])
+    assert.deepEqual(wrap(source, file).messages, ['Language', 'Follow-up behavior: Queue'], file);
   assert.deepEqual(wrap(source, 'src/lib/format.ts').messages, []);
 });
 

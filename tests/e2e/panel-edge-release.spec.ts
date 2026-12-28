@@ -78,8 +78,8 @@ test('released over an HTML preview, the edge stops following the mouse', async 
   // a cited page opens in the file pane's source; a plain link would open a browser tab
   await page.locator('.assistant-message').getByRole('link', { name: 'index.html', exact: true }).click();
   await page.getByRole('button', { name: 'View rendered', exact: true }).click();
-  const frame = page.locator('iframe[title="HTML preview"]');
-  await expect(page.frameLocator('iframe[title="HTML preview"]').getByRole('heading', { name: 'Preview' })).toBeVisible();
+  const frame = page.locator('.preview-generation:not([hidden]) iframe[title="HTML preview"]');
+  await expect(frame.contentFrame().getByRole('heading', { name: 'Preview' })).toBeVisible();
   await releaseOverEmbeddedContent(page, frame);
 });
 

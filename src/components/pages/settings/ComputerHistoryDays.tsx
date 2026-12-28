@@ -5,6 +5,7 @@ import { dayLabel, refusalOf } from '../../../store/computerHistory';
 import { errorText } from '../../../lib/ignored';
 import type { ComputerHistoryResult, ComputerHistoryState } from '../../../lib/native/computerHistory';
 import { Group, Row, Select } from '../Settings';
+import { UnreadableEntries } from '../../ui/UnreadableEntries';
 
 const RETENTION = [7, 14, 30, 90].map((d) => ({ value: String(d), label: `${d} days` }));
 export const SHARED_NOTE =
@@ -38,14 +39,14 @@ function useDays() {
 
 /** One day's memories as text, read when the row is opened. */
 function DayText({ day }: { day: string }) {
-  const [text, setText] = useState<string | null>(null);
+  const [read, setRead] = useState<{ text: string; unreadable: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     native.computerHistory.memories({ days: [day] }).then(
       (r) => {
         if (!live) return;
-        if (r.ok) setText(r.text || 'Nothing recorded this day.');
+        if (r.ok) setRead(r);
         else setError(refusalOf(r));
       },
       (e) => live && setError(errorText(e)),
@@ -55,7 +56,14 @@ function DayText({ day }: { day: string }) {
     };
   }, [day]);
   if (error) return <div className="config-warning">Couldn't read this day: {error}</div>;
-  return <pre className="ch-day-text">{text ?? 'Reading…'}</pre>;
+  if (!read) return <pre className="ch-day-text">Reading…</pre>;
+  return (
+    <>
+      {read.unreadable > 0 && <UnreadableEntries count={read.unreadable} className="config-warning" />}
+      {/* a day with entries that can't be read is not called empty */}
+      {(read.text || !read.unreadable) && <pre className="ch-day-text">{read.text || 'Nothing recorded this day.'}</pre>}
+    </>
+  );
 }
 
 export function ComputerHistoryDays({

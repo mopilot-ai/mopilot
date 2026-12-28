@@ -94,7 +94,7 @@ export const isModuleTypeFile = (/** @type {string} */ f) => f.endsWith('/packag
  */
 export const isWorkflowFile = (/** @type {string} */ f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f);
 
-/** Whether a changed path selects unit tests: a graph file, a source folder's package.json, or a workflow. */
+/** Whether a changed path counts for the merge gate: a graph file, a source folder's package.json, or a workflow. */
 export const selectsTests = (/** @type {string} */ f) => isGraphFile(f) || isModuleTypeFile(f) || isWorkflowFile(f);
 
 /** The files a changed path seeds the search with: a source folder's package.json stands for every module under it. */
@@ -438,9 +438,10 @@ export const isGraphFile = (/** @type {string} */ f) =>
 /**
  * Source and test files changed against `base`, untracked ones included, a source folder's package.json changed or
  * deleted, a workflow changed or deleted, and lint configuration changed or deleted: a deleted rule still reaches the
- * tests that name it, while a deleted source has no lines left to measure.
+ * tests that name it, while a deleted source has no lines left to measure. With the graph (`users`), also every other
+ * changed file something names: it holds no Swift, page or listing of its own, but the tests that read one by its path.
  */
-export function changedFiles(base, git) {
+export function changedFiles(base, git, users = new Map()) {
   const withDeleted = changedPaths(base, git, { deleted: true });
   return [
     ...new Set([
@@ -449,6 +450,7 @@ export function changedFiles(base, git) {
       ...withDeleted.filter(isModuleTypeFile),
       ...withDeleted.filter(isWorkflowFile),
       ...withDeleted.filter(isLintFile),
+      ...withDeleted.filter((f) => users.has(f)),
     ]),
   ];
 }
@@ -473,9 +475,9 @@ export function main(
     else if (arg.startsWith('--changed=')) base = arg.slice(10);
     else named.push(path.relative(repoRoot, path.resolve(repoRoot, arg)));
   }
-  const files = [...named, ...(base ? changedFiles(base, git) : [])];
-  if (!files.length) throw new Error('Name source files or pass --changed[=<base>]: npm run test:related -- src/lib/format.ts');
   const users = reverseGraph(repoRoot);
+  const files = [...named, ...(base ? changedFiles(base, git, users) : [])];
+  if (!files.length) throw new Error('Name source files or pass --changed[=<base>]: npm run test:related -- src/lib/format.ts');
   const tests = relatedTests(files, users, { direct });
   for (const test of tests) log(test);
   const note = specsNote(relatedSpecs(files, users));

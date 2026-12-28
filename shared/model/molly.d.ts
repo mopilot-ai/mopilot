@@ -23,7 +23,8 @@ export interface MollyItem {
   updatedAt: number;
   closedAt: number | null;
   events: MollyEvent[];
-  links: { kind: string; ref: string; at: number }[];
+  /** `gone`: a `session` link whose chat was deleted */
+  links: { kind: string; ref: string; at: number; gone?: boolean }[];
 }
 
 export interface MollyEvent {

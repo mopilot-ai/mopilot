@@ -77,7 +77,7 @@ test('sweep: changes rows, the scope picker, and the file view’s buttons', asy
     await item(/^Copy path/).click();
     await expect.poll(clipboard).toContain('main.ts');
     await actions.click();
-    await item(/^Reveal/).click();
+    await item(/^(Reveal in Finder|Show in (Explorer|folder))$/).click();
     await expect.poll(left).toContain(`reveal ${path.join(repo, 'src', 'main.ts')}`);
   });
   await step('a row of the file list brings its diff into view', async () => {

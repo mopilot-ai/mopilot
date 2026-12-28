@@ -10,6 +10,7 @@ import { markTurnUndone } from '../../../store/turnDiffs';
 import { IMPLEMENT_PLAN, type ReviewCardItem, type TurnCard } from '../../../harness/codexTranslate';
 import { sessionOf, setSession, useSession } from '../../../store/session/useSession';
 import { acpPlanExit } from '../../../../shared/acpMode.mjs';
+import { besideChat } from '../../../session/besideChat';
 import { setAcpConfig, setAcpMode } from '../../../session/harness/acp';
 import { useWindowListener } from '../../../lib/effects';
 import { approvesOnEnter, cardOwnsKey, isTypingTarget } from '../approvalLogic';
@@ -188,7 +189,7 @@ export function EditedCard({
       busy={busy}
       expanded={expanded}
       onExpand={setExpanded}
-      onView={(file) => openChanges({ scope: 'turn', turnId: turn.id, file })}
+      onView={(file) => besideChat(threadId, () => openChanges({ scope: 'turn', turnId: turn.id, file }))}
       onUndo={machine || locating ? undefined : undo}
     />
   );

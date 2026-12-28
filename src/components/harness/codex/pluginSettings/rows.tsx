@@ -188,7 +188,7 @@ const titleCase = (n: string) => n.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) =
 export function MarketplaceItem({ m, onChange }: { m: PluginMarketplaceEntry; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   // Only git-backed marketplaces (cloned under .tmp/marketplaces) can be upgraded. Listed ones always have a path.
-  const upgradable = /\/\.tmp\/marketplaces\//.test(m.path!);
+  const upgradable = /[\\/]\.tmp[\\/]marketplaces[\\/]/.test(m.path!);
   return (
     <Item
       iconStyle="filled"

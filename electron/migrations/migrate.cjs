@@ -207,7 +207,7 @@ function freeBytes(dir) {
 function runMigration(m, userData, opts = {}) {
   const now = opts.now ?? Date.now();
   const prior = lastEntry(userData, m.id);
-  if (prior && ['ok', 'failed', 'restored'].includes(prior.result))
+  if (prior && !prior.retry && ['ok', 'failed', 'restored'].includes(prior.result))
     return { id: m.id, result: prior.result === 'ok' ? 'done' : prior.result, report: prior.report ?? null };
   const uiFile = path.join(userData, 'ui-state.json');
   const ui = readJsonRecord(uiFile, {});
@@ -340,14 +340,17 @@ function restoreMigration(userData, id = MIGRATIONS[0].id, opts = {}) {
   return entry;
 }
 
-/** Settings' Retry after a failed run: forget the failure and run again. */
+/**
+ * Settings' Retry after a failed run: run again, now or, when it can't start (no disk space), at the next launch. The entry stays
+ * until a run replaces it, marked as one to retry: the report and the backup it names are still the last there is.
+ */
 function retryMigration(userData, id, opts = {}) {
   const m = MIGRATIONS.find((x) => x.id === id);
   if (!m) return null;
   writeAtomic(
     registryFile(userData),
     JSON.stringify(
-      readRegistry(userData).filter((e) => e.id !== m.id),
+      readRegistry(userData).map((e) => (e?.id === m.id ? { ...e, retry: true } : e)),
       null,
       2,
     ),

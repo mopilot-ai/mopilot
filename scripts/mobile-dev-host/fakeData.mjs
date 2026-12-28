@@ -371,7 +371,7 @@ export const SEEDS = [
 ];
 
 /** The chats the Mac starts on a schedule, as `scheduled.list` gives them: when each runs next (none: paused or finished), and, for a Host's, where. */
-export const SCHEDULED = [
+const SCHEDULED = [
   { id: 's-standup', name: 'Daily standup digest', in: 25 * 60_000 },
   { id: 's-deps', name: 'Weekly dependency check', in: 26 * 3_600_000 },
   { id: 's-backup', name: 'Nightly backup of the notes folder', in: 5 * 3_600_000, hostId: 'ssh:studio', firesWhileMacAway: true },
@@ -379,6 +379,14 @@ export const SCHEDULED = [
   { id: 's-retired', name: 'Quarterly reports export', in: 2 * 3_600_000, hostId: 'ssh:retired', firesWhileMacAway: false },
   { id: 's-paused', name: 'Monthly invoice export', in: null },
 ];
+/** The planned tasks as a Mac lists them, each with when it runs next. @param {number} at */
+export const fakeScheduled = (at) =>
+  SCHEDULED.map(({ id, name, in: soon, hostId, firesWhileMacAway }) => ({
+    id,
+    name,
+    next: soon === null ? null : at + soon,
+    ...(hostId && { hostId, firesWhileMacAway }),
+  }));
 
 /** The logins the dev host offers on each harness, so a phone has every state to draw: two signed in (one in use), one signed out, one at its limit. */
 const STAND_IN_LOGINS = [

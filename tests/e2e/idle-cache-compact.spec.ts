@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { openSettingsSection } from './fixtures/settings';
-import { standaloneNewChat } from './fixtures/sidebar';
+import { goToChat, standaloneNewChat } from './fixtures/sidebar';
 import { claudeChatMessages, claudeTextOf } from './fixtures/claudeChat';
 
 const HOUR = 3_600_000;
@@ -42,11 +42,14 @@ async function cacheAge(harness: Harness, ageMs: number) {
 
 /** Each part of a compaction's line takes one row: in a narrow chat the line breaks between them, never inside one. */
 async function partsAreWhole(page: Page) {
-  const heights = await main(page)
-    .locator('.divider-parts > *')
-    .evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().height)));
-  expect(heights.length).toBeGreaterThan(1);
-  expect(Math.max(...heights)).toBeLessThan(26);
+  // looked at until it stands: once, right after its words were read, the row was gone for a moment (the chat had just been opened)
+  await expect(async () => {
+    const heights = await main(page)
+      .locator('.divider-parts > *')
+      .evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().height)));
+    expect(heights.length).toBeGreaterThan(1);
+    expect(Math.max(...heights)).toBeLessThan(26);
+  }).toPass({ timeout: 10_000 });
 }
 
 const compactions = (h: Harness) => claudeChatMessages(h).filter((m) => claudeTextOf(m) === '/compact').length;
@@ -130,11 +133,7 @@ test.describe('with the setting on', () => {
     const open = async () => {
       const view = page.locator('.thread-view[data-thread-id]');
       await expect(rows(page)).toHaveCount(2);
-      for (const row of [0, 1]) {
-        await rows(page).nth(row).click();
-        await expect(rows(page).nth(row)).toHaveClass(/selected/);
-        if ((await view.getAttribute('data-thread-id')) === cold) break;
-      }
+      await goToChat(page, page.getByRole('complementary').locator(`.thread-row[data-sidebar-chat=${JSON.stringify(cold)}]`));
       await expect(view).toHaveAttribute('data-thread-id', cold);
       await expect(main(page).getByText('fake-claude: cold work CTXOVER', { exact: true })).toBeVisible();
       await expect(main(page).locator('.divider-label')).toContainText('Context compacted while idle');
@@ -146,6 +145,8 @@ test.describe('with the setting on', () => {
       await expect(main(page).locator('.message-actions').last()).toHaveCSS('opacity', '1');
       // read back, the compaction is part of the finished turn before it: the answer and the row stay in view all the same
       await expect(main(page).getByRole('button', { name: /^Worked for/ })).toHaveCount(0);
+      // and the command nobody typed is no turn that was cut off, with a Retry
+      await expect(main(page).getByRole('button', { name: /^(Stopped|Retry)/ })).toHaveCount(0);
     };
     await open();
     await shootBoth(page, harness.app, 'idle-compact-automatic');

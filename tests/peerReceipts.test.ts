@@ -7,13 +7,9 @@ const { createPeerReceiptReader } = require('../electron/session/peerReceipts.cj
 test('native recovery reads the recorded segment and requires the exact peer input identity', async () => {
   const calls: any[] = [];
   const read = createPeerReceiptReader({
-    claudeMessages: async (id: string) => {
+    claudeTook: async (id: string, uuid: string) => {
       calls.push(['claude', id]);
-      return [
-        { type: 'assistant', uuid: 'peer' },
-        { type: 'user', uuid: 'other' },
-        { type: 'user', uuid: 'peer' },
-      ];
+      return uuid === 'peer';
     },
     acpHistory: (key: string) => {
       calls.push(['acp', key]);
@@ -63,7 +59,7 @@ test('native recovery reads the recorded segment and requires the exact peer inp
 test('recovery stays unknown for incomplete ids, unknown adapters and repeated page cursors', async () => {
   let calls = 0;
   const read = createPeerReceiptReader({
-    claudeMessages: async () => [],
+    claudeTook: async () => false,
     acpHistory: () => [{ t: 'user', user: { clientId: 'peer' } }],
     codexTurns: async () => {
       calls++;
@@ -79,7 +75,7 @@ test('recovery stays unknown for incomplete ids, unknown adapters and repeated p
 
 test('history errors propagate to reconciliation instead of inventing a successful receipt', async () => {
   const read = createPeerReceiptReader({
-    claudeMessages: async () => {
+    claudeTook: async () => {
       throw new Error('account offline');
     },
   });
@@ -89,7 +85,7 @@ test('history errors propagate to reconciliation instead of inventing a successf
 test('recovery returns null when no native user input carries the peer identity, tolerating sparse codex pages', async () => {
   const pages: any[] = [];
   const read = createPeerReceiptReader({
-    claudeMessages: async () => [{ type: 'user', uuid: 'other' }],
+    claudeTook: async (_id: string, uuid: string) => uuid === 'other',
     acpHistory: () => [{ t: 'user', turnId: 'at', user: { clientId: 'other', id: 'u' } }],
     codexTurns: async (_id: string, options: any) => {
       pages.push(options.cursor);

@@ -131,10 +131,10 @@ export function registerOsActionsCases() {
     assert.deepEqual(calls(h.cp.spawn)[1].slice(0, 2), [code, [dir]]);
     await h.invoke('shell:openIn', 'cursor', file);
     assert.deepEqual(calls(h.cp.spawn)[2].slice(0, 2), [cursor, [file]]);
-    // not installed: the default app
-    assert.deepEqual(await h.invoke('shell:openIn', 'zed', file), { ok: true, code: 0, stdout: '', stderr: '' });
-    h.electron.shell.openPath.mock.mockImplementation(async () => 'no app');
-    assert.deepEqual(await h.invoke('shell:openIn', 'xcode', file), { ok: false, code: 1, stdout: '', stderr: 'no app' });
+    // not installed, or no Windows app: it says so, and never opens the default app, which would run a script
+    const missing = { ok: false, code: 1, stdout: '', stderr: 'The app is not installed.' };
+    for (const app of ['zed', 'xcode']) assert.deepEqual(await h.invoke('shell:openIn', app, file), missing, app);
+    assert.deepEqual([calls(h.electron.shell.openPath), calls(h.cp.spawn).length], [[], 3]);
     // a spawn that fails, or throws
     h.cp.spawn.mock.mockImplementation(() => {
       const c: any = new EventEmitter();

@@ -48,15 +48,18 @@ export function unopenable(dir: string, data: { decryptString: (b: Buffer) => st
 }
 
 const sessions: any = { chats: { records: new Map(), patchMeta: () => undefined }, isolated: () => true, isolate: () => undefined };
-const machine = (root: string, name: string, hostId: string, report: (m: string) => void = () => undefined): any =>
-  momoHomeFor({
-    paths: { dataDir: path.join(root, name, 'data'), configDir: path.join(root, name, 'config') },
-    report,
-    sessions,
-    epochs: { current: () => 1 } as any,
-    hidden: createMomoHidden(),
-    hostId,
-  });
+const machine = (root: string, name: string, hostId: string, report: (m: string) => void = () => undefined, services?: string): any =>
+  momoHomeFor(
+    {
+      paths: { dataDir: path.join(root, name, 'data'), configDir: path.join(root, name, 'config') },
+      report,
+      sessions,
+      epochs: { current: () => 1 } as any,
+      hidden: createMomoHidden(),
+      hostId,
+    },
+    { services },
+  );
 const side = (home: any) => ({
   call: (op: string, p: object = {}) => home.move[op]({ op, ...p, ...(op === 'reclaim' ? { by: 'test-device' } : {}) }),
 });
@@ -118,19 +121,20 @@ test('a file sealed with the Host’s own key is found by name, and HOST_OWN lis
 
 test('a service is given the home without the Host’s own key, home.storage fails at the first use of its key, and seeding reaches every service that can', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'momo-travel-'));
-  const mine = path.join(import.meta.dirname, '..', 'host', 'src', 'momoServices', `zz-view-${process.pid}.mjs`);
+  // never in the Host's own folder: the tests running beside this one read it, and would find a file that is gone a moment later
+  const mine = path.join(root, 'services');
+  fs.mkdirSync(mine);
   (globalThis as any).__momoView = {};
   fs.writeFileSync(
-    mine,
+    path.join(mine, 'zz-view.mjs'),
     "export default ({ home }) => { const g = globalThis.__momoView; g.hostOnly = home.hostOnlyStorage; g.dir = home.storage.dir; g.work = home.workDir('../tasks'); try { void home.storage.safeStorage; } catch (e) { g.error = e.message; } home.use('zz-view', { seed: () => (g.seeded = (g.seeded ?? 0) + 1) }); };\n",
   );
   t.after(() => {
     fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(mine, { force: true });
     delete (globalThis as any).__momoView;
   });
   const reports: string[] = [];
-  const a = machine(root, 'a', A.homeId, (m: string) => reports.push(m));
+  const a = machine(root, 'a', A.homeId, (m: string) => reports.push(m), mine);
   t.after(() => a.close());
   const seen = (globalThis as any).__momoView;
   assert.equal(seen.hostOnly, undefined);

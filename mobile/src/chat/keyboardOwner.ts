@@ -1,5 +1,5 @@
 // Who owns the keyboard's lift: the app frame pads every screen by the keyboard, except while a chat on the native surface is the page in front (its dock lifts itself, in the keyboard's own animation).
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { Keyboard } from 'react-native';
 
 const claimed = new Map<string, number>();
@@ -54,6 +54,9 @@ export function useKeyboardHandover(owned: boolean): boolean {
 
 /** Whether the chat on the surface has the keyboard's lift now (the app frame pads nothing): as the frame applies it, so a sheet and the frame never both lift or both leave it. */
 export const useChatHasLift = () => useKeyboardHandover(useChatOwnsKeyboard());
+
+/** On a native page of its own (New chat, adding a computer, the quick review) the app frame's padding does not reach: the page lifts its bottom bar itself, and so does a sheet on it. */
+export const OutsideFrame = createContext(false);
 
 /** The app's top route: a chat in front owns the keyboard's lift when it is on the surface. */
 export function useFrontChat(top: { kind: string; chatId?: string } | undefined): void {

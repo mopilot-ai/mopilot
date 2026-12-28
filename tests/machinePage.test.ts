@@ -34,8 +34,12 @@ beforeEach(() => setHost({}));
 const data = await import('../src/lib/machinePageData.ts');
 const { MachinePage } = await import('../src/components/pages/settings/MachinePage.tsx');
 const { MachineDevicesSection, deviceLine } = await import('../src/components/pages/settings/MachineDevicesSection.tsx');
-const { MachineRulesSection } = await import('../src/components/pages/settings/MachineRulesSection.tsx');
-const { MachineSpendingSection, spendShare } = await import('../src/components/pages/settings/MachineSpendingSection.tsx');
+const { useOwnerWrites } = await import('../src/components/pages/settings/ownerWrites.ts');
+/** A section with the page's one writer. */
+const owned = (Section: any) => (p: any) => h(Section, { ...p, writes: useOwnerWrites(p.doc, p.onSaved) });
+const MachineRulesSection = owned((await import('../src/components/pages/settings/MachineRulesSection.tsx')).MachineRulesSection);
+const { spendShare, ...spending } = await import('../src/components/pages/settings/MachineSpendingSection.tsx');
+const MachineSpendingSection = owned(spending.MachineSpendingSection);
 const { MachineActivitySection, exportText, activityWords, collapseActivity } = await import(
   '../src/components/pages/settings/MachineActivitySection.tsx'
 );
@@ -321,8 +325,8 @@ test('rules: each control sends the whole document and shows what main kept; a l
   );
   assert.match(r.host.textContent!, /Managed by Acme/);
   assert.equal((one(r.host, '[role=switch][aria-label="Notify when a run is done"]') as HTMLButtonElement).disabled, true);
-  await act(async () => (one(r.host, '[aria-label="Most a chat may do"]') as HTMLButtonElement).click());
-  await act(async () => (one(document.body, '[role^=menuitem]', 'Ask first') as HTMLElement).click());
+  const off = (l: string) => (one(r.host, `[aria-label="${l}"]`) as HTMLButtonElement).disabled;
+  assert.deepEqual(['Most a chat may do', 'Pause a run after', 'Show in notifications'].map(off), [true, false, true], 'no menu');
   assert.equal(sent.length, before, 'a locked control writes nothing');
   await r.unmount();
 });
@@ -369,9 +373,8 @@ test('spending: today’s total, the bar, and the two limits written into the do
     }),
   );
   assert.equal(r.host.querySelector('[role=meter]'), null, 'no limit, no bar');
-  await act(async () => (one(r.host, '[aria-label="Daily limit"]') as HTMLButtonElement).click());
-  await act(async () => (one(document.body, '[role^=menuitem]', '$5') as HTMLElement).click());
-  assert.equal(sent.length, 2, 'no document to write into');
+  const off = () => ['Daily limit', 'Limit per chat'].map((l) => (one(r.host, `[aria-label="${l}"]`) as HTMLButtonElement).disabled);
+  assert.deepEqual(off(), [true, true], 'no document to write into');
   await r.unmount();
   r = await render(
     h(MachineSpendingSection, {
@@ -382,9 +385,28 @@ test('spending: today’s total, the bar, and the two limits written into the do
     }),
   );
   assert.match(r.host.textContent!, /Managed by Acme/);
-  await act(async () => (one(r.host, '[aria-label="Daily limit"]') as HTMLButtonElement).click());
+  assert.deepEqual(off(), [true, true], 'a locked limit opens no menu');
+  await r.unmount();
+  // while a limit is saved neither opens, and the button keeps the keyboard
+  let save!: (v: any) => void;
+  setHost({ setOwnerPolicy: () => new Promise((done) => (save = done)) });
+  const spend = { dayUsd: 1, dayLimitUsd: 20, chatLimitUsd: null, unpriced: false };
+  r = await render(h(MachineSpendingSection, { doc: DOC, spend, onSaved: () => undefined }));
+  const daily = () => one(r.host, '[aria-label="Daily limit"]') as HTMLButtonElement;
+  await act(async () => daily().click());
   await act(async () => (one(document.body, '[role^=menuitem]', '$5') as HTMLElement).click());
-  assert.equal(sent.length, 2, 'a locked limit writes nothing');
+  assert.deepEqual([daily().disabled, daily().getAttribute('aria-disabled')], [false, 'true']);
+  await act(async () => daily().click());
+  assert.equal(document.body.querySelector('[role^=menuitem]'), null, 'no choice that would be dropped');
+  await act(async () => save({ doc: DOC }));
+  assert.equal(daily().getAttribute('aria-disabled'), null);
+  // the organization takes the limit over while its menu is open: the menu goes
+  await act(async () => daily().click());
+  assert.ok(document.body.querySelector('[role^=menuitem]'));
+  await r.rerender(h(MachineSpendingSection, { doc: DOC, spend, managed: { org: 'Acme', locked: ['spend'] }, onSaved: () => undefined }));
+  await r.rerender(h(MachineSpendingSection, { doc: DOC, spend, onSaved: () => undefined }));
+  assert.equal(document.body.querySelector('[role^=menuitem]'), null, 'and stays gone');
+  assert.equal(sent.length, 2);
   await r.unmount();
 });
 

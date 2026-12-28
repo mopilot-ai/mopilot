@@ -1,8 +1,10 @@
 // The dialogs the composer opens take the keyboard: Escape closes the dialog and nothing else, and typing never reaches the box behind it.
-// e2e-covers: src/components/ui/Modal.tsx src/components/composer/SketchPad.tsx src/components/composer/ComposerAttachments.tsx
+// e2e-covers: src/components/ui/Modal.tsx src/lib/dialogKeys.ts src/components/composer/SketchPad.tsx src/components/composer/ComposerAttachments.tsx src/components/composer/SparseChip.tsx
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect } from './fixtures/app';
+import { addProject } from './fixtures/addProject';
+import { test, expect, sendAppCommand, type Harness } from './fixtures/app';
 
 test.use({ harnesses: 'codex', seed: { uiState: { prefs: { defaultHarness: 'codex' } } } });
 
@@ -76,4 +78,52 @@ test('Enter and Escape in a dialog leave the approval card behind it unanswered'
   // the card still answers once the dialog is gone
   await card.getByRole('button', { name: /^Deny/ }).click();
   await expect(card).toHaveCount(0);
+});
+
+/** A git project on the new-chat page with Worktree on, its side pane open, and its sparse checkout menu's New preset dialog. */
+async function sparseDialog(harness: Harness) {
+  const { page, app, dir } = harness;
+  const repo = path.join(dir, 'home', 'work', 'mono');
+  fs.mkdirSync(repo, { recursive: true });
+  fs.writeFileSync(path.join(repo, 'README.md'), 'mono');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo });
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', 'commit', '-q', '-m', 'init');
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as any;
+  }, repo);
+  await addProject(page, 'mono');
+  await page.locator('label.ctx-check', { hasText: 'Worktree' }).click();
+  await sendAppCommand(harness, 'open-changes');
+  await expect(page.locator('.changes-pane')).toBeVisible();
+  await page.getByRole('button', { name: 'Checkout: Full checkout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New preset…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New sparse preset' });
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused();
+  return dialog;
+}
+
+test('Escape is the open dialog’s: also once the button that was pressed is switched off, and nothing behind it hears the key', async ({
+  page,
+  harness,
+}) => {
+  const dialog = await sparseDialog(harness);
+  // a pane that was closed slides away for half a second, so being on the page is not yet having stayed
+  const stays = async () => {
+    await expect(page.locator('.side-pane')).not.toHaveClass(/\bleaving\b/);
+    await expect(page.locator('.changes-pane')).toBeVisible();
+  };
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await stays();
+
+  await page.getByRole('button', { name: 'Checkout: Full checkout', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New preset…' }).click();
+  // Save is off while main looks at the preset, which leaves the keyboard on nothing when the refusal comes
+  await dialog.getByRole('button', { name: 'Save preset' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Name is required.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await stays();
 });

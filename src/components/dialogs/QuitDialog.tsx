@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { native, type ExitGateRequest } from '../../lib/native';
 import { toastFailure } from '../../store/core';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
 
 export function QuitDialog() {
   const [ask, setAsk] = useState<{ id: number; req: ExitGateRequest } | null>(null);
@@ -15,7 +15,7 @@ export function QuitDialog() {
   };
   const update = ask.req.reason === 'update';
   return (
-    <div className="sketch-backdrop" onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && answer(false)}>
+    <div className="sketch-backdrop" onKeyDown={(e) => cancelOnEscape(e, () => answer(false))}>
       <div className="dialog acct-dialog" role="alertdialog" aria-labelledby="quit-title" aria-describedby="quit-detail">
         <div className="dialog-head">
           <span id="quit-title">{update ? 'Restart to update?' : 'Quit MoPilot?'}</span>

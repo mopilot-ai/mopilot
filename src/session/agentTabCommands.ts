@@ -1,8 +1,9 @@
 // Main's commands about an agent's own browser tabs, as the window carries them out: open one, show one, close one, or open a view the agent asked for.
 import { agentTabRequest } from '../lib/agentTabRequest';
 import { closeAgentBrowserTab, openAgentBrowserTab, openBrowserViewTab, selectAgentBrowserTab } from '../store/panes';
+import { unasked } from '../store/unaskedPanes';
 
-export const AGENT_TAB_COMMANDS: Partial<Record<string, (arg: unknown) => unknown>> = {
+const COMMANDS: Record<string, (arg: unknown) => unknown> = {
   'open-agent-browser-tab': (arg) => {
     if (typeof arg === 'string') return openAgentBrowserTab(arg);
     const req = agentTabRequest(arg);
@@ -24,3 +25,7 @@ export const AGENT_TAB_COMMANDS: Partial<Record<string, (arg: unknown) => unknow
     return req ? selectAgentBrowserTab(req.chatId, req.tabKey, req.auto === true) : undefined;
   },
 };
+
+export const AGENT_TAB_COMMANDS: Partial<typeof COMMANDS> = Object.fromEntries(
+  Object.entries(COMMANDS).map(([id, run]) => [id, (arg: unknown) => unasked(() => run(arg))]),
+);

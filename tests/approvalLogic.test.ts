@@ -35,6 +35,13 @@ test('synthetic keys are ignored', () => {
   assert.equal(approvalKey({ key: 'Escape', isTrusted: false }, card), null);
 });
 
+test('a key held down answers one card, not the next in line, and a shortcut answers none', () => {
+  assert.equal(approvalKey({ key: '1', repeat: true }, card), null);
+  assert.equal(approvalKey({ key: 'Escape', repeat: true }, card), null);
+  for (const chord of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }])
+    assert.equal(approvalKey({ key: '1', ...chord }, card), null);
+});
+
 test('an action that cannot be undone ignores 1/2/3 and starts a hold on a fresh ⌘↩', () => {
   const d = { choices: 3, destructive: true };
   assert.equal(approvalKey({ key: '1' }, d), null);
@@ -210,13 +217,18 @@ test('a site or app card asks one question, and names where Always allow saves o
   assert.equal(scopeCopy('Codex', { kind: 'computerAccess' }, { always: false }).what, 'this app');
 });
 
-test("a card's autofocus stays out while a dialog is over the chat", async () => {
+test("a card's autofocus stays out while a dialog is over the chat or a field is in use", async () => {
   const { cardAutoFocus } = await import('../src/components/thread/approvalLogic.ts');
   let focused = 0;
-  const button = (backdrop: object | null) => ({ ownerDocument: { querySelector: () => backdrop }, focus: () => focused++ }) as any;
-  cardAutoFocus(button({}));
+  const at = (tagName: string) => ({ tagName, closest: () => null, matches: () => false });
+  const cardOver = (backdrop: object | null, activeElement: object | null = at('BODY')) =>
+    ({ ownerDocument: { querySelector: () => backdrop, activeElement }, focus: () => focused++ }) as any;
+  cardAutoFocus(cardOver({}));
   cardAutoFocus(null);
+  // a field in use elsewhere keeps the words going into it
+  cardAutoFocus(cardOver(null, at('TEXTAREA')));
   assert.equal(focused, 0);
-  cardAutoFocus(button(null));
-  assert.equal(focused, 1);
+  cardAutoFocus(cardOver(null));
+  cardAutoFocus(cardOver(null, null));
+  assert.equal(focused, 2);
 });

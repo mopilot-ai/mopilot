@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CHROME_BIN, devToolsPort } from './fixtures/chromeProfile';
 import { test as base, expect, pairWithAllow } from './fixtures/chromePairing';
-import { quoteSite, stepOpens } from './fixtures/chromeStep';
+import { inAnotherProfile, quoteSite, stepOpens } from './fixtures/chromeStep';
 import { nodeCommand } from './fixtures/nodeCommand';
 
 /** Chrome, started with DevTools on. @param dir where its launcher goes */
@@ -54,28 +54,25 @@ for (const [kind, name] of [
       await pairWithAllow(page, chrome);
       await chrome.keepExtension();
 
-      // the same Chrome opens a window of another profile
       const mail = `${site.url}mail`;
-      const args = [
-        `--user-data-dir=${profile.dir}`,
-        '--profile-directory=Profile 1',
-        '--no-first-run',
-        '--no-default-browser-check',
-        mail,
-      ];
-      spawn(CHROME_BIN, args, { detached: true, stdio: 'ignore' }).unref();
-      const pages = async () => (await chrome.targets()).filter((t) => t.type === 'page');
-      await expect.poll(async () => (await pages()).some((t) => t.url === mail), { timeout: 30_000 }).toBe(true);
-      const other = (await pages()).find((t) => t.url === mail)!.profile;
-
-      // the extension's profile closes its windows: Chrome lets go of it
-      for (const p of chrome.context.pages()) if (p.url() !== mail) await p.close();
-      await expect.poll(() => chrome.running(), { timeout: 30_000 }).toBe(false);
+      const { pages, other } = await inAnotherProfile(chrome, profile.dir, mail);
 
       await stepOpens(page, harness, chrome, kind, `${site.url}quote`);
-      const open = await pages();
-      expect(open.filter((t) => t.profile === other).map((t) => t.url)).toEqual([mail]);
-      expect(open.filter((t) => t.profile !== other).map((t) => t.url)).toEqual([`${site.url}quote`]);
+      const own = async () => (await pages()).filter((t) => t.profile !== other).map((t) => t.url);
+      await expect.poll(own).toEqual([`${site.url}quote`]);
+
+      // on a slow start the page that wakes the extension comes after the agent's (#6737): it goes by itself
+      const seen: string[] = [];
+      const cdp = await chrome.browser.newBrowserCDPSession();
+      cdp.on('Target.targetInfoChanged', ({ targetInfo }) => seen.push(targetInfo.url));
+      await cdp.send('Target.setDiscoverTargets', { discover: true });
+      const wake = `chrome-extension://${chrome.id}/options.html#pair=host&wake=1`;
+      const late = [`--user-data-dir=${profile.dir}`, '--profile-directory=Default', '--new-window', wake];
+      spawn(CHROME_BIN, late, { detached: true, stdio: 'ignore' }).unref();
+      await expect.poll(() => seen.filter((url) => url.endsWith('options.html#wake')).length, { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect.poll(own).toEqual([`${site.url}quote`]);
+      expect((await pages()).filter((t) => t.profile === other).map((t) => t.url)).toEqual([mail]);
+      expect(await chrome.running()).toBe(true);
     });
 
     test(`chrome-wakes on ${name}: with Chrome closed, the next step starts it and opens its page`, async ({
@@ -95,8 +92,10 @@ for (const [kind, name] of [
       fs.rmSync(port, { force: true });
 
       await stepOpens(page, harness, chrome, kind, `${site.url}quote`);
-      const targets = await fetch(`http://127.0.0.1:${devToolsPort(fs.readFileSync(port, 'utf8'))}/json/list`);
-      const open = ((await targets.json()) as { type: string; url: string }[]).filter((t) => t.type === 'page');
-      expect(open.map((t) => t.url)).toEqual([`${site.url}quote`]);
+      const open = async () => {
+        const targets = await fetch(`http://127.0.0.1:${devToolsPort(fs.readFileSync(port, 'utf8'))}/json/list`);
+        return ((await targets.json()) as { type: string; url: string }[]).filter((t) => t.type === 'page').map((t) => t.url);
+      };
+      await expect.poll(open).toEqual([`${site.url}quote`]);
     });
   });

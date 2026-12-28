@@ -14,7 +14,10 @@ export function HandToBotMenu({ thread }: { thread: Thread }) {
   // a failure was shown as a toast by mollyCall
   const hand = (botId: string, name: string) =>
     mollyCall(() => native.molly.hand(botId, thread.id, { title: threadTitle(thread) }), `Could not hand the chat to ${name}`).then(
-      () => toast(`${name} follows this chat now.`),
+      ({ notTold }) =>
+        notTold
+          ? toast(`${name} follows this chat now and will be told later. ${notTold}`, 'error')
+          : toast(`${name} follows this chat now.`),
       ignoring(`hand a chat to ${name}`),
     );
   return (

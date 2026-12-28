@@ -122,7 +122,10 @@ for (const harness of ['codex', 'claude'])
     assert.equal(w.panel.now?.model, 'new');
     assert.equal(w.panel.now?.automatic, true);
     await w.click('High');
-    assert.deepEqual(w.requests.at(-1), ['choose', { chatId: 'chat', model: null, effort: 'high' }]);
+    assert.deepEqual(
+      w.requests.findLast(([method]) => method === 'choose'),
+      ['choose', { chatId: 'chat', model: null, effort: 'high' }],
+    );
     assert.equal(w.record.meta.config.model, null);
     assert.equal(w.record.meta.config.effort, 'high');
     w.panel.view = 'list';

@@ -96,7 +96,7 @@ test('the same text on this Mac keeps its own folder: links, images and skills r
 });
 
 test('a Markdown result link reads and previews the cited file on the Host', async (t) => {
-  resetStore({});
+  resetStore({ route: { name: 'thread', id: 'c1' } });
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remote-preview-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const folder = path.join(root, 'mopilot%2f03a201f8');

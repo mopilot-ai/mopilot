@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useRef } from 'react';
 import { Platform } from 'react-native';
 import { ScreenStack, ScreenStackItem } from 'react-native-screens';
-import { useFrontChat } from '../chat/keyboardOwner';
+import { OutsideFrame, useFrontChat } from '../chat/keyboardOwner';
 import { useCovering } from '../frontPage';
 import { useTheme } from '../theme';
 import { useScreenInsets } from './ui';
@@ -63,7 +63,7 @@ export function NativeStack({
           onDismissed={() => dismissed(route)}
           onAppear={endTransition}
         >
-          {render(route)}
+          <OutsideFrame.Provider value={!!route.sheet}>{render(route)}</OutsideFrame.Provider>
         </ScreenStackItem>
       ))}
     </ScreenStack>

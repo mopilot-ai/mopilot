@@ -1,10 +1,8 @@
 // A machine page's Spending: "About $4.20 today", a bar against the daily limit, and the two limits the owner's document holds. A limit is a whole new document through the owner's policy; one the organization fixes is disabled with its name.
-import { useState } from 'react';
-import { toast } from '../../../store/core';
-import { isLocked, obj, saveOwnerDoc, type MachineManaged, type MachineSpend, type OwnerDoc } from '../../../lib/machinePageData';
+import { isLocked, obj, type MachineManaged, type MachineSpend, type OwnerDoc } from '../../../lib/machinePageData';
 import { usdText } from '../../../../shared/host/machineLine.mjs';
-import { userError } from '../../../../shared/userError.mjs';
 import { Group, Row, Select } from './Controls';
+import type { OwnerWrites } from './ownerWrites';
 
 const LIMITS = ['none', '5', '10', '20', '50', '100'];
 const limitLabel = (v: string) => (v === 'none' ? 'None' : `$${v}`);
@@ -16,34 +14,28 @@ export function MachineSpendingSection({
   doc,
   spend,
   managed,
-  onSaved,
+  writes: { busy, write },
 }: {
   doc: OwnerDoc | undefined;
   spend: MachineSpend;
   managed?: MachineManaged;
-  onSaved: (doc: OwnerDoc) => void;
+  /** the page's one writer */
+  writes: OwnerWrites;
 }) {
-  const [busy, setBusy] = useState(false);
   const share = spendShare(spend);
   const lock = isLocked(managed, 'spend') ? `Managed by ${managed!.org}` : undefined;
-  const set = async (key: 'dayUsd' | 'chatUsd', v: string) => {
-    if (!doc) return;
-    setBusy(true);
-    try {
-      onSaved(await saveOwnerDoc(doc, (c) => void (c.spend = { ...obj(c.spend), [key]: v === 'none' ? undefined : Number(v) })));
-    } catch (e) {
-      toast(userError(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
+  // the limits are off without a document to write into
+  const set = (key: 'dayUsd' | 'chatUsd', v: string) =>
+    write((c) => void (c.spend = { ...obj(c.spend), [key]: v === 'none' ? undefined : Number(v) }));
   const control = (key: 'dayUsd' | 'chatUsd', title: string, current: number | null) => (
     <Row title={title} desc={lock}>
       <Select
         label={title}
         value={current === null ? 'none' : String(current)}
         options={[...new Set([...LIMITS, ...(current === null ? [] : [String(current)])])].map((v) => ({ value: v, label: limitLabel(v) }))}
-        onChange={(v) => !busy && !lock && void set(key, v)}
+        disabled={!!lock || !doc}
+        pending={busy}
+        onChange={(v) => void set(key, v)}
       />
     </Row>
   );

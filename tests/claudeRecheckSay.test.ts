@@ -35,3 +35,16 @@ test("each state is said to the re-check's own say, never toasted; one still bei
   }
   assert.deepEqual(called('toast'), []);
 });
+
+test("a chat's own login the real call refuses is said so and stays marked signed out", async () => {
+  // the login new chats use answers something else (a signed-in one would start the usage timer here)
+  detected({ state: 'missing', bin: null });
+  const detect = fx.native.claude.detect;
+  // the chat's own is refused, whatever `auth status` reads
+  fx.native.claude.detect = async (...a: unknown[]) => ({ ...(await detect()), ...(a[3] === 'second' ? { state: 'signin' } : {}) });
+  fx.state.claudeAccounts = { active: 'default', accounts: [{ id: 'second', email: 'second@x', loggedIn: true }] };
+  const said: unknown[][] = [];
+  await claude.recheckClaude('second', (...a) => said.push(a));
+  assert.deepEqual(said, [['Claude Code is still signed out. Finish `claude auth login`, then re-check.', 'error']]);
+  assert.equal(fx.state.claudeAccounts.accounts[0].loggedIn, false);
+});

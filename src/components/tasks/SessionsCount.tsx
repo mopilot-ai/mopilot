@@ -5,6 +5,7 @@
 import { Fragment, type ReactElement } from 'react';
 import { toggleTasksPane } from '../../store/panes';
 import { openChatFrom } from '../../session/openChat';
+import { besideChat } from '../../session/besideChat';
 import { NEEDS_USER, WENT_WRONG, SessionStateProbe, type SessionCardState } from '../thread/SessionCard';
 import { useSessionStates } from '../thread/sessionStates';
 import { usePrLine } from '../thread/prLine';
@@ -54,7 +55,7 @@ function useChatCounts(chatId: string) {
   const line = usePrLine(chatId);
   const { running, queued, needs: started, failed } = sessionCounts(ids, states);
   const needs = [...new Set([...started, ...line.asking])];
-  const open = () => toggleTasksPane(chatId);
+  const open = () => besideChat(chatId, () => toggleTasksPane(chatId));
   const opensTasks = (key: string, label: string) => (
     <button key={key} className="tasks-count" title="View sessions" aria-pressed={pressed} onClick={open}>
       {label}

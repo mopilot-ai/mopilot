@@ -71,7 +71,7 @@ import type { Thread } from '../../store/types';
 import { cancelOnEscape, isEnter, onActivate } from '../../lib/focus';
 import { withKeys } from '../../lib/listKeys';
 import { useProfileAttention } from '../../session/profileAttention';
-import { focusedChat } from '../../store/split';
+import { focusedChat, hasSidePane } from '../../store/split';
 import { togglePanel } from '../../store/shellPanels';
 import { panelShown } from '../../lib/shellFit';
 import { useDocked } from '../../lib/docked';
@@ -138,6 +138,9 @@ export function TitleBar() {
     );
   }, [more.open, projRoot]);
   const paneWidth = useStore((s) => (s.diffPanel.open && !docked ? s.paneWidth : 0));
+  // a page with no side pane has no tabs to open or show, and Settings no sidebar to hide
+  const paneHere = useStore(hasSidePane);
+  const inSettings = useStore((s) => s.route.name === 'settings');
   useStore((s) => s.segments); // chatOf follows switched chats
   // an agent's browser tabs show only in their own chat's view (SidePane lays them out the same way)
   const viewed = viewChats(chatId, paneTabs);
@@ -170,7 +173,7 @@ export function TitleBar() {
               <ArrowRight size={17} strokeWidth={1.7} />
             </button>
           </Tooltip>
-          {!docked && (
+          {!docked && !inSettings && (
             <Tooltip label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={shortcut('toggle-sidebar')}>
               <button className="tb-btn" onClick={() => togglePanel('sidebar')} aria-label="Toggle sidebar">
                 <PanelLeft size={17} strokeWidth={1.7} />
@@ -258,7 +261,7 @@ export function TitleBar() {
               {!paneWidth && !docked && <span className="tb-sep" />}
             </>
           )}
-          {!paneWidth && !docked && (
+          {paneHere && !paneWidth && !docked && (
             <Tooltip label={front ? 'Show tabs' : 'New tab'} shortcut={front ? undefined : shortcut('open-browser-tab')}>
               <button
                 className="tb-btn"

@@ -43,6 +43,7 @@ function register(ipcMain, { wiring, live, webContents, BrowserWindow, storage }
       if (!profiles().has(id)) return GONE;
       const ses = storage().session(partitionOf(id));
       await clearBrowsingData(ses, pagesOf(ses));
+      await live.browserImporter?.().cleared(id);
       return { ok: true };
     } catch (error) {
       return { ok: false, message: said(error) };

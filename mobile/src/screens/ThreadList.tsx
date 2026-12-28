@@ -88,7 +88,7 @@ export function ThreadList({
   lost,
   error,
   unconfirmed,
-  refresh,
+  retry: again,
   setError,
   queued,
   via,
@@ -125,7 +125,8 @@ export function ThreadList({
   lost: string | null;
   error: string | null;
   unconfirmed: Parameters<typeof ChatTopStatus>[0]['unconfirmed'];
-  refresh: () => void;
+  /** Reads the chat again, for the person who asked. */
+  retry: () => void;
   setError: Dispatch<SetStateAction<string | null>>;
   queued: QueuedSend[];
   via: { direct: Parameters<typeof machineQueuedLine>[0]; machineId: string } | null;
@@ -295,7 +296,7 @@ export function ThreadList({
   // a message waits under the turn: what is said and offered for the turn would read as said of the message
   const queuedUnder = visibleQueue.length > 0 || macHolds.some((h) => !hiddenIds.includes(h.id));
   const retry =
-    // without what it quoted it would be another message
+    // without what it quoted or its pictures it would be another message
     thread && turn.you && !turn.cut && !switchPending
       ? () => {
           if (!pendingAgentSwitch(request, chatId))
@@ -316,16 +317,18 @@ export function ThreadList({
     if (fix === 'retry') return retry ? { label: t('transcript.retry'), press: retry } : null;
     return fix && thread ? { label: t(fix === 'agent' ? 'transcript.switchAgent' : 'transcript.switchModel'), press: openModel } : null;
   };
+  // where no Retry can send it whole, a stopped turn says what to do instead
+  const wayOn = (fix: Fix) => ({ fix: fixOf(fix), hint: fix === 'retry' && turn.cut ? t('transcript.sendItAgain') : null });
   // the limit and the error of a machine's turn have a row that says them; a turn that failed on the computer has none
   const stopped: Stopped | null =
     last?.role === 'limit'
-      ? { fix: fixOf('agent') }
+      ? wayOn('agent')
       : last?.role === 'failure'
-        ? { fix: fixOf(turnFailure(last.text).fix) }
+        ? wayOn(turnFailure(last.text).fix)
         : failed && {
             title: t('transcript.stopped', { agent: controls?.harness?.label ?? t('transcript.theAgent') }),
             reason: failed === 'lost' ? t('transcript.closedMeanwhile') : null,
-            fix: fixOf('retry'),
+            ...wayOn('retry'),
           };
   // everything under the rows
   const after = (
@@ -431,7 +434,7 @@ export function ThreadList({
       }
       top={
         <ChatTopStatus
-          {...{ error, lost, offline, gone, retry: refresh }}
+          {...{ error, lost, offline, gone, retry: again }}
           unconfirmed={unconfirmed}
           loaded={loaded}
           displayed={!!viewThread}

@@ -22,14 +22,15 @@ export interface FocusRow {
 export interface FocusRoot {
   scrollIntoView(options: { block: 'center' }): void;
   classList: { add(name: string): void; remove(name: string): void };
+  closest(selector: string): { setAttribute(name: string, value: string): void } | null;
 }
 interface RowScope {
   querySelectorAll(selector: string): ArrayLike<FocusRow>;
 }
 
 export const FOUND_CLASS = 'settings-row-found';
-/** Rows draw once their data has loaded: look this many frames, then give up. */
-const TRIES = 40;
+/** Rows draw once their data has loaded: look on every frame for this long, then once more and give up. */
+const LOOK_MS = 1000;
 const FLASH_MS = 1800;
 
 type FocusEnv = {
@@ -39,25 +40,39 @@ type FocusEnv = {
   cancelLater: (id: number) => void;
 };
 
-/** Scrolls the row `find` returns to the middle and marks it for a moment, looking again on each frame while the page is still drawing. Returns a cancel for when the page changes first. */
-function focusRow(find: () => FocusRoot | null, env: FocusEnv): () => void {
+const CLOSED_FOLD = 'details:not([open])';
+/** A row inside a closed fold (a provider's Advanced) is on the page but not in sight: opens every fold around it. */
+function unfold(row: FocusRoot) {
+  for (let fold = row.closest(CLOSED_FOLD); fold; fold = row.closest(CLOSED_FOLD)) fold.setAttribute('open', '');
+}
+
+/**
+ * Scrolls the row `find` returns to the middle and marks it for a moment, looking again on each frame while the page is still drawing;
+ * `last` tells it that this look is the last one. Returns a cancel for when the page changes first.
+ */
+function focusRow(find: (last: boolean) => FocusRoot | null, env: FocusEnv): () => void {
   let frame = 0;
   let timer = 0;
+  let last = false;
   let stopped = false;
   let marked: FocusRoot | null = null;
-  const look = (left: number) => {
+  const look = () => {
     if (stopped) return;
-    const row = find();
+    const row = find(last);
     if (!row) {
-      if (left > 1) frame = env.frame(() => look(left - 1));
+      if (!last) frame = env.frame(look);
       return;
     }
+    unfold(row);
     row.scrollIntoView({ block: 'center' });
     marked = row;
     row.classList.add(FOUND_CLASS);
     timer = env.later(() => row.classList.remove(FOUND_CLASS), FLASH_MS);
   };
-  look(TRIES);
+  env.later(() => {
+    last = true;
+  }, LOOK_MS);
+  look();
   return () => {
     stopped = true;
     env.cancelFrame(frame);
@@ -66,8 +81,18 @@ function focusRow(find: () => FocusRoot | null, env: FocusEnv): () => void {
   };
 }
 
-/** The row, else the group, titled `target` under `scope`; `group:` asks for the group alone. */
+/** What a group's title heads: its own line, so a long group shows from its top; a group without one is shown whole. */
+const GROUP_HEAD = '.settings-group-head, .ps-head, .machines-head, .settings-group';
+
+/**
+ * The row, else the group's heading, titled `target` under `scope`; `group:` asks for the group alone, and `part:` for the first part of
+ * the page that carries the name after it (`data-setting`), for what has no title of its own.
+ */
 function titled(scope: RowScope, target: string): FocusRoot | null {
+  if (target.startsWith('part:')) {
+    const named = `[data-setting~="${target.slice('part:'.length)}"]`;
+    return scope.querySelectorAll(named)[0]?.closest(named) ?? null;
+  }
   const group = target.startsWith('group:');
   const find = (selector: string, root: string) => {
     const titles = Array.from(scope.querySelectorAll(selector));
@@ -77,14 +102,17 @@ function titled(scope: RowScope, target: string): FocusRoot | null {
     );
     return at < 0 ? null : titles[at].closest(root);
   };
-  return (group ? null : find('.settings-row-title', '.settings-row')) ?? find('.settings-group-title', '.settings-group');
+  return (group ? null : find('.settings-row-title', '.settings-row')) ?? find('.settings-group-title', GROUP_HEAD);
 }
 
-/** The first of `targets` drawn under `scope` (a Settings search hit): a row's title, or a group's. */
+/** What a page shows in place of its settings while it has none (its agent is signed out): a hit whose row never comes lands on it. */
+const INSTEAD = 'part:instead';
+
+/** The first of `targets` drawn under `scope` (a Settings search hit): a row's title, a group's, or a part's name. */
 export function focusSettingRow(scope: RowScope, targets: string | readonly string[], env: FocusEnv): () => void {
   const wanted = typeof targets === 'string' ? [targets] : targets;
-  return focusRow(() => {
-    for (const target of wanted) {
+  return focusRow((last) => {
+    for (const target of last ? [...wanted, INSTEAD] : wanted) {
       const found = titled(scope, target);
       if (found) return found;
     }

@@ -1,7 +1,8 @@
-// A search hit on a Connections word opens the tab that shows it, so the page lands on the setting and not on the first tab (src/lib/settingsSearch.ts tabOfWord), and the Momo banner's "Open <machine>" opens Control other devices.
+// A search hit on a Connections word opens the tab that shows it, so the page lands on the setting and not on the first tab (src/lib/settingsLanding.ts tabOfWord), and the Momo banner's "Open <machine>" opens Control other devices.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KEYWORDS, tabOfWord } from '../src/lib/settingsSearch.ts';
+import { tabOfWord } from '../src/lib/settingsLanding.ts';
+import { KEYWORDS } from '../src/lib/settingsSearch.ts';
 import { connectionsRoute, machineRoute } from '../src/lib/connectionsRoute.ts';
 
 test('each Connections keyword names its tab; a word of another page, or no word, names none', () => {

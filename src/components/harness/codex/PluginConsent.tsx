@@ -8,7 +8,7 @@ import { isFirstTier } from '../../../harness/adapter';
 import { createLatestLoader } from '../../../lib/latestLoader';
 import { useChatMachine } from '../../../lib/chatMachine';
 import { noteIgnored } from '../../../lib/ignored';
-import { toastFailure, useStore } from '../../../store/core';
+import { toast, toastFailure, useStore } from '../../../store/core';
 import { useSession } from '../../../store/session/useSession';
 import { Blocks } from '../../ui/icons';
 import { pluginTitle } from '../../plugins/pluginView';
@@ -49,7 +49,10 @@ export function CodexConsentCard({ onPage = false }: { onPage?: boolean }) {
   const answer = async (decision: 'granted' | 'declined') => {
     setBusy(true);
     try {
-      await native.plugins.setCodexConsent(decision);
+      const { running, error: refused } = await native.plugins.setCodexConsent(decision);
+      // in a chat the card is gone by now, and a Retry refused again leaves it as it was: what came of the press is said
+      if (refused) toast(`Couldn’t add plugins to Codex. ${refused}`, 'error');
+      else if (decision === 'granted' && !running) toast('Codex isn’t running. Plugins are added when it starts.');
     } catch (error) {
       toastFailure("Couldn't update Codex's plugins")(error);
     } finally {
@@ -64,10 +67,16 @@ export function CodexConsentCard({ onPage = false }: { onPage?: boolean }) {
       </span>
       <div className="elsewhere-text">
         <div className="elsewhere-title">{TITLES[state]}</div>
-        <div className="elsewhere-body">
-          Adds {names} to <code>{view.file}</code>, which the Codex app and CLI also read.
-          {view.servers && ' Until then, their MCP servers don’t run in Codex.'}
-        </div>
+        {state === 'behind' && view.error ? (
+          <div className="elsewhere-body">
+            Couldn’t add {names}. {view.error}
+          </div>
+        ) : (
+          <div className="elsewhere-body">
+            Adds {names} to <code>{view.file}</code>, which the Codex app and CLI also read.
+            {view.servers && ' Until then, their MCP servers don’t run in Codex.'}
+          </div>
+        )}
       </div>
       <div className="elsewhere-actions">
         {state === 'asking' && (

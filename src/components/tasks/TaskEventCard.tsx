@@ -4,6 +4,7 @@ import { useSessionField } from '../../store/session/useSession';
 import type { TaskEvent } from '../../store/types';
 import { mergeTasks, useAdapterTasks } from '../../store/backgroundTasks';
 import { toggleTasksPane } from '../../store/panes';
+import { besideChat } from '../../session/besideChat';
 import { formatDuration } from '../../lib/format';
 import { eventHeadline, eventsWithoutRow, groupParts, groupSummary, reconcileEvents } from '../../lib/taskEvents';
 import { taskElapsed, useTaskClock } from '../../lib/tasks';
@@ -18,7 +19,7 @@ export function TaskEventCard({ events: noted, chatId }: { events: TaskEvent[]; 
   const anyRunning = events.some((e) => e.status === 'running');
   const now = useTaskClock(!!single && anyRunning);
   if (!events.length) return null;
-  const open = chatId ? () => toggleTasksPane(chatId) : undefined;
+  const open = chatId ? () => besideChat(chatId, () => toggleTasksPane(chatId)) : undefined;
 
   // settled: one line, as Claude shows a finished task; a failure reads in the danger color
   if (!anyRunning) {

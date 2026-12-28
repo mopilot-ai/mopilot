@@ -32,7 +32,7 @@ const provider = claudeCommands(
 let asked: any[] = [];
 beforeEach(() => {
   resetStore();
-  setStore({ threads: { c1: { id: 'c1', cwd: '/repo' } } });
+  setStore({ threads: { c1: { id: 'c1', cwd: '/repo' } }, route: { name: 'thread', id: 'c1' } });
   asked = [];
   impl['claude:useClaudeSkillFiles'] = () => null;
   impl['claude:useCommandProvider'] = (...a: any[]) => (asked.push(a), provider);
@@ -181,7 +181,7 @@ test('a sent skill whose SKILL.md is known is a link that opens the skill pane; 
   // looked up in this chat's own folder
   assert.deepEqual(seen.at(-1), ['c1', '/repo']);
   const tabs = callsTo('panes:openPaneTab').length;
-  const files = callsTo('open:openPath').length;
+  const files = callsTo('open:openMessagePath').length;
   const click = async (mod: boolean) => {
     const e = new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: mod, ctrlKey: mod });
     await settle(() => void chip.dispatchEvent(e));
@@ -190,11 +190,11 @@ test('a sent skill whose SKILL.md is known is a link that opens the skill pane; 
   // a plain click opens the pane and not the file; the link itself never navigates
   assert.equal(await click(false), true);
   assert.deepEqual(callsTo('panes:openPaneTab').at(-1), ['skill', { path: FILE.path, title: 'fix-bug' }]);
-  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openPath').length], [tabs + 1, files]);
+  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openMessagePath').length], [tabs + 1, files]);
   // with the modifier it opens the file and not the pane
   assert.equal(await click(true), true);
-  assert.deepEqual(callsTo('open:openPath').at(-1), [FILE.path]);
-  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openPath').length], [tabs + 1, files + 1]);
+  assert.deepEqual(callsTo('open:openMessagePath').at(-1), [FILE.path, null, {}, true]);
+  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openMessagePath').length], [tabs + 1, files + 1]);
   await v.unmount();
 });
 
@@ -237,15 +237,28 @@ test('"Loaded skill /name" opens the skill pane through the same lookup, its tex
   const name = v.$('.step-text button') as HTMLElement;
   assert.equal(name.textContent, '/fix-bug');
   const tabs = callsTo('panes:openPaneTab').length;
-  const files = callsTo('open:openPath').length;
+  const files = callsTo('open:openMessagePath').length;
   await settle(() => name.click());
   assert.deepEqual(callsTo('panes:openPaneTab').at(-1), ['skill', { path: FILE.path, title: 'fix-bug' }]);
-  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openPath').length], [tabs + 1, files], 'the pane, not the file');
+  assert.deepEqual(
+    [callsTo('panes:openPaneTab').length, callsTo('open:openMessagePath').length],
+    [tabs + 1, files],
+    'the pane, not the file',
+  );
   // the row stays closed: the name is not the row's toggle
   assert.equal(v.$('.step-body'), null);
+  // in MoMo nothing stands beside the chat, so the file itself opens
+  setStore({ route: { name: 'momo' } });
+  await settle(() => name.click());
+  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openMessagePath').length], [tabs + 1, files + 1]);
+  setStore({ route: { name: 'thread', id: 'c1' } });
   await settle(() => name.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true, ctrlKey: true })));
-  assert.deepEqual(callsTo('open:openPath').at(-1), [FILE.path]);
-  assert.deepEqual([callsTo('panes:openPaneTab').length, callsTo('open:openPath').length], [tabs + 1, files + 1], 'the file, not the pane');
+  assert.deepEqual(callsTo('open:openMessagePath').at(-1), [FILE.path, null, {}, true]);
+  assert.deepEqual(
+    [callsTo('panes:openPaneTab').length, callsTo('open:openMessagePath').length],
+    [tabs + 1, files + 2],
+    'the file, not the pane',
+  );
   await v.unmount();
   // no chat in scope, or a skill that is not found: the name is text
   for (const files of [{}, null]) {

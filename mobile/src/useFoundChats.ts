@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ChatListItem } from './components/ChatRow';
 import { chatPage, type ChatPage } from './chatPages';
 import type { ListStatusStore } from './listStatus';
+import { cutOffOnTheWay, explain } from './remote/requestError';
 
 /** A pause in the typing this long sends the search to the computer. */
 export const FIND_WAIT_MS = 250;
@@ -33,8 +34,11 @@ export function useFoundChats(ask: Ask | undefined, search: string, list?: ListS
   const query = search.trim();
   /** what the last search found; its page is null when the computer did not search */
   const [held, setHeld] = useState<{ query: string; page: ChatPage | null } | null>(null);
+  /** why the last try brought no answer, in words: the search goes on being tried under them */
+  const [why, setWhy] = useState<{ query: string; words: string } | null>(null);
   // a search that is closed takes its chats with it
   if (!query && held) setHeld(null);
+  if (!query && why) setWhy(null);
   useEffect(() => {
     if (!query || !ask) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -52,10 +56,14 @@ export function useFoundChats(ask: Ask | undefined, search: string, list?: ListS
           if (mine < answered) return;
           answered = mine;
           setHeld({ query, page });
+          setWhy(null);
         },
         // no answer says nothing about the chats: what was found stays, and the computer is asked again
-        () => {
-          if (mine > answered) later(FIND_AGAIN_MS);
+        (error: unknown) => {
+          if (mine <= answered) return;
+          later(FIND_AGAIN_MS);
+          // the header tells a lost line; anything else would leave "Searching…" standing for as long as it lasts
+          if (!cutOffOnTheWay(error)) setWhy({ query, words: explain(error) });
         },
       );
     };
@@ -74,10 +82,12 @@ export function useFoundChats(ask: Ask | undefined, search: string, list?: ListS
     };
   }, [ask, query, list]);
   const answered = !!query && held?.query === query;
+  const told = !!query && !!ask && !answered && why?.query === query ? why.words : null;
   return {
     /** kept while the next letters are on their way: the list narrows them itself */
     chats: (query && held?.page?.chats) || NONE,
-    looking: !!query && !!ask && !answered,
+    looking: !!query && !!ask && !answered && !told,
+    why: told,
     /** the computer looked through all its chats, so there is nothing more to load for these words */
     all: answered && !!held.page,
     more: answered && held.page?.more === true,

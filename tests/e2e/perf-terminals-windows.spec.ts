@@ -49,12 +49,12 @@ function writeFlood(dir: string) {
 const floodLine = (script: string, stop: string) =>
   process.platform === 'win32' ? `& '${process.execPath}' '${script}' '${stop}'` : `'${process.execPath}' '${script}' '${stop}'`;
 
-/** View → Open Terminal, as the menu (⌃`) does it. */
+/** View → Toggle Terminal, as the menu (⌃`) does it. */
 async function openTerminal(h: Harness) {
   await h.app.evaluate(({ Menu }) => {
     const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
       for (const i of items) {
-        if (i.label === 'Open Terminal') return i;
+        if (i.label === 'Toggle Terminal') return i;
         const sub = i.submenu && find(i.submenu.items);
         if (sub) return sub;
       }

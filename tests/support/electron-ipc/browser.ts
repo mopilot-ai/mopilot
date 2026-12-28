@@ -53,6 +53,9 @@ export function registerBrowserCases() {
     const permsFile = path.join(h.userData, 'capabilities', 'browser-web-permissions.json');
     assert.deepEqual(await h.invoke('browser:webPermissions'), [permsFile]);
     assert.deepEqual(await h.invoke('browser:forgetWebPermission', 1), [permsFile, '1']);
+    // a table whose file can't be read is refused, so the page says so instead of "No saved sites yet."
+    Object.assign(chrome, { writeError: new Error('bad file'), load: () => undefined, list: () => [] });
+    await assert.rejects(async () => h.invoke('browser:sites', 'chrome'), /damaged or can't be opened/);
   });
 
   test('browser popups: page state with the Touch ID setting, focus and close go to the browser windows', async () => {

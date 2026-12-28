@@ -7,6 +7,7 @@ import { openPaneTab } from './panes';
 import { runtime } from './runtime';
 import { focusedChat } from './split';
 import type { AppState } from './state';
+import { unasked } from './unaskedPanes';
 
 const KEY = 'mopilot:remoteSidePanes';
 type Binding = { sourceChatId: string; threadId: string };
@@ -49,7 +50,7 @@ export async function restoreRemoteSidePanes() {
       if (!opened || bindings(get()).some((row) => row.threadId === threadId)) continue;
       opened.publish();
       set((s) => ({ threads: { ...s.threads, [threadId]: opened.thread } }));
-      openPaneTab('chat', { sourceChatId, threadId });
+      unasked(() => openPaneTab('chat', { sourceChatId, threadId }));
       void runtime().openAcpThread(threadId).catch(ignoring('read the side chat’s history'));
     }
   } catch (error) {

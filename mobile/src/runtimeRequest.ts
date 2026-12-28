@@ -7,6 +7,8 @@ import type { RuntimeContext } from './runtimeContext';
 /** Seconds a request waits for an answer while the computer is there, and in all. They are seconds the app ran: a suspended phone counts none. */
 export const ANSWER_S = 30;
 export const WAIT_S = 60;
+/** The same for opening a chat. A computer gives up reading one after 30 s and says so: its own words have time to arrive. */
+export const OPEN_S = 40;
 /** The same for what a person at the computer has to allow first. */
 export const PERSON_S = 300;
 const BY_PERSON = new Set(['pty.open']);
@@ -150,7 +152,7 @@ export function createRequests(ctx: RuntimeContext, changed: () => void) {
     for (const [id, item] of [...pending]) {
       const there = ctx.connection.there(item.pair);
       if (there) item.answerable++;
-      const [all, answer] = BY_PERSON.has(item.method) ? [PERSON_S, PERSON_S] : [WAIT_S, ANSWER_S];
+      const [all, answer] = BY_PERSON.has(item.method) ? [PERSON_S, PERSON_S] : [WAIT_S, FOLLOWS.has(item.method) ? OPEN_S : ANSWER_S];
       if (++item.waited >= all || item.answerable >= answer) give(id, 'Request timed out');
       else if (there && item.again !== null && --item.again <= 0) {
         if (item.forgotten && !REPEATABLE.has(item.method)) give(id, 'Connection closed');
@@ -214,9 +216,13 @@ export function createRequests(ctx: RuntimeContext, changed: () => void) {
   return {
     request,
     heard,
-    /** Since when an open chat waits to be shown as it is now; null when none does. */
+    /**
+     * Since when an open chat waits to be shown as it is now; null when none does. A read that names the answer on screen (`have`) only looks whether that is
+     * still so, every 8 to 20 s of a quiet chat: a slow line makes such a look last, but nobody waits for it.
+     */
     followSince: () => {
-      const since = [...pending.values()].filter((item) => FOLLOWS.has(item.method)).map((item) => item.since);
+      const waited = [...pending.values()].filter((item) => FOLLOWS.has(item.method) && item.params.have === undefined);
+      const since = waited.map((item) => item.since);
       return since.length ? Math.min(...since) : null;
     },
     /** Requests that left the phone and have no answer yet. */

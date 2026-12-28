@@ -1,6 +1,6 @@
-// An input's Escape that cancels its edit handles the key, so the app's own Escape (closing the side pane) leaves it
-// alone: cancelOnEscape (src/lib/focus.ts), the app's Escape skipping a handled key, and lint/rules/escape-leak.grit,
-// which keeps every rename, search and address field in src on it.
+// An Escape that cancels an edit or closes a dialog handles the key, so the app's own Escape (closing the side pane)
+// leaves it alone: cancelOnEscape (src/lib/focus.ts), the app's Escape skipping a handled key, and
+// lint/rules/escape-leak.grit, which keeps every rename, search and address field and every dialog in src on it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cancelOnEscape } from '../src/lib/focus.ts';
@@ -51,7 +51,7 @@ function hits(input: string): number {
   return lintFixtures({ 'src/components/Field.tsx': input }).diagnostics.filter((d) => d.message.includes('[escape-leak]')).length;
 }
 
-test("a field's Escape that cancels without handling the key warns; a handled one, or another element's, does not", () => {
+test("a field's or a dialog's Escape that cancels without handling the key warns; a handled one does not", () => {
   for (const [input, expected] of [
     ["export const A = () => <input onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); }} />;", 1],
     ["export const B = () => <textarea onKeyDown={(e) => e.key === 'Escape' && close()} />;", 1],
@@ -60,7 +60,9 @@ test("a field's Escape that cancels without handling the key warns; a handled on
     ["export const D = () => <input onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } }} />;", 0],
     ["export const E = () => <input onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') cancel(); }} />;", 0],
     ['export const F = () => <input onKeyDown={(e) => isEnter(e) && commit()} />;', 0],
-    ['export const G = () => <div role="dialog" onKeyDown={(e) => e.key === \'Escape\' && close()} />;', 0],
+    // the dialog is off the page before the window hears the key it closed on
+    ['export const G = () => <div role="dialog" onKeyDown={(e) => e.key === \'Escape\' && close()} />;', 1],
+    ['export const H = () => <div role="dialog" onKeyDown={(e) => cancelOnEscape(e, close)} />;', 0],
   ] as const)
     assert.equal(hits(input), expected, input);
 });

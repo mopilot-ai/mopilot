@@ -47,3 +47,10 @@ test('the last turn is your last message and every reply after it', () => {
   assert.deepEqual(lastTurn([{ role: 'assistant', text: 'Hi' }]), { you: null, reply: 'Hi' });
   assert.deepEqual(lastTurn([{ role: 'user', text: ' ' }]), { you: null, reply: null });
 });
+
+test('a message with pictures is not one a retry can send whole, whatever says it has them', () => {
+  const mine = { role: 'user', text: 'Look at this' };
+  for (const pictures of [{ images: 1 }, { pictures: ['file:///a.jpg'] }, { hostPictures: true as const }, { images: 1, asSent: 'raw' }])
+    assert.deepEqual(lastTurn([{ ...mine, ...pictures }]), { you: 'Look at this', cut: true, reply: null });
+  assert.deepEqual(lastTurn([{ ...mine, pictures: [] }]), { you: 'Look at this', reply: null });
+});

@@ -1,7 +1,7 @@
 // The followed thread held outside React state, so a streamed delta wakes only what reads the rows: the chat screen's shell reads a few facts of it (`useThreadMeta`) and redraws when one changes.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Thread } from '../presentation/thread';
-import { moveIn, notesIn, runningIn, type Move } from './useChatControls';
+import { moveIn, notesIn, runningIn, standsIn, type Move } from './useChatControls';
 
 /** The thread the follow accepted, the transcript it belongs to and the transport link it was read over. */
 export type Accepted<L = unknown> = { owner: string; value: Thread; link: L };
@@ -60,6 +60,8 @@ export type ThreadMeta = {
   /** a held or settling agent move, and whether a turn is under way */
   move: Move;
   running: boolean;
+  /** the mode it runs in, Plan, its turn and another app at work in it, in one: what was read of its permission may be old when this changes */
+  stands: string;
   /** how many rows the Mac's thread holds: a new step changes it, a word does not */
   steps: number;
 };
@@ -83,6 +85,7 @@ export function useThreadMeta<L>(store: ThreadStore<L>, owner: string, link: L, 
       notes: notesIn(thread),
       move: moveIn(thread),
       running: runningIn(thread),
+      stands: standsIn(thread),
       steps: (viewThread?.items.length ?? 0) + (viewThread?.history.length ?? 0),
     };
     const meta = k && same(k.meta, next) ? k.meta : next;

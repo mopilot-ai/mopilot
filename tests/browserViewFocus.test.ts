@@ -23,6 +23,9 @@ installNativeStub({
   },
 });
 const { ViewSurface } = await import('../src/components/panels/browserPanel/ViewSurface.tsx');
+const { useStore } = await import('../src/store/core.ts');
+const { askedFor, followPaneChanges } = await import('../src/store/unaskedPanes.ts');
+followPaneChanges();
 test('native focus bubbles once from its own stage; foreign, navigation and closed events cannot focus another tile', async () => {
   const handle = createRef<any>();
   let focused = 0,
@@ -46,6 +49,7 @@ test('native focus bubbles once from its own stage; foreign, navigation and clos
         shown: true,
         onClosed: () => {
           closed++;
+          useStore.setState({ paneActive: 'shell' });
         },
       }),
     ),
@@ -56,8 +60,12 @@ test('native focus bubbles once from its own stage; foreign, navigation and clos
   assert.equal(focused, 1);
   await act(() => event({ id: 7, type: 'page-title-updated', state: null, detail: null }));
   assert.equal(focused, 1);
+  const tabs = ['shell', 'b'].map((id) => ({ id, kind: 'terminal' }) as any);
+  useStore.setState({ paneTabs: tabs, paneActive: 'b', diffPanel: { open: true } });
+  assert.equal(askedFor('b'), true);
   await act(() => event({ id: 7, type: 'closed', state: null, detail: null }));
   assert.equal(closed, 1);
+  assert.equal(askedFor('shell'), false, 'a page that goes by itself: a terminal behind it leaves the keyboard alone');
   assert.equal(focused, 1);
   await v.unmount();
   assert.equal(removed, 1);

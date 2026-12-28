@@ -6,6 +6,7 @@ import { startReview } from '../../../store/actions';
 import { currentCwdForNewChat } from '../../../store/projects';
 import { errorText, ignoring } from '../../../lib/ignored';
 import { native } from '../../../lib/native';
+import type { GitProblem } from '../../../lib/native/git';
 import { basename } from '../../../lib/paths';
 import { GitPullRequestArrow, GitBranch, GitCommitHorizontal, FileDiff, MessageSquareText, Spinner, GitMerge } from '../../ui/icons';
 import type { ReviewTarget } from '../../../protocol/v2/ReviewTarget';
@@ -23,7 +24,7 @@ export function LocalReview() {
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
   // why there are no changes to pick from: the folder is gone, is not a Git repository, or git failed
-  const [folder, setFolder] = useState<{ is: 'ok' } | { is: 'gone' | 'plain' } | { is: 'failed'; why: string }>({ is: 'ok' });
+  const [folder, setFolder] = useState<{ is: 'ok' } | GitProblem | { is: 'unread'; why: string }>({ is: 'ok' });
   useEffect(() => {
     // the folder can change while git answers: only the current one's branches and commits show
     let live = true;
@@ -33,7 +34,7 @@ export function LocalReview() {
     setFolder({ is: 'ok' });
     const failed = (error: unknown) => {
       ignoring("read the folder's branches and commits for a review")(error);
-      if (live) setFolder({ is: 'failed', why: errorText(error) });
+      if (live) setFolder({ is: 'unread', why: errorText(error) });
     };
     native.git
       .info(cwd)
@@ -43,8 +44,8 @@ export function LocalReview() {
         // only a branch the list shows may be reviewed against
         setBase(g?.branches.find((b) => b === 'main') ?? g?.branches.find((b) => b === 'master') ?? g?.branches[0] ?? '');
         if (g) return;
-        const there = await native.git.run(cwd, ['--version']);
-        if (live) setFolder({ is: there.ok ? 'plain' : 'gone' });
+        const why = await native.git.problem(cwd);
+        if (live && why) setFolder(why);
       })
       .catch(failed);
     native.git.run(cwd, ['log', '--format=%H%x09%s', '-n', '20']).then((r) => {
@@ -73,12 +74,14 @@ export function LocalReview() {
         : folder.is === 'plain'
           ? `${basename(cwd)} isn’t a Git repository. ${elsewise}`
           : folder.is === 'failed'
-            ? `Couldn’t read ${basename(cwd)}: ${folder.why}`
-            : target === 'commit' && commits?.length === 0
-              ? 'This folder has no commits yet.'
-              : target === 'baseBranch' && branches?.length === 0
-                ? 'This folder has no branches yet.'
-                : null;
+            ? `Git failed in ${basename(cwd)}: ${folder.why}`
+            : folder.is === 'unread'
+              ? `Couldn’t read ${basename(cwd)}: ${folder.why}`
+              : target === 'commit' && commits?.length === 0
+                ? 'This folder has no commits yet.'
+                : target === 'baseBranch' && branches?.length === 0
+                  ? 'This folder has no branches yet.'
+                  : null;
   // nothing to pick from until git answered
   const waiting = !problem && ((target === 'commit' && !commits) || (target === 'baseBranch' && !branches));
   const start = async () => {

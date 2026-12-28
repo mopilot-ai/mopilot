@@ -12,7 +12,7 @@ const { endTurnLines, endTurnUuidsOf, withEndTurns } = require('./claudeEndTurnL
 const { readHookRecords, hookRecordsOf, withHookNotices } = require('./claudeTranscriptNotices.cjs');
 const { prefixUnits } = require('../../shared/textPrefix.mjs');
 const { conversationOf } = require('./claudeCompactedHistory.cjs');
-const { eachRecord, eachLineOf, visitLine, NEWLINE } = require('./claudeTranscriptLines.cjs');
+const { eachRecord, eachLineOf, visitLine, holdsText, NEWLINE } = require('./claudeTranscriptLines.cjs');
 
 /**
  * The largest transcript read as it is. The SDK's reader takes many times a file's size (one of 2.4 GB took more than 20 GB), in a process
@@ -465,7 +465,15 @@ function createTranscriptReader({ noteIgnored, labeled = (_name, fn) => fn(), th
     (read) =>
     async (...args) =>
       redactor.value(await read(...args));
-  return { readMessages: clean(readMessages), readRecentMessages, readTurnPage, readTail: clean(readTail), closeQuietly, forkLeafOf };
+  return {
+    readMessages: clean(readMessages),
+    readRecentMessages,
+    readTurnPage,
+    readTail: clean(readTail),
+    holdsText,
+    closeQuietly,
+    forkLeafOf,
+  };
 }
 
 module.exports = {

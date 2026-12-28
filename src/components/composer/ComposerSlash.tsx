@@ -23,6 +23,7 @@ import { initDesc } from '../../harness/polyfills/init';
 import { COPY } from '../../harness/copy';
 import { HARNESS_LABEL } from '../../harness/types';
 import { openBugReport } from '../../lib/bugReportEvent';
+import { besideChat } from '../../session/besideChat';
 import { loadMcpRows } from '../../session/harness/mcpRows';
 import { listCodexSkills, composerCodexSkills } from '../../harness/codexCatalog';
 import { native } from '../../lib/native';
@@ -363,7 +364,7 @@ export function useSlashItems(
                 icon: <MonitorSmartphone {...I} />,
                 checked: false,
                 disabled: why,
-                run: () => showPanel('summary', true),
+                run: () => besideChat(threadId, () => showPanel('summary', true)),
               };
             return {
               id: 'remote-control',

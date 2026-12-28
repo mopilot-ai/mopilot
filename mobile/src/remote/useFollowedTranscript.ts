@@ -1,5 +1,5 @@
 // Owns a chat follow subscription and preserves its last transcript across transport changes for the same chat owner.
-import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { MobileRuntime } from '../contracts';
 import type { Thread } from '../presentation/thread';
 import type { ThreadStore } from './threadStore';
@@ -90,10 +90,9 @@ export function useFollowedTranscript({
         thread: (value, reread) => {
           if (!current()) return;
           markChat('rows-shown');
-          connected();
-          // a read that answered also takes back an action's line saying there is no such chat
           const previous = threadRef.current?.owner === transcriptOwner ? threadRef.current.value : null;
-          if (reread || !previous || !followed) earlier.reread(previous, value), setError(unlessGone);
+          // only an answered read takes back why one failed, and an action's line saying there is no such chat: what comes live goes over rows that may lack some
+          if (reread || !previous || !followed) connected(), earlier.reread(previous, value), setError(unlessGone);
           followed = true;
           threadRef.current = { owner: transcriptOwner, value };
           store.set({ owner: transcriptOwner, value, link });
@@ -138,6 +137,11 @@ export function useFollowedTranscript({
   ]);
 
   useRelinked(runtime, refresh);
+  /** The person's Retry: the reason goes at once, so the tap is seen, and comes back if this read fails too. */
+  const retry = useCallback(() => {
+    connected();
+    refresh();
+  }, [connected, refresh]);
 
-  return { transcriptOwner, link, followSent: !offline && sentOn === link, lost, refresh, onScreen };
+  return { transcriptOwner, link, followSent: !offline && sentOn === link, lost, refresh, retry, onScreen };
 }

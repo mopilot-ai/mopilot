@@ -27,7 +27,8 @@ import { window } from './support/dom.ts';
 await setup();
 const { createElement: h, act } = await import('react');
 const { Settings } = await import('../src/components/pages/Settings.tsx');
-const { KEYWORDS, landingFor } = await import('../src/lib/settingsSearch.ts');
+const { KEYWORDS } = await import('../src/lib/settingsSearch.ts');
+const { landingFor } = await import('../src/lib/settingsLanding.ts');
 const { searchHit } = await import('../src/lib/searchHit.ts');
 const { focusSettingRow } = await import('../src/lib/settingsFocus.ts');
 
@@ -73,7 +74,11 @@ test('a hit is found by a row title, else a group title; group: skips the row of
   const marked: string[] = [];
   const node = (title: string, kind: string) => ({
     textContent: title,
-    closest: () => ({ scrollIntoView: () => marked.push(`${kind}:${title}`), classList: { add() {}, remove() {} } }),
+    closest: () => ({
+      scrollIntoView: () => marked.push(`${kind}:${title}`),
+      classList: { add() {}, remove() {} },
+      closest: () => null,
+    }),
   });
   const scope = {
     querySelectorAll: (s: string) =>

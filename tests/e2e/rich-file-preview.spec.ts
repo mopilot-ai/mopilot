@@ -153,7 +153,7 @@ for (const family of [
       await expect(page.getByRole('table')).toContainText('Tabbed');
       await open('page.html');
       await page.getByRole('button', { name: 'View rendered', exact: true }).click();
-      const html = page.frameLocator('iframe[title="HTML preview"]');
+      const html = page.frameLocator('.preview-generation:not([hidden]) iframe[title="HTML preview"]');
       await expect(html.getByRole('heading', { name: 'Rendered local HTML' })).toBeVisible();
       // A click that reports success can still miss the button: a sandboxed frame's position is not part of Playwright's
       // actionability check, so a pane that is still settling under CI load moves the frame between the hit test and

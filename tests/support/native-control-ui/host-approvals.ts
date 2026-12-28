@@ -69,7 +69,7 @@ export function registerHostApprovalsCases() {
       document.body.append(layer);
       await press('Enter');
       layer.remove();
-      await press('q');
+      await press('F2');
       await act(async () => {
         m.button('Allow in this chat ⏎').click();
       });
@@ -454,7 +454,7 @@ export function registerHostApprovalsCases() {
         Object.defineProperty(e, 'isTrusted', { value: false });
         window.dispatchEvent(e);
       });
-      await press('x');
+      await press('F2');
       // a script's click does nothing either
       await act(async () => {
         m.button('Allow in this chat ⏎').click();

@@ -1,7 +1,7 @@
 // Archive a linked family together or leave the children at top level, using the app's global window-owned choice queue.
 import { useEffect, useId } from 'react';
 import { answerArchiveFamilyChoice, cancelArchiveFamilyChoices, useArchiveFamilyChoice } from '../../lib/archiveFamilyChoice';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
 
 export function ArchiveFamilyDialog() {
   const request = useArchiveFamilyChoice();
@@ -12,7 +12,7 @@ export function ArchiveFamilyDialog() {
   const answer = (choice: 'all' | 'parent' | null) => answerArchiveFamilyChoice(request.id, choice);
   const children = request.total - 1;
   return (
-    <div className="sketch-backdrop" onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && answer(null)}>
+    <div className="sketch-backdrop" onKeyDown={(e) => cancelOnEscape(e, () => answer(null))}>
       <div className="dialog acct-dialog" role="alertdialog" aria-labelledby={label} aria-describedby={detail}>
         <div className="dialog-head">
           <span id={label}>Archive session?</span>

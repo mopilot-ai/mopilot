@@ -56,7 +56,9 @@ async function journey(page: Page, harness: Harness, w: Way) {
   // the page beside the chat, rendered
   await expect(page.locator('.tb-tab-list').getByText('index.html', { exact: true })).toBeVisible();
   await expect(page.locator('.side-pane .file-preview-head')).toContainText('index.html');
-  await expect(page.frameLocator('iframe[title="HTML preview"]').last().getByRole('heading', { name: 'Pricing preview' })).toBeVisible();
+  await expect(
+    page.frameLocator('.preview-generation:not([hidden]) iframe[title="HTML preview"]').getByRole('heading', { name: 'Pricing preview' }),
+  ).toBeVisible();
   await page.screenshot({ path: test.info().outputPath(`design-preview-${w.who === 'Codex' ? 'codex' : 'claude'}.png`) });
 }
 

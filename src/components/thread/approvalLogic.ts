@@ -3,6 +3,7 @@ import type { Segment } from '../../harness/types';
 import type { SageApprovalParams } from '../../lib/native';
 import type { FileSystemPath } from '../../protocol/v2/FileSystemPath';
 import type { FileSystemSpecialPath } from '../../protocol/v2/FileSystemSpecialPath';
+import { endsTyping } from './typingTail';
 
 /** How long ⌘↩ is held to confirm an action that can't be undone (keyboard users, design ux F13). */
 export const HOLD_MS = 1000;
@@ -17,15 +18,22 @@ export type ApprovalKey = { type: 'deny' } | { type: 'choose'; index: number } |
 export interface KeyLike {
   key: string;
   metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
   repeat?: boolean;
   isTrusted?: boolean;
 }
 
-/** What a key press means on a card with `choices` allow-buttons; null for anything else. Only a person's keys count. */
+/**
+ * What a key press means on a card with `choices` allow-buttons; null for anything else. Only a person's fresh keys count:
+ * one held down would answer the next card in line too.
+ */
 export function approvalKey(e: KeyLike, ctx: { choices: number; destructive: boolean }): ApprovalKey | null {
-  if (e.isTrusted === false) return null;
+  if (e.isTrusted === false || e.repeat) return null;
   if (e.key === 'Escape') return { type: 'deny' };
-  if (ctx.destructive) return e.key === 'Enter' && e.metaKey && !e.repeat ? { type: 'holdStart' } : null;
+  if (ctx.destructive) return e.key === 'Enter' && e.metaKey ? { type: 'holdStart' } : null;
+  // ⌘1 is a shortcut, not the first choice
+  if (e.metaKey || e.ctrlKey || e.altKey) return null;
   const n = Number(e.key);
   if (['1', '2', '3'].includes(e.key) && n <= Math.min(ctx.choices, MAX_KEY_CHOICES)) return { type: 'choose', index: n - 1 };
   return null;
@@ -92,7 +100,8 @@ export const approvesOnEnter = (e: KeyLike & { target?: unknown }) =>
 /**
  * Whether a card should act on a window key press. With more than one card on screen (a side chat, split panes), the
  * card holding focus answers, or else the first card that sees the key outside a pane that isn't focused; it marks
- * the key as taken.
+ * the key as taken. The last keys of somebody still typing answer no card, unless they are in a control of the card
+ * (its own answer field): the card itself holds only the focus it took as it came.
  */
 export function cardOwnsKey(
   e: { defaultPrevented: boolean; target: unknown },
@@ -100,6 +109,7 @@ export function cardOwnsKey(
 ): boolean {
   if (e.defaultPrevented) return false;
   const inCard = (e.target as { closest?: (s: string) => unknown } | null)?.closest?.('.approval-card');
+  if (endsTyping(e) && (!inCard || inCard === e.target)) return false;
   if (inCard) return !card || card.contains(inCard);
   return !card?.closest?.(UNFOCUSED_PANE);
 }
@@ -216,10 +226,21 @@ export function ghostCount(total: number): number {
   return Math.min(2, Math.max(0, total - 1));
 }
 
+/** What a person may be typing in without a field this page can see: another page in a frame, a machine's screen they drive. */
+const OWN_KEYS = 'iframe, webview, .remote-view[data-taken-over]';
+
 /**
- * A card's autofocus, unless a dialog is over the chat: a card that arrives then would take the focus from it, and the
- * next Enter would approve what nobody saw.
+ * Gives a card that comes the focus the message box left. A card passes itself, never its Allow: the next Space of
+ * somebody still typing would press that. Not while a dialog is over the chat, whose next Enter would approve what
+ * nobody saw, nor from what is in use elsewhere: a field (a terminal, a side chat), whose words would go nowhere, or
+ * another card, whose Enter would then allow this one.
  */
 export const cardAutoFocus = (el: HTMLElement | null) => {
-  if (el && !el.ownerDocument.querySelector('[aria-modal="true"], .sketch-backdrop')) el.focus();
+  if (!el) return;
+  const page = el.ownerDocument;
+  const at = page.activeElement;
+  const card = at?.closest('.approval-card');
+  if (page.querySelector('[aria-modal="true"], .sketch-backdrop') || isTypingTarget(at as KeyTarget | null)) return;
+  if (at?.matches(OWN_KEYS) || (card && !card.contains(el))) return;
+  el.focus();
 };

@@ -82,6 +82,11 @@ test('plugins-and-skills on Codex: install and uninstall a plugin, turn a person
       .map((e) => e.params.enabled);
   await skill.click();
   const detail = page.locator('.skill-detail');
+  // it takes the keyboard a frame after it is shown: a key pressed before that is the page's behind it
+  await expect(detail).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+  await skill.click();
   await detail.getByRole('switch').click();
   await expect.poll(writes).toEqual([false]);
   await expect(detail.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
@@ -130,6 +135,8 @@ test('plugins-and-skills on Claude Code: the Claude tab lists skills and hands p
   await expect(page.locator('.term-view')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.body.innerText)).toContain('claude plugin');
   await expect(home(page)).toBeVisible();
+  // the plugin's name is typed after it: the keyboard is in the terminal, not in the message box of the page it opens on (#6766)
+  await expect(page.locator('.pane-term:visible .xterm-helper-textarea')).toBeFocused();
 
   // using it: the skill is in the / menu and goes to the CLI as typed
   await standaloneNewChat(page).click();

@@ -53,7 +53,7 @@ export type CodeEditor = {
   goTo: (line: number) => void;
   /** where the caret is: its offset, 1-based line and 0-based column */
   caret: () => { offset: number; line: number; column: number };
-  /** puts the caret at `column` of `line`, or of the nearest line that still holds `word`, centered and with focus */
+  /** puts the caret at `column` of `line`, or of the nearest line that still holds `word`, centered; the focus is its caller's */
   goToPlace: (line: number, column: number, word?: string) => number;
   /** the language server's definition of or references to what is at `offset`; null when it has no answer */
   ask: (kind: LookupKind, offset: number) => Promise<Location[] | null>;
@@ -151,6 +151,8 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
             const offset = view.posAtCoords({ x: e.clientX, y: e.clientY });
             if (offset == null) return false;
             e.preventDefault();
+            // no default, no focus: the person is in the code now, wherever they typed before
+            view.focus();
             view.dispatch({ selection: EditorSelection.cursor(offset) });
             options.onLookup('definition', offset);
             return true;
@@ -226,7 +228,6 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
       const { doc } = view.state;
       const at = doc.line(targetLine(doc.toString().split('\n'), line, word));
       const offset = Math.min(at.from + column, at.to);
-      view.focus();
       view.dispatch({ selection: EditorSelection.cursor(offset), effects: EditorView.scrollIntoView(offset, { y: 'center' }) });
       return at.number;
     },

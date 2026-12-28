@@ -273,6 +273,7 @@
 /* A file's view: head, find and go-to-line bars, a notice, and its code with the editor over it (files/FileCode.tsx). */
 .file-view {
   position: relative;
+  outline: none; /* it holds the keyboard for its keys while no part of it does */
 }
 .file-view .chat-find {
   top: 48px;

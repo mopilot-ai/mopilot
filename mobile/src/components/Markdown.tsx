@@ -1,6 +1,6 @@
 // A reply's Markdown (CommonMark and tables) as native text: paragraphs, headings, lists, quotes and rules here, its words, code blocks and tables in files of their own.
 import { memo, useMemo, useRef, type ReactNode } from 'react';
-import { Text, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { Text, useWindowDimensions, View, type TextStyle, type ViewInstance } from 'react-native';
 import { Hairline } from '../ui/ds/Hairline';
 import { Tap } from '../ui/ds/Tap';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
@@ -38,8 +38,8 @@ export type BlockOptions = {
   selectable: boolean;
   /** a table's cells are native text views iOS selects words in (the in-place selection is on) */
   cells?: boolean;
-  /** a long press on a code block or a table: the reply's menu for that block (Copy code, Copy table) */
-  onBlock?: (kind: 'code' | 'table' | 'block', text: string) => void;
+  /** a long press on a code block or a table: the reply's menu for that block (Copy code, Copy table), beside `held` where it is given */
+  onBlock?: (kind: 'code' | 'table' | 'block', text: string, held?: ViewInstance | null) => void;
   a11y?: {
     accessibilityActions: { name: string; label: string }[];
     onAccessibilityAction: (e: { nativeEvent: { actionName: string } }) => void;
@@ -88,7 +88,14 @@ function block(node: Node, theme: Theme, key: string, body: TextStyle, fx: Fx, o
     );
   }
   if (node.type === 'code')
-    return <CodeBlock key={key} code={node.value!} selectable={opts.selectable} onLongPress={() => opts.onBlock?.('code', node.value!)} />;
+    return (
+      <CodeBlock
+        key={key}
+        code={node.value!}
+        selectable={opts.selectable}
+        onLongPress={(held) => opts.onBlock?.('code', node.value!, held)}
+      />
+    );
   if (node.type === 'list') return <ListBlock key={key} node={node} theme={theme} body={body} fx={fx} opts={opts} />;
   if (node.type === 'blockquote')
     return (

@@ -18,7 +18,7 @@ const expected = parseUnifiedDiff(PATCH)[0];
 const ghCalls: string[][] = [];
 const anyGit = () => ({ ok: true, stdout: 'abc', stderr: '', code: 0 });
 let gitRun: (args: string[]) => { ok: boolean; stdout: string; stderr: string; code: number } = anyGit;
-let answers: ((args: string[]) => { ok: boolean; stdout?: string; stderr?: string }) | null = null;
+let answers: ((args: string[]) => { ok: boolean; stdout?: string; stderr?: string; code?: string }) | null = null;
 installNativeStub({
   git: {
     run: async (_cwd: string, args: string[]) => gitRun(args),
@@ -135,7 +135,16 @@ test("the branch's open PR is read with its threads; no PR, a closed one or no G
   assert.equal(review?.threads.length, 1);
   assert.deepEqual(ghCalls[1].slice(-6), ['-f', 'owner=o', '-f', 'name=r', '-F', 'number=7']);
   for (const view of [
+    // a person without gh, or who never signed in to it, has no pull request to read here
+    { ok: false, stderr: '', code: 'ENOENT' },
+    { ok: false, stderr: 'To get started with GitHub CLI, please run:  gh auth login' },
     { ok: false, stderr: 'no pull requests found for branch "x"' },
+    // a GitLab project: gh names `gh auth login` there too, for other GitHub hosts
+    {
+      ok: false,
+      stderr:
+        'none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`',
+    },
     { ok: true, stdout: JSON.stringify({ url: 'https://github.com/o/r/pull/7', state: 'MERGED' }) },
   ]) {
     answers = () => view;
@@ -211,7 +220,7 @@ test('a line comment goes on the PR head at its line and side; a range adds its 
   answers = () => ({ ok: false, stderr: '' });
   await assert.rejects(
     postReviewComment('/repo', review, range, 'x', expected, () => true),
-    /gh failed/,
+    /GitHub did not answer\./,
   );
 });
 
@@ -229,6 +238,8 @@ test('partial connections disclose their limit, including a truncated comment co
 
 test('gh or JSON errors while finding a branch PR propagate for the pane to show Retry', async () => {
   for (const result of [
+    // a sign-in that ended is said, not taken for no pull request
+    { ok: false, stderr: 'HTTP 401: Bad credentials' },
     { ok: false, stderr: 'Authentication required' },
     { ok: false },
     { ok: true, stdout: 'broken JSON' },

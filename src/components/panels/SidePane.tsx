@@ -35,6 +35,7 @@ import { TasksTab } from '../tasks/TasksTab';
 import { chatOf } from '../../store/chats';
 import { closePaneTab, openChanges, setTerminalLayout } from '../../store/panes';
 import { sidePaneMoves } from '../../store/terminalMoves';
+import { askedFor, unasked } from '../../store/unaskedPanes';
 import { fileTabGone, noteFileShown, tabWorktree } from '../../store/fileTabMainCopy';
 import { ignoring } from '../../lib/ignored';
 import { frontTab, inView, paneLayer, viewChats } from '../../lib/agentTabs';
@@ -329,9 +330,11 @@ export function SidePane({
                       visible={!closed && visible}
                       onLayout={(termLayout, termFocus) => setTerminalLayout(t.id, termLayout, termFocus)}
                       onExit={() => closePaneTab(t.id)}
-                      onPaneExit={(pane) => pane === t.id && t.title === 'claude auth login' && void recheckClaude()}
+                      onPaneExit={(pane) => pane === t.id && t.title === 'claude auth login' && void recheckClaude(t.account)}
                       onClose={() => askClosePaneTab(t.id)}
                       moves={sidePaneMoves}
+                      unasked={unasked}
+                      asked={() => askedFor(t.id)}
                     />
                   </div>
                 )}

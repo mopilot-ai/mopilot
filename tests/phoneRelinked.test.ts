@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
+import { READ_AGAIN_MS } from '../mobile/src/remote/readAgain';
 const relinkedPath = '../mobile/src/remote/relinked';
-const { onRelinked, useRelinked, useFollowedAgain, READ_AGAIN_MS } = await import(relinkedPath);
+const { onRelinked, useRelinked, useFollowedAgain } = await import(relinkedPath);
 
 function rig(start: Record<string, unknown> = {}) {
   let snap: any = { phase: 'online', selectedPair: 'p', generation: 1, relinks: 0, ...start };

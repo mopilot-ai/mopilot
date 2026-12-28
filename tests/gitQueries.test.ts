@@ -386,3 +386,53 @@ test('an untracked nested repository is listed without line counts, and the rest
   assert.match(diff, /\+\+\+ b\/new\.txt/);
   assert.doesNotMatch(diff, /vendor/);
 });
+
+test('a folder git has no answer for says why: gone, no repository, or what a failing git said', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mopilot-git-problem-')));
+  const { run } = require('../electron/app/commands.cjs');
+  // the real commands, with `bin` first on PATH when a git of our own stands in for the system's
+  const queries = (bin?: string) =>
+    createGitQueries({
+      run: (cmd: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) => {
+        const env = { ...(options.env ?? process.env), GIT_CEILING_DIRECTORIES: tmp };
+        return run(cmd, args, { ...options, env: bin ? { ...env, PATH: bin } : env });
+      },
+    });
+  const fake = (name: string, script: string) => {
+    const bin = path.join(tmp, name);
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return bin;
+  };
+  try {
+    const plain = path.join(tmp, 'plain');
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(plain);
+    const bare = path.join(tmp, 'bare.git');
+    require('node:child_process').execFileSync('git', ['init', '-q', repo]);
+    require('node:child_process').execFileSync('git', ['init', '-q', '--bare', bare]);
+    assert.deepEqual(await queries().gitProblem(plain), { is: 'plain' });
+    assert.deepEqual(await queries().gitProblem(bare), { is: 'plain' });
+    assert.deepEqual(await queries().gitProblem(path.join(tmp, 'missing')), { is: 'gone' });
+    assert.deepEqual(await queries().gitProblem(''), { is: 'gone' });
+    assert.equal(await queries().gitProblem(repo), null);
+
+    for (const said of [
+      "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license'.",
+      `fatal: detected dubious ownership in repository at '${repo}'`,
+    ]) {
+      const bin = fake(`git${said.length}`, `printf '%s\\n' "${said}" >&2\nexit 69`);
+      assert.deepEqual(await queries(bin).gitProblem(repo), { is: 'failed', why: said });
+      assert.equal(await queries(bin).gitInfo(repo), null, 'the other callers still read null');
+    }
+    assert.deepEqual(await queries(fake('silent', 'exit 3')).gitProblem(repo), { is: 'failed', why: 'git exited with 3' });
+    assert.deepEqual(await queries(path.join(tmp, 'nothing')).gitProblem(repo), { is: 'failed', why: 'git was not found' });
+    // a runner that hands no error text on, as the Host's (host/src/hostSwitch.mjs)
+    const mute = createGitQueries({ run: async () => ({ ok: false, stdout: '', code: 128 }) });
+    assert.deepEqual(await mute.gitProblem(repo), { is: 'failed', why: 'git exited with 128' });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

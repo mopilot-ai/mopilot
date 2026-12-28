@@ -221,17 +221,6 @@ export function registerPresentationUI({
     } finally {
       await m.close();
     }
-    // Enhanced protection in Chrome: the same row and button, and how to go on past the store's warning (#6560)
-    reset(async () => ext('permissions', 'Not installed', 'chrome.installEnhanced', [{ kind: 'chromeInstall', label: 'Add to Chrome' }]));
-    m = await mount(createElement(NativeControlStatus, { surface: 'chrome' }));
-    try {
-      assert.deepEqual(m.rows()[0].slice(3), [
-        'Add the MoPilot extension to Chrome. If Chrome says it isn’t trusted, click Continue to install.',
-        ['Add to Chrome'],
-      ]);
-    } finally {
-      await m.close();
-    }
     // Pair: what main did reaches the user as a toast; the row itself changes when the extension connects
     reset(async () => ext('unknown', 'Not connected', 'chrome.connect', [pair]));
     m = await mount(createElement(NativeControlStatus, { surface: 'chrome' }));

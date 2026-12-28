@@ -10,11 +10,18 @@ import { stubStore, stubSlice } from './support/stubs.ts';
 import { inboxCount, type InboxRow } from '../src/lib/prInbox.ts';
 
 const { createElement: h, act } = await import('react');
-const store = fakeStore<any>({ runtime: {}, segments: {}, archived: [], claudeArchived: {}, agentTabs: {} });
+const store = fakeStore<any>({ route: { name: 'home' }, runtime: {}, segments: {}, archived: [], claudeArchived: {}, agentTabs: {} });
 let notify: (v: any) => void = () => {};
 const empty = { children: {}, deliveries: {}, proposals: {}, queue: [], plans: {}, wrapUps: {} };
 const opened: string[] = [];
-stubStore({ useStore: store.useStore, navigate: () => {}, toast: () => {}, chatKind: () => 'claude', chatOf: (id: string) => id });
+stubStore({
+  useStore: store.useStore,
+  get: store.getState,
+  navigate: () => {},
+  toast: () => {},
+  chatKind: () => 'claude',
+  chatOf: (id: string) => id,
+});
 stubSlice('src/store/panes.ts', { toggleTasksPane: (id: string) => opened.push(id) });
 // the session a "needs you" click opens
 const chatsOpened: string[] = [];

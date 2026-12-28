@@ -123,6 +123,32 @@ test("the stealth restart runs on the hook's clock, and only its own checks", as
   stealth.stop();
 });
 
+test('the hook says what holds the restart, and counts the windows that took the focus and began the wait again', async () => {
+  const { Module, hook } = setup();
+  const now = { enabled: false, ready: false, focused: true, fullScreen: true, quiet: false };
+  let installs = 0;
+  const stealth = Module._load('./stealthUpdate.cjs').createStealthUpdate({
+    enabled: () => now.enabled,
+    ready: () => now.ready,
+    focused: () => now.focused,
+    fullScreen: () => now.fullScreen,
+    quiet: async () => now.quiet,
+    install: async () => void installs++,
+  });
+  assert.deepEqual(await hook.holds(), ['off', 'no update', 'focus', 'full screen', 'busy']);
+  Object.assign(now, { enabled: true, ready: true, focused: false, fullScreen: false });
+  assert.deepEqual(await hook.holds(), ['busy']);
+  now.quiet = true;
+  assert.deepEqual(await hook.holds(), []);
+  await hook.tick();
+  hook.advance(IDLE_MS);
+  assert.equal(hook.refocused(), 0);
+  stealth.reset();
+  assert.equal(hook.refocused(), 1);
+  await hook.tick();
+  assert.equal(installs, 0, 'the ten minutes began again');
+});
+
 test('other modules, and a module still loading (a require cycle), pass through untouched', () => {
   const { Module, modules, hook, loads } = setup();
   modules['./other.cjs'] = { x: 1 };

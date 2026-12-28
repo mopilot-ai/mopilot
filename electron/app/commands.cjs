@@ -32,7 +32,7 @@ const winExists = (p) => {
 /**
  * @param {import('../main.cjs').CommandsDeps} deps what main.cjs passes in
  */
-function createCommands({ shell, isWin }) {
+function createCommands({ isWin }) {
   const WIN_APP_PATHS = (() => {
     if (!isWin) return {};
     const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -65,7 +65,8 @@ function createCommands({ shell, isWin }) {
       return detach('powershell.exe', ['-NoExit'], { cwd: dir });
     }
     const exe = WIN_APP_PATHS[target];
-    if (!exe || !winExists(exe)) return shell.openPath(p).then((err) => ({ ok: !err, code: err ? 1 : 0, stdout: '', stderr: err }));
+    // never its default app instead: that would run a script the user only wanted to read
+    if (!exe || !winExists(exe)) return Promise.resolve({ ok: false, code: 1, stdout: '', stderr: 'The app is not installed.' });
     return detach(exe, [p]);
   }
   return { run, winExists, WIN_APP_PATHS, openInWindows };

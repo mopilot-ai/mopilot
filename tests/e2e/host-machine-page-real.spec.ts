@@ -229,8 +229,11 @@ test('every control of a machine’s page does its work on a real Host, and the 
     await choose(page, 'Daily limit', '$5');
     await expect.poll(async () => (await kept(page)).spend?.dayUsd).toBe(5);
     await softly('the Host’s daily limit is 5', () => expect.poll(async () => (await hostSays(page)).spend.dayLimitUsd).toBe(5));
+    // a rule and a limit right after it: the limit waits for the rule, so its document doesn't take the rule back
+    await dialog.getByRole('switch', { name: 'Quiet hours' }).click();
     await choose(page, 'Limit per chat', '$10');
     await expect.poll(async () => (await kept(page)).spend?.chatUsd).toBe(10);
+    expect((await kept(page)).notify.quiet).toBeNull();
     await expect(dialog.getByRole('meter', { name: 'Spent today' })).toBeVisible();
     await choose(page, 'Daily limit', 'None');
     await softly('the Host’s daily limit is none', () => expect.poll(async () => (await hostSays(page)).spend.dayLimitUsd).toBeNull());
@@ -348,6 +351,9 @@ test('Managed: an organization’s policy file the Host reads shows its name, lo
   await expect(rules.locator('.settings-row', { hasText: 'Pause a run after' })).toContainText('Managed by Acme');
   const spending = dialog.locator('.settings-group', { has: page.locator('.settings-group-title', { hasText: 'Spending' }) });
   await expect(spending.locator('.settings-row', { hasText: 'Daily limit' })).toContainText('Managed by Acme');
+  // and is off: its menu used to open and drop the choice (#6740)
+  for (const name of ['Daily limit', 'Limit per chat', 'Most a chat may do', 'Pause a run after'])
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
   await expect.poll(async () => ((await hostSays(page)).policy as any).organization).toBe('Acme');
   await managed.scrollIntoViewIfNeeded();
   await shootBoth(page, harness.app, 'machine-page-managed', { clip: (await managed.boundingBox())! });

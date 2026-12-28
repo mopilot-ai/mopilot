@@ -332,7 +332,14 @@ function SearchPaletteBody() {
   let lastSection = '';
   return (
     <div className="palette-backdrop" onMouseDown={close}>
-      <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="palette"
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          // the field keeps the keyboard wherever the palette is pressed: the arrows, Enter and Escape are heard there
+          if (e.target !== inputRef.current) e.preventDefault();
+        }}
+      >
         <div className="palette-field">
           <Search className="palette-field-icon" size={16} strokeWidth={1.8} aria-hidden />
           <input
@@ -398,8 +405,6 @@ function SearchPaletteBody() {
                       className="palette-remove"
                       aria-label={`Remove search ${en.title}`}
                       tabIndex={-1}
-                      // the field keeps the focus: the next key still searches, and Escape still closes
-                      onMouseDown={(e) => e.preventDefault()}
                       onClick={en.remove}
                     >
                       <X size={13} strokeWidth={1.8} />

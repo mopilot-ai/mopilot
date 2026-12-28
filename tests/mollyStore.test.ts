@@ -185,11 +185,36 @@ test('a damaged database is set aside and stops the store until acknowledged', (
     (e: any) => e instanceof StoreDamagedError && /kept as/.test(e.message),
   );
   assert.ok(fs.existsSync(`${file}.stopped`));
-  assert.throws(() => openStore({ file, now: () => 8, fsOps: fs }), StoreDamagedError);
+  // after a restart the marker still names the copy
+  assert.throws(
+    () => openStore({ file, now: () => 8, fsOps: fs }),
+    (e: any) => e instanceof StoreDamagedError && e.setAside === `${file}.damaged-7`,
+  );
+  fs.writeFileSync(`${file}.stopped`, 'no copy named here');
+  assert.throws(
+    () => openStore({ file, now: () => 8, fsOps: fs }),
+    (e: any) => e.setAside === null,
+  );
   assert.equal(acknowledgeDamage(file, fs), true);
   assert.equal(acknowledgeDamage(file, fs), false);
   const store = openStore({ file, now: () => 9, fsOps: fs });
   assert.deepEqual(store.bots.list(), []);
   store.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a damaged database that cannot be set aside is itself the kept copy, also after a restart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'molly-store-'));
+  const file = path.join(dir, 'molly.db');
+  fs.writeFileSync(file, 'not a database at all');
+  const stuck = {
+    ...fs,
+    renameSync: () => {
+      throw new Error('busy');
+    },
+  };
+  const kept = (e: any) => e instanceof StoreDamagedError && e.setAside === file;
+  assert.throws(() => openStore({ file, now: () => 7, fsOps: stuck }), kept);
+  assert.throws(() => openStore({ file, now: () => 8, fsOps: fs }), kept);
   fs.rmSync(dir, { recursive: true, force: true });
 });

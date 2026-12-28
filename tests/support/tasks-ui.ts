@@ -5,7 +5,14 @@ import { fakeStore, iconStubs, mockSource, taggedIcon, stubStore, stubSlice } fr
 import { createElement as h, act } from 'react';
 import { installNativeStub } from './ports/native.ts';
 
-const app = fakeStore<any>({ paneTabs: [], paneActive: '', diffPanel: { open: false }, paneFull: false, runtime: {} });
+const app = fakeStore<any>({
+  paneTabs: [],
+  paneActive: '',
+  diffPanel: { open: false },
+  paneFull: false,
+  runtime: {},
+  route: { name: 'home' },
+});
 const sessions = fakeStore<any>({});
 const EMPTY = { tasks: [], approvals: [] };
 const calls: any[][] = [];
@@ -16,6 +23,7 @@ const rec =
   };
 stubStore({
   useStore: app.useStore,
+  get: app.getState,
   setState: app.setState,
   stopAllTasks: rec('stopAllTasks'),
 });
@@ -109,7 +117,7 @@ const byText = (host: any, sel: string, t: string) => [...host.querySelectorAll(
 beforeEach(() => {
   calls.length = 0;
   outputObservers.length = 0;
-  app.reset({ paneTabs: [], paneActive: '', diffPanel: { open: false }, paneFull: false, runtime: {} });
+  app.reset({ paneTabs: [], paneActive: '', diffPanel: { open: false }, paneFull: false, runtime: {}, route: { name: 'home' } });
   B.setTaskStopperResolver(() => null);
   B.setTaskOutputReaderResolver(() => null);
 });

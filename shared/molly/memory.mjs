@@ -65,7 +65,7 @@ export function factLine(text, now = Date.now()) {
 
 /**
  * MEMORY.md with the line holding `fact` removed, matched by its words (case-insensitive, the date and source
- * ignored). Reports which line it was so an undo can put it back exactly.
+ * ignored): the line that says just that, else the first that contains it. Reports which line it was so an undo can put it back exactly.
  * @returns {{ text: string, removed: string | null, index: number }}
  */
 export function forgetFact(memory, fact) {
@@ -74,10 +74,9 @@ export function forgetFact(memory, fact) {
     .trim();
   const lines = String(memory ?? '').split('\n');
   if (!wanted) return { text: lines.join('\n'), removed: null, index: -1 };
-  const index = lines.findIndex((line) => {
-    const f = factOf(line);
-    return f && (f.text.toLowerCase() === wanted || f.text.toLowerCase().includes(wanted));
-  });
+  const said = lines.map((line) => factOf(line)?.text.toLowerCase());
+  const exact = said.indexOf(wanted);
+  const index = exact >= 0 ? exact : said.findIndex((text) => text?.includes(wanted));
   if (index < 0) return { text: lines.join('\n'), removed: null, index: -1 };
   const removed = lines[index];
   lines.splice(index, 1);

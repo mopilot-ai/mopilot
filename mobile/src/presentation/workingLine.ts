@@ -57,6 +57,9 @@ export function lastTurn(rows: readonly Row[]): { you: string | null; asSent?: s
     .filter((text) => text.trim())
     .join('\n\n');
   const mine = rows[start];
-  const whole = mine?.asSent ? { asSent: mine.asSent } : mine?.quoted?.length ? { cut: true as const } : {};
+  // a retry sends words alone, so a message with pictures cannot go again from here
+  const pictured = !!(mine?.images || mine?.pictures?.length || mine?.hostPictures);
+  const cut = { cut: true as const };
+  const whole = pictured ? cut : mine?.asSent ? { asSent: mine.asSent } : mine?.quoted?.length ? cut : {};
   return { you: mine?.text.trim() ? mine.text : null, ...whole, reply: reply || null };
 }

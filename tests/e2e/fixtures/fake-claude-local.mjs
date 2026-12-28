@@ -97,9 +97,12 @@ async function compact(msg, text, cli) {
     },
   }));
   record?.('user', { uuid: summary, message: { role: 'user', content: SUMMARY }, isVisibleInTranscriptOnly: true, isCompactSummary: true });
+  // the command and its caveat carry the time it was sent, its output the time it was done
+  const timestamp = new Date(started).toISOString();
   record?.('user', {
     uuid: cli.uuid(),
     isMeta: true,
+    timestamp,
     message: {
       role: 'user',
       content:
@@ -108,6 +111,7 @@ async function compact(msg, text, cli) {
   });
   record?.('user', {
     uuid: msg.uuid || cli.uuid(),
+    timestamp,
     message: {
       role: 'user',
       content:

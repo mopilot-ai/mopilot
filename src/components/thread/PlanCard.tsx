@@ -6,6 +6,7 @@ import { settledText } from '../../lib/streamCut';
 import type { ReactNode } from 'react';
 import { FileText } from 'lucide-react';
 import { Markdown } from '../markdown/Markdown';
+import { besideChat } from '../../session/besideChat';
 import { openMessageLink } from '../../session/open';
 import { basename } from '../../lib/paths';
 import { useStore } from '../../store/core';
@@ -40,7 +41,10 @@ export function PlanCard({
       <div className="plan-card-head plan-pane-card-head">
         <span>Plan</span>
         {threadId && (
-          <button className="btn-pill" onClick={() => openPlanPane(threadId, turnId && item.id ? { turnId, itemId: item.id } : undefined)}>
+          <button
+            className="btn-pill"
+            onClick={() => besideChat(threadId, () => openPlanPane(threadId, turnId && item.id ? { turnId, itemId: item.id } : undefined))}
+          >
             Open plan
           </button>
         )}

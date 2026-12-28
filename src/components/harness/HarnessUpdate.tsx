@@ -124,6 +124,8 @@ export function UpdateFlow({ u }: { u: HarnessUpdate }) {
           <TermView
             tab={{ id: run.id, cwd: '', title: run.command }}
             visible
+            // nothing is typed in it, and an update that waited for the chats starts by itself
+            focused={false}
             readOnly
             transport={runTransport(run.id)}
             onExit={() => undefined}

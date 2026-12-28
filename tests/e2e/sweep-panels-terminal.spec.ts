@@ -59,6 +59,8 @@ test('sweep: terminal tabs, splits, find, links, exit, close, restore', async ({
   await tab.focus();
   await page.keyboard.press('Enter');
   await expect(tab).toHaveAttribute('aria-pressed', 'true');
+  // the terminal just shown takes the keyboard a frame later: a key pressed before that goes to it, not to the button
+  await expect(panel.locator('.xterm:visible .xterm-helper-textarea')).toBeFocused();
   await panel
     .locator('[data-term-tab]')
     .nth(1)

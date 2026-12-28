@@ -37,6 +37,11 @@ async function screen(request: () => unknown, key?: string) {
     },
   };
 }
+/** Until the upload's note says how it ended: a loaded machine gets as long as it needs. */
+const ended = (result: string, what: string) =>
+  waitFor(() => last()?.result === result, what, { step: () => act(async () => new Promise((resolve) => setTimeout(resolve, 20))) });
+/** The wait before a part is sent again: long enough for the test to choose the other computer first, also on a busy machine. */
+const WAIT = 250;
 const big = () => ({ name: 'v.mp4', mime: 'video/mp4', base64: 'A'.repeat(CHUNK * 2 + 4) });
 const last = () => perf.report().uploads.at(-1);
 const parts = (note: any) =>
@@ -60,8 +65,7 @@ test('an upload that went is told part by part on its connection, done', async (
 
 test('a part the connection lost, the wait, and the computer named by the next request: the note says each, and why the tile shows Retry', async () => {
   const waits = uploadRetry.waits;
-  // long enough for the other computer to be chosen before the part is sent again, also on a busy machine
-  uploadRetry.waits = [250];
+  uploadRetry.waits = [WAIT];
   perf.start();
   try {
     const { runtime } = scripted((m, p) => {
@@ -75,16 +79,14 @@ test('a part the connection lost, the wait, and the computer named by the next r
     await flush();
     which = other;
     await s.draw();
-    await waitFor(() => last()?.result === 'retry', 'the part is sent again and refused', {
-      step: () => act(async () => new Promise((resolve) => setTimeout(resolve, 20))),
-    });
+    await ended('retry', 'the part is sent again and refused');
     const note = last();
     assert.deepEqual(parts(note), [
       [0, 1, 'same', 'ok'],
       [1, 1, 'same', 'lost'],
       [1, 9, 'other', 'other-computer'],
     ]);
-    assert.deepEqual([note.waits, note.result, note.reason], [[250], 'retry', 'other-computer']);
+    assert.deepEqual([note.waits, note.result, note.reason], [[WAIT], 'retry', 'other-computer']);
     await s.done();
   } finally {
     uploadRetry.waits = waits;
@@ -172,7 +174,7 @@ test('how a part ended, in fixed words: never the error’s own', () => {
 
 test('a request made outside ownedRequest names no connection; a later one that names no computer is told as none', async () => {
   const waits = uploadRetry.waits;
-  uploadRetry.waits = [5];
+  uploadRetry.waits = [WAIT];
   perf.start();
   try {
     // a bare request: no computer and no connection named
@@ -194,8 +196,7 @@ test('a request made outside ownedRequest names no connection; a later one that 
     await flush();
     which = none;
     await s.draw();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    await flush();
+    await ended('retry', 'the part is not sent to no computer');
     assert.deepEqual(parts(last()).at(-1), [1, 3, 'none', 'other-computer']);
     await s.done();
   } finally {
@@ -215,9 +216,7 @@ test('a part whose channel closed under it is sent again from the confirmed part
     });
     const s = await screen(() => ownedRequest(runtime));
     await act(async () => s.api().add(big()));
-    await flush();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    await flush();
+    await ended('done', 'the part is sent again and goes');
     assert.equal(s.api().items[0].state, 'done', 'it went, with no Retry');
     assert.deepEqual(parts(last()), [
       [0, 1, 'same', 'ok'],

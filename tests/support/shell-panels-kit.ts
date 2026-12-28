@@ -26,22 +26,23 @@ export type Calls = unknown[][];
 export function fakeStore(initial: Record<string, any>) {
   // the window's room for its side panels (src/lib/shellFit.ts): both fit unless a test says otherwise
   let state: Record<string, any> = { shellFit: { sidebar: true, summary: true }, shellForced: {}, chatMoved: {}, ...initial };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(s?: any, prev?: any) => void>();
   const calls: Calls = [];
-  const emit = () => listeners.forEach((cb) => cb());
   const set = (patch: any) => {
+    const prev = state;
     state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
-    emit();
+    listeners.forEach((cb) => cb(state, prev));
   };
   const useStore: any = (selector: (s: any) => any) =>
     useSyncExternalStore(
-      (cb) => {
-        listeners.add(cb);
-        return () => listeners.delete(cb);
-      },
+      (cb) => useStore.subscribe(cb),
       () => selector(state),
     );
   useStore.getState = () => state;
+  useStore.subscribe = (cb: (s: any, prev: any) => void) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  };
   const record =
     (name: string) =>
     (...args: unknown[]) => {

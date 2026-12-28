@@ -23,6 +23,7 @@ const signInProblem = (text) => /gh auth login|not logged in|authentication (fai
 /** A command that failed without a word: killed at its time limit, or not installed. Never taken for a sign-in problem. */
 const NO_ANSWER = 'GitHub CLI did not answer: it timed out or is not installed.';
 const SIGN_IN = 'GitHub CLI is not signed in. Run `gh auth login` in a terminal, then try again.';
+const UNKNOWN_SERVER = 'GitHub CLI doesn’t know this repository’s server. If it is GitHub Enterprise, run `gh auth login` for it first.';
 /** The first canonical pull request URL in gh's output. */
 const urlIn = (text) => {
   for (const word of text.split(/\s+/)) {
@@ -121,6 +122,8 @@ async function createPullRequest(run, cwd, input) {
   }
   const existing = /already exists/i.test(made.stderr) ? urlIn(made.stderr) : null;
   if (existing) return { status: /** @type {const} */ ('exists'), url: existing };
+  // before the sign-in: gh's words for a server that is no GitHub name `gh auth login` too
+  if (/known GitHub host/i.test(made.stderr)) return refuse('unknown_server', UNKNOWN_SERVER);
   if (signInProblem(made.stderr)) return refuse('gh_auth', SIGN_IN);
   const why = brief(made.stderr, NO_ANSWER);
   if (/no commits between/i.test(made.stderr)) return refuse('no_commits', why);

@@ -2,7 +2,7 @@
 
 /**
  * Why a gh call failed, in words for the Scheduled page.
- * @param {{ stdout: string, stderr: string }} r
+ * @param {{ stdout: string, stderr: string, code?: number | string }} r `code`: 'ENOENT' when there is no gh to run, which says nothing on stderr
  * @returns {{ ok: false, reason: 'rate-limited' | 'sign-in' | 'unavailable' | 'failed', error: string }}
  */
 export function ghProblem(r) {
@@ -15,7 +15,7 @@ export function ghProblem(r) {
       reason: 'sign-in',
       error: 'GitHub CLI isn’t signed in, or its sign-in was revoked. Run `gh auth login` in a terminal.',
     };
-  if (/ENOENT|command not found|executable file not found|is not recognized/i.test(said))
+  if (r.code === 'ENOENT' || /ENOENT|command not found|executable file not found|is not recognized/i.test(said))
     return { ok: false, reason: 'unavailable', error: 'GitHub CLI (gh) isn’t installed. Install it, then run `gh auth login`.' };
   return { ok: false, reason: 'failed', error: 'GitHub CLI couldn’t look for events. MoPilot tries again.' };
 }

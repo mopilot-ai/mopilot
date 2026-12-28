@@ -136,10 +136,12 @@ test('⌃G (or the menu) opens go to line: a line in range goes there, one out o
   await click(one(r.host, '[role="menuitem"]', 'Go to line…'));
   await key(one(r.host, '[aria-label="Go to line"]'), { key: 'Escape' });
   assert.equal(r.host.querySelector('[aria-label="Go to line"]'), null);
+  assert.equal(document.activeElement, one(r.host, '.cm-content'), 'a closed bar gives the code the keyboard back');
   await menu();
   await click(one(r.host, '[role="menuitem"]', 'Go to line…'));
   await click(one(r.host, '[aria-label="Close go to line bar"]'));
   assert.equal(r.host.querySelector('[aria-label="Go to line"]'), null);
+  assert.equal(document.activeElement, one(r.host, '.cm-content'));
   await key(one(r.host, '.file-editor'), { key: 'g', ctrlKey: true, metaKey: true });
   assert.equal(r.host.querySelector('[aria-label="Go to line"]'), null, '⌃⌘G is not go to line');
   await r.unmount();
@@ -183,9 +185,11 @@ test('find in file counts the matches, steps between them either way and closes 
     await key(input, { key: 'Escape' });
     assert.equal(r.host.querySelector('input[aria-label="Find in file"]'), null);
     assert.equal(r.host.querySelector('.cm-find-match, .cm-find-current'), null, 'closing find clears its marks');
+    assert.equal(document.activeElement, one(r.host, '.cm-content'), 'and gives the code the keyboard back');
     await click(one(r.host, 'button[aria-label="Find in file"]'));
     await click(one(r.host, '[aria-label="Close find"]'));
     assert.equal(r.host.querySelector('input[aria-label="Find in file"]'), null);
+    assert.equal(document.activeElement, one(r.host, '.cm-content'));
     await r.unmount();
   }
 });

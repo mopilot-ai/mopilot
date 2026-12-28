@@ -53,7 +53,9 @@ test('actions after >, the open chat pinned and its link copied from the palette
   // the chat is found by its words, and listed under the title its agent has given it by now
   await row(page, '(tidy the release notes|Fake chat title)').first().click();
   await openPalette(page);
-  await expect(page.locator('.palette-section', { hasText: 'Recent searches' })).toBeVisible();
+  // a press on a heading leaves the keyboard in the field, where the arrows, Enter and Escape are heard
+  await page.locator('.palette-section', { hasText: 'Recent searches' }).click();
+  await expect(field(page)).toBeFocused();
   await expect(row(page, 'release')).toBeVisible();
   await shootBoth(page, harness.app, 'palette-recent-searches', { animations: 'disabled' });
   await page.getByRole('button', { name: 'Remove search release' }).click({ force: true });

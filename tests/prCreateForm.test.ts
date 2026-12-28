@@ -230,3 +230,16 @@ test('words that could not be written, or that arrive after the form closed, lea
   await late.unmount();
   await act(async () => release({ title: 'Too late', body: '' }));
 });
+
+test('one who goes on typing elsewhere while the branch is read keeps the keyboard', async () => {
+  const read = deferred();
+  const f = await mount({ createDraft: () => read.promise });
+  const message = document.body.appendChild(document.createElement('textarea'));
+  message.focus();
+  await act(async () => read.resolve(draft()));
+  await settle(act);
+  assert.equal(f.field('Pull request title').value, 'Add merge');
+  assert.equal(document.activeElement, message);
+  message.remove();
+  await f.unmount();
+});

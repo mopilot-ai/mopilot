@@ -4,6 +4,7 @@ import { LOW_LEFT } from '../../harness/accountMenuUsage';
 import { percentLeft, planWindowName, RESET_SINCE_READ, resetWhen, usedNow } from '../../harness/usageWindows';
 import { withKeys } from '../../lib/listKeys';
 import { type ComposerPlanUsage, refreshComposerUsage } from '../../session/harness/composerPlan';
+import { besideChat } from '../../session/besideChat';
 import { openSessionPane } from '../../store/outputs/pane';
 import { RefreshCw } from '../ui/icons';
 import { PaceTick, PaceWord, windowPace } from '../accounts/pace';
@@ -100,7 +101,7 @@ export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: Compose
               className="btn-link"
               onClick={() => {
                 onDone();
-                openSessionPane(pane, 'usage');
+                besideChat(pane, () => openSessionPane(pane, 'usage'));
               }}
             >
               All usage

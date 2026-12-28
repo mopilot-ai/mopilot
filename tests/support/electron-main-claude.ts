@@ -24,7 +24,7 @@ export function claudeFakes({
   for (const k of [
     'scrubProcessEnv',
     'probeInfo',
-    'messages',
+    'took',
     'allTurns',
     'replies',
     'summarize',

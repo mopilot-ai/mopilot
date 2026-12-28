@@ -1,5 +1,5 @@
 // A field among the messages (your own words for a question, a form's, a message being changed) stays in sight while you type: a list that keeps its place let the keyboard come up over it.
-import { type RefObject, useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { focusedField } from '../ui/ds/TextInput';
 import { useReducedMotionEnabled } from '../ui/ds/useReducedMotion';
@@ -47,11 +47,14 @@ export function moveFor(top: number, height: number, from: number, to: number): 
  * `dock` are what covers it at its top and over the keyboard; `holdsPin`: a message still stands pinned at the top. No list: the older path, whose own view gets smaller.
  *
  * React Native may still count the list where it stood before a move of the surface's own. The place it is sent to is right all the same, but it may be sent there without need.
+ *
+ * True while such a field has the keyboard: what floats over the list stands aside then (the round arrow covered the middle of a card's next field).
  */
 export function useFieldInSight(list: RefObject<unknown> | null, header: number, dock: RefObject<number>, holdsPin: () => boolean) {
   const animated = !useReducedMotionEnabled();
   const latest = useRef({ header, animated, holdsPin });
   latest.current = { header, animated, holdsPin };
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
     if (!list) return;
     let wait: ReturnType<typeof setTimeout> | undefined;
@@ -61,10 +64,14 @@ export function useFieldInSight(list: RefObject<unknown> | null, header: number,
       const field = focusedField() as unknown as Field | null;
       if (!view || !content || !field) return;
       const pin = latest.current.holdsPin() ? pins.get(field) : undefined;
-      if (pin) return pin();
+      if (pin) {
+        setTyping(true);
+        return pin();
+      }
       field.measureLayout(
         content,
-        (_x, y, _width, height) =>
+        (_x, y, _width, height) => {
+          setTyping(true);
           field.measureInWindow((_left, top) => {
             const line = keyboard - dock.current;
             let [from, to] = [latest.current.header + OVER, line - UNDER];
@@ -77,9 +84,10 @@ export function useFieldInSight(list: RefObject<unknown> | null, header: number,
                 });
             const move = moveFor(top, height, from, to);
             if (move) view.scrollTo({ y: y - top + move, animated: latest.current.animated });
-          }),
+          });
+        },
         // the message box, or Find's: not one of the list's
-        () => undefined,
+        () => setTyping(false),
       );
     };
     const drop = () => clearTimeout(wait);
@@ -88,11 +96,19 @@ export function useFieldInSight(list: RefObject<unknown> | null, header: number,
       wait = setTimeout(() => look(event.endCoordinates.screenY), ms);
     };
     waits.add(drop);
-    const heard = [Keyboard.addListener('keyboardWillShow', then(OWN_MOVE)), Keyboard.addListener('keyboardDidShow', then(AT_REST))];
+    const heard = [
+      Keyboard.addListener('keyboardWillShow', then(OWN_MOVE)),
+      Keyboard.addListener('keyboardDidShow', then(AT_REST)),
+      Keyboard.addListener('keyboardWillHide', () => {
+        drop();
+        setTyping(false);
+      }),
+    ];
     return () => {
       drop();
       waits.delete(drop);
       heard.forEach((one) => one.remove());
     };
   }, [list, dock]);
+  return typing;
 }

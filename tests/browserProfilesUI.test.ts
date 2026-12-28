@@ -29,9 +29,9 @@ installNativeStub({
       pickChat: answer('pickChat'),
     },
     webPermissions: (id?: string) =>
-      id === '33333333'
-        ? Promise.resolve(null)
-        : Promise.resolve([{ origin: id ? 'https://work.test' : 'https://home.test', permissions: ['camera'] }]),
+      id === '44444444'
+        ? Promise.reject(new Error('damaged file'))
+        : Promise.resolve(id === '33333333' ? null : [{ origin: id ? 'https://work.test' : 'https://home.test', permissions: ['camera'] }]),
     forgetWebPermission: (...a: any[]) => (f.calls.push(['forget', ...a]), Promise.resolve([])),
     view: {
       bind: (...a: any[]) => (f.calls.push(['bind', ...a]), Promise.resolve({ id: 3, state: { url: '', partition: f.partition } })),
@@ -120,6 +120,21 @@ test('Settings: nothing without pane views; an unreadable list offers Start over
   assert.match(box.textContent!, /Couldn\u2019t read your browser profiles/);
   await click(button('Start over'));
   assert.deepEqual(f.calls, [['reset']]);
+});
+
+test('Settings: a profile whose site permissions cannot be read is said, and the others still show', async () => {
+  f.state = profiles({ profiles: [{ id: '44444444', name: 'Damaged' }] });
+  await render(createElement(BrowserWebPermissions));
+  assert.match(box.textContent!, /Couldn't read site permissions.*damaged file.*Retry.*https:\/\/home\.test · Camera/);
+});
+
+test('Settings: Clear data tells the page, which lists what imports brought there', async () => {
+  f.state = profiles();
+  await render(createElement(BrowserProfiles, { onCleared: () => f.calls.push(['cleared']) }));
+  await click(button('Clear data'));
+  assert.deepEqual(f.calls, []);
+  await click(button('Clear data', 1));
+  assert.deepEqual(f.calls, [['clear', WORK], ['toast', 'Cleared the data of Work'], ['cleared']]);
 });
 
 test('Settings: Default stays, New profile and Rename keep the sheet on a refusal, Clear data and Delete ask first', async () => {

@@ -5,6 +5,7 @@ import type { PaneTab } from './state';
 import { get, set } from './core';
 import { focusedChat } from './split';
 import { chatOf } from './chats';
+import { unasked } from './unaskedPanes';
 import { paneOpensFull } from '../lib/paneLayout';
 import { artifactCall, artifactOpenRequest } from '../lib/designToolCall';
 
@@ -71,7 +72,7 @@ export function onArtifactPublished(threadId: string, item: unknown) {
   const chat = chatOf(threadId);
   if (focusedChat(s) !== chat) return;
   // the model asked to show a page (the Artifact tool's open): in front, as it asked
-  if (!made) return void openArtifactTab({ url: asked as string }, chat);
+  if (!made) return void unasked(() => openArtifactTab({ url: asked as string }, chat));
   const open = s.paneTabs.some((t) => t.id === tabId(chat, made.canonical));
-  if (made.action === 'created' || open) openArtifactTab(made, chat, made.action === 'created' || s.diffPanel.open);
+  if (made.action === 'created' || open) unasked(() => openArtifactTab(made, chat, made.action === 'created' || s.diffPanel.open));
 }

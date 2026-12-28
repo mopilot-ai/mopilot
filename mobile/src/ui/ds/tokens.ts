@@ -29,6 +29,8 @@ export const size = {
   /** a row in a sheet; the second is a row with a subtitle */
   sheetRow: 52,
   sheetRowSub: 68,
+  /** a line to type in on a sheet, round at both ends */
+  sheetField: 48,
 } as const;
 
 /** The page edge in points. */

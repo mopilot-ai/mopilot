@@ -12,7 +12,7 @@ mockStore({ setPrefs: (p: any) => impl.setPrefs?.(p) });
 autoMock('src/components/panels/TerminalPanel.tsx', 'term', {
   // the terminal's exit is main's to say (the status line), so the view's own exit callback does nothing
   TermView: ({ tab, readOnly, onExit }: { tab: { id: string }; readOnly: boolean; onExit: (code: number) => unknown }) =>
-    h('div', { 'data-term': tab.id, 'data-readonly': String(readOnly), 'data-exit': String(onExit(0)) }),
+    h('div', { 'data-term': tab.id, 'data-readonly': String(readOnly), 'data-exit': String(onExit(0)) }, h('textarea')),
 });
 autoMock('src/session/harness/terminal.ts', 'terminal', {
   useTerminalChats: terminalStore,
@@ -123,6 +123,28 @@ test('the view shows its terminal, read-only while nothing runs, and Start asks 
   assert.equal(running.$('button'), null);
   assert.equal(running.$('[data-term]')!.getAttribute('data-readonly'), 'false');
   await running.unmount();
+});
+
+test('Find in Chat, asked of a chat that is a terminal, opens the find of the terminal on screen', async () => {
+  resetStore({ segments: {} });
+  views[KEY] = view();
+  const r = await render(h('div', null, h(TerminalChat, { threadId: KEY }), h(TerminalChat, { threadId: KEY })));
+  const found: unknown[] = [];
+  const onShortcut = (event: Event) =>
+    found.push([(event as CustomEvent).detail, r.$$('textarea').indexOf(document.activeElement as HTMLTextAreaElement)]);
+  window.addEventListener('workspace-shortcut', onShortcut);
+  const ask = (threadId: string) => settle(() => void window.dispatchEvent(new CustomEvent('find-in-chat', { detail: { threadId } })));
+  await ask('another');
+  assert.deepEqual(found, []);
+  await ask(KEY);
+  assert.deepEqual(found, [[{ id: 'terminal-find' }, 0]], 'once, in the first view, which has the focus by then');
+  await settle(() => (r.$$('textarea')[1] as HTMLTextAreaElement).focus());
+  await ask(KEY);
+  assert.deepEqual(found.at(-1), [{ id: 'terminal-find' }, 1], 'the view with the focus');
+  await r.unmount();
+  await ask(KEY);
+  assert.equal(found.length, 2);
+  window.removeEventListener('workspace-shortcut', onShortcut);
 });
 
 test('ThreadView shows the terminal while the chat’s current segment is one, else its transcript', async () => {

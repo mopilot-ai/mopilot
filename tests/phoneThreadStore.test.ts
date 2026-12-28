@@ -67,6 +67,7 @@ test('A: a streamed word redraws the reader of the thread and not the reader of 
     notes: 0,
     move: 'none',
     running: false,
+    stands: '',
     steps: 0,
   });
   const base = thread();
@@ -79,6 +80,7 @@ test('A: a streamed word redraws the reader of the thread and not the reader of 
     notes: 1,
     move: 'none',
     running: false,
+    stands: '[null,false,"idle",false]',
     steps: 3,
   });
   const shellBefore = draws.shell;

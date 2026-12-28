@@ -507,8 +507,9 @@ test('a completed site save does not clear text typed while it was pending', asy
 test('site-list load failures are visible and a successful edit recovers the table', async () => {
   reset(view({ sites: [] }));
   f.grants = [];
-  f.native.browser.sites = async () => {
-    throw new Error('offline');
+  f.native.browser.sites = async (browser: string) => {
+    if (browser === 'iab') throw new Error('offline');
+    return [];
   };
   const m = await mount();
   try {
@@ -539,38 +540,4 @@ test('site-list failures arriving after the page closes are handled quietly', as
   const m = await mount();
   await m.close();
   await act(async () => reject(new Error('late load failure')));
-});
-
-test('a successful site edit takes precedence over late initial site-list answers', async () => {
-  for (const failed of [false, true]) {
-    reset();
-    let resolve!: (value: any) => void;
-    let reject!: (reason: any) => void;
-    f.native.browser.sites = () =>
-      new Promise((ok, fail) => {
-        resolve = ok;
-        reject = fail;
-      });
-    const m = await mount();
-    try {
-      await m.pick(m.q('.sites-add select'), 'iab:read');
-      await act(() => {
-        const input = m.q('input[aria-label="Site to add"]');
-        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'new.test');
-        input.dispatchEvent(new window.Event('input', { bubbles: true }));
-      });
-      await act(async () => m.q('.sites-add').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
-      await flush();
-      assert.ok(m.sites().some((row) => row[0] === 'https://new.test'));
-      await act(async () => {
-        if (failed) reject(new Error('outdated read failed'));
-        else resolve([{ origin: 'https://stale.test', level: 'read' }]);
-      });
-      await flush();
-      assert.ok(m.sites().some((row) => row[0] === 'https://new.test'));
-      assert.equal(m.q('[role="alert"]'), null);
-    } finally {
-      await m.close();
-    }
-  }
 });

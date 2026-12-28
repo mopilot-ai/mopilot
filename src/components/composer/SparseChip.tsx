@@ -4,7 +4,7 @@ import { chooseSparse as pickFor, useSparseChoice } from '../../store/sparseChoi
 import { useFlag } from '../../lib/flags';
 import { native } from '../../lib/native';
 import { errorText, noteIgnored } from '../../lib/ignored';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
 import { useEffectOn } from '../../lib/effects';
 import type { SparsePreset } from '../../lib/native/env';
 import { sparseLines } from '../../../shared/vendor/orca-worktrees/sparsePresets.mjs';
@@ -131,7 +131,7 @@ export function SparseDialog({ path, preset, onClose }: { path: string; preset: 
       return null;
     });
   return (
-    <div className="sketch-backdrop" onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && onClose()}>
+    <div className="sketch-backdrop" onKeyDown={(e) => cancelOnEscape(e, onClose)}>
       <form
         className="dialog acct-dialog sparse-dialog"
         role="dialog"

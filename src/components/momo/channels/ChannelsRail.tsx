@@ -1,6 +1,6 @@
 // The rail's list of MoMo's places (A2): Main (the default, MoMo's one chat), Everything (every channel's rows by time) with the groups, their channels and the channels with no group nested under it. A channel or group has a menu (its words are in channelCopy.ts); a channel can be dragged onto a group (or moved from its menu, which is the same call); an empty group says "Drag or move channels here". Only the rows: the dialogs and calls are the page's (useChannelsUi.tsx).
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent, type DragEvent, type ReactNode } from 'react';
-import { imeComposing } from '../../../lib/focus';
+import { cancelOnEscape } from '../../../lib/focus';
 import { Funnel, Layers, MessageCircle, MessageSquare, MoreHorizontal } from '../../ui/icons';
 import { PlusMenu } from '../shell/RailAction';
 import type { MomoChannel, MomoChannelGroup } from '../../../lib/native/contracts/momoChannels';
@@ -69,12 +69,13 @@ function RowMenu({
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && setOpen(false);
+    // heard first, so MoMo's own Escape leaves the open pane alone
+    const esc = (e: KeyboardEvent) => cancelOnEscape(e, () => setOpen(false));
     window.addEventListener('mousedown', away);
-    window.addEventListener('keydown', esc);
+    window.addEventListener('keydown', esc, true);
     return () => {
       window.removeEventListener('mousedown', away);
-      window.removeEventListener('keydown', esc);
+      window.removeEventListener('keydown', esc, true);
     };
   }, [open, setOpen]);
   return (
@@ -224,7 +225,7 @@ function ChannelRow({
     } else if (held && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       act.reorder(channel, e.key === 'ArrowUp' ? 'up' : 'down');
-    } else if (held && e.key === 'Escape' && !imeComposing(e.nativeEvent)) setHeld(false);
+    } else if (held) cancelOnEscape(e, () => setHeld(false));
   };
   return (
     <li

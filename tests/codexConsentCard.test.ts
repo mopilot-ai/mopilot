@@ -31,7 +31,7 @@ const asking = (o: Record<string, unknown> = {}) => ({
 
 test('it names the plugins and the file, and each button saves its answer', async () => {
   setConsent(asking());
-  fake.setCodexConsent = async () => undefined;
+  fake.setCodexConsent = async () => ({ running: true, error: null });
   const view = await mount(h(CodexConsentCard, {}));
   await flush();
   const card = view.host.querySelector('.codex-consent')!;
@@ -47,6 +47,7 @@ test('it names the plugins and the file, and each button saves its answer', asyn
       ['setCodexConsent', 'declined'],
     ],
   );
+  assert.deepEqual(toasts, []);
   await view.unmount();
 });
 
@@ -87,6 +88,33 @@ test('once answered the chat is quiet, and the Plugins page keeps the way back u
   await flush();
   assert.equal(page.host.querySelector('.codex-consent'), null);
   await chat.unmount();
+  await page.unmount();
+});
+
+test('what Codex refused is said beside Retry; a yes while Codex is not running says when the plugins go in', async () => {
+  setConsent(asking({ decision: 'granted', servers: true, error: 'Config.toml is locked.' }));
+  fake.setCodexConsent = async () => ({ running: false, error: null });
+  const page = await mount(h(CodexConsentCard, { onPage: true }));
+  await flush();
+  assert.equal(page.host.querySelector('.elsewhere-body')!.textContent, 'Couldn’t add MoPilot, Tidy Up. Config.toml is locked.');
+  await click(byText(page.host, 'button', 'Retry'));
+  await flush();
+  assert.match(JSON.stringify(toasts), /Codex isn’t running\. Plugins are added when it starts\./);
+  // refused once more: the card reads as before, so the press is answered beside it
+  toasts.length = 0;
+  fake.setCodexConsent = async () => ({ running: true, error: 'Config.toml is locked.' });
+  await click(byText(page.host, 'button', 'Retry'));
+  await flush();
+  assert.deepEqual(toasts, [['Couldn’t add plugins to Codex. Config.toml is locked.', 'error']]);
+  // a no needs nothing of Codex: it has nothing of MoPilot's to give back
+  toasts.length = 0;
+  fake.setCodexConsent = async () => ({ running: false, error: null });
+  setConsent(asking());
+  changed!();
+  await flush();
+  await click(byText(page.host, 'button', 'Don’t add'));
+  await flush();
+  assert.deepEqual(toasts, []);
   await page.unmount();
 });
 

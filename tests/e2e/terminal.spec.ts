@@ -20,11 +20,11 @@ async function terminalJourney(harness: Harness) {
   // Not the home view: without Codex the main view still waits on its connection (WP2 app gating).
   await expect(page.getByRole('button', { name: 'Toggle sidebar' })).toBeVisible();
 
-  // View → Open Terminal, as the menu (⌃`) does it
+  // View → Toggle Terminal, as the menu (⌃`) does it
   await app.evaluate(({ Menu }) => {
     const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
       for (const i of items) {
-        if (i.label === 'Open Terminal') return i;
+        if (i.label === 'Toggle Terminal') return i;
         const sub = i.submenu && find(i.submenu.items);
         if (sub) return sub;
       }

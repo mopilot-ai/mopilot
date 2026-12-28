@@ -34,7 +34,8 @@ test('a design page renders its sibling stylesheet and image instead of black SV
   // a cited page opens in the file pane, as source: a plain link opens a browser tab (file-mention-open-routing.spec.ts)
   await link.click();
   await page.getByRole('button', { name: 'View rendered', exact: true }).click();
-  const frame = page.frameLocator('iframe[title="HTML preview"]');
+  // the shown one: a refresh loads its page in a hidden frame beside it, and swaps them once that has loaded
+  const frame = page.frameLocator('.preview-generation:not([hidden]) iframe[title="HTML preview"]');
   const fill = () => frame.locator('rect.box').evaluate((el) => getComputedStyle(el).fill);
   await expect.poll(fill).toBe('rgb(10, 120, 200)');
   await expect(frame.getByRole('heading', { name: 'Connectors' })).toHaveCSS('color', 'rgb(0, 128, 0)');

@@ -28,8 +28,8 @@ test('a search is handed to the list and repeated in the answer, so a phone know
   assert.equal(found.query, 'login');
   assert.equal('query' in (await ask(r)), false);
   assert.deepEqual(asked, [
-    [101, false, 0, 'login'],
-    [51, false, 0, undefined],
+    [101, false, 0, 'login', { waitingFirst: true }],
+    [51, false, 0, undefined, { waitingFirst: true }],
   ]);
 });
 
@@ -78,12 +78,12 @@ test('the command line, told nothing later, waits for each harness’s list and 
   // through the service: only the command line asks for that, and only its answer names what is missing
   const missing = { harness: 'codex', error: 'codex list timed out' };
   const asked: any[] = [];
-  const recent = async (...args: any[]) => (asked.push(args[4]), args[4]?.unavailable.push(missing), [{ id: 'c9', title: 'Login' }]);
+  const recent = async (...args: any[]) => (asked.push(args[4]), args[4]?.unavailable?.push(missing), [{ id: 'c9', title: 'Login' }]);
   const r = rig({ ops: { recent } });
   const cli = await r.service.call({ kind: 'cli' }, 'chats.recent', { limit: 5 });
   assert.deepEqual([cli.chats[0].id, cli.unavailable, asked[0].waitMs], ['c9', [missing], 15_000]);
   assert.equal('unavailable' in (await ask(r)), false);
-  assert.equal(asked[1], undefined);
+  assert.deepEqual(asked[1], { waitingFirst: true }, 'a phone waits for nothing');
   const whole = rig({ ops: { recent: async () => [] } });
   assert.equal('unavailable' in (await whole.service.call({ kind: 'cli' }, 'chats.recent', { limit: 5 })), false);
 });

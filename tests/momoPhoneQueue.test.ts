@@ -116,6 +116,15 @@ test('Check again asks the home: a home that has it lets the phone go, one that 
   }
 });
 
+test('a Check again that the home never answered says so in plain words, and the message stays in doubt', async () => {
+  const lost = await inDoubt(() => {
+    throw new Error('Request timed out');
+  });
+  await lost.store.act({ kind: 'check-turn', turnId: 't1' });
+  assert.equal(lost.store.get().turns[0].delivery, 'not-sure');
+  assert.equal(lost.store.get().failure.cause, "Your computer didn't answer. Try again.");
+});
+
 test('a home that cannot answer Check again leaves the message in doubt: only Check again is offered; once it says never, Send now sends once', async () => {
   const lacking = await inDoubt(() => ({ ok: false, cause: 'MoMo can’t do that yet.' }));
   const row = (store: Any) => {

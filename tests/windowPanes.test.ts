@@ -8,6 +8,9 @@ import { loadStore, callsOf, listeners, resetAll } from './support/store-harness
 const { store, resetState } = await loadStore();
 const { answerPane, isPaneRequest, paneRequest } = await import('../src/store/windowPanes.ts');
 const { startWindowLayout } = await import('../src/store/windowLayout.ts');
+const { openPaneTab, closePaneTab, setTerminalLayout } = await import('../src/store/panes.ts');
+const { askedFor, followPaneChanges, unasked } = await import('../src/store/unaskedPanes.ts');
+const { AGENT_TAB_COMMANDS } = await import('../src/session/agentTabCommands.ts');
 const st = () => store.useStore.getState();
 const front = () => st().paneTabs.find((t) => t.id === st().paneActive);
 const show = (req: any) => answerPane({ op: 'show_pane', caller: 'top', ...req });
@@ -229,4 +232,101 @@ test('show_pane terminal finds a pane the person moved to a tab of its own or in
   assert.deepEqual(show({ pane: 'terminal', tabId: 't1' }), { outcome: 'shown' });
   assert.equal(st().paneActive, 'u');
   assert.deepEqual(show({ pane: 'terminal', tabId: 'gone' }), { outcome: 'no_tab' });
+});
+
+test('the tab the person asked for is the one they put in front last; what an agent puts there is not', () => {
+  const stops = [followPaneChanges(), startWindowLayout()];
+  const ask = (req: any) => listeners['layout.onRequest'](1, { caller: 'top', ...req });
+  const pick = (id: string) => store.useStore.setState({ paneActive: id });
+  /** The tab in front, and whether the person asked for it. */
+  const now = () => [front()?.id, askedFor(front()?.id as string)];
+  openPaneTab('terminal', { cwd: '/w/top' });
+  const own = st().paneActive;
+  assert.deepEqual(now(), [own, true], 'the person’s own');
+
+  ask({ op: 'open_terminal', cwd: '/w/top/src' });
+  const agents = st().paneActive;
+  assert.notEqual(agents, own);
+  assert.deepEqual(now(), [agents, false], 'opened by the agent');
+  pick(own);
+  assert.deepEqual(now(), [own, true]);
+  pick(agents);
+  assert.deepEqual(now(), [agents, true], 'the person goes back to it');
+
+  ask({ op: 'show_pane', pane: 'terminal', tabId: own });
+  assert.deepEqual(now(), [own, false], 'shown');
+  ask({ op: 'show_pane', pane: 'terminal', tabId: agents });
+  assert.deepEqual(now(), [agents, false], 'one after the other');
+  ask({ op: 'close_terminal', tabId: agents });
+  assert.deepEqual(now(), [own, false], 'closed, with the person’s own left in front');
+  setTerminalLayout(own, { dir: 'row', ratio: 0.5, a: { pane: own }, b: { pane: 'beside' } } as any, 'beside');
+  assert.deepEqual(now(), [own, true], 'the person splits it');
+  // the shell of one of its panes ends by itself: the other one is not asked for
+  unasked(() => setTerminalLayout(own, { pane: own } as any, own));
+  assert.deepEqual(now(), [own, false]);
+  pick('');
+  pick(own);
+
+  // what an agent does behind the tab in front leaves it as it is
+  ask({ op: 'layout' });
+  ask({ op: 'show_pane', pane: 'preview' });
+  unasked(() => store.useStore.setState((s: any) => ({ paneTabs: [{ id: 'behind', kind: 'files' }, ...s.paneTabs] })));
+  assert.deepEqual(now(), [own, true]);
+  // not so when it opens the pane the person closed
+  store.useStore.setState({ diffPanel: { open: false } });
+  ask({ op: 'show_pane', pane: 'terminal', tabId: own });
+  assert.deepEqual([st().diffPanel.open, ...now()], [true, own, false]);
+
+  // a browser tab of the agent's, which it closes
+  AGENT_TAB_COMMANDS['open-agent-browser-tab']!({ chatId: 'top', tabKey: 'tab_aaaaaa' });
+  assert.deepEqual([front()?.kind, now()[1]], ['browser', false]);
+  pick(own);
+  pick(st().paneTabs.at(-1)!.id);
+  AGENT_TAB_COMMANDS['close-agent-browser-tab']!({ chatId: 'top', tabKey: 'tab_aaaaaa' });
+  assert.deepEqual(now(), [own, false]);
+  pick('behind');
+  closePaneTab('behind');
+  assert.deepEqual(now(), [own, true], 'the person closes the tab before it');
+
+  // inside a batch of a chat's updates the window hears of the change when the batch ends
+  store.batchStoreWrites(() => {
+    ask({ op: 'open_terminal', cwd: '/w/top' });
+    ask({ op: 'layout' });
+  });
+  assert.equal(now()[1], false);
+  store.useStore.setState((s: any) => ({ paneTabs: s.paneTabs.map((t: any) => ({ ...t, title: 'make' })) }));
+  assert.equal(now()[1], false, 'a tab’s title is no change of what the pane shows');
+  for (const stop of stops) stop();
+  pick(own);
+  assert.equal(askedFor(own), false, 'followed no longer');
+});
+
+test('going to a chat asks for its message box, not for its terminal; a terminal opened from a page without a pane is still asked for there', () => {
+  const stop = followPaneChanges();
+  const go = (name: string, id?: string) => store.useStore.setState({ route: { name, ...(id && { id }) } } as any);
+  go('home');
+  openPaneTab('terminal', { cwd: '/w' });
+  const own = st().paneActive;
+  assert.equal(askedFor(own), true);
+  go('settings');
+  go('home');
+  assert.deepEqual([st().paneActive, askedFor(own)], [own, false], 'back from Settings');
+
+  // Settings › Connections › Open terminal: the tab first, then the page it shows on. The password is typed next
+  go('settings');
+  openPaneTab('terminal', { cwd: '/w', title: 'box', command: ['ssh', 'box'] });
+  const ssh = st().paneActive;
+  go('home');
+  assert.equal(askedFor(ssh), true);
+  // tabs kept from before come back behind it as the page opens
+  unasked(() => store.useStore.setState((s: any) => ({ paneTabs: [{ id: 'kept', kind: 'files' }, ...s.paneTabs] })));
+  assert.equal(askedFor(ssh), true);
+  go('home');
+  assert.equal(askedFor(ssh), false, 'and at the next page it is over');
+
+  store.useStore.setState({ paneActive: own });
+  assert.equal(askedFor(own), true);
+  store.useStore.setState((s: any) => ({ split: { ...s.split }, paneActive: ssh }));
+  assert.equal(askedFor(ssh), false, 'the other half of a split window has the focus');
+  stop();
 });

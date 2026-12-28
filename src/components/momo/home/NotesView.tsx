@@ -30,7 +30,7 @@ const Line = memo(function Line({ noteId, line }: { noteId: string; line: MomoNo
       {editing ? (
         <>
           <textarea
-            ref={(el) => el?.focus()}
+            autoFocus
             className={styles.field}
             aria-label="Edit line"
             rows={3}

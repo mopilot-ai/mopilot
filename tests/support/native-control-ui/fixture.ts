@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { importsToStub } from '../source-modules.ts';
 import { window } from '../dom.ts';
 import { deferred } from '../async-scenarios.ts';
+import { lookAtScreen } from '../lookAtScreen.ts';
 import { installNativeStub } from '../ports/native.ts';
 import { toolInvocation } from '../../../shared/toolInvocation.mjs';
 
@@ -182,6 +183,9 @@ const realLibs = new Set(
     // what a step and the strips call an app (its display name)
     'src/lib/appNames.ts',
     'src/components/thread/approvalLogic.ts',
+    // which keys end somebody's typing, and the input methods' keys it reads
+    'src/components/thread/typingTail.ts',
+    'src/lib/focus.ts',
     'src/lib/listKeys.ts',
     // the cards' window key listeners
     'src/lib/effects.ts',
@@ -239,6 +243,7 @@ async function mount(element: any) {
     close: async () => {
       await act(() => root.unmount());
       host.remove();
+      lookAtScreen();
     },
   };
 }

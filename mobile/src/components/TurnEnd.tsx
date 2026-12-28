@@ -118,8 +118,8 @@ function ChangesAction({ changes, open }: { changes: Changed; open?: () => void 
   );
 }
 
-/** `title` and `reason` say that the turn stopped, where no row of the transcript does; `fix` is the one thing to do about it. */
-export type Stopped = { title?: string; reason?: string | null; fix: { label: string; press: () => void } | null };
+/** `title` and `reason` say that the turn stopped, where no row of the transcript does; `fix` is the one thing to do about it, `hint` what to do where no button can. */
+export type Stopped = { title?: string; reason?: string | null; hint?: string | null; fix: { label: string; press: () => void } | null };
 
 export type TurnEndProps = {
   /** `idle`: a message waits under the turn, so nothing is offered for the one before it. */
@@ -154,6 +154,7 @@ export function TurnEnd({ state, quiet = false, tail, grown, words, since, stopp
         ) : state === 'done' && stopped ? (
           <Enter key="stopped" leave={false} glide={false} style={{ gap: spacing.sm, alignItems: 'flex-start' }}>
             {!!stopped.title && <StoppedNote title={stopped.title} reason={stopped.reason ?? null} />}
+            {!!stopped.hint && <Text style={{ ...typo.subhead, color: theme.ink2 }}>{stopped.hint}</Text>}
             {stopped.fix && (
               <Tap
                 accessibilityRole="button"

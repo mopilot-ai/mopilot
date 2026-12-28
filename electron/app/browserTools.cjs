@@ -148,14 +148,14 @@ function createBrowserTools({
     notify: (wc, detail) => broadcastAll('browser:loginAssist', { pageId: wc.id, ...detail }),
   });
   /** Imports from other browsers (electron/capabilities/browser/import/), built on first use. */
-  /** @type {ReturnType<typeof createImporter> | null} */
-  let importer = null;
+  let importer = /** @type {ReturnType<typeof createImporter> | null} */ (null);
   const browserImporter = () =>
     (importer ??= createImporter({
       userData: () => app.getPath('userData'),
       data: browserData,
       logins: named.loginStore,
       target: named.importTarget,
+      profiles: () => named.profiles().list(),
       session: () => session.fromPartition(BROWSER_PARTITION),
       broadcast: broadcastAll,
     }));

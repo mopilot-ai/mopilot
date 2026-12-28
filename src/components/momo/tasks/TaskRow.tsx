@@ -1,7 +1,7 @@
 // One row of the Tasks panel (M0a): a title, one grey line and the actions its kind has: a card Review, a loop its own Done, Snooze and Dismiss (Reopen once closed), a run its menu (Show in channel, Mark as done, Archive, Delete; Reopen once marked), a routine its menu as the design's (Run now, Pause or Resume, Rename on the row, View history, Delete at once).
 import { useState } from 'react';
 import type { MomoPanelTask, MomoTaskMark } from '../../../lib/native/contracts/momoTasks';
-import { imeComposing } from '../../../lib/focus';
+import { cancelOnEscape } from '../../../lib/focus';
 import { navigate } from '../../../store/panes';
 import { Row } from '../../pages/settings/Controls';
 import { Menu, MenuItem, MenuSeparator, useAnchor } from '../../ui/Popover';
@@ -106,7 +106,7 @@ function RenameForm({ task, rename, done }: { task: MomoPanelTask; rename: RowAc
         e.preventDefault();
         void save();
       }}
-      onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && done()}
+      onKeyDown={(e) => cancelOnEscape(e, done)}
     >
       <input aria-label="Routine name" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
       <button type="submit" className="btn-pill soft">

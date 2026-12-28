@@ -43,7 +43,6 @@ const stubs: Record<string, Record<string, unknown>> = {
   'harness/chromeApproval.ts': { chromeApproval: nul, chromeSuggestion: nul, chromeTabUrl: nul, chromeTool: nul },
   'harness/adapters/codexApi.ts': { codexApi: { configRequirementsRead: async () => null } },
   'session/harness/acp.ts': { acpLabelOf: (x: any) => x },
-  'lib/focus.ts': { isEnter: (e: any) => e.key === 'Enter' },
   'components/thread/QuestionCard.tsx': { QuestionCard: nul },
   // the connect card has its own test (momoConnectCardUI.test.ts): here only that Approvals places it
   'components/momo/MomoConnectCard.tsx': {
@@ -183,7 +182,7 @@ test('keys: Enter allows once, 1–3 pick the allow buttons in order, Esc denies
   await key('Escape');
   layer.remove();
   await key('Escape', { isTrusted: false });
-  await key('x');
+  await key('F2');
   assert.deepEqual(answers(), []);
 });
 

@@ -165,6 +165,7 @@ beforeEach(() => {
   scrolled.length = 0;
   confirmAnswer = true;
   native.git.info = async (cwd) => ({ root: cwd });
+  (native.git as any).problem = async () => ({ is: 'plain' });
   git.diff = async () => DIFF;
   git.run = (args) => {
     if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return ok('/repo\n');

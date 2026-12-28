@@ -9,6 +9,8 @@ import { StatusBadge } from '../diff/FindingBadge';
 import { fileName } from '../../lib/paths';
 import { isWin } from '../../lib/platform';
 import { openMessageLink } from '../../session/open';
+import { besideChat } from '../../session/besideChat';
+import { hasSidePane } from '../../store/split';
 import { leftToActOn, reviewState } from '../../lib/reviewState';
 import { askFixes, openFindingsWalk, rerunReview } from '../../store/reviews';
 import { useStore } from '../../store/core';
@@ -117,12 +119,12 @@ function FindingsCard({
   const count = none ? 'No issues found' : `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`;
   const actions = chatId && latest && findings.length > 0 ? chatId : null;
   // a finding dismissed or fixed is no longer in the diff: the walk starts at the first one still there
-  const walk = (chat: string, index: number) => {
-    const shown = leftToActOn(statuses[index]) ? index : statuses.findIndex(leftToActOn);
-    openFindingsWalk(chat, reviewId, Math.max(0, shown), scope);
-  };
+  const from = (index: number) => Math.max(0, leftToActOn(statuses[index]) ? index : statuses.findIndex(leftToActOn));
+  const walk = (chat: string, index: number) => besideChat(chat, () => openFindingsWalk(chat, reviewId, from(index), scope));
+  // nobody pressed for the diff itself: a page with nothing beside the chat goes without it
+  const walkIfShown = (chat: string, index: number) => hasSidePane(useStore.getState()) && walk(chat, index);
   const fixAll = (chat: string) => {
-    walk(chat, open[0]);
+    walkIfShown(chat, open[0]);
     askFixes(chat, reviewId, findings, open);
   };
   // a review that finishes while the chat is open shows its findings in the diff
@@ -130,7 +132,7 @@ function FindingsCard({
   useEffect(() => {
     const finished = wasRunning.current && !running;
     wasRunning.current = running;
-    if (finished && actions && (state === 'actionable' || state === 'applying')) walk(actions, 0);
+    if (finished && actions && (state === 'actionable' || state === 'applying')) walkIfShown(actions, 0);
   });
   let status = '';
   if (fixing) status = `${fixing} ${fixing === 1 ? 'fix' : 'fixes'} in progress`;

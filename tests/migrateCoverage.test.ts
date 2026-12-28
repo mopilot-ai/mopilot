@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import edition from '../shared/edition.json' with { type: 'json' };
+import { profile } from './support/migration-profile.ts';
 
 const require = createRequire(import.meta.url);
 const mig = require('../electron/migrations/migrate.cjs');
@@ -207,6 +208,17 @@ test('retryMigration: an unknown id does nothing', () => {
   assert.equal(mig.readRegistry(ud).length, 1);
 });
 
+test('retryMigration: marks the one it retries; what another migration recorded stays as it is', () => {
+  const ud = tmp();
+  write(path.join(ud, 'threads', 'cx-a.json'), { id: 'cx-a', segments: [] });
+  const cookies = { id: '2026-10-cookies', result: 'ok', at: NOW };
+  const failed = { id: v2.ID, result: 'failed', at: NOW };
+  mig.record(ud, cookies);
+  mig.record(ud, failed);
+  assert.equal(mig.retryMigration(ud, v2.ID, { now: NOW, freeBytes: () => 0 }).result, 'deferred');
+  assert.deepEqual(mig.readRegistry(ud), [cookies, { ...failed, retry: true }]);
+});
+
 /* threads-v2 */
 
 test('threads-v2: a null ui-state and no threads folder mean no chats; rollback without a folder is a no-op', () => {
@@ -352,4 +364,22 @@ test('malformed legacy UI identifiers fail per chat and preserve healthy fallbac
   assert.equal(store.ensure(bad), false);
   assert.equal(store.patchMeta('good', { unread: true }), true);
   assert.equal(JSON.parse(fs.readFileSync(uiFile, 'utf8')).pinned[bad], true);
+});
+
+test('v2: a Retry that has no disk space keeps the failed run and its backup on the report, and the next launch tries again', () => {
+  const id = '2026-10-threads-v2';
+  const dir = profile();
+  const newer = path.join(dir, 'threads', 'cx-pinned.v2');
+  fs.writeFileSync(newer, JSON.stringify({ schemaVersion: 3, id: 'cx-pinned', segments: [], meta: {} }));
+  assert.equal(mig.runMigrations(dir, { now: NOW })[0].result, 'failed');
+  fs.rmSync(newer);
+  const before = mig.migrationReport(dir);
+  assert.deepEqual(mig.retryMigration(dir, id, { now: NOW + 1, freeBytes: () => 0 }), { id, result: 'deferred', reason: 'disk' });
+  assert.deepEqual(mig.migrationReport(dir), before);
+  assert.equal(before.result, 'failed');
+  assert.equal(before.backupOk, true);
+  // as the message says: the next launch runs it, and what it did replaces the failure
+  assert.equal(mig.runMigrations(dir, { now: NOW + 2 })[0].result, 'ok');
+  assert.equal(mig.migrationReport(dir).result, 'ok');
+  assert.equal(mig.runMigrations(dir, { now: NOW + 3 })[0].result, 'done');
 });

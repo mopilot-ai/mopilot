@@ -67,6 +67,9 @@ its id is never reused; an unreadable list makes no new tab until Start over. Wi
 Settings > Browser has two rows. "Open local sites in" covers `localhost`, `127.0.0.1`, `[::1]` and `*.localhost`; "Open
 web links in" (absent: MoPilot) covers every other http(s) link. A Command-click (Ctrl off Mac) opens the other one. Both
 are read at the click (`src/session/open.ts` `openUrl`). Files, mail links, terminal links and agent tools are unaffected.
+A page with nothing beside its chat (MoMo, Bots, Quick Chat) opens a link in the system browser and a file in its own app.
+A path an answer names is never run by a click: main looks at the file itself (`electron/platform/messagePath.cjs`), and a script,
+a program or an app is shown in Finder, with the modifier too, unless an editor is the app that opens files.
 
 ## History, bookmarks and import
 

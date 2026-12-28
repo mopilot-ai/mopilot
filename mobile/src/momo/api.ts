@@ -1,5 +1,6 @@
 // The MoMo requests the tab makes, each result checked, plus the owner key that retires a read when the account or computer changes.
 import type { MobileRuntime } from '../contracts';
+import { explain } from '../remote/requestError';
 import { momoAllowed, momoBrainSet, parseBrain, parseDocs, parseFacts, parseRoutines, parseSources } from './contract';
 import { parsePaused, parseState } from './stateContract';
 import { parseTasks, TASKS_METHOD } from './tasksContract';
@@ -12,8 +13,8 @@ export const ownerKey = (runtime: MobileRuntime) => {
   return JSON.stringify([s.user?.id, s.selectedPair, s.generation]);
 };
 
-/** What to show for a failure: its message, else the value as text. */
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** What a failed call says: MoMo's or the computer's own words, and plain ones for what the connection says of itself. */
+export const messageOf = explain;
 
 let sent = 0;
 const sendId = () => `${Date.now().toString(36)}-${(sent++).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

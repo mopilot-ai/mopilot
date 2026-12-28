@@ -363,10 +363,19 @@ test('codex runtime with one install: no install list; its own version when the 
   assert.equal(useStore.getState().codexBin, null);
   await flush(450);
   assert.deepEqual(calls.slice(-2), [['codex.restart'], ['reload']]);
-  const before = calls.length;
+  // no Codex says where its home is: main does
+  responses['fs.configRoots'] = { home: '/Users/me', codexHome: '/Users/me/.codex', claudeRoot: '/Users/me/.claude' };
   await click(button(row(host, 'Settings folder'), 'Open'));
+  await flush();
+  assert.deepEqual(calls.at(-1), ['shell.openPath', '/Users/me/.codex']);
   await click(button(row(host, 'config.toml'), 'Open'));
-  assert.equal(calls.length, before);
+  await flush();
+  assert.deepEqual(calls.at(-1), ['shell.openPath', '/Users/me/.codex/config.toml']);
+  responses['fs.configRoots'] = () => Promise.reject(new Error('main is gone'));
+  await click(button(row(host, 'Settings folder'), 'Open'));
+  await flush();
+  assert.deepEqual(calls.at(-1), ['toast', "Couldn't find the settings folder: main is gone", 'error']);
+  delete responses['fs.configRoots'];
   await unmount();
   // the version found for that binary, whole, over the server's shortened one
   useStore.setState({ codexBin: null, userAgent: 'codex/0.5.0 (mac)' });

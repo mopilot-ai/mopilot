@@ -42,7 +42,7 @@ const enabledFlags = new Set<string>();
 
 function reset(over: any = {}) {
   state = {
-    ...{ route: { name: 'home' }, back: [], forward: [] },
+    ...{ route: { name: 'home' }, back: [], forward: [], split: { panes: [], focus: 'primary' } },
     ...shellPanels({ summaryOpen: false }),
     diffPanel: { open: false },
     bottomPanelOpen: false,
@@ -445,14 +445,14 @@ test('menu commands', async () => {
     await cmd('open-terminal');
     assert.equal(state.bottomPanelOpen, false);
     await set({ prefs: { ...state.prefs, defaultTerminal: 'right' }, route: { name: 'thread', id: 'a' } });
-    await cmd('open-terminal');
+    for (const c of ['open-terminal', 'toggle-summary']) await cmd(c);
     await set({ route: { name: 'home' } });
     await cmd('open-terminal');
     assert.deepEqual(calls.filter((c) => c[0] === 'openPaneTab').slice(-2), [
       ['openPaneTab', 'terminal', { cwd: '/a', title: 'term:/a' }],
       ['openPaneTab', 'terminal', { cwd: '/new', title: 'term:/new' }],
     ]);
-    for (const c of ['toggle-summary', 'toggle-private-details']) await cmd(c);
+    await cmd('toggle-private-details');
     assert.deepEqual([state.summaryOpen, calls.filter((c) => c[0] === 'setPrefs').at(-1)?.[1]], [true, { hidePrivateDetails: true }]);
     await cmd('search');
     await cmd('shortcut', 'command-menu');
@@ -471,18 +471,14 @@ test('menu commands', async () => {
     assert.equal(state.route.id, 'c');
     await cmd('next-chat');
     assert.equal(state.route.id, 'a');
-    await cmd('back');
-    await cmd('forward');
-    await cmd('shortcuts');
+    await set({ back: [{ name: 'home' }], forward: [{ name: 'home' }] });
+    for (const c of ['back', 'forward', 'shortcuts']) await cmd(c);
     assert.deepEqual(state.route, { name: 'settings', section: 'shortcuts' });
     await cmd('logout');
     assert.equal(state.route.tab, 'logout:null');
     await set({ route: { name: 'thread', id: 'b' } });
-    await cmd('logout');
+    for (const c of ['toggle-changes', 'open-changes', 'toggle-files', 'logout']) await cmd(c);
     assert.equal(state.route.tab, 'logout:b');
-    await cmd('toggle-changes');
-    await cmd('open-changes');
-    await cmd('toggle-files');
     await cmd('open-chat', 'missing');
     await cmd('open-chat', 7);
     await cmd('momo', { kind: 'chat', chatId: 'mc1' });
@@ -504,7 +500,8 @@ test('menu commands', async () => {
     assert.deepEqual(writes.at(-1), '/a');
     await cmd('next-attention');
     assert.equal(state.route.id, 'b');
-    await set({ unread: {}, pending: [{ threadId: 'c' }] });
+    // from a chat that waits itself, the next one, though this one comes first in the sidebar
+    await set({ unread: { b: true }, pending: [{ threadId: 'b' }, { threadId: 'c' }] });
     await cmd('next-attention');
     assert.equal(state.route.id, 'c');
     await cmd('clear-unreads');
@@ -530,6 +527,8 @@ test('menu commands', async () => {
         ['toast', 'Copied working directory'],
         ['toast', 'Copied working directory'],
         ['toast', 'Copied working directory'],
+        // a press that can do nothing says why (src/session/commandBlocked.ts); no page here draws a composer to dictate into
+        ...['No other chat needs attention', 'Open a chat first', 'Open a chat first'].map((why) => ['toast', why]),
       ],
     );
     assert.deepEqual(

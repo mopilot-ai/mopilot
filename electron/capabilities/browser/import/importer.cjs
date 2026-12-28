@@ -4,6 +4,7 @@ const { ImportError, classify } = require('./errors.cjs');
 const { siteOf, siteOfOrigin, groupCookies } = require('./sites.cjs');
 const { writeCookies } = require('./cookies.cjs');
 const { zeroKey } = require('./chromiumKey.cjs');
+const { noteIgnored } = require('../../../ignored.cjs');
 
 /** The categories, in the order they run. */
 const KINDS = ['bookmarks', 'history', 'cookies', 'passwords'];
@@ -27,6 +28,7 @@ class BrowserImporter {
    *   logins: () => { saveMany(l: any[], source: string): { imported: number, replaced: number } | null, importedSources(): any[], deleteImported(source?: string): number },
    *   ledger: InstanceType<typeof import('./cookies.cjs').ImportLedger>,
    *   target?: (profile: string) => { session: () => any, logins: () => any, ledger: any } | null,
+   *   profiles?: () => { id: string, name: string }[],
    *   broadcast?: (channel: string, payload: any) => void,
    *   jobMs?: number,
    * }} o
@@ -35,6 +37,7 @@ class BrowserImporter {
    *   key: the Chromium OSCrypt key for a keychain item (asks the user)
    *   session: the shared profile's Electron session, where cookies go
    *   logins: MoPilot's own login store (credentialStore.cjs), where passwords go
+   *   target, profiles: the named profiles, and where each keeps its cookies and passwords; without them there is only the shared one
    */
   constructor(o) {
     this.o = { ...o, broadcast: o.broadcast ?? (() => undefined), jobMs: o.jobMs ?? JOB_MS };
@@ -186,8 +189,7 @@ class BrowserImporter {
     // a second run of the same job (a double click) must not write everything twice
     if (job.running) throw new ImportError('busy', 'This import is already running.');
     // cookies and passwords go into the chosen profile; bookmarks and history are shared by all of them
-    const into = profile === 'default' ? this.o : this.o.target?.(profile);
-    if (!into) throw new ImportError('profile_deleted', 'That profile was deleted.');
+    const into = this.#into(profile);
     into.ledger.assertWritable(); // format ownership admits the whole import before any category writes
     job.into = profile;
     job.target = into;
@@ -269,20 +271,67 @@ class BrowserImporter {
     return !!this.job?.running && this.job.into === profileId;
   }
 
-  /** What imports brought, for Settings → Browser → Imported data. */
+  /** Where a profile keeps its cookies and passwords. */
+  #into(profile = 'default') {
+    const into = profile === 'default' ? this.o : this.o.target?.(profile);
+    if (!into) throw new ImportError('profile_deleted', 'That profile was deleted.');
+    return into;
+  }
+
+  /** The named profiles, each with where it keeps them. */
+  #named() {
+    return (this.o.profiles?.() ?? []).map((profile) => ({ profile, into: this.#into(profile.id) }));
+  }
+
+  /** What imports brought, for Settings → Browser → Imported data; what went into a named profile says which one. */
   imported() {
+    const cookies = this.o.ledger.sites();
+    const passwords = this.o.logins().importedSources();
+    try {
+      for (const { profile, into } of this.#named()) {
+        cookies.push(...into.ledger.sites().map((site) => ({ ...site, profile })));
+        passwords.push(
+          ...into
+            .logins()
+            .importedSources()
+            .map((source) => ({ ...source, profile })),
+        );
+      }
+    } catch (error) {
+      // the profiles can't be read, which their own settings say; the shared one's are still listed
+      noteIgnored('list what was imported into the browser profiles', error);
+    }
     return {
       history: this.o.history().importedSources(),
       bookmarks: this.o.bookmarks().importedSources(),
-      cookies: this.o.ledger.sites(),
-      passwords: this.o.logins().importedSources(),
+      cookies,
+      passwords,
       last: this.o.ledger.last(),
     };
   }
 
-  /** Removes the cookies an import wrote (one site, or every site). */
-  removeCookies(site) {
-    return this.o.ledger.remove(this.o.session(), site);
+  /**
+   * Removes the cookies imports wrote: one site's in one profile; with no site, every site's in the profile named, or in
+   * all of them. One profile's failure is thrown once the others are done.
+   * @param {string} [site] @param {string} [profile]
+   */
+  async removeCookies(site, profile) {
+    const all = site || profile ? [this.#into(profile)] : [this.o, ...this.#named().map(({ into }) => into)];
+    const done = await Promise.allSettled(all.map(async (into) => into.ledger.remove(into.session(), site)));
+    let removed = 0;
+    for (const r of done) {
+      if (r.status === 'rejected') throw r.reason;
+      removed += r.value;
+    }
+    return removed;
+  }
+
+  /**
+   * Browsing data was cleared, in one profile or in all: the sign-ins that imports brought went with it, so they leave the list.
+   * @param {string} [profile]
+   */
+  async cleared(profile) {
+    await this.removeCookies(undefined, profile).catch((error) => noteIgnored('take cleared sign-ins off the imported ones', error));
   }
 
   deleteHistory(source) {
@@ -293,9 +342,12 @@ class BrowserImporter {
     return this.o.bookmarks().deleteImported(source);
   }
 
-  /** Forgets the passwords an import brought (one source, or all). */
-  deletePasswords(source) {
-    return this.o.logins().deleteImported(source);
+  /**
+   * Forgets the passwords an import brought into a profile (one source, or all).
+   * @param {string} [source] @param {string} [profile]
+   */
+  deletePasswords(source, profile) {
+    return this.#into(profile).logins().deleteImported(source);
   }
 }
 

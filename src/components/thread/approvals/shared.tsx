@@ -1,5 +1,5 @@
 // Shared approval card frame, request source labels and host answers.
-import { useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useWindowListener } from '../../../lib/effects';
 import { useStore, toast, toastFailure } from '../../../store/core';
 import { resolveRequest } from '../../../store/notifications';
@@ -60,6 +60,13 @@ export interface Choice {
   hint?: string;
 }
 
+/** A card's root, which takes the focus as the card comes, so that Enter answers it and a stray Space presses nothing. */
+export function useCardFocus() {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => cardAutoFocus(root.current), []);
+  return root;
+}
+
 /** Card shown in place of the composer. `primary` is "Allow once"; `more` go in the dropdown. */
 export function Card({
   icon,
@@ -80,7 +87,8 @@ export function Card({
   deny: unknown;
   req: PendingRequest;
 }) {
-  const root = useRef<HTMLDivElement>(null);
+  const root = useCardFocus();
+  const asks = useId();
   // Claude Code's reason for asking (shared/approvalRequest.mjs): a Bash card's title is the command's description
   const why = (req.params as { why?: unknown } | undefined)?.why;
   const shown = typeof why === 'string' && why.trim() !== '' && why !== message ? why : null;
@@ -110,13 +118,15 @@ export function Card({
     else refuse();
   });
   return (
-    <div ref={root} className="approval-card">
+    <div ref={root} className="approval-card" role="group" aria-label={kind} aria-describedby={asks} tabIndex={-1}>
       <div className="approval-top">
         <div className="approval-kind">
           {icon}
           <span>{kind}</span>
         </div>
-        <div className="approval-message">{message}</div>
+        <div className="approval-message" id={asks}>
+          {message}
+        </div>
         <CardClock threadId={req.threadId} />
       </div>
       {shown && <p className="approval-why">{shown}</p>}
@@ -137,7 +147,6 @@ export function Card({
           Deny <kbd>Esc</kbd>
         </button>
         <AllowSplit
-          autoFocus
           label={primary.label}
           kbd="⏎"
           onAllow={() => resolveRequest(req.id, primary.result)}
@@ -189,7 +198,6 @@ export function AllowSplit({
   onAllow,
   menu,
   human = false,
-  autoFocus = false,
   holding = false,
   title,
 }: {
@@ -200,7 +208,6 @@ export function AllowSplit({
   onAllow: () => void;
   menu?: React.ReactNode;
   human?: boolean;
-  autoFocus?: boolean;
   holding?: boolean;
 }) {
   const opts = useAnchor();
@@ -208,12 +215,7 @@ export function AllowSplit({
   return (
     <>
       <div className="ap-split">
-        <button
-          className={`ap-btn allow ${holding ? 'holding' : ''}`}
-          title={title}
-          ref={autoFocus ? cardAutoFocus : undefined}
-          onClick={click(onAllow)}
-        >
+        <button className={`ap-btn allow ${holding ? 'holding' : ''}`} title={title} onClick={click(onAllow)}>
           {label} {kbd && <kbd>{kbd}</kbd>}
         </button>
         {menu && (

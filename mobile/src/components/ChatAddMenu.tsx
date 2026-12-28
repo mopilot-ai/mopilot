@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useMacLink } from '../macLink';
 import type { DraftHandle } from '../presentation/drafts';
+import { permissionWord } from '../presentation/permissionWords';
 import type { Owned } from '../remote/client';
 import { menusOffered } from '../remote/composerMenu';
 import type { ChatControls } from '../remote/controls';
@@ -61,7 +62,7 @@ export function ChatAddMenu({
       // only where this computer lets the phone set one
       permission={
         controls?.methods.permit && controls.options.permissions.length
-          ? { value: controls.options.permissionLabel ?? undefined, open: openPermission }
+          ? { value: permissionWord(controls.options) ?? undefined, open: openPermission }
           : undefined
       }
       computer={where && mac.pairId ? { value: mac.name, open: () => where(`computer:${mac.pairId}`) } : undefined}

@@ -39,7 +39,6 @@ mockSource('src/harness/chromeApproval.ts', noop('chromeApproval,chromeSuggestio
 mockSource('src/harness/adapters/codexApi.ts', { codexApi: { configRequirementsRead: async () => null } });
 mockSource('src/session/harness/acp.ts', noop('acpLabelOf'));
 mockSource('src/harness/copy.ts', noop('copy'));
-mockSource('src/lib/focus.ts', noop('isEnter'));
 mockSource('src/components/thread/QuestionCard.tsx', noop('QuestionCard'));
 // the switch's own rules are autoSwitchUI.test.ts; here, where the card offers it and what its pick answers
 mockSource('src/components/thread/approvals/autoSwitch.tsx', {

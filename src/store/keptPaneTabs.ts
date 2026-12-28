@@ -8,6 +8,7 @@ import { chatOf } from './chats';
 import { get, set, useStore } from './core';
 import { focusedChat } from './split';
 import type { AppState, PaneTab } from './state';
+import { unasked } from './unaskedPanes';
 
 const KEY = 'mopilot:paneTabs';
 /** The chats whose tabs are kept, the latest arranged ones. */
@@ -62,7 +63,7 @@ function bring(chat: string) {
   });
   const paneTabs = [...back, ...s.paneTabs.filter((o) => !tabs.some((t) => t.id === o.id))];
   const chats = viewChats(focusedChat(s), paneTabs);
-  set({ paneTabs, paneActive: frontTab(paneTabs, s.paneActive, chats, chatOf) });
+  unasked(() => set({ paneTabs, paneActive: frontTab(paneTabs, s.paneActive, chats, chatOf) }));
 }
 
 /** Brings each chat's tabs back as it comes into view, and keeps them as they change. Returns the stop. */

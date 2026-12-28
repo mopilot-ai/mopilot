@@ -21,7 +21,8 @@ const errorText = (error) => String(error?.message ?? error);
  * `live`: the words of a message from `from` on are still being written (the Host has not recorded them); `key` is the name the stream calls that message by.
  * @typedef {{ kind: 'text', id: string, text: string, live?: { key: string, from: number } }} Words
  * @typedef {Words | { kind: 'step', call: any }} Part
- * @typedef {{ turnId: string, user: { text: string, clientId?: string } | null, parts: Part[], ended: null | { status: string, error: string | null, quota: boolean }, note?: string }} Turn
+ * @typedef {{ text: string, clientId?: string, hostPictures?: true }} User a message of yours; `hostPictures`: it came with pictures, which its rows do not carry
+ * @typedef {{ turnId: string, user: User | null, parts: Part[], ended: null | { status: string, error: string | null, quota: boolean }, note?: string }} Turn
  */
 
 /** A live and saved notice uses the same id. @param {string} turnId */
@@ -82,6 +83,7 @@ export function createThreadRows() {
         text: turn.user.text,
         id: `u-${turn.turnId}`,
         ...(turn.user.clientId ? { clientId: turn.user.clientId } : {}),
+        ...(turn.user.hostPictures ? { hostPictures: true } : {}),
       });
     }
     for (const part of turn.parts) {
@@ -124,11 +126,12 @@ export function createThreadRows() {
     return items;
   }
 
-  /** @param {Turn} turn @param {{ text: string, clientId?: string }} user */
+  /** @param {Turn} turn @param {User} user */
   const userItem = (turn, user) => ({
     id: `u-${turn.turnId}`,
     type: 'userMessage',
     ...(user.clientId ? { clientId: user.clientId } : {}),
+    ...(user.hostPictures ? { hostPictures: true } : {}),
     content: [{ type: 'text', text: user.text }],
   });
 
@@ -149,7 +152,12 @@ export function createThreadRows() {
       }
       if (rec.t === 'user') {
         const turn = turnOf(rec.turnId, events);
-        turn.user = { text: textOf(rec.user?.content), ...(typeof rec.user?.clientId === 'string' ? { clientId: rec.user.clientId } : {}) };
+        const content = rec.user?.content;
+        turn.user = {
+          text: textOf(content),
+          ...(typeof rec.user?.clientId === 'string' ? { clientId: rec.user.clientId } : {}),
+          ...(Array.isArray(content) && content.some((b) => b?.type === 'image') ? { hostPictures: true } : {}),
+        };
         events.push({ ev: 'items.append', items: [userItem(turn, turn.user)] });
         return events;
       }

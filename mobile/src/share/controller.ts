@@ -1,12 +1,12 @@
 // Follows the app's runtime for the share queue: sends what waits whenever its computer is connected or the app comes forward, keeps the share sheet's recent-chat list current, and wipes both at sign-out.
-import { chatPage } from '../chatPages';
+import { CHAT_PAGE, chatPage } from '../chatPages';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { computerAway, connectionLost, upload } from '../remote/upload';
 import { requestForOneJob } from '../remote/client';
 import { onRelinked } from '../remote/relinked';
 import { sendLost } from '../outbox';
 import { createSendIdLearner } from '../remote/sendIdLearner';
-import { MAX_TARGETS, mergeTargets, ownerKey, parseTargets, targetsText, withoutRemoved } from './contract';
+import { mergeTargets, ownerKey, parseTargets, targetsText, withoutRemoved } from './contract';
 import { createShareQueue, type ShareEntry, type ShareStore } from './queue';
 
 export function createShare(o: {
@@ -77,7 +77,8 @@ export function createShare(o: {
     const mine = wiped;
     writing = writing.then(async () => {
       try {
-        const page = chatPage(await o.runtime.request('chats.recent', { limit: MAX_TARGETS }));
+        // a whole page: the chats that wait stand first in it, however old they are, and only the newest are offered
+        const page = chatPage(await o.runtime.request('chats.recent', { limit: CHAT_PAGE }));
         const after = o.runtime.snapshot();
         if (after.user?.id !== user.id || after.selectedPair !== pairId) return;
         const old = parseTargets((await o.store.readTargets()) ?? '');

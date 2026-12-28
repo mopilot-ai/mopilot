@@ -13,6 +13,8 @@ const isDamage = (e) => e instanceof IntegrityError || (typeof e?.errcode === 'n
 
 const SUFFIXES = ['', '-wal', '-shm'];
 const markerOf = (file) => `${file}.stopped`;
+/** The kept database a marker's words name: the set-aside one, the file itself when it was left in place, or null. */
+const keptIn = (words, file) => (words.endsWith('left in place') ? file : (/it was kept as (.+)$/.exec(words)?.[1] ?? null));
 
 const defaultOpen = (file) => new (require('node:sqlite').DatabaseSync)(file);
 
@@ -22,7 +24,8 @@ const defaultOpen = (file) => new (require('node:sqlite').DatabaseSync)(file);
  */
 function openDatabase({ file, now, openDb = defaultOpen, fsOps, migrate, assertKnown }) {
   if (fsOps.existsSync(markerOf(file))) {
-    throw new StoreDamagedError(`Bots are stopped: ${fsOps.readFileSync(markerOf(file), 'utf8')}`, null);
+    const words = fsOps.readFileSync(markerOf(file), 'utf8');
+    throw new StoreDamagedError(`Bots are stopped: ${words}`, keptIn(words, file));
   }
   let db;
   try {
@@ -62,7 +65,7 @@ function openDatabase({ file, now, openDb = defaultOpen, fsOps, migrate, assertK
         `the database could not be read (${e.message}) and could not be set aside (${renameError.message}); it was left in place`,
         { mode: 0o600 },
       );
-      throw new StoreDamagedError(`Bots stopped: could not set the damaged database aside (${renameError.message})`, null);
+      throw new StoreDamagedError(`Bots stopped: could not set the damaged database aside (${renameError.message})`, file);
     }
     throw new StoreDamagedError(`Bots stopped: ${message}`, setAside);
   }

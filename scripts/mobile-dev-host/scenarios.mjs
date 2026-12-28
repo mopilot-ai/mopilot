@@ -8,6 +8,8 @@ import { pushScenarios } from './scenariosPush.mjs';
 import { surfaceScenario } from './scenarioSurface.mjs';
 import { projectsScenario } from './scenarioProjects.mjs';
 import { silentScenario } from './scenarioSilent.mjs';
+import { unreadScenario } from './scenarioUnread.mjs';
+import { permissionScenario } from './scenarioPermission.mjs';
 import { sideChatScenario } from './scenarioSideChat.mjs';
 /** The projects the bulk chats are spread over: a name and the id the Mac sends for it (none for a chat in no project). */
 const BULK_PROJECTS = [
@@ -243,6 +245,8 @@ export function createScenarios({ app, now = Date.now, after = (ms, fn) => setTi
     },
     projects: projectsScenario(app, now),
     'silent-row': silentScenario(app, now),
+    'unread-chat': unreadScenario(app, chatFor, toNumber),
+    'permission-chat': permissionScenario(app, chatFor),
     'side-chat': sideChatScenario(app, now),
     'child-answer': {
       usage: 'child-answer [chat=dev-seed-linked-ask] [key=once]',

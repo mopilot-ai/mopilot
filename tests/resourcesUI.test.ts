@@ -21,6 +21,7 @@ mockSource('src/store/core.ts', {
   useStore,
   get: () => state,
   threadTitle: (t: any) => t?.name ?? 'Chat',
+  toast: note('toast'),
   toastFailure: (what: string) => (e: unknown) => calls.push(['toast', what, String(e)]),
 });
 mockSource('src/store/panes.ts', { navigate: note('navigate') });
@@ -37,6 +38,7 @@ let sample: any = { agents: [], terminals: [], tabs: [] };
 let health: any = { freeDisk: 1e9, memoryCritical: false };
 let hostHealth: () => Promise<any> = async () => ({ freeDisk: 1e12, memoryCritical: true });
 let leftovers = async () => ({ downloads: 2000, logs: 0 });
+let shown = true;
 let clear = async () => {
   calls.push(['clearStopped']);
 };
@@ -60,7 +62,7 @@ installNative({
       return answers.shift() ?? true;
     },
     leftovers: () => leftovers(),
-    reveal: async (kind: string) => (calls.push(['reveal', kind]), true),
+    reveal: async (kind: string) => (calls.push(['reveal', kind]), shown),
     health: async () => health,
   },
   git: { worktreeCleanupList: async () => unused() },
@@ -143,6 +145,15 @@ test('leftovers are measured once and each opens its cleanup', async () => {
     ['reveal', 'logs'],
   ]);
   assert.ok(v.host.textContent!.includes('0 bytes'));
+  // main answers false for a folder that is not there: said, not silent
+  shown = false;
+  await click(button(v.host, 'Show old downloads'));
+  await flush();
+  assert.deepEqual(calls.splice(0), [
+    ['reveal', 'downloads'],
+    ['toast', 'There’s nothing there to show.'],
+  ]);
+  shown = true;
   await v.unmount();
 });
 

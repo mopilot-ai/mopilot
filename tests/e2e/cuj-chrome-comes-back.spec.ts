@@ -73,8 +73,10 @@ for (const [kind, name] of [
       await stepOpens(harness.page, harness, chrome, kind, site.url);
       await expect(harness.page.getByTestId('chrome-allow-dialog')).toHaveCount(0);
       await expect(own.locator('#line')).toHaveText('Connected to MoPilot');
-      // the page that brought it back gave its place to the agent's (#6648)
-      expect(chrome.context.pages().filter(settings)).toHaveLength(1);
+      // the page that brought it back has gone (#6648): what is left is the one opened above
+      await expect.poll(() => chrome.context.pages().filter(settings).length).toBe(1);
+      // the user's tab is in front in their window, as they left it: the agent's opened behind it
+      expect(await own.evaluate(() => document.visibilityState)).toBe('visible');
     });
   });
 
