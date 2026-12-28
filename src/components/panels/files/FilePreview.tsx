@@ -2,7 +2,7 @@
 
 import { dirname, fileName, relPath } from '../../../lib/paths';
 import { isWin } from '../../../lib/platform';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { native } from '../../../lib/native';
 import { langFromPath } from '../../../lib/highlight';
 import { confirmDiscard, hasDraft, saveFileDraft, setFileDraft, useFileDraft } from '../../../lib/fileDrafts';
@@ -222,6 +222,7 @@ function FilePreviewContent({
   const openTab = (p: string) =>
     void import('../../../store/panes').then((m) => m.openPaneTab('file', { path: p, cwd, title: fileName(p, isWin) }));
   const nav = useFileNav({
+    root,
     path,
     cwd,
     text,
@@ -235,6 +236,11 @@ function FilePreviewContent({
   // a jump to a line of a file shown rendered reads its source
   const jumpingHere = useFolderNav(cwd).pending?.path === path;
   if (jumpingHere && isRendered && !showSource) setShowSource(true);
+  // The file jumped from took the keyboard with it, and this one's editor comes only once the file is read: until then
+  // the view holds it, so a quick second Back or Forward is heard. One who has gone elsewhere is left there.
+  useLayoutEffect(() => {
+    if (jumpingHere && document.activeElement === document.body) root.current!.focus({ preventScroll: true });
+  }, [jumpingHere]);
   const menu = useFileMenu(path, {
     extra: (
       <>
@@ -246,7 +252,7 @@ function FilePreviewContent({
     ),
   });
   return (
-    <div ref={root} className="files-pane file-view" onKeyDownCapture={nav.onKeyDown}>
+    <div ref={root} className="files-pane file-view" tabIndex={-1} onKeyDownCapture={nav.onKeyDown}>
       <div className="file-preview-head">
         <LangIcon path={path} />
         <span className="file-node-name" title={path}>

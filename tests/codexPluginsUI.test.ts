@@ -244,10 +244,10 @@ test('the catalog: featured, installed, categories, search, scopes and a categor
   assert.equal(sectionNames(r.host, 'Installed').length, 6);
   assert.equal(sectionNames(r.host, 'Other')[0], 'Plain');
   assert.equal(r.host.querySelector('.plugin-desc')?.textContent, 'openai-curated');
-  // section titles only open real categories
-  await click(byText(r.host, '.plugin-section-title', 'Featured'));
-  await click(byText(r.host, '.plugin-section-title', 'Installed'));
-  assert.equal(r.host.querySelector('.crumb'), null);
+  assert.equal(byText(r.host, '.plugin-section-title', 'Featured')?.tagName, 'DIV', 'nothing more to show: no button');
+  await click(byText(r.host, 'button.plugin-section-title', 'Installed'));
+  assert.deepEqual([titles(r.host), sectionNames(r.host, 'Installed').length], [['Installed'], 7]);
+  await click(r.host.querySelector('.crumb'));
   await click(byText(r.host, '.plugin-section-title', 'Dev'));
   assert.deepEqual(titles(r.host), ['Dev']);
   assert.equal(sectionNames(r.host, 'Dev').length, 7);

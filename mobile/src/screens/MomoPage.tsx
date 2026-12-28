@@ -9,7 +9,7 @@ import { BrainPicker } from '../components/BrainPicker';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
 import { useKnownMachines } from '../remote/knownMachines';
 import { MomoComputers } from './MomoComputers';
-import { ErrorLine, useStyles } from '../components/ui';
+import { Button, ErrorLine, useStyles } from '../components/ui';
 import { messageOf, type MomoApi } from '../momo/api';
 import type { MomoCache } from '../momo/cache';
 import type { Proposal, Routine, Routines } from '../momo/contract';
@@ -211,6 +211,16 @@ export function MomoPage({
       onBack={page.kind === 'main' ? undefined : page.kind === 'effort' ? () => setPage({ kind: 'brain' }) : main}
     >
       <ErrorLine text={error ?? prefs.error ?? learned.error} />
+      {!error && !!(prefs.error ?? learned.error) && (
+        <Button
+          secondary
+          title="Retry"
+          onPress={() => {
+            prefs.reload();
+            learned.reload();
+          }}
+        />
+      )}
       {page.kind === 'main' && (
         <View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 4, paddingBottom: 16 }}>

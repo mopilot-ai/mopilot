@@ -40,7 +40,7 @@ Start from the shared primitives in [`src/components/ui/`](../src/components/ui/
 | --- | --- |
 | Icons | `icons.tsx`: lucide icons plus MoPilot's own marks. Do not import an icon set directly. |
 | A menu, submenu or tooltip | `Popover.tsx`, with `MenuList.tsx` for keyboard-navigable lists. |
-| A small dialog | `Modal.tsx`: titled, dismissed by Escape, a click outside or its close button. |
+| A small dialog | `Modal.tsx`: titled, dismissed by Escape, a click outside or its close button. A dialog of its own has the class `sketch-backdrop` or `aria-modal`, so `src/lib/dialogKeys.ts` hands it an Escape pressed while nothing has the focus. |
 | A transient message | `Toasts.tsx`, with at most one action. |
 | A link to a web page | `WebLink.tsx`: a real anchor that opens the system browser. |
 

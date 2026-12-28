@@ -87,6 +87,26 @@ test('A: a line a failed Retry set goes when the next Retry works, and when its 
   assert.doesNotMatch(host.textContent!, /The Mac is busy\./, 'a Cancel that works takes it back too');
 });
 
+test('a Retry and a Delete that nobody answered say so in plain words; a Mac too old for them asks for its update', async () => {
+  let words = 'Request timed out';
+  const s = chat([item('q1', 'words', { refused: 'No.' })], (m) => {
+    if (m.startsWith('chat.queue.')) throw new Error(words);
+    return undefined;
+  });
+  const { host } = await mount(view(s));
+  for (const name of ['Send this message again', 'Delete this message']) {
+    words = 'Request timed out';
+    await click(name);
+    await flush();
+    assert.match(host.textContent!, /Your computer didn't answer\. Try again\./, name);
+    assert.doesNotMatch(host.textContent!, /Request timed out/);
+    words = 'Unknown request';
+    await click(name);
+    await flush();
+    assert.match(host.textContent!, /[Uu]pdate MoPilot/, name);
+  }
+});
+
 test('A: a line about a row goes when the row changes state or is gone, and another control’s line stays', async () => {
   const { useState } = await import('react');
   let line: string | null = null;

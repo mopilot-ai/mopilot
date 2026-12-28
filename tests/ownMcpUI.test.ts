@@ -386,3 +386,18 @@ test('the note: a refused tool list names the cap and offers each server; withou
   assert.match(e.text(), /list no MCP servers to turn off; a model that takes more tools would work\./);
   await e.unmount();
 });
+
+test('the note: a server MoPilot runs itself is not offered to turn off; with only those, it says where they are switched', async () => {
+  f.prefs = { acpMcp: {} };
+  f.runtime = turnOf(loop);
+  const github = { name: 'github', enabled: true, off: false, managed: true };
+  f.status = { opencode: status({ servers: [github, { name: 'rea', enabled: true, off: false, managed: false }] }) };
+  const v = await show(createElement(OwnMcpNotice, { threadId: CHAT }));
+  assert.deepEqual(v.buttons(), ['Turn off rea']);
+  await v.unmount();
+  f.status = { opencode: status({ servers: [github] }) };
+  const only = await show(createElement(OwnMcpNotice, { threadId: CHAT }));
+  assert.deepEqual(only.buttons(), []);
+  assert.match(only.text(), /Its MCP servers run through MoPilot: turn them on or off in Settings › Connectors\./);
+  await only.unmount();
+});

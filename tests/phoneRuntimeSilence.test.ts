@@ -155,6 +155,17 @@ test('an open chat waits from the moment it was asked for; a return counts from 
   assert.equal(r.looked.at(-1), null);
 });
 
+test('a look whether the answer on screen still stands is nothing a person waits for; a read of its rows is', () => {
+  const r = rig();
+  r.requests.request('chat.follow', { chatId: 'c', have: 'm1' }).catch(() => {});
+  assert.deepEqual([r.requests.followSince(), r.looked], [null, [null]]);
+  r.seconds(4);
+  r.requests.request('chat.follow', { chatId: 'c' }).catch(() => {});
+  assert.equal(r.requests.followSince(), 4000);
+  r.answer(1);
+  assert.equal(r.requests.followSince(), null, 'the look is still out');
+});
+
 test('a message that waits for the answer of another computer says nothing about the one on screen', () => {
   const r = rig();
   r.ask('chat.send', 'q');

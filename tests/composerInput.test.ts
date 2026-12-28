@@ -70,8 +70,8 @@ test('the session token menu opens the chat, closes, and is dismissed by Escape 
     await act(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a' }) as any));
     await act(() => item('Close').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as any));
     assert.ok(menu());
-    await act(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }) as any));
-    assert.equal(menu(), null);
+    const escape = () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }) as any);
+    assert.deepEqual([await act(escape), menu()], [false, null], 'the menu takes the key: the app’s own would close the side pane');
     await openMenu();
     await act(() => document.body.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as any));
     assert.equal(menu(), null);

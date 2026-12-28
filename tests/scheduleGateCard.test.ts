@@ -53,7 +53,6 @@ const stubs: Record<string, Record<string, unknown>> = {
   'harness/chromeApproval.ts': { chromeApproval: nul, chromeSuggestion: nul, chromeTabUrl: nul, chromeTool: nul },
   'harness/adapters/codexApi.ts': { codexApi: { configRequirementsRead: async () => null } },
   'session/harness/acp.ts': { acpLabelOf: (x: any) => x },
-  'lib/focus.ts': { isEnter: (e: any) => e.key === 'Enter' },
   'components/thread/QuestionCard.tsx': { QuestionCard: () => react.createElement('div', { className: 'question-card' }, 'question') },
   'components/thread/approvals/autoSwitch.tsx': { AutoSwitchItem: nul },
 };
@@ -155,7 +154,7 @@ test('only-run-if card: the whole command in monospace above the details, for a 
   document.body.append(layer);
   await key('Enter');
   layer.remove();
-  await key('x');
+  await key('F2');
   assert.deepEqual(answers(), []);
   await key('Enter');
   await key('1');

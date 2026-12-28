@@ -39,8 +39,9 @@ export async function revealSessionOutputs(threadId: string, turnId: string, wri
   for (const { path } of paths)
     if (s.paneTabs.some((t) => t.kind === 'file' && t.path && pathKey(t.path) === pathKey(path) && t.ownerChat === chat))
       seen.add(pathKey(path));
-  const [{ openPaneTab }, results] = await Promise.all([
+  const [{ openPaneTab }, { unasked }, results] = await Promise.all([
     import('./panes'),
+    import('./unaskedPanes'),
     Promise.all(
       paths.map(async ({ path }) => {
         try {
@@ -76,7 +77,8 @@ export async function revealSessionOutputs(threadId: string, turnId: string, wri
     seen.add(key);
     const version = `auto:${++revision}`;
     if (existing) set({ paneTabs: get().paneTabs.map((t) => (t === existing ? { ...t, version } : t)) });
-    else if (first) openPaneTab('file', { path: found.path, cwd: found.cwd, ownerChat: chat, title: basename(found.path), version });
+    else if (first)
+      unasked(() => openPaneTab('file', { path: found.path, cwd: found.cwd, ownerChat: chat, title: basename(found.path), version }));
   }
   requests.delete(chat);
 }

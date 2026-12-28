@@ -10,13 +10,16 @@ import { recheckHarness } from '../../session/harness/harnessRuns';
 import { toastFailure } from '../../store/core';
 import { manualUpdateCommand } from '../../../shared/harnessInstall.mjs';
 
+/** The user's to run with admin rights, while there is something to run: an install already on the newest has nothing. */
+const needsAdmin = (v: HarnessVersionInfo) => v.blockedReason === 'needs-admin' && !(v.installed && v.latest && v.newer === false);
+
 /** The line under the version: where it is from (`source`, as its Version row says it) and how it updates, or why it doesn't. */
 export function sourceLine(v: HarnessVersionInfo, source: string): string {
   if (v.latest && (v.latestStatus === 'knownBad' || v.latestStatus === 'tooOld') && v.latest !== v.installed)
     return `${v.latest} is out but doesn't work with MoPilot yet`;
   if (v.blockedReason === 'app-bundle') return `${source}: updates with the app`;
   if (v.blockedReason === 'version-manager') return `${source}: update it with your version manager`;
-  if (v.blockedReason === 'needs-admin') return `Needs admin rights: run ${v.command} yourself`;
+  if (needsAdmin(v)) return `Needs admin rights: run ${v.command} yourself`;
   if (v.blockedReason === 'unknown-install') return `${source}: update it the way you installed it`;
   if (v.blockedReason === 'manual-terminal') return 'Run the update command in your terminal, then re-check.';
   if (v.updatable) return source;
@@ -31,7 +34,7 @@ export function sourceLine(v: HarnessVersionInfo, source: string): string {
  */
 export function quietSource(v: HarnessVersionInfo): boolean {
   if (v.latest && (v.latestStatus === 'knownBad' || v.latestStatus === 'tooOld') && v.latest !== v.installed) return false;
-  return v.blockedReason !== 'needs-admin' && v.blockedReason !== 'manual-terminal';
+  return !needsAdmin(v) && v.blockedReason !== 'manual-terminal';
 }
 
 /**
@@ -85,7 +88,7 @@ export function HarnessVersionLine({
             {sentence}
           </span>
         )}
-        {(v.blockedReason === 'needs-admin' || v.blockedReason === 'manual-terminal') && manualUpdateCommand(v) && (
+        {(needsAdmin(v) || v.blockedReason === 'manual-terminal') && manualUpdateCommand(v) && (
           <button type="button" className="text-link" onClick={() => copyText(v.command!, 'Copied command')}>
             Copy
           </button>

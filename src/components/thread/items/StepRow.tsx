@@ -2,6 +2,7 @@
 import { useLinkCwd } from '../../../lib/remoteFolder';
 import { absPath, fileName } from '../../../lib/paths';
 import { isWin } from '../../../lib/platform';
+import { besideChat } from '../../../session/besideChat';
 import { openMessageLink } from '../../../session/open';
 import { Collapse } from '../../ui/Presence';
 import { useContext, useId, useState, type ReactNode } from 'react';
@@ -93,7 +94,7 @@ function BackgroundCommandVerb({ id }: { id: string }) {
 /** "View live output ›" beside a command that still runs in the background, as Claude shows it: it opens the Background tasks tab. */
 function LiveLinkButton({ chatId }: { chatId: string }) {
   return (
-    <button type="button" className="step-live-link" onClick={() => toggleTasksPane(chatId)}>
+    <button type="button" className="step-live-link" onClick={() => besideChat(chatId, () => toggleTasksPane(chatId))}>
       View live output
       <ChevronRight size={12} aria-hidden />
     </button>

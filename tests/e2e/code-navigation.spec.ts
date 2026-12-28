@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import type { ElectronApplication } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { shootBoth, SYSTEM_THEME } from './fixtures/shoot';
 
@@ -25,6 +26,17 @@ ${'\n'.repeat(12)}export function goBack() {
 
 const BACK = process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft';
 const FORWARD = process.platform === 'darwin' ? 'Control+Shift+Minus' : 'Alt+ArrowRight';
+
+/** Main answers what is in a file `ms` late, as on a slow disk. */
+const readLate = (app: ElectronApplication, ms: number) =>
+  app.evaluate(({ ipcMain }, late) => {
+    const real = ((globalThis as any).realReadText ??= (ipcMain as any)._invokeHandlers.get('fs:readText'));
+    ipcMain.removeHandler('fs:readText');
+    ipcMain.handle('fs:readText', async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, late));
+      return real(...args);
+    });
+  }, ms);
 
 test.use({ harnesses: 'claude', seed: { uiState: SYSTEM_THEME } });
 
@@ -74,6 +86,28 @@ test('outline, definition, back and forward, references, unsaved text and file h
   await expect(head).toHaveText('src/store.ts');
   await page.keyboard.press(FORWARD);
   await expect(head).toHaveText('src/panes.ts');
+  // files that take a moment to read: a key pressed once the other file is named, before its text is there, steps too
+  const named = (name: string) => expect.poll(() => head.textContent(), { intervals: [10] }).toBe(name);
+  await readLate(harness.app, 500);
+  await page.keyboard.press(BACK);
+  await named('src/store.ts');
+  expect(await code.count()).toBe(0);
+  await page.keyboard.press(FORWARD);
+  await named('src/panes.ts');
+  await expect(code).toContainText('side pane');
+  // and one who has gone on to the message box meanwhile keeps the keyboard
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await page.keyboard.press(BACK);
+  await named('src/store.ts');
+  await message.click();
+  await expect(code).toContainText('EditorHistory');
+  await page.keyboard.type('hm');
+  await expect(message).toHaveText('hm');
+  await message.fill('');
+  await readLate(harness.app, 0);
+  await view.getByRole('button', { name: 'Next place', exact: true }).click();
+  await expect(head).toHaveText('src/panes.ts');
+  await expect(code).toContainText('side pane');
 
   await token('export function openPaneTab', 'openPaneTab').click();
   await page.keyboard.press('Shift+F12');

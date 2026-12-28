@@ -38,3 +38,18 @@ test('chats.recent pages: a start offset, and `more` says whether the Mac has ch
   assert.equal(exact.chats.length, 7);
   assert.equal(exact.more, false, 'a page that ends exactly at the end has no next page');
 });
+
+test('a phone asks for the chats that wait first, on every page and for no other client', async () => {
+  const asked: any[] = [];
+  const recent = async (...args: any[]) => (asked.push(args), []);
+  const r = rig({ ops: { recent } });
+  const p = r.phone('p1');
+  ok(await p.ask('chats.recent', { limit: 3 }));
+  ok(await p.ask('chats.recent', { limit: 3, offset: 3 }));
+  await r.service.call({ kind: 'panel' }, 'chats.recent', { limit: 3 });
+  assert.deepEqual(asked, [
+    [4, false, 0, undefined, { waitingFirst: true }],
+    [4, false, 3, undefined, { waitingFirst: true }],
+    [4, false, 0, undefined],
+  ]);
+});

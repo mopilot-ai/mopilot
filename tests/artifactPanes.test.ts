@@ -8,6 +8,8 @@ import { loadStore, resetAll } from './support/store-harness.ts';
 
 const { store, resetState } = await loadStore();
 const { openArtifactTab, onArtifactPublished } = await import('../src/store/artifactPanes.ts');
+const { askedFor, followPaneChanges } = await import('../src/store/unaskedPanes.ts');
+followPaneChanges();
 const { answerPane } = await import('../src/store/windowPanes.ts');
 const { openUrl } = await import('../src/session/open.ts');
 const st = () => store.useStore.getState();
@@ -87,9 +89,10 @@ test('a publish opens its page beside its chat while on screen; an update never 
   onArtifactPublished('top', created);
   assert.deepEqual([artifacts().length, st().paneActive, st().diffPanel.open], [1, artifacts()[0].id, true]);
   // with the pane open, an update takes the new version and comes forward
-  store.useStore.setState({ paneActive: 'other' });
+  store.useStore.setState((s: any) => ({ paneTabs: [...s.paneTabs, { id: 'other', kind: 'files' }], paneActive: 'other' }));
   onArtifactPublished('top', updated(2));
   assert.deepEqual([artifacts()[0].version, st().paneActive], ['2', artifacts()[0].id]);
+  assert.equal(askedFor(st().paneActive), false, 'nobody asked: a terminal beside it leaves the keyboard alone');
   // the user closed the pane: the tab is kept current, the pane stays closed
   store.useStore.setState({ diffPanel: { open: false }, paneActive: 'other' });
   onArtifactPublished('top', updated(3));
@@ -115,7 +118,7 @@ test("the model's Artifact open shows its page in front, only for a finished cal
   onArtifactPublished('kid', open(URL));
   assert.equal(artifacts().length, 0, "another chat's call");
   onArtifactPublished('top', open(DESIGN));
-  assert.deepEqual([artifacts()[0].artifactKind, st().paneActive], ['design', artifacts()[0].id]);
+  assert.deepEqual([artifacts()[0].artifactKind, st().paneActive, askedFor(st().paneActive)], ['design', artifacts()[0].id, false]);
 });
 
 test('a link, and the pane tool, reach the same tab', () => {

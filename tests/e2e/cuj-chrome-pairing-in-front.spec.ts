@@ -37,12 +37,24 @@ test('chrome-pairing-in-front: the app window comes back with "Allow Chrome to c
   const chrome = await launchChrome();
   // the extension asks through the native host by itself: the window is back before anyone looks for it
   await expect.poll(() => shown(harness), { timeout: 45_000 }).toBe(true);
+  // whoever is typing as it comes goes on typing: those keys neither name this Chrome nor allow it (#6766)
+  const question = page.getByTestId('chrome-allow-dialog');
+  await expect(question).toBeFocused({ timeout: ALLOW_DIALOG_MS });
+  await page.keyboard.type('and the next step');
+  await page.keyboard.press('Enter');
+  await expect(question.getByLabel('Name this Chrome')).toHaveValue('My Chrome');
   await pairWithAllow(page, chrome);
 });
 
 for (const [how, press] of [
   ['Not now', (page: Page) => page.getByTestId('chrome-allow-dialog').getByRole('button', { name: 'Not now' }).click()],
-  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+  [
+    'Escape',
+    async (page: Page) => {
+      await expect(page.getByTestId('chrome-allow-dialog')).toBeFocused();
+      await page.keyboard.press('Escape');
+    },
+  ],
 ] as const) {
   test(`chrome-pairing-refused: ${how} closes "Allow Chrome to connect?"; an agent hears it at once, and Connect in Chrome asks again (#6657)`, async ({
     page,

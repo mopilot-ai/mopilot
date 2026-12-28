@@ -21,7 +21,7 @@ import { render, settle } from './shell-panels-kit.ts';
 import { waitFor } from './waitFor.ts';
 
 export const { native } = await import('../../src/lib/native.ts');
-export const { resetFileNav, folderNav } = await import('../../src/lib/fileNav.ts');
+export const { resetFileNav, folderNav, typesElsewhere } = await import('../../src/lib/fileNav.ts');
 export const { isMac } = await import('../../src/lib/platform.ts');
 export const { RemoteFilePreview } = await import('../../src/components/panels/files/RemoteFiles.tsx');
 
@@ -69,9 +69,10 @@ export const put = (host: HTMLElement, needle: string, nth = 0) => {
   act(() => view(host).dispatch({ selection: { anchor: at } }));
 };
 export const f12 = (host: HTMLElement, shiftKey = false) => key(view(host).contentDOM, { key: 'F12', code: 'F12', keyCode: 123, shiftKey });
-export const walk = (host: HTMLElement, back: boolean) =>
+/** Back or forward by key, pressed as a keyboard does: at whatever has the focus. */
+export const walk = (back: boolean) =>
   key(
-    host.querySelector('.file-view')!,
+    document.activeElement!,
     isMac ? { key: '-', code: 'Minus', ctrlKey: true, shiftKey: !back } : { key: back ? 'ArrowLeft' : 'ArrowRight', altKey: true },
   );
 export const open = async (path = '/repo/a.ts') => {

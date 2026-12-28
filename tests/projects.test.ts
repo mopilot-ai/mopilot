@@ -16,7 +16,7 @@ test('a missing or broken file reads as an empty list', () => {
   const file = tmpFile();
   assert.deepEqual(new ProjectsStore(file).list(), { projects: [], codexImported: false, codexImportFailure: null });
   fs.writeFileSync(file, '{not json');
-  assert.deepEqual(new ProjectsStore(file).list(), { projects: [], codexImported: false, codexImportFailure: null });
+  assert.deepEqual(new ProjectsStore(file).list(), { projects: [], codexImported: false, codexImportFailure: null, unreadable: true });
 });
 
 test('add, rename, move and remove persist through an atomic write', () => {

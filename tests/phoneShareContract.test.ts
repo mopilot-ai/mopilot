@@ -80,7 +80,10 @@ test('the share sheet list keeps the newest chats of paired computers for one ac
   assert.deepEqual(mergeTargets(list, { owner, pairId: 'pair-1', chats: [] }, computers.slice(0, 1)).chats, []);
   assert.deepEqual(mergeTargets(list, { owner: ownerKey('user-2'), pairId: 'pair-1', chats: [] }, computers).chats, []);
   const many = Array.from({ length: 40 }, (_, i) => ({ id: `c${i}`, title: `T${i}`, at: i + 1 }));
-  assert.equal(mergeTargets(null, { owner, pairId: 'pair-1', chats: many }, computers).chats.length, MAX_TARGETS);
+  const newest = mergeTargets(null, { owner, pairId: 'pair-1', chats: many }, computers).chats;
+  assert.equal(newest.length, MAX_TARGETS);
+  // a page starts with the chats that wait, however old they are (#6721): the newest are offered, wherever they stand in it
+  assert.deepEqual([newest[0].chatId, newest.at(-1)?.chatId], ['c39', 'c20']);
   const cut = mergeTargets(null, { owner, pairId: 'pair-1', chats: [{ id: 'e', title: `${'x'.repeat(119)}😀` }] }, computers);
   assert.equal(cut.chats[0].title, 'x'.repeat(119));
   assert.equal(parseTargets('{'), null);

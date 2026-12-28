@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-na
 import Animated, { useAnimatedKeyboard, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { Tap } from '../ui/ds/Tap';
 import { ActionMenuHost } from './ActionMenu';
+import { noteTouch } from '../lastTouch';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dark, light, useTheme, type Theme } from '../theme';
 import { Switch } from '../ui/ds/Switch';
@@ -73,7 +74,7 @@ export function ScreenFrame({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider>
       <InsetFrame>
         <PerfFrame>{children}</PerfFrame>
-        {/* a message's and a link's long-press menu where the system has no action sheet */}
+        {/* a message's and a link's long-press menu where the system has none */}
         <ActionMenuHost />
       </InsetFrame>
     </SafeAreaProvider>
@@ -104,7 +105,7 @@ function InsetFrame({ children }: { children: React.ReactNode }) {
   const growth = React.useRef({ extra: 0 }).current;
   return (
     <ComposerGrowthContext.Provider value={growth}>
-      <View style={[styles.page, { paddingLeft: left, paddingRight: right }]}>
+      <View onTouchStart={noteTouch} style={[styles.page, { paddingLeft: left, paddingRight: right }]}>
         {Platform.OS === 'ios' ? (
           <KeyboardLift bottom={bottom}>{children}</KeyboardLift>
         ) : (

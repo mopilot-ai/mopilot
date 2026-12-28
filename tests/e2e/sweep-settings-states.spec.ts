@@ -140,7 +140,7 @@ test('About: the request log’s filters and buttons, and a migration that faile
       backup: '/tmp/backup-of-the-sweep',
       report: { before: counts, after: counts, failed: [] },
     },
-    'migration:retry': { result: 'ok' },
+    'migration:retry': [{ id: '2026-10-threads-v2', result: 'ok' }],
   });
   await button(page.getByTestId('migration-report'), 'Try again')
     .or(button(page.getByTestId('migration-report'), 'Retry'))
@@ -151,6 +151,32 @@ test('About: the request log’s filters and buttons, and a migration that faile
   await expect.poll(() => harness.app.evaluate(() => (globalThis as any).__shown)).toContain('backup-of-the-sweep');
   await button(page.getByTestId('migration-report'), 'Retry').click();
   await expect.poll(async () => (await sent(harness, 'migration:retry')).length).toBe(1);
+});
+
+test('the sidebar’s Computer History row and the chat-data banner lead to their pages', async ({ page, harness }) => {
+  const settings = { enabled: true, paused: false, apps: [], sites: [], retentionDays: 30, explainerSeen: true };
+  const state = { status: 'recording', settings, suspended: [], error: null, settingsError: null };
+  await stand(harness, {
+    'computerHistory:state': { ok: true, state, exclusions: { apps: [], healthSites: [] } },
+    'migration:status': [{ id: '2026-10-threads-v2', result: 'failed' }],
+    'migration:retry': [{ id: '2026-10-threads-v2', result: 'ok' }],
+  });
+  // both are read as the window starts
+  await page.reload();
+  const back = button(page, 'Back to app');
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: /^Computer History · / })
+    .click();
+  await expect(row(page, 'Status')).toBeVisible();
+  await back.click();
+  const banner = page.getByTestId('migration-banner');
+  await button(banner, 'Report').click();
+  await expect(page.getByTestId('migration-report')).toBeVisible();
+  await back.click();
+  await button(banner, 'Retry').click();
+  await expect(banner).toHaveCount(0);
+  expect(await sent(harness, 'migration:retry')).toHaveLength(1);
 });
 
 test('Computer History: pause, resume, apps, days, deleting and a read that failed', async ({ page, harness }) => {
@@ -233,7 +259,7 @@ test('Browser: the download folder, site permissions, routines and imported data
   await harness.app.evaluate(({ dialog }, dir) => {
     (dialog as any).showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, harness.dir);
-  const routine = { id: 'r1', rev: 1, name: 'Morning', description: 'open the news', steps: 2, updatedAt: 1 };
+  const routine = { id: 'r1', rev: 1, name: 'Morning', description: 'open the news', steps: ['Open the news'], runs: 2, updatedAt: 1 };
   await stand(harness, {
     'browser:webPermissions': [{ origin: 'https://maps.test', permissions: ['geolocation'] }],
     'browser:forgetWebPermission': [],

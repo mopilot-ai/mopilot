@@ -36,7 +36,9 @@ test('boot reconnects the same side chat and marks only its interactive pane vis
   location.hash = `#thread=${encodeURIComponent(parent)}`;
   await store.boot();
   await flush();
+  const { askedFor } = await import('../src/store/unaskedPanes.ts');
   const s = store.useStore.getState();
+  assert.equal(askedFor(s.paneActive), false, 'nobody asked: a terminal beside it leaves the keyboard alone');
   const pane = s.paneTabs.find((t: any) => t.threadId === child);
   assert.equal(pane?.sourceChatId, parent);
   assert.equal(s.threads[child].ephemeral, true);
@@ -66,6 +68,8 @@ test('boot reconnects the same side chat and marks only its interactive pane vis
   switchTo('another-chat');
   assert.deepEqual(JSON.parse(items.get(key)!), [{ threadId: child, sourceChatId: parent }]);
   switchTo(parent);
+  for (const open of [false, true]) store.useStore.setState({ diffPanel: { open } });
+  assert.equal(askedFor(pane.id), true, 'the app follows the pane from its start: the person opens it here');
   store.closePaneTab(pane.id);
   assert.equal(store.useStore.getState().paneTabs.length, 0);
   assert.deepEqual(JSON.parse(items.get(key)!), []);

@@ -208,6 +208,20 @@ test('a damaged store tells the person and offers a fresh database', async (t) =
   await view.unmount();
 });
 
+test('a store that could not be opened says why and offers to try again, with no copy to show', async (t) => {
+  const state: MollyState = { ok: false, error: { code: 'failed', message: 'The disk is full.' } };
+  const native = useFakeNative(t, { molly: { state: async () => state, onChanged: () => () => undefined } });
+  await refreshMolly();
+  const view = await render(h(BotsRoute, { route: { name: 'bots' } }));
+  assert.match(view.host.textContent ?? '', /could not open.*The disk is full\./);
+  assert.doesNotMatch(view.host.textContent ?? '', /Show the copy|Start again/);
+  const before = native.callsTo('molly.state').length;
+  await click(byText(view.host, 'Try again'));
+  await flush();
+  assert.equal(native.callsTo('molly.state').length, before + 1);
+  await view.unmount();
+});
+
 test('the sidebar section lists the bots and their chats under the selected one', async (t) => {
   const state: MollyState = {
     ok: true,

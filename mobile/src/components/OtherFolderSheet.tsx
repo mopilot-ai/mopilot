@@ -1,14 +1,64 @@
 // "Other folder…" for a new chat on the Mac: a path to paste, the folders picked lately, and the Mac's folders one level at a time from home. The Mac decides which it may open and says why not.
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Text } from 'react-native';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
 import { explain, type Owned } from '../remote/client';
 import { type Folders, loadMacFolders } from '../remote/folders';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
+import { TextInput } from '../ui/ds/TextInput';
+import { size } from '../ui/ds/tokens';
 import { BottomSheet } from './BottomSheet';
+import { BESIDE_FIELD, ComposerDisc } from './ComposerParts';
 import { Group, GroupItem } from './Grouped';
 import { Icon } from './Icon';
-import { Button, ErrorLine, Field } from './ui';
+import { ErrorLine } from './ui';
+
+/** A line to type in with its round button beside it, as Rename's. */
+function FieldRow({
+  placeholder,
+  value,
+  onChangeText,
+  go,
+  ready,
+  act,
+  icon,
+}: {
+  placeholder: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  /** The button's name: what a press of it, or of the keyboard's return key, does. */
+  go: string;
+  ready: boolean;
+  act: () => void;
+  icon: (colour: string) => ReactNode;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 4, marginBottom: 12 }}>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={theme.ink3}
+        accessibilityLabel={placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="go"
+        onSubmitEditing={() => ready && act()}
+        style={{
+          flex: 1,
+          minHeight: size.sheetField,
+          borderRadius: size.sheetField / 2,
+          paddingHorizontal: 16,
+          ...typo.body,
+          color: theme.ink,
+          backgroundColor: theme.surface,
+        }}
+      />
+      <ComposerDisc label={go} tone="ink" box={BESIDE_FIELD} disabled={!ready} icon={icon} onPress={act} />
+    </View>
+  );
+}
 
 export function OtherFolderSheet({
   open,
@@ -98,7 +148,7 @@ export function OtherFolderSheet({
   );
   return (
     <BottomSheet open={open} title="Folder" onClose={dismiss} onBack={at ? () => setAt(null) : undefined}>
-      <Field
+      <FieldRow
         placeholder="Paste a path"
         value={typed}
         onChangeText={(text) => {
@@ -106,12 +156,16 @@ export function OtherFolderSheet({
           setError(null);
           setTyped(text);
         }}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onSubmitEditing={() => typed.trim() && openPasted()}
+        go="Use this path"
+        ready={!!typed.trim()}
+        act={openPasted}
+        icon={(colour) => <Icon name="checkmark" glyph="✓" size={18} color={colour} />}
       />
-      {!!typed.trim() && <Button secondary title="Use this path" onPress={openPasted} />}
-      <ErrorLine text={error} />
+      {!!error && (
+        <View style={{ paddingHorizontal: 4, marginBottom: 12 }}>
+          <ErrorLine text={error} />
+        </View>
+      )}
       {!at && recent.length > 0 && (
         <Group>
           {recent.map((path) => (
@@ -126,18 +180,15 @@ export function OtherFolderSheet({
       )}
       {/* only for a folder too crowded to show whole: the Mac narrows it by name */}
       {(list?.more || !!query) && (
-        <>
-          <Field
-            placeholder="Find a folder here"
-            value={needle}
-            onChangeText={setNeedle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            onSubmitEditing={narrow}
-          />
-          {needle.trim() !== query && <Button secondary title="Find" onPress={narrow} />}
-        </>
+        <FieldRow
+          placeholder="Find a folder here"
+          value={needle}
+          onChangeText={setNeedle}
+          go="Find"
+          ready={needle.trim() !== query}
+          act={narrow}
+          icon={(colour) => <Icon name="magnifyingglass" glyph="⌕" size={18} color={colour} />}
+        />
       )}
       {!list && !error && <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 4 }}>Loading folders…</Text>}
       {list && (

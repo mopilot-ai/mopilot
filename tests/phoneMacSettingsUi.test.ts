@@ -200,7 +200,7 @@ test('a failed read of the settings is an alert, and nothing is drawn while it h
   };
   const a = await mount(failing.runtime);
   // the runtime's own words are worded for the person
-  assert.match(a.host.textContent!, /Couldn't reach your computer\. Try again\./);
+  assert.match(a.host.textContent!, /Your computer didn't answer\. Try again\./);
   assert.doesNotMatch(a.host.textContent!, /Request timed out/);
   assert.ok(a.host.querySelector('[role="alert"]'));
   await a.unmount();

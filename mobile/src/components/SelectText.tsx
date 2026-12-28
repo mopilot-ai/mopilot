@@ -1,6 +1,6 @@
 // A message's long-press menu and its "Select Text" sheet: Copy takes the whole message, Select Text opens it as read-only text the system selects any range of (handles, Copy, Look Up, Translate, Share), as Claude for iOS does.
 import { useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Modal, Text, TextInput, View } from 'react-native';
+import { Modal, Text, TextInput, View, type ViewInstance } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
@@ -74,22 +74,29 @@ export function useMessageMenu(copy: string, plain: () => string, allowReply = t
   const reply = useMemo(() => (replies ? () => latest.current.ask?.(ownWords(latest.current.copy)) : null), [replies]);
   /** `block`: the code block or table that was pressed, which the menu then offers to copy alone. */
   const show = useCallback(
-    (block?: { kind: 'code' | 'table' | 'block'; text: string }) => {
+    (block?: { kind: 'code' | 'table' | 'block'; text: string }, held?: ViewInstance | null) => {
       const { ask: asked, t: say } = latest.current;
       const actions = [
-        ...(block && asked ? [{ label: say('message.ask'), run: () => asked(block.text) }] : []),
-        ...(!block && reply ? [{ label: say('message.reply'), run: reply }] : []),
+        ...(block && asked ? [{ label: say('message.ask'), icon: 'text.quote', run: () => asked(block.text) }] : []),
+        ...(!block && reply ? [{ label: say('message.reply'), icon: 'arrowshape.turn.up.left', run: reply }] : []),
         ...(block && block.kind !== 'block'
-          ? [{ label: say(block.kind === 'code' ? 'message.copyCode' : 'message.copyTable'), run: () => void copyText(block.text) }]
+          ? [
+              block.kind === 'code'
+                ? { label: say('message.copyCode'), icon: 'chevron.left.forwardslash.chevron.right', run: () => void copyText(block.text) }
+                : { label: say('message.copyTable'), icon: 'tablecells', run: () => void copyText(block.text) },
+            ]
           : []),
-        { label: say('message.copy'), run: copyAll },
-        { label: say('message.selectText'), run: select },
+        { label: say('message.copy'), icon: 'doc.on.doc', run: copyAll },
+        { label: say('message.selectText'), icon: 'character.cursor.ibeam', run: select },
       ];
-      showActionMenu({ actions, cancel: say('message.cancel') });
+      showActionMenu({ actions, cancel: say('message.cancel'), held });
     },
     [reply, copyAll, select],
   );
-  const onBlock = useCallback((kind: 'code' | 'table' | 'block', text: string) => show({ kind, text }), [show]);
+  const onBlock = useCallback(
+    (kind: 'code' | 'table' | 'block', text: string, block?: ViewInstance | null) => show({ kind, text }, block),
+    [show],
+  );
   const a11y = useMemo(
     () => ({
       accessibilityActions: [
@@ -103,7 +110,8 @@ export function useMessageMenu(copy: string, plain: () => string, allowReply = t
     [replies, reply, copyAll, select, t],
   );
   const sheet: ReactNode = selecting ? <Sheet text={latest.current.plain()} close={() => setSelecting(false)} /> : null;
-  /** the whole message's menu (a long press hands over an event, which `show` must not take for a block) */
-  const open = useCallback(() => show(), [show]);
-  return { open, onBlock, sheet, a11y, copyAll, select };
+  /** goes on the view the whole message's menu stands beside; without it the menu stands at the finger */
+  const held = useRef<ViewInstance>(null);
+  const open = useCallback(() => show(undefined, held.current), [show]);
+  return { open, held, onBlock, sheet, a11y, copyAll, select };
 }

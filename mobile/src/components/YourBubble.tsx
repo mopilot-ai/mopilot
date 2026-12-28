@@ -1,6 +1,6 @@
 // The bubble of a message of yours, the same wherever the message is drawn: the computer's record of it, the copy that waits for the record, the phone's outbox and the computer's queue. They take each other's place without a move.
-import type { ReactNode } from 'react';
-import { View, type ViewProps } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { View, type ViewProps, type ViewInstance } from 'react-native';
 import { useTheme } from '../theme';
 import { radii } from '../ui/ds/tokens';
 
@@ -16,6 +16,8 @@ export function YourBubble({
   children,
   ...touch
 }: Pick<ViewProps, 'onTouchStartCapture' | 'onTouchEnd' | 'onTouchCancel'> & {
+  /** The bubble itself: the menu of a held message stands beside it. */
+  ref?: Ref<ViewInstance>;
   /** Its text is being changed: the bubble keeps its full width while the words come and go. */
   wide?: boolean;
   children: ReactNode;

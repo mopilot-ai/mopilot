@@ -32,7 +32,7 @@ test('a server an agent left running and one typed into a terminal show, open an
   await app.evaluate(({ Menu }) => {
     const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
       for (const i of items) {
-        if (i.label === 'Open Terminal') return i;
+        if (i.label === 'Toggle Terminal') return i;
         const sub = i.submenu && find(i.submenu.items);
         if (sub) return sub;
       }

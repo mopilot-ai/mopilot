@@ -128,6 +128,7 @@ function foldSessions(natives, sessions) {
  * @param {Record<string, Session[] | Error>} o.sessions each harness's sessions, or why they couldn't be read
  * @param {number} [o.maxLimit] the most chats one call returns (default 200, the bound the model-facing tool keeps)
  * @param {string} [o.query] only the chats whose title or project name holds these words, whatever their case (a phone's search)
+ * @param {(listed: Set<string>) => Set<string>} [o.first] of the chats listed, those that come before all others, newest first among themselves (a phone's page starts with the ones that wait for the person)
  * @param {{ project?: string, include_archived?: boolean, only_archived?: boolean, limit?: number, offset?: number }} args `offset`: chats to skip (a page start); `only_archived`: the archive alone
  */
 function listChats(o, args) {
@@ -194,7 +195,11 @@ function listChats(o, args) {
     if (hint) r.projectHint = hint;
   }
   // a total order (the id breaks a tie in time): a phone reads the list a page at a time, each page a fresh listing
-  rows.sort((a, b) => (a.lastActivity < b.lastActivity ? 1 : a.lastActivity > b.lastActivity ? -1 : a.id < b.id ? -1 : 1));
+  const first = o.first?.(new Set(rows.map((r) => r.id)));
+  const rank = (/** @type {{ id: string }} */ row) => (first?.has(row.id) ? 0 : 1);
+  rows.sort(
+    (a, b) => rank(a) - rank(b) || (a.lastActivity < b.lastActivity ? 1 : a.lastActivity > b.lastActivity ? -1 : a.id < b.id ? -1 : 1),
+  );
   const offset = Number.isInteger(args.offset) ? Math.max(0, Number(args.offset)) : 0;
   const shown = (args.only_archived === true ? rows.filter((r) => r.archived) : rows).slice(offset);
   const matches = (/** @type {{ name: string, folder: string }} */ p) =>

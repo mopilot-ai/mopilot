@@ -38,8 +38,9 @@ export function useFollowedChat(runtime: MobileRuntime, enabled: boolean, channe
       // before the snapshot names the chat every event is held; after it, only that chat's
       accepts: (event) => chatId === null || event.chatId === chatId,
       on: {
-        thread: (value) => {
-          setError(null);
+        thread: (value, reread) => {
+          // only an answered read takes back why one failed: what comes live goes over rows that may lack some
+          if (reread) setError(null);
           setRead({ thread: value, channel: channelId, pair });
         },
         failed: (message) => setError(messageOf(message)),
@@ -62,6 +63,10 @@ export function useFollowedChat(runtime: MobileRuntime, enabled: boolean, channe
       mounted.current = false;
     };
   }, []);
-  // a reload reads the chat again in place, keeping what is shown
-  return { thread, error, reload: refresh, mounted };
+  // a reload reads the chat again in place, keeping what is shown; the person's Retry takes the reason away first, so the tap is seen
+  const retry = () => {
+    setError(null);
+    refresh();
+  };
+  return { thread, error, reload: refresh, retry, mounted };
 }

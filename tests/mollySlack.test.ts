@@ -103,6 +103,7 @@ function world(answers: Record<string, any> = {}) {
   const pushed: any[] = [];
   const timers: any[] = [];
   const errors: Error[] = [];
+  const seen: string[] = [];
   const fetch = async (url: string, init: any) => {
     const method = url.replace('https://slack.com/api/', '');
     calls.push({ method, auth: init.headers.authorization, body: JSON.parse(init.body) });
@@ -130,6 +131,8 @@ function world(answers: Record<string, any> = {}) {
       if (e.text === 'boom') throw new Error('intake failed');
     },
     onError: (e: Error) => errors.push(e),
+    // what the bot's page reads each time it is told
+    onChange: () => seen.push(JSON.stringify(slack.status('b1'))),
     missed: (botId: string) => (botId === 'b1' ? [{ channel: 'D1', oldest: '50' }] : []),
     setTimer: (fn: () => void, ms: number) => {
       const t = { fn, ms, unref() {} };
@@ -138,7 +141,7 @@ function world(answers: Record<string, any> = {}) {
     },
     clearTimer: () => {},
   });
-  return { slack, settings, calls, pushed, timers, errors };
+  return { slack, settings, calls, pushed, timers, errors, seen };
 }
 
 const TOKENS = { appToken: 'xapp-1-A1-1-abcdefgh', botToken: 'xoxb-1-2-abcdefghij', ownerId: 'UOWN' };
@@ -160,6 +163,27 @@ test('connect checks every token shape and the bot token with Slack, seals them,
   assert.equal(w.slack.status('b1').connected, true);
   assert.equal(w.slack.name, 'slack');
   assert.equal(w.slack.postsAsBot, true);
+});
+
+test("the bot's page is told each time its connection is another one, and not when nothing changed", async () => {
+  const w = world({ 'auth.test': { ok: true, team: 'Acme' }, 'apps.connections.open': { ok: true, url: 'wss://x' } });
+  const told = () => w.seen.splice(0).map((s) => JSON.parse(s));
+  const at = (set: boolean, connected: boolean, error: string | null = null) => ({ set, connected, team: set ? 'Acme' : null, error });
+  await w.slack.connect('b1', TOKENS);
+  assert.deepEqual(told(), [at(true, false)]);
+  FakeSocket.all[0].emit({ type: 'hello' });
+  FakeSocket.all[0].emit({ type: 'hello' });
+  assert.deepEqual(told(), [at(true, true)]);
+  FakeSocket.all[0].close();
+  assert.deepEqual(told(), [at(true, false)]);
+  w.slack.disconnect('b1');
+  assert.deepEqual(told(), [at(false, false)]);
+  const refused = world({ 'auth.test': { ok: true, team: 'Acme' }, 'apps.connections.open': { ok: false, error: 'invalid_auth' } });
+  await refused.slack.connect('b1', TOKENS);
+  const [first, ...rest] = refused.seen.map((s) => JSON.parse(s));
+  assert.equal(first.connected, false);
+  assert.match(first.error, /invalid_auth/);
+  assert.equal(rest.length, 1, 'saved, with why it is not connected');
 });
 
 test('each envelope is acknowledged; a request goes to the intake at once with its bot; a bad frame is skipped', async () => {

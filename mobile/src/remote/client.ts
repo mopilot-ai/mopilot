@@ -1,8 +1,10 @@
 // The phone's one client for the M3 methods (start, options, review, voice): owner-scoped requests and defensive reads of what the Mac returns, so screens stay thin.
 import { readFloors, updateLine, type Floors } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
+import { explain } from './requestError';
 import { cancellable, sendChunks } from './upload';
 import type { StartPrefs } from '../../../shared/harnessStart.mjs';
+export { explain } from './requestError';
 
 /** A method this Mac does not offer (an older MoPilot); screens show the message and hide the control. */
 export class Unavailable extends Error {}
@@ -50,6 +52,8 @@ export type Options = {
   permissionLabel: string | null;
   /** Its id when the phone may not set it (`permission` is null then). */
   permissionNow?: string;
+  /** Only where the permission above is a pick that waits for the chat's next message: the one the chat runs in until then. An older Mac does not say. */
+  permissionRuns?: { id: string; label: string };
   /** The permissions the Mac offers that only the Mac may set (full access, above its ceiling), by their names. */
   macOnly: string[];
   /** An open chat only: the login it is pinned to (null: the agent's own choice, then `serving` is the one now used). */
@@ -76,11 +80,7 @@ export type Capabilities = {
 /** Permission ids in the Mac's order, weakest first; a phone is never offered full access (bypass). */
 const ORDER = ['read-only', 'default', 'auto-review', 'full-access'];
 const NEVER = 'full-access';
-export const OFFLINE = 'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.';
 const STALE = 'The connected computer changed. Try again.';
-/** A request the connection lost or never answered (a relay that hangs). */
-export const UNREACHED = "Couldn't reach your computer. Try again.";
-
 export const rec = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 export const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
@@ -89,16 +89,6 @@ export const list = (v: unknown) => (Array.isArray(v) ? v : []);
 export const bad = (what: string): never => {
   throw new Error(`Could not read ${what} from your computer.`);
 };
-
-/** What a rejected request means for the user: an offline Mac says so, and a lost or unanswered request (or a bare code such as INVALID_STATE_ERR) says it did not reach the computer, instead of the runtime's transport errors. */
-export function explain(error: unknown) {
-  const text = error instanceof Error ? error.message : String(error);
-  if (/^(Computer is offline|Relay disconnected)/i.test(text)) return OFFLINE;
-  return /^(relay acknowledgement timed out|Request timed out|Connection closed|Connect to a computer first)/i.test(text) ||
-    /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/.test(text)
-    ? UNREACHED
-    : text;
-}
 
 /**
  * A request bound to the computer the screen opened on: when the pair or generation changes while it is in flight, the answer is dropped
@@ -237,13 +227,18 @@ export function readOptions(reply: unknown, ceiling: string): Options {
   });
   const cap = ORDER.indexOf(ceiling);
   const permission = rec(r.permission);
-  const current = str(permission?.value);
+  // a pick that waits for the chat's next message is the permission the person knows; until then the chat runs in `value`
+  const value = str(permission?.value);
+  const next = str(permission?.next);
+  const current = next ?? value;
   let permissionLabel: string | null = null;
+  let runsLabel: string | null = null;
   const macOnly: string[] = [];
   const permissions = list(permission?.rows).flatMap((x) => {
     const row = rec(x);
     const id = str(row?.id);
     if (id && id === current) permissionLabel = str(row?.label) ?? id;
+    if (id && id === value) runsLabel = str(row?.label);
     if (!id) return [];
     // a level the phone's own list shows only to say why it cannot be set here (a machine's chat, hostControls.ts): never pickable
     const locked = str(row?.locked);
@@ -278,6 +273,7 @@ export function readOptions(reply: unknown, ceiling: string): Options {
     permission: permissions.some((p) => p.id === current) ? current : null,
     permissionLabel: current ? (permissionLabel ?? current) : null,
     ...(current && !permissions.some((p) => p.id === current) && { permissionNow: current }),
+    ...(next && value && { permissionRuns: { id: value, label: runsLabel ?? value } }),
     macOnly,
     ...(rec(r.account) && {
       account: { id: str(rec(r.account)?.id), pinned: rec(r.account)?.pinned === true, serving: str(rec(r.account)?.serving) },

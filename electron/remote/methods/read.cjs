@@ -107,10 +107,12 @@ module.exports = {
   'chats.recent': async (svc, client, p) => {
     /** @type {{ harness: string, error: string }[]} */
     const unavailable = [];
-    // the command line is told nothing later, so it waits for each harness's list and hears which one is missing (#6568)
-    const settle = client.kind === 'cli' ? [{ waitMs: CLI_LIST_WAIT_MS, unavailable }] : [];
+    // the command line is told nothing later, so it waits for each harness's list and hears which one is missing (#6568);
+    // a phone shows the chats that wait for the person above all others, so its first page has them however old they are
+    const how =
+      client.kind === 'cli' ? [{ waitMs: CLI_LIST_WAIT_MS, unavailable }] : client.kind === 'phone' ? [{ waitingFirst: true }] : [];
     // one extra row tells whether another page follows without a second query
-    const rows = await svc.ops.recent(p.limit + 1, p.archived, p.offset, p.query, ...settle);
+    const rows = await svc.ops.recent(p.limit + 1, p.archived, p.offset, p.query, ...how);
     const chats = rows.slice(0, p.limit);
     // additive: the lines each chat's folder has changed since its last commit (an old Mac sends none; a chat Git could not answer for within the deadline has none)
     // additive too: what each waiting chat asks, read beside them and held no longer

@@ -93,6 +93,7 @@ export function TermView({
   transport,
   readOnly = false,
   focused = true,
+  asked,
   restored,
   onTerminal,
   onShortcut,
@@ -109,6 +110,8 @@ export function TermView({
   readOnly?: boolean;
   /** a split tab's pane takes focus when shown only if it is the tab's focused one */
   focused?: boolean;
+  /** whether the person asked for it, as it comes on screen: one they didn't leaves the keyboard where it is (none: always) */
+  asked?: () => boolean;
   /** text shown before the shell starts: an earlier shell's lines and the line saying so (TerminalSplit.tsx restoredText) */
   restored?: string;
   /** the terminal once it is open, and null once it is gone: its owner reads its lines to keep them (restore) */
@@ -271,9 +274,12 @@ export function TermView({
     fitTerminal(fitRef.current);
   }, [fontSize]);
   // fit and focus the terminal when shown, and its replacement when the session changes while shown; in a split tab, the
-  // focused pane only (the others are fitted by their ResizeObserver)
+  // focused pane only (the others are fitted by their ResizeObserver). One the person didn't ask for leaves the keyboard
+  // where it is: the rest of a message being written would go into the shell, and its Enter would run it.
   useEffectOn([visible, tab.id, focused], () => {
     if (visible && focused) {
+      // now, not in the frame: by then the pane may have changed again
+      const takes = asked?.() ?? true;
       const frame = requestAnimationFrame(() => {
         try {
           fitRef.current?.fit();
@@ -281,7 +287,7 @@ export function TermView({
           // still zero-sized: the ResizeObserver fits it later
           noteIgnored('fit a terminal to a panel with no size', e);
         }
-        termRef.current?.focus();
+        if (takes) termRef.current?.focus();
       });
       return () => cancelAnimationFrame(frame);
     }

@@ -185,6 +185,7 @@ test('a sample holds agents, terminals and tabs; leftovers are the app folders o
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resources-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'update-download'));
+  fs.mkdirSync(path.join(dir, 'logs'));
   fs.writeFileSync(path.join(dir, 'update-download', 'old.zip'), 'x'.repeat(7));
   const wc = (id: number, type: string, pid: number, title = '') => ({
     id,
@@ -196,6 +197,7 @@ test('a sample holds agents, terminals and tabs; leftovers are the app folders o
   });
   const pane = wc(3, 'browserView', 99);
   const opened: string[] = [];
+  let openError = '';
   const ended: string[] = [];
   const call = ipc(
     {
@@ -205,7 +207,7 @@ test('a sample holds agents, terminals and tabs; leftovers are the app folders o
       },
       webContents: { getAllWebContents: () => [wc(1, 'window', 1), wc(2, 'webview', 40, 'Docs'), pane] },
       live: { paneViews: { entryOf: (w: unknown) => (w === pane ? {} : null) } },
-      shell: { openPath: async (p: string) => (opened.push(p), '') },
+      shell: { openPath: async (p: string) => (opened.push(p), openError) },
       pressure: { level: () => 'critical' },
     },
     {
@@ -239,6 +241,13 @@ test('a sample holds agents, terminals and tabs; leftovers are the app folders o
   assert.deepEqual(ended, ['wc1:term-1']);
   assert.deepEqual(await call('resources:leftovers'), { downloads: 7, logs: 0 });
   assert.equal(await call('resources:reveal', 'logs'), true);
+  // the download folder is there only while an update downloads: nothing is opened for a folder that is not
+  fs.rmSync(path.join(dir, 'update-download'), { recursive: true });
+  assert.equal(await call('resources:reveal', 'downloads'), false);
+  openError = 'no application to open it';
+  await assert.rejects(call('resources:reveal', 'logs'), /no application to open it/);
+  openError = '';
+  opened.pop();
   // a path the window names is never opened
   assert.equal(await call('resources:reveal', '/etc'), false);
   assert.equal(opened.length, 1);

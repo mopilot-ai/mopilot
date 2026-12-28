@@ -1,7 +1,7 @@
 // The Changes pane's GitHub calls for review comments, through the user's gh in the folder: the open pull request of the folder's branch, its review threads, and a new comment on a line of it.
 
 import { native } from './native';
-import { errorText } from './ignored';
+import { ghSaid, withoutGh } from './ghSaid';
 import { checkoutPullRequest } from './pullRequestSources';
 import { sameReviewLines } from './diffReview';
 import { parseUnifiedDiff, type DiffFile } from './diff';
@@ -10,9 +10,9 @@ import type { DiffCommentRange } from '../../shared/diffComments.mjs';
 
 export type BranchReview = { pr: PrRef & { url: string }; head: string | null; threads: ReviewThread[]; limited: boolean };
 
-/** A gh run's output, or its first error line thrown. */
-function stdoutOf(r: { ok: boolean; stdout: string; stderr: string }): string {
-  if (!r.ok) throw new Error(r.stderr.split('\n')[0] || 'gh failed');
+/** A gh run's output, or why there is none thrown. */
+function stdoutOf(r: { ok: boolean; stdout: string; stderr: string; code?: number | string }): string {
+  if (!r.ok) throw new Error(ghSaid(r));
   return r.stdout;
 }
 
@@ -20,26 +20,20 @@ async function gh(cwd: string, args: string[]): Promise<string> {
   return stdoutOf(await native.git.gh(cwd, args));
 }
 
+/** gh's words where there is none to find: none for the branch, or the folder is no GitHub repository. */
+const NO_PULL_REQUEST =
+  /no pull requests found|no pull request associated|not a git repository|no git remotes|none of the git remotes.*GitHub/i;
+
 /**
  * The open pull request of `cwd`'s branch with its review threads, or null when the branch has none open (no PR,
- * merged or closed, not a GitHub repository). A failure to read the threads of an open one rejects.
+ * merged or closed, not a GitHub repository) or the person has no gh: then no pull request is known, and the chat's
+ * summary says what to do. A failure to read the threads of an open one rejects.
  */
 export async function readBranchReview(cwd: string): Promise<BranchReview | null> {
-  let view: { url?: unknown; state?: unknown };
-  try {
-    // the branch's PR where gh finds it, or where the branch is pushed when gh cannot (a deleted origin)
-    view = JSON.parse(
-      stdoutOf(await checkoutPullRequest(cwd, 'url,state', { gh: (c, a) => native.git.gh(c, a), git: (c, a) => native.git.run(c, a) })),
-    );
-  } catch (error) {
-    if (
-      /no pull requests found|no pull request associated|not a git repository|no git remotes|none of the git remotes.*GitHub/i.test(
-        errorText(error),
-      )
-    )
-      return null;
-    throw error;
-  }
+  // the branch's PR where gh finds it, or where the branch is pushed when gh cannot (a deleted origin)
+  const found = await checkoutPullRequest(cwd, 'url,state', { gh: (c, a) => native.git.gh(c, a), git: (c, a) => native.git.run(c, a) });
+  if (!found.ok && (withoutGh(found) || NO_PULL_REQUEST.test(found.stderr))) return null;
+  const view: { url?: unknown; state?: unknown } = JSON.parse(stdoutOf(found));
   const url = typeof view?.url === 'string' ? view.url : '';
   const ref = prRef(url);
   if (!ref || !['OPEN', 'MERGED', 'CLOSED'].includes(String(view.state)))

@@ -8,7 +8,7 @@ import { window } from './support/dom.ts';
 import { fakeStore, iconStubs, mockSource, taggedIcon, stubStore, stubSlice } from './support/stubs.ts';
 import { createElement as h, act, useEffect } from 'react';
 
-const app = fakeStore<any>({ paneTabs: [], paneActive: '', diffPanel: { open: false }, runtime: {} });
+const app = fakeStore<any>({ route: { name: 'home' }, paneTabs: [], paneActive: '', diffPanel: { open: false }, runtime: {} });
 const sessions = fakeStore<any>({});
 const EMPTY = { tasks: [], approvals: [] };
 const calls: any[][] = [];
@@ -17,7 +17,7 @@ const rec =
   (...a: any[]) => {
     calls.push([name, ...a]);
   };
-stubStore({ useStore: app.useStore, setState: app.setState, stopAllTasks: rec('stopAllTasks') });
+stubStore({ useStore: app.useStore, get: app.getState, setState: app.setState, toast: rec('toast'), stopAllTasks: rec('stopAllTasks') });
 stubSlice('src/store/panes.ts', { openAgentPage: rec('openAgentPage'), toggleTasksPane: rec('toggleTasksPane') });
 mockSource('src/store/session/useSession.ts', {
   useSession: (id: string) => sessions.useStore((s: any) => (id && s[id]) || EMPTY),
@@ -59,7 +59,7 @@ const byText = (host: any, sel: string, t: string) => [...host.querySelectorAll(
 
 beforeEach(() => {
   calls.length = 0;
-  app.reset({ paneTabs: [], paneActive: '', diffPanel: { open: false }, runtime: {} });
+  app.reset({ route: { name: 'home' }, paneTabs: [], paneActive: '', diffPanel: { open: false }, runtime: {} });
 });
 
 test('the count is a 20 px ghost button in the 12 px status line, with no border or pill', async () => {
@@ -118,6 +118,16 @@ test('the count says how many run, lingers "N tasks finished" for 1.5 s, and tog
   assert.equal(text(v.$('.tasks-count .morph-layer:not(.morph-out)')), '2 tasks finished');
   await act(() => sleep(FINISHED_HOLD_MS + 100));
   assert.equal(v.host.innerHTML, '');
+  await v.unmount();
+});
+
+test('on a page with nothing beside its chat the count says so, and opens no tab there', async () => {
+  app.setState({ route: { name: 'bots' } });
+  const v = await mount(h(TasksStatusRow, { chatId: 'p1' }));
+  await setTasks('p1', [task('a')]);
+  await click(v.$('.tasks-count'));
+  assert.deepEqual(calls, [['toast', 'This page has no side panel to show it in']]);
+  await setTasks('p1', []);
   await v.unmount();
 });
 

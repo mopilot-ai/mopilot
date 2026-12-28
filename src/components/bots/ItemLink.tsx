@@ -1,4 +1,4 @@
-// A link on an item, as a button that works or plain text: a pull request opens MoPilot's pull request page, a URL and a file open as links in a chat do, a worker opens in its chat, an automation goes to its row under Upcoming. A link whose target is gone is text, never a dead button.
+// A link on an item, as a button that works or plain text: a pull request opens MoPilot's pull request page, a URL and a file open as links in a chat do, a chat opens (a bot's worker under the bot, a handed one with the other chats), an automation goes to its row under Upcoming. A link whose target is gone is text, never a dead button.
 import { navigate } from '../../store/panes';
 import { openMessageLink } from '../../session/open';
 import { useMessagePath } from '../../lib/messagePaths';
@@ -19,15 +19,17 @@ const webUrl = (ref: string) => {
   }
 };
 
-export function ItemLink({ bot, link }: { bot: MollyBot; link: { kind: string; ref: string } }) {
+export function ItemLink({ bot, link }: { bot: MollyBot; link: { kind: string; ref: string; gone?: boolean } }) {
   const prPage = usePullRequestPages();
   // looked up for every link so the hook count never changes; only a file's answer is read
   const found = useMessagePath(link.kind === 'file' ? link.ref : null, bot.home);
-  const name = WORDS[link.kind] ?? link.kind;
-  let open: (() => void) | null = null;
   const worker = link.kind === 'session' ? bot.chats.find((c) => c.chatId === link.ref) : undefined;
+  // a chat that is not one of the bot's own is an ordinary one, handed to it
+  const name = link.kind === 'session' && !worker ? 'Open chat' : (WORDS[link.kind] ?? link.kind);
+  let open: (() => void) | null = null;
   if (link.kind === 'session') {
     if (worker) open = () => navigate({ name: 'bots', botId: bot.id, tab: 'chats', chatId: link.ref });
+    else if (!link.gone) open = () => navigate({ name: 'thread', id: link.ref });
   } else if (link.kind === 'pr') {
     const url = pullRequestUrl(link.ref) ?? webUrl(link.ref);
     if (url) open = prPage(url) ?? (() => openMessageLink(url, bot.home, undefined, true));

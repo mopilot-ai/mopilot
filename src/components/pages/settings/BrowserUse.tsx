@@ -40,23 +40,28 @@ import { errorText } from '../../../lib/ignored';
 const BLOCKED_BY_CODEX = 'Blocked (Codex)';
 const MODE_LABEL: Record<string, string> = { always_ask: 'Always ask', never_ask: 'Auto-approve', disabled: 'Never allow' };
 
+/** Each browser's own table (D4) as last read or saved, and why it couldn't be read. */
+type SiteTables = Partial<Record<SiteBrowser, { sites?: SiteGrant[]; unread?: string }>>;
+
 export function BrowserUseSettings() {
   const [codex, setCodex] = useState<BrowserUseState | null>(null);
-  const [grants, setGrants] = useState<Partial<Record<SiteBrowser, SiteGrant[]>> | null>(null);
-  const [grantsError, setGrantsError] = useState<string | null>(null);
-  const grantsRevision = useRef(0);
+  const [tables, setTables] = useState<SiteTables>({});
+  const [reads, setReads] = useState(0);
+  const saves = useRef({ iab: 0, chrome: 0 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` only says to read again
   useEffect(() => {
     let live = true;
     native.browserUse.state().then(
       (s) => live && setCodex(s),
       (e) => live && setCodex({ file: 'browser/config.toml', error: errorText(e) }),
     );
-    // each browser's own table (D4); a table saved meanwhile is newer than what this read
+    // a table saved meanwhile is newer than what this read
     const read = (id: SiteBrowser) => {
-      const revision = grantsRevision.current;
+      const save = saves.current[id];
+      const current = () => live && save === saves.current[id];
       native.browser.sites(id).then(
-        (g) => live && revision === grantsRevision.current && setGrants((all) => ({ ...all, [id]: g })),
-        (e) => live && revision === grantsRevision.current && setGrantsError(errorText(e)),
+        (sites) => current() && setTables((all) => ({ ...all, [id]: { sites } })),
+        (e) => current() && setTables((all) => ({ ...all, [id]: { ...all[id], unread: errorText(e) } })),
       );
     };
     for (const { id } of SITE_BROWSERS) read(id);
@@ -66,7 +71,7 @@ export function BrowserUseSettings() {
       live = false;
       off();
     };
-  }, []);
+  }, [reads]);
   /** A Codex change: the answer is the file as saved; a refusal keeps what is shown. */
   const codexChange = async (p: Promise<BrowserUseState>) => {
     try {
@@ -83,9 +88,8 @@ export function BrowserUseSettings() {
       origin,
       level,
       (sites) => {
-        grantsRevision.current++;
-        setGrants((all) => ({ ...all, [browser]: sites }));
-        setGrantsError(null);
+        saves.current[browser]++;
+        setTables((all) => ({ ...all, [browser]: { sites } }));
       },
       (m) => toast(m, 'error'),
       browser,
@@ -93,7 +97,7 @@ export function BrowserUseSettings() {
   return (
     <>
       <CodexBrowserUse state={codex} change={codexChange} />
-      <Sites codex={codex} grants={grants} grantsError={grantsError} codexChange={codexChange} mopilotChange={mopilotChange} />
+      <Sites codex={codex} tables={tables} retry={() => setReads((n) => n + 1)} codexChange={codexChange} mopilotChange={mopilotChange} />
       <BrowserWebPermissions />
     </>
   );
@@ -172,14 +176,14 @@ const decisionOf = (v: string): BrowserUseDecision => (v === 'allow' || v === 'd
 /** Every saved site, with a column per route; managed policies first, read only. */
 function Sites({
   codex,
-  grants,
-  grantsError,
+  tables,
+  retry,
   codexChange,
   mopilotChange,
 }: {
   codex: BrowserUseState | null;
-  grants: Partial<Record<SiteBrowser, SiteGrant[]>> | null;
-  grantsError: string | null;
+  tables: SiteTables;
+  retry: () => void;
   codexChange: (p: Promise<BrowserUseState>) => Promise<boolean>;
   mopilotChange: (origin: string, level: SiteGrant['level'] | null, browser: SiteBrowser) => Promise<boolean>;
 }) {
@@ -187,7 +191,8 @@ function Sites({
   const [choice, setChoice] = useState<AddChoice>('plugin:allow');
   const links = useChromeLinks(true);
   const codexOk = !!codex && !codex.error && !codex.disabled;
-  const rows = siteRows(codex, grants);
+  const rows = siteRows(codex, { iab: tables.iab?.sites, chrome: tables.chrome?.sites });
+  const unread = tables.iab?.unread ?? tables.chrome?.unread;
   const policies = policyRows(codex);
   const permissions = links?.find((l) => l.link?.permissionsUrl)?.link?.permissionsUrl ?? CLAUDE_CHROME_PERMISSIONS;
   const choices = ADD_CHOICES.filter((c) => codexOk || !c.value.startsWith('plugin:'));
@@ -207,9 +212,12 @@ function Sites({
   };
   return (
     <Group title="Sites" desc="The built-in browser and your Chrome keep separate permissions.">
-      {grantsError && (
+      {unread && (
         <div className="error-banner" role="alert">
-          Couldn't load MoPilot site permissions: {grantsError}
+          Couldn't load MoPilot site permissions: {unread}{' '}
+          <button className="btn-pill soft" onClick={retry}>
+            Retry
+          </button>
         </div>
       )}
       <div className="sites-table" role="table" aria-label="Sites">
@@ -294,7 +302,7 @@ function Sites({
             </span>
           </div>
         ))}
-        {!rows.length && !grantsError && <div className="sites-empty">No saved sites yet.</div>}
+        {!rows.length && !unread && <div className="sites-empty">No saved sites yet.</div>}
       </div>
       <form
         className="sites-add"

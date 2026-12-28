@@ -16,6 +16,7 @@ import {
   impl,
   window,
 } from './support/thread-kit.ts';
+import { takenBeforeTheApp } from './support/appEscape.ts';
 
 mockStore();
 let dictate: ((t: string) => void) | null = null;
@@ -77,12 +78,12 @@ function select(text: string, rects: DOMRect[], node: Node = textNode) {
 }
 const fire = (target: EventTarget, type: string, init: any = {}) =>
   settle(() => target.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true, ...init }) as any));
-const keydown = (target: EventTarget, key: string, extra: any = {}) =>
-  settle(() => {
-    const e = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-    Object.assign(e, extra);
-    target.dispatchEvent(e as any);
-  });
+/** Presses a key; true when something took it before the app's own listener heard it. */
+const keydown = async (target: EventTarget, key: string, extra: any = {}) => {
+  const e = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  await settle(() => target.dispatchEvent(Object.assign(e, extra) as any));
+  return takenBeforeTheApp();
+};
 const bar = () => document.querySelector('.selection-toolbar') as HTMLElement | null;
 const button = (label: string) =>
   [...document.querySelectorAll('.selection-toolbar button')].find(
@@ -289,11 +290,16 @@ test('the bar sits above the first visible line, hides while the mouse is down a
 
   await keydown(window as any, 'a');
   assert.ok(bar());
-  await keydown(window as any, 'Escape');
+  // a dialog over the page has the key first, and the bar stays
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+  dialog.setAttribute('role', 'dialog');
+  assert.deepEqual([await keydown(window as any, 'Escape'), !!bar()], [false, true]);
+  dialog.remove();
+  assert.ok(await keydown(window as any, 'Escape'), 'the bar takes the key: the app’s own Escape would close the side pane too');
   assert.ok(!bar());
   assert.equal(removed, 1);
-  selection = null;
-  await keydown(window as any, 'Escape'); // no selection object: nothing to clear
+  selection = null; // no selection object: nothing to clear
+  assert.equal(await keydown(window as any, 'Escape'), false, 'with no bar up the key is the app’s');
   await v.unmount();
 });
 

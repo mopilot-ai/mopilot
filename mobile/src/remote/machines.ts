@@ -2,6 +2,7 @@
 import type { MobileRuntime } from '../contracts';
 import { reachOf, type Reach } from './reach';
 import { sourceWords } from './credentialLine';
+import { READ_AGAIN_MS } from './readAgain';
 import { machineModels, type MachineModel } from '../../../shared/host/models.mjs';
 
 export type MachineTone = 'ok' | 'warn' | 'off';
@@ -175,8 +176,8 @@ export const visibleMachines = (list: Machine[]) => (list.some((m) => m.id !== '
 /**
  * Follows the Mac's machines while connected. `onChange` gets null when there is nothing to show: a Mac that does not
  * advertise `capabilities.machines` in machine.hello (no Host access, or an older Mac), a list of only this Mac, or a read
- * that `failed` (with a list already `held`, a failed read changes nothing). A machines.changed event is newer than any read
- * still in flight. Returns the stop function.
+ * that `failed` (with a list already `held`, a failed read changes nothing); a failed read is made again a few times. A machines.changed event
+ * is newer than any read still in flight. Returns the stop function.
  */
 export function followMachines(
   runtime: MobileRuntime,
@@ -192,7 +193,8 @@ export function followMachines(
   });
   const mine = ++seq;
   const current = () => live && mine === seq;
-  void (async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = async (tries: number) => {
     try {
       const hello = rec(await runtime.request('machine.hello', {}));
       // the Mac's `host.phoneChat` flag, kept for the time it is away, per Mac (a stopped follow tells nothing)
@@ -201,12 +203,17 @@ export function followMachines(
       const raw = await runtime.request('machines.list', {});
       if (current()) onChange(visibleMachines(parseMachines(raw)));
     } catch {
+      if (!current()) return;
       // a list on screen outlives a read again that failed
-      if (current() && !held) onChange(null, true);
+      if (!held) onChange(null, true);
+      // without it the computer's machines are nowhere to be seen, and nothing on the screen says so
+      if (tries < READ_AGAIN_MS.length) timer = setTimeout(() => current() && void read(tries + 1), READ_AGAIN_MS[tries]);
     }
-  })();
+  };
+  void read(0);
   return () => {
     live = false;
+    clearTimeout(timer);
     off();
   };
 }

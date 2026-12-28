@@ -89,12 +89,12 @@ declare module '../native' {
       ): Promise<MollyBot>;
       /** Starts a look around or a memory tidy-up now */
       runNow(botId: string, kind: 'look' | 'tidy'): Promise<MollyRun>;
-      /** Hands an ordinary chat to a bot: an item linked to it, and a message to the bot each time it finishes a turn */
+      /** Hands an ordinary chat to a bot: an item linked to it, and a message to the bot each time it finishes a turn; `notTold`: why the bot is only told later */
       hand(
         botId: string,
         chatId: string,
         input?: { title?: string | null; goal?: string | null },
-      ): Promise<{ item: MollyItem; wait: MollyWait }>;
+      ): Promise<{ item: MollyItem; wait: MollyWait; notTold?: string }>;
       /** Adds a held request's sender to Who can ask, and answers (or records) the request */
       askAllow(botId: string, askId: string): Promise<MollyAsk>;
       /** Leaves a held request unanswered */

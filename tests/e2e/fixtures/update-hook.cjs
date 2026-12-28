@@ -45,6 +45,22 @@ function hookUpdates({ Module, global = globalThis, env = process.env, now = Dat
     },
     /** One check of the stealth restart's conditions, as its 30-second timer runs it. */
     tick: () => hook.stealth.tick(),
+    conditions: null,
+    /** What holds the restart now, by the conditions main gave it: empty when the ten minutes may run. */
+    async holds() {
+      const o = hook.conditions;
+      const held = {
+        off: !o.enabled(),
+        'no update': !o.ready(),
+        focus: o.focused(),
+        'full screen': o.fullScreen(),
+        busy: !(await o.quiet()),
+      };
+      return Object.keys(held).filter((why) => held[why]);
+    },
+    resets: 0,
+    /** How often a window took the focus, which starts the ten minutes again. */
+    refocused: () => hook.resets,
     status: () => hook.updater?.state.status ?? null,
   };
   const record = (line) => env.MOPILOT_USER_DATA && fs.appendFileSync(path.join(env.MOPILOT_USER_DATA, 'update-hook.log'), `${line}\n`);
@@ -69,8 +85,13 @@ function hookUpdates({ Module, global = globalThis, env = process.env, now = Dat
       }
     };
   const clocked = (create) => (o) => {
-    hook.stealth = create({ ...o, now: () => hook.now, timers: { setInterval: () => ({ unref() {} }), clearInterval() {} } });
-    return hook.stealth;
+    const stealth = create({ ...o, now: () => hook.now, timers: { setInterval: () => ({ unref() {} }), clearInterval() {} } });
+    const { reset } = stealth;
+    stealth.reset = () => {
+      hook.resets++;
+      reset();
+    };
+    return Object.assign(hook, { stealth, conditions: o }).stealth;
   };
 
   const done = new Set();

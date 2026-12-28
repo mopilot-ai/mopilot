@@ -12,7 +12,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 
 /**
  * @param {{ fetch: (url: string, init: object) => Promise<any>, WebSocket: any, store: () => any, seal: (text: string) => string, unseal: (text: string) => string,
- *           push: (event: object) => Promise<unknown>, onError: (e: Error) => void, missed?: (botId: string) => { channel: string, oldest: string }[],
+ *           push: (event: object) => Promise<unknown>, onError: (e: Error) => void, onChange?: () => void, missed?: (botId: string) => { channel: string, oldest: string }[],
  *           setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} o `missed`: the direct-message channels to catch up after a dropped connection
  */
 function createSlackAsks({
@@ -23,6 +23,7 @@ function createSlackAsks({
   unseal,
   push,
   onError,
+  onChange = () => undefined,
   missed = () => [],
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -63,6 +64,14 @@ function createSlackAsks({
     return entry;
   };
 
+  /** A connection's new state; the pages that show it read it again when it is another one. */
+  function set(entry, status) {
+    const next = { ...entry.status, ...status };
+    const same = Object.entries(next).every(([key, value]) => entry.status[key] === value);
+    entry.status = next;
+    if (!same) onChange();
+  }
+
   function retry(botId) {
     const entry = stateOf(botId);
     if (entry.closing) return;
@@ -84,7 +93,7 @@ function createSlackAsks({
     } catch (error) {
       // the page says why in words; the raw reply goes to the log
       onError(error);
-      entry.status = { ...entry.status, connected: false, error: userError(error, { who: 'Slack' }) };
+      set(entry, { connected: false, error: userError(error, { who: 'Slack' }) });
       retry(botId);
       return;
     }
@@ -100,7 +109,7 @@ function createSlackAsks({
       if (envelope.envelope_id) ws.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
       if (envelope.type === 'hello') {
         entry.wait = RETRY_MS;
-        entry.status = { connected: true, team: conn.team ?? null, error: null };
+        set(entry, { connected: true, team: conn.team ?? null, error: null });
         if (entry.dropped) {
           entry.dropped = false;
           void catchUp(botId, conn).catch(onError);
@@ -115,7 +124,7 @@ function createSlackAsks({
       if (entry.ws !== ws) return;
       entry.ws = null;
       entry.dropped = true;
-      entry.status = { ...entry.status, connected: false };
+      set(entry, { connected: false });
       retry(botId);
     });
   }
@@ -151,6 +160,8 @@ function createSlackAsks({
     store().setting.set(keyOf(botId), seal(JSON.stringify(conn)));
     disconnectSocket(botId);
     await open(botId);
+    // saved now, whether or not Slack has said hello yet
+    onChange();
     return status(botId);
   }
 
@@ -161,7 +172,7 @@ function createSlackAsks({
     const ws = entry.ws;
     entry.ws = null;
     if (ws) ws.close();
-    entry.status = { ...entry.status, connected: false };
+    set(entry, { connected: false });
   }
 
   /** Closes the connection and forgets the tokens. */
@@ -169,6 +180,7 @@ function createSlackAsks({
     disconnectSocket(botId);
     store()?.setting.set(keyOf(botId), '');
     live.delete(botId);
+    onChange();
     return status(botId);
   }
 

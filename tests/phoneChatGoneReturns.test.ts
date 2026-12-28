@@ -7,7 +7,7 @@ import { fakeDraft } from './support/phone/drafts';
 const routePath = '../mobile/src/screens/ChatRoute';
 const { ChatRoute } = await import(routePath);
 const feedPath = '../mobile/src/presentation/followFeed';
-const { FIRST_RETRY_MS } = await import(feedPath);
+const { FIRST_RETRY_MS, UNANSWERED_RETRY_MS } = await import(feedPath);
 
 const NOTE = "That chat isn't in MoPilot.";
 const gone = () => Object.assign(new Error(NOTE), { code: 'gone' });
@@ -226,7 +226,7 @@ test('a gone chat keeps its note through reads the connection loses, and any oth
   assert.match(s.text(), /That chat isn't in MoPilot\./, 'a lost read says nothing of the chat');
   assert.doesNotMatch(s.text(), /reach your computer/);
   s.mac.fail = 'The computer could not read this chat.';
-  await wait(FIRST_RETRY_MS.at(-1)!);
+  await wait(UNANSWERED_RETRY_MS);
   assert.match(s.text(), /could not read this chat/);
   const menus = s.count('options.get');
   s.mac.fail = undefined;

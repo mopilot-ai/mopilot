@@ -1,4 +1,4 @@
-// The home's chats by state or by project (the person's choice, #4819), Needs input first in both and every other chat after it in one list, in the order the computer listed them (its recency); none is folded away. Each chat with its sub-sessions is placed by the most urgent of them, so a family is never split. While the list is the last one read no state is claimed and the chats stay one list.
+// The home's chats by state or by project (the person's choice, #4819), Needs input first in both and every other chat after it in one list, in the order the computer listed them (its recency); none is folded away. Each chat with its sub-sessions is placed by the most urgent of them, so a family is never split. While the list is the last one read no state is claimed and the chats are one list, the newest first.
 import { chatChips, nestedState, type ChatStateChip } from './chatChips';
 import { groupChats, NO_PROJECT } from './chatGroups';
 
@@ -35,13 +35,14 @@ export function placedState(own: ChatStateChip, family: ChatStateChip | null): C
   return family && RANK.indexOf(family) < RANK.indexOf(own) ? family : own;
 }
 
-/** Chats that match the search, by state, in the order the computer listed them; each chat once, its sub-sessions under it. */
+/** Chats that match the search, by state, in the order the computer listed them (away from it: by time); each chat once, its sub-sessions under it. */
 export function sectionByState<T extends StateChat>(chats: T[], search: string, now: number, offline: boolean): StateSections<T> {
   const { projects, nested, labelOf } = groupChats(chats, search);
   // the computer's own order (by recency), not grouped by project as the old sections were
   const listed = new Set(projects.flatMap((p) => p.chats));
   const roots = chats.filter((chat) => listed.has(chat));
-  if (offline) return { needs: [], working: [], done: [], all: roots, nested, labelOf };
+  // no state is claimed here, so the chats the computer put first because they wait stand where their time puts them
+  if (offline) return { needs: [], working: [], done: [], all: [...roots].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), nested, labelOf };
   const out: StateSections<T> = { needs: [], working: [], done: [], all: null, nested, labelOf };
   for (const chat of roots) {
     const family = nested.get(chat.id);

@@ -7,7 +7,8 @@ import { loadConfig } from '../../../store/connection';
 import { codexUsable } from '../../../store/chats';
 import { codexRequest } from '../../../harness/adapters/codex';
 import { errorText } from '../../../lib/ignored';
-import { openFile } from '../../../session/open';
+import { codexHomeNow, openFile } from '../../../session/open';
+import { native } from '../../../lib/native';
 import { WebLink } from '../../ui/WebLink';
 import { withKeys } from '../../../lib/listKeys';
 import { AlertCircle, ChevronRight, Spinner } from '../../ui/icons';
@@ -101,12 +102,28 @@ export function Configuration({ part }: { part: 'models' | 'cli' }) {
   );
 }
 
+/**
+ * Opens Codex's rules folder. Codex makes it with the first rule it saves, so a home with none yet gets one with an empty
+ * rules file.
+ */
+async function openRules() {
+  try {
+    const dir = `${await codexHomeNow()}/rules`;
+    if (!(await native.fs.exists(dir))) {
+      const made = await native.fs.writeText(`${dir}/default.rules`, '');
+      if (!made.ok) return toast(`Couldn't make the rules folder: ${made.error}`, 'error');
+    }
+    openFile(dir);
+  } catch (e) {
+    toast(`Couldn't open the rules folder: ${errorText(e)}`, 'error');
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Personalization                                                     */
 /* ------------------------------------------------------------------ */
 export function Personalization() {
   const config = useStore((s) => s.config);
-  const codexHome = useStore((s) => s.codexHome);
   const [editing, setEditing] = useState(false);
   const memories = !!config?.features?.memories;
   const ok = useStore((s) => codexUsable(s));
@@ -119,7 +136,7 @@ export function Personalization() {
         </button>
       </Row>
       {editing && <InstructionsEditor kind="codex" rows={14} placeholder="e.g. Always run the tests before finishing." />}
-      <Row title="Custom rules" desc="Actions allowed without approval." onClick={() => codexHome && openFile(`${codexHome}/rules`)}>
+      <Row title="Custom rules" desc="Actions allowed without approval." onClick={() => void openRules()}>
         <ChevronRight size={16} />
       </Row>
     </>

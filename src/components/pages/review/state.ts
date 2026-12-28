@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { useStore } from '../../../store/core';
 import { errorText } from '../../../lib/ignored';
+import { ghSaid } from '../../../lib/ghSaid';
 import { native } from '../../../lib/native';
 
 export interface PR {
@@ -28,7 +29,7 @@ export const useReview = create<{
 export const FIELDS = 'number,title,url,repository,updatedAt,isDraft,state,author';
 export async function gh(args: string[], cwd = useStore.getState().home) {
   const r = await native.git.gh(cwd, args);
-  if (!r.ok) throw new Error(r.stderr.split('\n')[0] || 'gh failed');
+  if (!r.ok) throw new Error(ghSaid(r));
   return r.stdout;
 }
 // the newest load of the lists: an older one answering late (a second Refresh, the page shown again) is dropped

@@ -2,6 +2,7 @@
 import { View } from 'react-native';
 import { harnessChip } from '../presentation/chatChips';
 import { usualPermission } from '../presentation/composerPills';
+import { permissionWord } from '../presentation/permissionWords';
 import type { ChatControls } from '../remote/controls';
 import type { PillMemory } from '../remote/lastKnown';
 import { useTranslation } from '../ui/i18n';
@@ -10,12 +11,16 @@ import { ComposerPills } from './ComposerPills';
 
 const noop = () => undefined;
 
-/** The permission worth a pill: its id and name, or null for the usual one and before anything is known of it. */
+/**
+ * The permission worth a pill: its words, and the id that gives it its look; null for the usual one and before anything is known of it.
+ * One that waits for the next message looks like the one that still runs: Full access is a warning until it is over.
+ */
 export function permissionShown(controls: ChatControls | null, last?: PillMemory | null): { id: string; label: string } | null {
   const options = controls?.options;
+  const runs = options?.permissionRuns;
   const id = options ? (options.permission ?? options.permissionNow) : last?.permissionId;
-  const label = options ? options.permissionLabel : last?.permission;
-  return id && label && !usualPermission(id) ? { id, label } : null;
+  const label = options ? permissionWord(options) : last?.permission;
+  return id && label && (runs || !usualPermission(id)) ? { id: runs?.id ?? id, label } : null;
 }
 
 export function ChatPills({

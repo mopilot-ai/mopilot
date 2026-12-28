@@ -219,6 +219,40 @@ test('imported passwords are listed in Settings and can be deleted', async () =>
   assert.equal(calls('toast')[0][0], 'Removed imported passwords');
 });
 
+test('what went into a named profile says which one, and is taken out of that one', async () => {
+  const profile = { id: 'work0001', name: 'Work' };
+  const github = { site: 'github.com', source: 'chrome', importedAt: 1, count: 2 };
+  f.handlers.imported = async () => ({
+    history: [],
+    bookmarks: [],
+    cookies: [github, { ...github, count: 1, profile }],
+    passwords: [
+      { source: 'chrome', count: 3 },
+      { source: 'chrome', count: 5, profile },
+    ],
+    last: null,
+  });
+  await render(createElement(BrowserImportData));
+  await tick();
+  assert.deepEqual(
+    [...container.querySelectorAll('.import-data-line span')].map((s) => s.textContent),
+    [
+      'Imported passwords from Chrome: 3',
+      'Imported passwords from Chrome: 5 · Work',
+      'Signed in to github.com from Chrome: 2 cookies',
+      'Signed in to github.com from Chrome: 1 cookie · Work',
+      'All imported sign-ins',
+    ],
+  );
+  const pressAll = async (text: string) => {
+    for (let i = 0; i < 2; i++) await click([...container.querySelectorAll('button')].filter((b) => b.textContent === text)[i]);
+  };
+  await pressAll('Delete');
+  assert.deepEqual(calls('deletePasswords'), [['chrome'], ['chrome', 'work0001']]);
+  await pressAll('Remove');
+  assert.deepEqual(calls('removeCookies'), [['github.com'], ['github.com', 'work0001']]);
+});
+
 test('refused cookie removal shows the failure and reloads the surviving sign-in for retry', async () => {
   let partial = false;
   f.handlers.imported = async () => ({ ...imported, cookies: partial ? [{ ...imported.cookies[0], count: 1 }] : imported.cookies });

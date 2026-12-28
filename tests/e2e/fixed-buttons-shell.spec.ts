@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
+import { pressMenu } from './fixtures/menu';
 import { sent, stand } from './fixtures/standIpc';
 
 test.use({ harnesses: 'codex' });
@@ -57,7 +58,7 @@ test.describe('application menu with the window hidden', () => {
     'About',
     'Check for Updates…',
     'Settings…',
-    'Log Out',
+    'Log Out…',
     'New Chat',
     'New Standalone Chat',
     'New Temporary Chat',
@@ -67,7 +68,7 @@ test.describe('application menu with the window hidden', () => {
     'Find in Chat',
     'Toggle Sidebar',
     'Toggle Bottom Panel',
-    'Open Terminal',
+    'Toggle Terminal',
     'Toggle Changes Panel',
     'Open Changes Tab',
     'Toggle Navigation Panel',
@@ -96,6 +97,44 @@ test.describe('application menu with the window hidden', () => {
       // an open palette or dialog would swallow the next command
       await page.keyboard.press('Escape');
     }
+  });
+
+  test('an item that can do nothing says why; the command palette dims the same one with the same reason', async ({ page, harness }) => {
+    const press = (label: string) => pressMenu(harness, label);
+    await expect(composer(page)).toBeVisible();
+    for (const [label, why] of [
+      ['Back', 'Nothing to go back to'],
+      ['Forward', 'Nothing to go forward to'],
+      ['Previous Chat', 'No other chat'],
+      ['Next Chat Needing Attention', 'No other chat needs attention'],
+      ['Reopen Closed Tab', 'No closed tab to reopen'],
+      ['Close Split View', 'No split view is open'],
+      ['Find in Chat', 'Open a chat first'],
+      ['Toggle Pinned Summary', 'Open a chat first'],
+    ]) {
+      // the last item's reason may be this one's too: wait until it is gone, so it does not stand for this one
+      await expect(toast(page, why)).toHaveCount(0);
+      expect(await press(label), `menu item ${label}`).toBe(true);
+      await expect(toast(page, why), label).toBeVisible();
+    }
+
+    expect(await press('Command Menu…')).toBe(true);
+    const palette = page.locator('.palette');
+    await palette.locator('.palette-input').fill('>back');
+    const row = palette.locator('[aria-disabled="true"]', { hasText: 'Nothing to go back to' });
+    await expect(row).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await expect(palette).toHaveCount(0);
+    expect(await press('Settings…')).toBe(true);
+    await expect(settingsTitle(page)).toHaveText('General');
+    expect(await press('Toggle Sidebar')).toBe(true);
+    await expect(toast(page, 'Not available in Settings')).toBeVisible();
+    // there is a page to go back to now, so the same item goes there and says nothing more
+    await expect(toast(page, 'Nothing to go back to')).toHaveCount(0);
+    expect(await press('Back')).toBe(true);
+    await expect(composer(page)).toBeVisible();
+    await expect(toast(page, 'Nothing to go back to')).toHaveCount(0);
   });
 
   test('New Chat, Settings, About, Keyboard Shortcuts and Search Chats lead where they say', async ({ page, harness }) => {

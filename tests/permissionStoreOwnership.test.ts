@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { OriginGrants } = require('../electron/capabilities/browser/origins.cjs');
 const { WebPermissions } = require('../electron/capabilities/browser/webPermissions.cjs');
 const { GrantStore } = require('../electron/capabilities/grants.cjs');
+const { listOrRefuse } = require('../electron/platform/checkedStore.cjs');
 const a = 'https://a.test';
 const b = 'https://b.test';
 const app = { bundleId: 'app.known', name: 'Known' };
@@ -67,6 +68,32 @@ for (const data of [
     assert.equal(fs.readFileSync(`${file}.unreadable`, 'utf8'), raw);
   });
 }
+for (const [what, make, saved] of [
+  ['site grants', (file: string) => new OriginGrants({ file, ask: async () => null }), 'read'],
+  [
+    'web permissions',
+    (file: string) => new WebPermissions({ file, register: false, driver: () => null, ask: async () => null, note: () => {} }),
+    ['camera'],
+  ],
+] as const)
+  test(`Settings is refused ${what} that cannot be read, not told there are none; what can be read of them still shows`, (t) => {
+    const { file } = fixture(t, 'not json');
+    const store = make(file);
+    assert.throws(() => listOrRefuse(store), { message: "The file that keeps them is damaged or can't be opened." });
+    // Retry reads it again
+    fs.writeFileSync(file, JSON.stringify({ origins: { [a]: saved } }));
+    assert.equal(listOrRefuse(store).length, 1);
+    fs.writeFileSync(file, JSON.stringify({ origins: { [a]: saved, [b]: 'future' } }));
+    store.load();
+    assert.ok(store.writeError);
+    assert.deepEqual(
+      listOrRefuse(store).map((site: any) => site.origin),
+      [a],
+    );
+    fs.rmSync(file);
+    assert.deepEqual(listOrRefuse(store), []);
+  });
+
 for (const data of [
   null,
   [],

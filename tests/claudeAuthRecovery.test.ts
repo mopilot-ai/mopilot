@@ -166,6 +166,16 @@ test('login terminal completion automatically verifies and clears the login bein
   assert.ok(fixture.calls.some((c: any) => c.account === 'pinned' && c.verify));
 });
 
+test('a renewal that was given up is said of that login, not of the signed-in one new chats use', async () => {
+  fixture.state.route = { name: 'settings' };
+  fixture.states.pinned = 'signin';
+  await reloginClaudeAccount('pinned');
+  fixture.toasts.length = 0;
+  endClaudeLoginTerm();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fixture.toasts, [['Claude Code is still signed out. Finish `claude auth login`, then re-check.', 'error']]);
+});
+
 test('a sign-in that cannot start says why instead of doing nothing', async () => {
   const real = fixture.native.reloginCommand;
   fixture.native.reloginCommand = async () => {

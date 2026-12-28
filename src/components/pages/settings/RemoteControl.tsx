@@ -15,7 +15,7 @@ import {
 import { codexFailure, codexReconnecting } from '../../../session/harness/codexRemoteControlText';
 import { relativeTime } from '../../../lib/format';
 import { toast } from '../../../store/core';
-import { imeComposing } from '../../../lib/focus';
+import { cancelOnEscape } from '../../../lib/focus';
 import { RemoteControlConfirm } from '../../panels/RemoteControlConfirm';
 import { ConsequenceConfirm } from './ConsequenceConfirm';
 import { Group, Row, Toggle } from './Controls';
@@ -41,7 +41,7 @@ function PairingDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () 
   const minutes =
     pairing.phase === 'ready' ? `${Math.floor(pairing.secondsLeft / 60)}:${String(pairing.secondsLeft % 60).padStart(2, '0')}` : '';
   return (
-    <div className="sketch-backdrop" onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && onClose()}>
+    <div className="sketch-backdrop" onKeyDown={(e) => cancelOnEscape(e, onClose)}>
       <div className="dialog acct-dialog" role="dialog" aria-label="Add a device">
         <div className="dialog-head">
           <span>Add a device</span>

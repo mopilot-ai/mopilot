@@ -21,6 +21,7 @@ import './styles/app.css';
 import './styles/agents.css';
 import './styles/tasks.css';
 import { platform } from './lib/platform';
+import { installDialogKeys } from './lib/dialogKeys';
 import { markWindowReady } from './lib/windowReady';
 import { installRuntime, type HarnessRuntime } from './store/runtime';
 import { harnessRuntime } from './session/harness/runtime';
@@ -38,6 +39,7 @@ export function start() {
   // A file dropped anywhere but a drop target (the composer, the sidebar) would navigate the window to it.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
+  installDialogKeys();
   // the streaming performance probe, while its switch is on (docs/performance/measurement.md)
   installPerfProbe(native, useStore);
   installRendererRecord(native, useStore);

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
+import { READ_AGAIN_MS } from '../mobile/src/remote/readAgain';
 const linkPath = '../mobile/src/macLink';
 const machinesPath = '../mobile/src/remote/machines';
 const { MacLinkProvider, useMachines } = await import(linkPath);
@@ -64,6 +65,44 @@ test('a read of the machines that fails is told as nothing to show, unless a lis
     );
     stop();
   }
+});
+
+test('a read of the machines that fails is made again, a few times, and not after the follow has ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pass = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    await flush();
+  };
+  const r = rig();
+  const told: unknown[] = [];
+  const stop = followMachines(r.runtime, (list: unknown) => told.push(list));
+  await flush();
+  r.reads[0].reject(new Error('Request timed out'));
+  await flush();
+  await pass(READ_AGAIN_MS[0]);
+  r.reads[1].resolve({ machines: [local, box('vm')] });
+  await flush();
+  assert.equal(told.length, 2);
+  assert.equal((told[1] as unknown[]).length, 2, 'the machines are there after all');
+  stop();
+  const never = rig();
+  const leave = followMachines(never.runtime, () => {});
+  await flush();
+  for (let i = 0; i < 6; i++) {
+    never.reads[i]?.reject(new Error('Request timed out'));
+    await flush();
+    await pass(10_000);
+  }
+  assert.equal(never.reads.length, 1 + READ_AGAIN_MS.length);
+  leave();
+  const left = rig();
+  const end = followMachines(left.runtime, () => {});
+  await flush();
+  left.reads[0].reject(new Error('Request timed out'));
+  await flush();
+  end();
+  await pass(10_000);
+  assert.equal(left.reads.length, 1);
 });
 
 test('a read again after a gap keeps the machines shown, replaces them with the answer, and lets the follow before it go', async () => {

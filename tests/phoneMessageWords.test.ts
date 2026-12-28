@@ -128,3 +128,33 @@ test('Retry under a stopped turn sends the message whole, and is not there when 
   assert.equal((await page({ quoted })).retry(), false, 'the words alone would be another message');
   assert.equal((await page({})).retry(), true);
 });
+
+test('no Retry is offered for a message with pictures, and a stopped turn says to send it again', async () => {
+  const hint = /To retry, send your message again with its pictures or quotes\./;
+  const page = async (mine: object, end: object) => {
+    const rig = scripted((method) => {
+      if (method !== 'chat.follow') return undefined;
+      const items = [{ id: 'u', role: 'user', text: 'Tidy this up', ...mine }, end];
+      return { rev: 1, feedSeq: 0, session: { turn: 'idle', cards: [] }, itemsShape: 'rows', items };
+    });
+    withOutbox(rig.runtime);
+    const host = await mount(createElement(Thread, { runtime: rig.runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') }));
+    await flush();
+    await flush();
+    const retry = [...host.querySelectorAll('button')].some((b) => b.textContent === 'Retry' || b.getAttribute('aria-label') === 'Retry');
+    return { retry, text: host.textContent! };
+  };
+  const failure = { id: 'f', role: 'failure', text: 'The service is overloaded.' };
+  const reply = { id: 'r', role: 'assistant', text: 'Done.' };
+  // a picture of the Mac's, the same with what its agent got beside the words, and one of a machine's chat
+  for (const mine of [{ images: 1 }, { images: 2, asSent: 'quotes and words' }, { hostPictures: true }]) {
+    const stopped = await page(mine, failure);
+    assert.equal(stopped.retry, false);
+    assert.match(stopped.text, hint);
+    assert.equal((await page(mine, reply)).retry, false);
+  }
+  assert.equal((await page({}, reply)).retry, true);
+  assert.doesNotMatch((await page({}, failure)).text, hint);
+  // nothing to resend for a model that is gone, and the hint is only about resending
+  assert.doesNotMatch((await page({ images: 1 }, { ...failure, text: 'model_not_found' })).text, hint);
+});

@@ -38,6 +38,7 @@ import { setInPlaceSelection } from './src/platform/inPlaceSelection';
 import { nativeGate } from './src/presentation/nativeGate';
 import './src/platform/selectableTextNative';
 import './src/platform/edgeNative';
+import './src/platform/heldMenuNative';
 
 /** A developer build made with MOPILOT_SELECTABLE_PROBE=1 opens the #4837 probe instead of the app; the probe's code is not loaded otherwise. */
 const SelectableTextProbe = lazy(() => import('./src/screens/SelectableTextProbe').then((m) => ({ default: m.SelectableTextProbe })));

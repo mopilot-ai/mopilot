@@ -1,7 +1,9 @@
 // The open chat's controls (its menus, agents and what this Mac lets the phone change), read once and again after a change, for the header's ⋯ and the composer's model pill alike.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { afterTransition } from '../transition';
+import { FIRST_RETRY_MS } from '../presentation/followFeed';
 import type { Owned } from './client';
+import { cutOffOnTheWay, unanswered } from './requestError';
 import { loadChatControls, pendingAgentSwitch, queuedSwitch, switchEpoch, watchAgentSwitch, type ChatControls } from './controls';
 
 /** A pick the person made in the chat's model sheet, shown on the controls until the Mac's own read-back replaces it. */
@@ -104,13 +106,47 @@ export const moveIn = (thread: { session?: { pendingSwitch?: unknown; switching?
 /** Whether a turn of the followed chat is under way. */
 export const runningIn = (thread: { session?: { turnStatus?: unknown } } | null | undefined) =>
   ['running', 'inProgress', 'awaitingUser'].includes(String(thread?.session?.turnStatus));
+/** What stands for the turn's state while the agent has not named the turn: a permission picked then is not yet known to wait. */
+const STARTING = '"starting"';
+/**
+ * How the followed chat stands, in what decides the permission its menus show (shared/effectivePermission.mjs): the mode it runs in, Plan, its
+ * turn, and whether another app works in it. Empty before the chat was read.
+ */
+export const standsIn = (thread: { session?: Record<string, unknown> } | null | undefined) => {
+  const s = thread?.session;
+  if (!s) return '';
+  const starting = String((s.activeTurn as { id?: unknown } | null | undefined)?.id).startsWith('pending-');
+  return JSON.stringify([
+    s.permission ?? null,
+    s.plan === true,
+    starting ? 'starting' : (s.turnStatus ?? null),
+    s.runningElsewhere === true,
+  ]);
+};
+/** Whether the chat runs in another mode than it did, or went into Plan or out of it: also a pick made on the computer shows here. */
+const anotherMode = (before: string, now: string) => {
+  if (!before || !now || before === now) return false;
+  const [mode, plan] = JSON.parse(before) as unknown[];
+  const [modeNow, planNow] = JSON.parse(now) as unknown[];
+  return plan !== planNow || (mode !== null && mode !== modeNow);
+};
 /** The waits before the read that follows a carrying message is tried again. */
 const SETTLE_RETRY_MS = [300, 900];
 
-export function useChatControls(request: Owned, chatId: string, enabled = true, notes = 0, move: Move = 'none', running = false) {
+export function useChatControls(
+  request: Owned,
+  chatId: string,
+  enabled = true,
+  notes = 0,
+  move: Move = 'none',
+  running = false,
+  stands = '',
+) {
+  // `stands`: how the chat stood when this answer was asked for
   const [state, setState] = useState<{
     chatId: string;
     controls: ChatControls;
+    stands?: string;
   } | null>(null);
   // the words of a chat the phone has no controls for (a machine's own chat): the menu says so instead of asking for an update
   const [refused, setRefused] = useState<{
@@ -122,10 +158,16 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
   // what the session says now, for a read that lands later; the failed tries of a settling read, and the next one's timer
   const moving = useRef(move);
   moving.current = move;
+  const standing = useRef(stands);
+  standing.current = stands;
   const tries = useRef(0);
   // the chat whose read after a change of its move has not answered yet: a failure of it is tried again
   const due = useRef<string | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // how often the read of a chat whose controls are not here yet has failed in a row
+  const firsts = useRef(0);
+  const kept = useRef(state);
+  kept.current = state;
   // this Mac's agents as the last read got them, and when it asked (a reuse keeps the time it was asked)
   const agents = useRef<{ chatId: string; harnesses: ChatControls['harnesses']; at: number } | null>(null);
   const pick = useSyncExternalStore(watch, () => picks.get(chatId));
@@ -160,6 +202,7 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
   // leaving the chat drops a pick still waiting: the next visit reads what the Mac has
   useEffect(() => {
     alive.current = true;
+    firsts.current = 0;
     screens.set(chatId, reload);
     return () => {
       alive.current = false;
@@ -185,6 +228,7 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
       // and the move's own answer (or the read after it) is what shows
       const began = switchEpoch(request, chatId);
       const known = agents.current?.chatId === chatId ? agents.current : null;
+      const asked = standing.current;
       loadChatControls(request, chatId, known).then(
         (controls) => {
           if (!live || pendingAgentSwitch(request, chatId) !== undefined || switchEpoch(request, chatId) !== began) return;
@@ -193,12 +237,14 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
           if (moving.current === 'settling' && switchingShown.current && !controls.switching) return;
           due.current = null;
           tries.current = 0;
+          firsts.current = 0;
           if (controls.harnesses.length && !controls.machine)
             agents.current = { chatId, harnesses: controls.harnesses, at: controls.harnesses === known?.harnesses ? known.at : Date.now() };
           // the read after the carrying message left ends "moving" whatever it says: a cancelled message leaves the move held
           const settled = settling.delete(chatId);
           if ((settled || !controls.switching) && carrying.delete(chatId)) changed();
-          setState({ chatId, controls });
+          // asked for before the chat itself was here: as the chat stands now, except where a pick waits, which is then read once more
+          setState({ chatId, controls, stands: asked || (controls.options.permissionRuns ? '' : standing.current) });
           setRefused(null);
           optimistic.landed(chatId, reads);
         },
@@ -206,7 +252,15 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
           // the request keeps the original refusal as the cause of its own error (ownedRequest)
           const code = (e as { cause?: { code?: string } } | null)?.cause?.code;
           if (live && code === 'unsupported') setRefused({ chatId, words: (e as Error).message });
-          if (!live || !(settling.has(chatId) || due.current === chatId)) return;
+          if (!live) return;
+          if (!(settling.has(chatId) || due.current === chatId)) {
+            // the pills open nothing until the controls were read once, so a first read that failed is made again
+            // (what the computer said to it stands: only a read that it said nothing to is made again)
+            if (kept.current?.chatId === chatId || !(cutOffOnTheWay(e) || unanswered(e))) return;
+            clearTimeout(retry.current);
+            retry.current = setTimeout(reload, FIRST_RETRY_MS[Math.min(firsts.current++, FIRST_RETRY_MS.length - 1)]);
+            return;
+          }
           const wait = SETTLE_RETRY_MS[tries.current++];
           if (wait !== undefined) {
             retry.current = setTimeout(reload, wait);
@@ -270,6 +324,21 @@ export function useChatControls(request: Owned, chatId: string, enabled = true, 
     reload();
   }, [request, chatId, move, running, reload]);
   const read = state?.chatId === chatId ? state.controls : null;
+  // a permission that waits is over with the turn that runs in another, or once the next message runs in it, and one picked as a turn started may
+  // turn out to wait: read again as the chat stands otherwise than when this was asked for
+  const unsettled = !!read?.options.permissionRuns || !!state?.stands?.includes(STARTING);
+  const outdated = !!read && unsettled && state?.stands !== stands;
+  const stood = useRef({ chatId, stands });
+  useEffect(() => {
+    const before = stood.current;
+    stood.current = { chatId, stands };
+    const moved = before.chatId === chatId && anotherMode(before.stands, stands);
+    if (!(outdated || moved) || pendingAgentSwitch(request, chatId)) return;
+    // tried again when it fails: nothing else would take the old word away
+    tries.current = 0;
+    due.current = chatId;
+    reload();
+  }, [outdated, stands, request, chatId, reload]);
   switchingShown.current = read?.switching === true;
   // what the person picked shows over what was read, marked while the Mac has not answered
   const shown = useMemo(

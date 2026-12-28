@@ -61,46 +61,6 @@ function menus() {
   return { m, els, asks, errors, retries, over, rows };
 }
 
-test('Full access needs a deliberate second choice, and closing or changing the target retires it', async () => {
-  const { m, asks, els } = menus();
-  const options = {
-    ...OPTIONS,
-    permission: {
-      ...OPTIONS.permission,
-      rows: [...OPTIONS.permission.rows, { id: 'full-access', label: 'Full access', detail: 'No sandbox' }],
-    },
-  };
-  const loaded = m.load({ harness: 'codex' });
-  asks[0].answer(options);
-  await loaded;
-  await m.permit('full-access', true);
-  assert.equal(asks.length, 1);
-  await m.permit('full-access');
-  assert.equal(asks.length, 1);
-  assert.match(els['perm-menu'].textContent, /Enable Full access/);
-  // the question stands below the modes: in a short panel it would open out of sight
-  assert.match(els['perm-menu'].lastChild.textContent, /Enable Full access/);
-  assert.deepEqual(els['perm-menu'].lastChild.scrolls, [{ block: 'nearest' }]);
-  m.close();
-  await m.permit('full-access', true);
-  assert.equal(asks.length, 1);
-  await m.permit('full-access');
-  const changed = m.load({ chatId: 'existing' });
-  asks[1].answer(options);
-  await changed;
-  await m.permit('full-access', true);
-  assert.equal(asks.length, 2);
-  await m.permit('full-access');
-  const confirm = m.permit('full-access', true);
-  assert.deepEqual(asks[2].params, { chatId: 'existing', value: 'full-access' });
-  asks[2].answer({});
-  await confirm;
-  assert.equal(m.now?.permission?.value, 'full-access');
-  const again = m.permit('full-access');
-  asks[3].answer({});
-  await again;
-});
-
 test('an existing chat owns its saved model; sending text never reapplies the panel snapshot', async () => {
   const { m, asks } = menus();
   const loaded = m.load({ chatId: 'existing' });

@@ -12,18 +12,13 @@ import { repositoryDiffFiles } from '../../lib/repositoryChanges';
 import { visiblePoll } from '../../lib/visiblePoll';
 import type { BranchPrLookup } from './PullRequestRow';
 import type { BranchTotals } from './SummaryChanges';
-import { ghProblem } from '../../../shared/triggers/ghProblem.mjs';
+import { ghAdvice } from '../../lib/ghSaid';
 
 const NO_BRANCH_PR = /^no pull requests? (?:found|associated)\b/im;
 
 /** Why the branch's pull request could not be read, with what to do about it, in one line. */
 export function pullRequestProblem(said: string): string {
-  if (/known GitHub host|no git remotes/i.test(said)) return 'This repository has no GitHub remote.';
-  const { reason } = ghProblem({ stdout: '', stderr: said });
-  if (reason === 'sign-in') return 'GitHub CLI isn’t signed in. Run `gh auth login` in a terminal.';
-  if (reason === 'unavailable') return 'GitHub CLI isn’t installed. Install it, then run `gh auth login`.';
-  if (reason === 'rate-limited') return 'GitHub is limiting requests. Try again in a few minutes.';
-  return 'GitHub did not answer.';
+  return ghAdvice({ stdout: '', stderr: said }) ?? 'GitHub did not answer.';
 }
 
 export function useLocalSummaryRepo(location: ReturnType<typeof useLocalFolder>, turn: unknown, running: boolean) {
@@ -125,7 +120,8 @@ export function useLocalSummaryRepo(location: ReturnType<typeof useLocalFolder>,
           } else if (NO_BRANCH_PR.test(r.stderr)) {
             setPr(null);
           } else {
-            throw new Error(r.stderr || 'GitHub CLI did not answer.');
+            // no gh to run says nothing: its code names it
+            throw new Error(r.stderr || `gh: ${r.code}`);
           }
         }
       } catch (error) {

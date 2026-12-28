@@ -20,7 +20,7 @@ import {
 import type { MomoView } from '../shared/momoView.ts';
 
 /** Mounts `tab` over a view of the test's own; `set` plays what the home sends next. */
-async function mountView(view: MomoView, tab: 'chat' | 'notes' = 'chat') {
+async function mountView(view: MomoView, tab: 'chat' | 'notes' | 'rules' = 'chat') {
   const seam = createFixtureSeam(view, () => NOW);
   setMomoHomeSeam(seam);
   resetMomoHomeStore();
@@ -152,4 +152,50 @@ test('two settings changed one after the other both reach the home, each once', 
   await act(async () => answer());
   await act(async () => root.unmount());
   host.remove();
+});
+
+test('a form drawn again leaves the keyboard where the person has put it', async () => {
+  const at = () => window.document.activeElement as any;
+  const press = async (el: any) => {
+    el.focus();
+    await act(async () => el.click());
+    await flush();
+  };
+  const rules = await mountView(fixtureView(), 'rules');
+  await rules.click('Add a rule');
+  const form = rules.body.querySelector('form[aria-label="Add a rule"]');
+  assert.equal(at(), form.querySelector('input'), 'it opens in its first field');
+  const then = form.querySelector('select');
+  then.focus();
+  await act(async () => {
+    then.value = then.options[1].value;
+    then.dispatchEvent(new (window as any).Event('change', { bubbles: true }));
+  });
+  assert.equal(at(), then);
+  await rules.close();
+
+  const notes = await mountView(fixtureView(), 'notes');
+  const why = [...notes.body.querySelectorAll('li')].flatMap((li: any) => {
+    const named = (text: string) => [...li.querySelectorAll('button')].find((b: any) => b.textContent.trim() === text) as any;
+    return named('Edit') && named('Why MoMo thinks this') ? [named] : [];
+  })[0];
+  await press(why('Edit'));
+  assert.equal(at(), notes.body.querySelector('textarea[aria-label="Edit line"]'));
+  await press(why('Why MoMo thinks this'));
+  assert.equal(at(), why('Why MoMo thinks this'));
+  await notes.close();
+
+  // the edit box of an approval, while a message is written below it and the home sends the card anew
+  const chat = await mountView(fixtureView());
+  await chat.click('Edit');
+  assert.equal(at(), chat.body.querySelector('textarea[aria-label="Message"]'));
+  const message = window.document.body.appendChild(window.document.createElement('textarea') as any) as any;
+  message.focus();
+  await chat.set((v) => ({
+    ...v,
+    chat: v.chat.map((row: any) => (row.approval ? { ...row, approval: { ...row.approval, title: `${row.approval.title} now` } } : row)),
+  }));
+  assert.match(chat.text(), / now/);
+  assert.equal(at(), message);
+  await chat.close();
 });

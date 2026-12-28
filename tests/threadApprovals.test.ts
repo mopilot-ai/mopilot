@@ -150,7 +150,7 @@ test('computer access: levels below the asked one are locked; 1, 2, 3 and the bu
   assert.deepEqual(answers.pop(), ['s1', { decision: 'allow', scope: 'once', level: 'full' }]);
   await press('Escape');
   assert.deepEqual(answers.pop(), ['s1', { decision: 'deny' }]);
-  await press('x');
+  await press('F2');
   assert.deepEqual(answers, []);
   // keys that aren't the card's: untrusted, typed in a field, under a menu, in another card
   await untrusted('1');

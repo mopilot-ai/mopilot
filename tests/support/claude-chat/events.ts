@@ -50,7 +50,8 @@ export function registerEvents() {
     for (const kind of ['elicitation', 'permission', 'permissionCancelled', 'mystery']) onEvent({ kind, key: chat });
     onEvent({ kind: 'chatStarted', chatId: claudeThreadId('sched-1'), key: claudeThreadId('sched-1'), cwd: '/repo/.claude/worktrees/x' });
     onEvent({ kind: 'chatStarted', chatId: claudeThreadId('sched-2'), key: claudeThreadId('sched-2'), cwd: '/w', worktreeOf: '/main' });
-    assert.deepEqual(called('unhideFolder'), [['/repo'], ['/w']]);
+    onEvent({ kind: 'chatStarted', chatId: claudeThreadId('win'), key: claudeThreadId('win'), cwd: 'C:\\repo\\.claude\\worktrees\\x' });
+    assert.deepEqual(called('unhideFolder'), [['/repo'], ['/w'], ['C:\\repo']]);
     assert.deepEqual(fx.state.worktreeOf, { [claudeThreadId('sched-2')]: '/main' });
     assert.equal(fx.state.runtime[claudeThreadId('sched-1')].loaded, true);
   });

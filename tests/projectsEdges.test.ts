@@ -332,3 +332,21 @@ test('a synchronous change listener can remove a just-linked project without ret
   assert.equal(store.linkCodex(id, 'native'), null);
   assert.deepEqual(store.list().projects, []);
 });
+
+test('a damaged project list says it could not be read, and is read again by the next list', (t) => {
+  const file = tmpFile(t);
+  fs.writeFileSync(file, '{ not json');
+  const store = new P.ProjectsStore(file);
+  assert.equal(store.list().unreadable, true);
+  // readable entries of a damaged file keep showing
+  fs.writeFileSync(file, JSON.stringify({ projects: [{ id: 'a', path: '/a' }], extra: 1 }));
+  const partly = store.list();
+  assert.deepEqual([partly.unreadable, partly.projects.length], [true, 1]);
+  fs.writeFileSync(file, JSON.stringify({ projects: [{ id: 'a', path: '/a' }] }));
+  assert.equal('unreadable' in store.list(), false);
+  // a newer version's list that shows is not one that could not be read; one that shows nothing is
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: 99, projects: [{ id: 'a', path: '/a' }] }));
+  assert.equal('unreadable' in new P.ProjectsStore(file).list(), false);
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: 99, items: [] }));
+  assert.equal(new P.ProjectsStore(file).list().unreadable, true);
+});

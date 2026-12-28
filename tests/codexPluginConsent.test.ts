@@ -54,7 +54,12 @@ test('unasked, nothing is written to Codex and the plugins wait; a yes installs 
   assert.deepEqual(t.methods(), ['plugin/list'], 'no marketplace added, nothing installed');
   assert.equal(t.mirror.states['tidy@acme'].state, 'waiting');
   assert.equal(t.mirror.states['stripe@acme'].state, 'alreadyOn', "Codex's own copy needs no answer");
-  assert.deepEqual(t.mirror.consentView(), { decision: null, plugins: [{ name: 'tidy', displayName: 'tidy' }], servers: false });
+  assert.deepEqual(t.mirror.consentView(), {
+    decision: null,
+    plugins: [{ name: 'tidy', displayName: 'tidy' }],
+    servers: false,
+    error: null,
+  });
   assert.equal(announced, 1);
   await t.mirror.sync();
   assert.equal(announced, 1, 'nothing moved, nothing announced');
@@ -63,7 +68,7 @@ test('unasked, nothing is written to Codex and the plugins wait; a yes installs 
   await t.mirror.decide('granted');
   assert.ok(t.methods().includes('plugin/install'));
   assert.equal(t.mirror.states['tidy@acme'].state, 'installed');
-  assert.deepEqual(t.mirror.consentView(), { decision: 'granted', plugins: [], servers: false });
+  assert.deepEqual(t.mirror.consentView(), { decision: 'granted', plugins: [], servers: false, error: null });
   assert.equal(announced, 3, 'the answer, then what it changed');
 });
 
@@ -73,10 +78,43 @@ test('a no is kept, adds nothing and says a server is missing; a later yes still
   await t.mirror.decide('declined');
   assert.deepEqual(t.methods(), ['plugin/list']);
   assert.equal(t.mirror.states['tools@acme'].state, 'off');
-  assert.deepEqual(t.mirror.consentView(), { decision: 'declined', plugins: [{ name: 'tools', displayName: 'tools' }], servers: true });
+  assert.deepEqual(t.mirror.consentView(), {
+    decision: 'declined',
+    plugins: [{ name: 'tools', displayName: 'tools' }],
+    servers: true,
+    error: null,
+  });
   assert.deepEqual(t.mirror.threadConfig(), {}, 'nothing of ours in Codex to switch off');
   await t.mirror.decide('granted');
   assert.equal(t.mirror.states['tools@acme'].state, 'installed');
+});
+
+test('a plugin Codex refused stays on the card with why, and another yes puts it in', async () => {
+  const t = setup({ consent: answered(null) });
+  await install(t.store, withServer('tools'));
+  const held = { decision: 'granted', plugins: [{ name: 'tools', displayName: 'tools' }], servers: true };
+  t.codex.fail['marketplace/add'] = 'config.toml is locked';
+  assert.deepEqual(await t.mirror.decide('granted'), { running: true, error: 'Config.toml is locked.' });
+  assert.deepEqual(t.mirror.consentView(), { ...held, error: 'Config.toml is locked.' });
+  delete t.codex.fail['marketplace/add'];
+  t.codex.fail['plugin/install'] = 'busy';
+  await t.mirror.decide('granted');
+  assert.deepEqual(t.mirror.consentView(), { ...held, error: 'Busy.' });
+  delete t.codex.fail['plugin/install'];
+  assert.deepEqual(await t.mirror.decide('granted'), { running: true, error: null });
+  assert.deepEqual(t.mirror.consentView(), { decision: 'granted', plugins: [], servers: false, error: null });
+  // one an older version recorded is named by its Codex id
+  t.mirror.states = { 'tidy@acme': { codexId: 'tidy@mopilot-acme', path: '/gone', state: 'failed', error: 'Busy.' } };
+  assert.equal(t.mirror.consentView().plugins[0].name, 'tidy');
+});
+
+test('a yes while Codex is not running is kept, and says that it has not reached it', async () => {
+  const consent = answered(null);
+  const t = setup({ consent });
+  await install(t.store, plugin('tidy'));
+  t.mirror.attach({ request: t.codex.request, connected: () => false });
+  assert.deepEqual(await t.mirror.decide('granted'), { running: false, error: null });
+  assert.deepEqual([consent.sets, t.methods()], [['granted'], []]);
 });
 
 test('a no after a yes takes everything out of Codex, and threads switch off what cannot be removed', async () => {

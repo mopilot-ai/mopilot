@@ -1,10 +1,11 @@
 // The pages inside MoMo's page: a routine (edit, pause, run, delete; or approve and decline a suggestion), proactivity, quiet hours, the brain's effort, About you, and what MoMo recently learned with Undo.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { MobileRuntime } from '../contracts';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { Button, ErrorLine, Field, useStyles } from '../components/ui';
-import { messageOf, type MomoApi } from '../momo/api';
+import { Loadable } from '../components/Loadable';
+import { Button, Field, useStyles } from '../components/ui';
+import type { MomoApi } from '../momo/api';
 import type { Proposal, Routine } from '../momo/contract';
 import { levelLabel, type BrainChoice, type Change, type PastFact, type Prefs } from '../momo/pageContract';
 import { capabilities, loadOptions, type Effort } from '../remote/client';
@@ -151,53 +152,47 @@ export function QuietHoursPage({ prefs, act, busy }: { prefs: Prefs; act: Act; b
 export function EffortPage({ runtime, brain, act, busy }: { runtime: MobileRuntime; brain: BrainChoice; act: Act; busy: boolean }) {
   const styles = useStyles();
   const request = useOwnedRequest(runtime);
-  const [efforts, setEfforts] = useState<Effort[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    capabilities(request)
-      .then((caps) => loadOptions(request, brain.harness, caps.ceiling))
-      .then((options) => alive && setEfforts(options.models.find((m) => m.id === brain.model)?.efforts ?? []))
-      .catch((e: unknown) => alive && setError(messageOf(e)));
-    return () => {
-      alive = false;
-    };
-  }, [request, brain.harness, brain.model]);
-  if (error) return <ErrorLine text={error} />;
-  if (!efforts) return <Text style={styles.muted}>Loading…</Text>;
-  if (!efforts.length) return <Text style={styles.muted}>This model has no effort setting.</Text>;
   return (
-    <Group>
-      {efforts.map((e) => (
-        <GroupItem
-          key={e.id}
-          title={e.label}
-          end={e.id === brain.effort ? 'check' : 'none'}
-          onPress={busy || e.id === brain.effort ? undefined : () => act((api) => api.setEffort(brain, e.id))}
-        />
-      ))}
-    </Group>
+    <Loadable<Effort[]>
+      what="the efforts"
+      again={`${brain.harness} ${brain.model}`}
+      load={async () => {
+        const options = await loadOptions(request, brain.harness, (await capabilities(request)).ceiling);
+        return options.models.find((m) => m.id === brain.model)?.efforts ?? [];
+      }}
+    >
+      {(efforts) =>
+        efforts.length ? (
+          <Group>
+            {efforts.map((e) => (
+              <GroupItem
+                key={e.id}
+                title={e.label}
+                end={e.id === brain.effort ? 'check' : 'none'}
+                onPress={busy || e.id === brain.effort ? undefined : () => act((api) => api.setEffort(brain, e.id))}
+              />
+            ))}
+          </Group>
+        ) : (
+          <Text style={styles.muted}>This model has no effort setting.</Text>
+        )
+      }
+    </Loadable>
   );
 }
 
 /** About you: the document MoMo keeps of the user, editable here; MoMo's own persona stays on the Mac. */
 export function AboutYouPage({ api, act, busy }: { api: MomoApi; act: Act; busy: boolean }) {
-  const styles = useStyles();
-  const [text, setText] = useState<string | null>(null);
-  const [saved, setSaved] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    api.docs().then(
-      (d) => alive && (setText(d.aboutYou), setSaved(d.aboutYou)),
-      (e: unknown) => alive && setError(messageOf(e)),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api]);
-  if (error) return <ErrorLine text={error} />;
-  if (text === null) return <Text style={styles.muted}>Loading…</Text>;
+  return (
+    <Loadable what="About you" load={async () => (await api.docs()).aboutYou}>
+      {(kept) => <AboutYouText {...{ kept, act, busy }} />}
+    </Loadable>
+  );
+}
+
+function AboutYouText({ kept, act, busy }: { kept: string; act: Act; busy: boolean }) {
+  const [text, setText] = useState(kept);
+  const [saved, setSaved] = useState(kept);
   return (
     <View style={{ gap: 12 }}>
       <Field multiline placeholder="What MoMo should know about you" value={text} onChangeText={setText} style={{ minHeight: 160 }} />

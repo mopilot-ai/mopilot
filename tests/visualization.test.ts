@@ -140,7 +140,7 @@ test('an inline visualization loads its file, previews it themed, expands, and o
   assert.equal(v.$('.md-visualization')!.className, 'md-visualization wide expanded');
   assert.equal(v.$$('button')[0].textContent, 'Collapse');
   await settle(() => v.$$('button')[1].click());
-  assert.deepEqual(callsTo('open:openPath'), [['/repo/out/chart.html']]);
+  assert.deepEqual(callsTo('open:openMessagePath'), [['/repo/out/chart.html', '/repo', {}, true]]);
   await settle(() => setStore({ prefs: { theme: 'light' } }));
   assert.match(v.$('iframe')!.getAttribute('srcdoc')!, /color-scheme: light;/);
   await settle(() => setStore({ prefs: { theme: 'dark' } }));
@@ -197,7 +197,11 @@ test("a preview's Open file button also carries the path menu, reached from the 
   const open = v.$$('button').find((b) => b.textContent === 'Open file')!;
   assert.equal(open.getAttribute('aria-haspopup'), 'menu');
   await settle(() => open.click());
-  assert.deepEqual(callsTo('open:openPath'), [['/repo/out/chart.html']], 'the click still opens the preferred destination');
+  assert.deepEqual(
+    callsTo('open:openMessagePath'),
+    [['/repo/out/chart.html', '/repo', {}, true]],
+    'the click still opens the preferred destination',
+  );
   assert.equal(v.$('[role=menu]'), null);
   await key(open, 'keydown', { key: 'ContextMenu' });
   const item = (label: string) => v.$$('[role=menuitem]').find((n) => n.textContent?.trim() === label)!;

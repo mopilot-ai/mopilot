@@ -1,6 +1,6 @@
 // Shared Settings controls: groups, rows, toggles, selects and segmented controls.
 
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { APPLIES, type Applies } from '../../../lib/settingsNav';
 import { Menu, MenuItem, useAnchor } from '../../ui/Popover';
 import { ChevronDown } from '../../ui/icons';
@@ -44,6 +44,7 @@ export function Row({
   mono,
   onClick,
   applies,
+  setting,
 }: {
   title: ReactNode;
   desc?: ReactNode;
@@ -51,11 +52,14 @@ export function Row({
   mono?: boolean;
   onClick?: () => void;
   applies?: Applies;
+  /** a name a search hit lands by, for a row it does not know the title of (lib/settingsLanding.ts) */
+  setting?: string;
 }) {
   const titleId = useId();
   return (
     <div
       className={`settings-row ${onClick ? 'clickable' : ''}`}
+      data-setting={setting}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       // named by its title alone, not by the controls inside it
@@ -90,23 +94,27 @@ export function Toggle({
   onChange,
   disabled,
   label,
+  pending = false,
 }: {
   on: boolean;
   onChange: (v: boolean) => unknown;
   disabled?: boolean;
   /** names the switch when its row's title is not next to it */
   label?: string;
+  /** another control's change is being saved: no click is taken until it is */
+  pending?: boolean;
 }) {
-  const [pending, setPending] = useState<boolean | null>(null);
-  const shown = pending ?? on;
+  const [writing, setWriting] = useState<boolean | null>(null);
+  const shown = writing ?? on;
+  const waiting = pending || writing !== null;
   const click = () => {
-    if (pending !== null) return;
+    if (waiting) return;
     const next = !shown;
     const run = onChange(next);
     if (!isThenable(run)) return;
-    setPending(next);
+    setWriting(next);
     // the handler says its own failures: a rejection it let through stays unhandled, and only the pending state ends here
-    void Promise.resolve(run).finally(() => setPending(null));
+    void Promise.resolve(run).finally(() => setWriting(null));
   };
   return (
     <button
@@ -114,8 +122,8 @@ export function Toggle({
       role="switch"
       aria-checked={shown}
       aria-label={label}
-      aria-busy={pending !== null || undefined}
-      aria-disabled={pending !== null || undefined}
+      aria-busy={waiting || undefined}
+      aria-disabled={waiting || undefined}
       disabled={disabled}
       onClick={click}
     >
@@ -134,6 +142,7 @@ export function Select<T extends string>({
   icon,
   label,
   disabled,
+  pending,
 }: {
   value: T;
   /** `description`: a muted second line under the choice in the menu */
@@ -144,8 +153,15 @@ export function Select<T extends string>({
   /** names the control for assistive technology when no Settings row title does */
   label?: string;
   disabled?: boolean;
+  /** a choice is being saved: no menu opens until it is, and the button keeps keyboard focus (as a pending Toggle does) */
+  pending?: boolean;
 }) {
   const a = useAnchor();
+  const { close } = a;
+  // a menu that was open when the control was turned off doesn't come back by itself once it is on again
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled, close]);
   const cur = options.find((o) => o.value === value);
   // the button keeps its width (CSS caps it) and ellipsizes a long label, so a long one (a folder outside home) can't
   // squeeze its row's title; the cut-off label reads whole on hover, and in the menu
@@ -156,8 +172,10 @@ export function Select<T extends string>({
         ref={a.ref}
         className="select-btn"
         aria-label={label}
+        aria-busy={pending || undefined}
+        aria-disabled={pending || undefined}
         disabled={disabled}
-        onClick={a.toggle}
+        onClick={pending ? undefined : a.toggle}
         onPointerEnter={tip}
         onFocus={tip}
         style={{ minWidth: width }}
@@ -166,7 +184,7 @@ export function Select<T extends string>({
         <span className="select-label">{cur?.label ?? value}</span>
         <ChevronDown size={14} strokeWidth={2} />
       </button>
-      <Menu anchor={a.anchor} open={a.open} onClose={a.close} placement="bottom-end" width={Math.max(width ?? 0, 180)}>
+      <Menu anchor={a.anchor} open={a.open && !disabled} onClose={a.close} placement="bottom-end" width={Math.max(width ?? 0, 180)}>
         {options.map((o) => (
           <MenuItem key={o.value} checked={o.value === value} description={o.description} onSelect={() => onChange(o.value)}>
             {o.label}
@@ -189,6 +207,7 @@ export function Segmented<T extends string>({
   label,
   className,
   disabled,
+  pending,
 }: {
   value: T;
   options: { value: T; label: ReactNode }[];
@@ -197,6 +216,8 @@ export function Segmented<T extends string>({
   className?: string;
   /** no segment takes a click (a change is being written) */
   disabled?: boolean;
+  /** the same, and the pressed segment keeps keyboard focus (as a pending Toggle does) */
+  pending?: boolean;
 }) {
   return (
     <div className={`segmented ${className ?? ''}`.trim()} role="group" aria-label={label}>
@@ -205,8 +226,9 @@ export function Segmented<T extends string>({
           key={o.value}
           className={o.value === value ? 'on' : ''}
           aria-pressed={o.value === value}
+          aria-disabled={pending || undefined}
           disabled={disabled}
-          onClick={() => onChange(o.value)}
+          onClick={pending ? undefined : () => onChange(o.value)}
         >
           {o.label}
         </button>

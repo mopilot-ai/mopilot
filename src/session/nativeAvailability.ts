@@ -2,6 +2,7 @@
 // the Browser and Computer use settings and the Claude in Chrome note, so every place reads one answer.
 import { useEffect, useState } from 'react';
 import { native, type ChromeLinkEntry, type NativeAvailabilityStatus } from '../lib/native';
+import { t } from '../lib/i18n';
 import { ignoring } from '../lib/ignored';
 import { HARNESS_TRAITS } from '../harness/family';
 import { createLatestLoader } from '../lib/latestLoader';
@@ -12,7 +13,7 @@ import { createLatestLoader } from '../lib/latestLoader';
  */
 const AGAIN_MS = 3_000;
 const AGAIN_TIMES = 5;
-const NOT_ON_YET = new Set<string | undefined>(['chrome.install', 'chrome.installEnhanced', 'chrome.extensionOff']);
+const NOT_ON_YET = new Set<string | undefined>(['chrome.install', 'chrome.extensionOff']);
 
 /**
  * The status, reloaded when main finds a change, when the window is focused, and when the browser channel
@@ -106,6 +107,9 @@ export interface ChromeLinkSummary {
 }
 
 const chats = (n: number) => (n === 1 ? '1 chat' : `${n} chats`);
+
+/** What a Reconnect says when the call went through and the extension stayed away. */
+export const chromeStillDown = () => t('Still disconnected. Check that Chrome is open and Claude is signed in.');
 
 /** What the Claude Code row says about the live links; null when no open chat has read one. */
 export function chromeLinkSummary(links: ChromeLinkEntry[] | null): ChromeLinkSummary | null {

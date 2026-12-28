@@ -4,9 +4,14 @@ const { capPermission } = require('../permissionCap.cjs');
 const { deviceAnswerer, mayAnswer, REFUSED } = require('../../../shared/answerOwner.mjs');
 const { CARD_ANSWERED: STALE } = require('../../../shared/remote/cardAnswered.mjs');
 
-/** A permission a phone sets is capped; the panel's is as the app's menu has it. */
-function permitted(/** @type {any} */ svc, /** @type {any} */ client, /** @type {string} */ value) {
-  if (client.kind === 'phone') capPermission(value, svc.policy.permissionCeiling?.() ?? 'auto-review');
+/**
+ * A permission a phone sets is capped; the panel's is as the app's menu has it. A pick that waits for the chat's next message is answered
+ * with how the menu stands until then.
+ */
+async function permit(/** @type {any} */ svc, /** @type {any} */ client, /** @type {{ value: string }} */ p) {
+  if (client.kind === 'phone') capPermission(p.value, svc.policy.permissionCeiling?.() ?? 'auto-review');
+  const permission = await svc.ops.permit(p);
+  return { permitted: true, ...(permission && { permission }) };
 }
 
 /**
@@ -53,17 +58,9 @@ module.exports = {
     await svc.ops.choose(p);
     return { chosen: true };
   },
-  'card.permit': async (svc, client, p) => {
-    permitted(svc, client, p.value);
-    await svc.ops.permit(p);
-    return { permitted: true };
-  },
+  'card.permit': permit,
   'options.set': async (svc, client, p) => {
-    if (p.value !== undefined) {
-      permitted(svc, client, p.value);
-      await svc.ops.permit(p);
-      return { permitted: true };
-    }
+    if (p.value !== undefined) return permit(svc, client, p);
     await svc.ops.choose(p);
     return { chosen: true };
   },

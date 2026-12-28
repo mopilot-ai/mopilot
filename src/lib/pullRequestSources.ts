@@ -2,7 +2,7 @@
 import { repoOfRemote, type PullRequestSource } from './machinePullRequest';
 
 /** One gh run's answer. */
-export type GhAnswer = { ok: boolean; stdout: string; stderr?: string };
+export type GhAnswer = { ok: boolean; stdout: string; stderr?: string; code?: number | string };
 /** One git run's answer. */
 type GitAnswer = { ok: boolean; stdout: string };
 /** The runs a checkout's lookup makes in its folder; gh says why it failed. */

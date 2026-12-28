@@ -7,7 +7,8 @@ import { parseRemoteCwd } from './remoteFolder';
 
 export type { LineSpan } from './lineSpan';
 
-export type MessagePath = { path: string; kind: 'file' | 'dir' };
+/** `opens`: a click may open it; a script, a program or an app is only shown in its folder (electron/platform/messagePath.cjs). */
+export type MessagePath = { path: string; kind: 'file' | 'dir'; opens: boolean };
 
 /** How long a lookup stands before a newly shown path or a focused window asks main again (as Claude's app does). */
 export const MESSAGE_PATH_TTL_MS = 30_000;
@@ -44,7 +45,7 @@ let seq = 0;
 
 const keyOf = (path: string, cwd?: string | null) => `${cwd ?? ''}\0${path}`;
 const same = (a: MessagePath | null | undefined, b: MessagePath | null) =>
-  a === b || (!!a && !!b && a.path === b.path && a.kind === b.kind);
+  a === b || (!!a && !!b && a.path === b.path && a.kind === b.kind && a.opens === b.opens);
 
 function notify() {
   for (const listener of [...listeners]) listener();

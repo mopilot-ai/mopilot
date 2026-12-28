@@ -11,6 +11,7 @@ const registerBrowserLogins = require('./browserLogins.cjs').register;
 const registerBrowserErrands = require('./browserErrands.cjs').register;
 const registerChromePick = require('./browserChromePick.cjs').register;
 const { touchIdConfirm } = require('../../capabilities/browser/userFill.cjs');
+const { listOrRefuse } = require('../../platform/checkedStore.cjs');
 const { traitsOf } = require('../../harness/family.cjs');
 const { openSiteForRoute } = require('../../capabilities/browser/openSite.cjs');
 const { vendorChromeProfile } = require('../../capabilities/nativeAvailability.cjs');
@@ -109,7 +110,10 @@ function register(ipcMain, deps) {
     },
     trash: (file) => shell.trashItem(file),
   });
-  ipcMain.handle('browser:clearData', () => panelStorage().clearAll(webContents.getAllWebContents()));
+  ipcMain.handle('browser:clearData', async () => {
+    await panelStorage().clearAll(webContents.getAllWebContents());
+    await live.browserImporter().cleared();
+  });
   ipcMain.handle('browser:setDownloads', (_e, dir, ask) => setupDownloads(dir, ask));
   // pane tabs as main-owned views: binding, bounds, the toolbar and closing (views.cjs)
   registerViewIpc(ipcMain, () => live.paneViews);
@@ -139,7 +143,10 @@ function register(ipcMain, deps) {
   });
   // each browser keeps its own site table (D4): the in-app browser's unless the call names the user's Chrome
   const grantsOf = (browser) => (browser === 'chrome' ? live.chromeGrants : live.browserGrants);
-  ipcMain.handle('browser:sites', (_e, browser) => grantsOf(browser)?.list() ?? []);
+  ipcMain.handle('browser:sites', (_e, browser) => {
+    const grants = grantsOf(browser);
+    return (grants && listOrRefuse(grants)) ?? [];
+  });
   ipcMain.handle('browser:setSite', (_e, origin, level, browser) => {
     grantsOf(browser)?.set(origin, level ?? null);
     return grantsOf(browser)?.list() ?? [];
@@ -152,7 +159,7 @@ function register(ipcMain, deps) {
   // sites allowed the camera, microphone, location or notifications for good (webPermissions.cjs)
   const webPermissions = (profileId) =>
     savedWebPermissions(profiles().permissionsFile(typeof profileId === 'string' ? profileId : undefined));
-  ipcMain.handle('browser:webPermissions', (_e, profileId) => webPermissions(profileId).list());
+  ipcMain.handle('browser:webPermissions', (_e, profileId) => listOrRefuse(webPermissions(profileId)));
   ipcMain.handle('browser:forgetWebPermission', (_e, origin, profileId) => webPermissions(profileId).forget(String(origin)));
   ipcMain.handle('browser:configure', async (_e, prefs) => {
     const next = {

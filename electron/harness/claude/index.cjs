@@ -452,7 +452,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     nativeChromeFor: auth.nativeChromeFor,
     elicitationResult,
     messages: transcripts.messages,
-    ...transcripts.turnReads,
+    ...transcripts.peerReads,
     replies: transcripts.replies,
     info: transcripts.info,
     listSessions: transcripts.listSessions,

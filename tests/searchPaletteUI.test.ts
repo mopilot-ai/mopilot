@@ -145,8 +145,9 @@ test('a click on the backdrop closes the palette, a click inside it does not', a
   const { host, unmount } = await mount();
   await open();
   const down = (el: Element) =>
-    act(async () => el.dispatchEvent(new (globalThis as any).window.MouseEvent('mousedown', { bubbles: true })));
-  await down(input(host));
+    act(async () => el.dispatchEvent(new (globalThis as any).window.MouseEvent('mousedown', { bubbles: true, cancelable: true })));
+  assert.equal(await down(input(host)), true);
+  assert.equal(await down(host.querySelector('.palette-section')!), false, 'the field keeps the keyboard, so Escape still closes');
   assert.equal(store.getState().searchOpen, true);
   await down(host.querySelector('.palette-backdrop')!);
   assert.equal(store.getState().searchOpen, false);

@@ -4,6 +4,7 @@ import type { MobileRuntime } from './contracts';
 import type { ChatListItem } from './components/ChatRow';
 import { appendChats, CHAT_PAGE, chatPage } from './chatPages';
 import type { ListStatusStore } from './listStatus';
+import { explain } from './remote/requestError';
 
 export function useMoreChats(o: {
   runtime: MobileRuntime;
@@ -36,7 +37,7 @@ export function useMoreChats(o: {
         setMore(page.more);
       }
     } catch (e: unknown) {
-      if (current()) o.setError(e instanceof Error ? e.message : String(e));
+      if (current()) o.setError(explain(e));
     } finally {
       if (current()) {
         paging.current = -1;

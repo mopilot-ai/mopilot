@@ -345,7 +345,8 @@ test('the side panel: header, chat list, composer and thread', async ({ page: ap
       if (height && !side.real) await panel.setViewportSize({ width: 360, height });
       await panel.locator('#perm').click();
       await panel.getByRole('menuitemradio', { name: /^Full access/ }).click();
-      await expect(panel.getByRole('menuitemradio', { name: /Enable Full access/ })).toBeInViewport({ ratio: 0.9 });
+      await expect(panel.getByRole('group', { name: /^Turn on Full access\?/ })).toBeInViewport({ ratio: 0.9 });
+      await expect(panel.getByRole('menuitem', { name: 'Cancel', exact: true })).toBeFocused();
       await panel.keyboard.press('Escape');
       await expect(panel.locator('#perm-menu')).toBeHidden();
       await expect(panel.locator('#perm')).toHaveText(was!);

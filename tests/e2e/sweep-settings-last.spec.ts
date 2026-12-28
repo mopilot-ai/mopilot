@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 import { sendMessage } from './fixtures/accountsPage';
+import { captureExternal } from './fixtures/externalUrls';
 import { openSettingsSection, settingsEntry } from './fixtures/settings';
 import { sent, stand } from './fixtures/standIpc';
 
@@ -42,8 +43,12 @@ test('Claude in Chrome: Reconnect for a link that is down, and picking one of tw
       { id: 'b1', name: 'Work Chrome', current: true },
       { id: 'b2', name: 'Home Chrome', current: false },
     ],
-    'claude:chromeReconnect': [{ error: null, deferred: true }],
-    'claude:chromeSelect': [{ error: 'no such browser' }],
+    // the reconnect went through and Chrome is still away; a switch waits for a chat that is working, and fails in another
+    'claude:chromeReconnect': [{ chatId: 'b', link: { connected: false, browser: null }, error: null }],
+    'claude:chromeSelect': [
+      { chatId: 'a', link: { connected: true, browser: 'Work Chrome' }, error: null, deferred: true },
+      { chatId: 'c', link: { connected: true, browser: 'Work Chrome' }, error: 'no such browser' },
+    ],
   });
   await chromeStatus(harness, false);
   await openSettings(page);
@@ -51,10 +56,11 @@ test('Claude in Chrome: Reconnect for a link that is down, and picking one of tw
   await expect(page.locator('.settings-page')).toContainText('Disconnected in 1 chat.');
   await page.getByRole('button', { name: 'Reconnect', exact: true }).first().click();
   await expect.poll(() => sent(harness, 'claude:chromeReconnect')).toEqual([[null]]);
-  await expect(page.getByText('A chat that is working switches when the turn ends.')).toBeVisible();
+  await expect(page.getByText('Still disconnected. Check that Chrome is open and Claude is signed in.')).toBeVisible();
   await page.getByLabel('Select browser').first().selectOption('b2');
   await expect.poll(() => sent(harness, 'claude:chromeSelect')).toEqual([['b2']]);
   await expect(page.getByText("Couldn't switch browsers: no such browser")).toBeVisible();
+  await expect(page.getByText('A chat that is working switches when the turn ends.')).toBeVisible();
 });
 
 test('Allow Chrome to connect: Allow, Not now, and Enter and Escape in the name', async ({ page, harness }) => {
@@ -63,6 +69,10 @@ test('Allow Chrome to connect: Allow, Not now, and Enter and Escape in the name'
   const dialog = page.getByTestId('chrome-allow-dialog');
   const name = dialog.getByLabel('Name this Chrome');
   const answers = () => sent(harness, 'availability:chromeAllow');
+  await expect(dialog).toBeFocused();
+  // it takes the keyboard without a ring around the whole box
+  expect(await dialog.evaluate((box) => getComputedStyle(box).outlineStyle)).toBe('none');
+  await page.keyboard.press('Tab');
   await expect(name).toBeFocused();
   await name.fill('  ');
   await expect(dialog.getByRole('button', { name: 'Allow' })).toBeDisabled();
@@ -109,6 +119,46 @@ test('Accounts: Pay with your own provider changes the model config', async ({ p
   await page.locator('.menu .menu-item', { hasText: 'Home' }).click();
   await expect.poll(() => sent(harness, 'claude:setAuthMode')).toEqual([['routed', 'c2']]);
   await expect(page.locator('.settings-page')).toContainText('Home · your own provider');
+});
+
+test.describe('what Claude Code pays with', () => {
+  test.use({ harnesses: 'claude' });
+
+  test('Accounts: an API key, back to the subscription, and MoPilot credits once signed in', async ({ page, harness }) => {
+    const opened = await captureExternal(harness);
+    await openSettings(page);
+    await openSettingsSection(page, 'accounts');
+    await page
+      .locator('details.acct-advanced', { has: page.locator('#billing-claude') })
+      .locator('summary')
+      .click();
+    const pay = page.locator('#billing-claude .settings-row', { hasText: 'Pay with' });
+    const way = (name: string) => pay.getByRole('button', { name, exact: true });
+    const on = (name: string) => expect(way(name)).toHaveAttribute('aria-pressed', 'true');
+    await way('API key').click();
+    await pay.getByPlaceholder(/sk-ant/).fill('sk-ant-test-sweep');
+    await pay.getByRole('button', { name: 'Save' }).click();
+    await on('API key');
+    await way('Subscription').click();
+    await on('Subscription');
+    await expect(pay).toContainText('Claude subscription');
+    // the key is kept, so going back asks for nothing
+    await way('API key').click();
+    await on('API key');
+    // credits need a MoPilot sign-in: its page opens, and nothing changes until that is done
+    await way('MoPilot credits').click();
+    await expect.poll(opened).toEqual([expect.stringContaining('/desktop/authorize')]);
+    await on('API key');
+    await stand(harness, { 'claude:setAuthMode': { mode: 'mopilot', set: true, hint: 'weep', baseUrl: '' } });
+    await harness.app.evaluate(({ BrowserWindow }) => {
+      const account = { signedIn: true, signingIn: false, user: { email: 'credits@example.test' } };
+      const status = { ...account, balanceMicros: null, shareUsageData: null, modelCaps: null };
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('mopilot:event', status);
+    });
+    await way('MoPilot credits').click();
+    await expect.poll(async () => (await sent(harness, 'claude:setAuthMode')).at(-1)?.[0]).toBe('mopilot');
+    await on('MoPilot credits');
+  });
 });
 
 test('Accounts: every control of the model config editor', async ({ page, harness }) => {

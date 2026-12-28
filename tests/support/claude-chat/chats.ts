@@ -5,6 +5,11 @@ import { called, fx, claude, claudeThreadId, flush, log, rec, baseNative, userMs
 import { selectionAttachment } from '../../../src/lib/annotations.ts';
 
 export function registerChats() {
+  test('a chat in a worktree with Windows separators brings its folder back too', () => {
+    claude.startClaudeThread({ cwd: 'C:\\repo\\.claude\\worktrees\\wt-1', ephemeral: true });
+    assert.deepEqual(called('unhideFolder'), [['C:\\repo']]);
+  });
+
   test('a new chat starts fresh in its folder; a temporary one stays out of the sidebar', async () => {
     const id = claude.startClaudeThread({ cwd: '/repo/.claude/worktrees/wt-1/src', projectId: 'p' });
     assert.deepEqual(called('unhideFolder'), [['/repo']]);

@@ -1,5 +1,5 @@
 // MoMo's page shell (M0b, behind `momo.shell`): the chat in the centre unchanged, the one navigation rail on the left (resized with the app sidebar's own handle at the design's 232 to 420, hidden by its toggle or Cmd/Ctrl+B, both kept in the prefs), and panel buttons at the top right: Tasks (the four-tab panel, only with `momo.tasksPanel`) Files (MoMo's Outputs, only with `momo.outputs`) and Sessions (the other chats, only with `momo.sessions`). One panel at a time (ShellPane), opened and closed in one frame with no animation (design §6); the centre's padding eases over 200 ms as the rail or pane toggles (the rail and pane themselves appear at once); Esc and the same button close the pane.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useFlag } from '../../../lib/flags';
 import { RAIL_BOUNDS } from '../../../lib/sidebarSizing';
 import { useMomoPrefs } from '../../../session/momoPrefs';
@@ -43,10 +43,11 @@ export function MomoShell({
   // the rail and the pane share the lane with the chat: each leaves the other its width and the chat its minimum
   const pane = usePaneWidth(0);
   const sizing = useRailWidth(panel ? pane.width : 0);
-  // the centre eases (200 ms) into the room a closed rail or pane leaves; they themselves go at once
+  // the centre eases (200 ms) into the room a closed rail or pane leaves; they themselves go at once. Set before the first frame
+  // without them is painted: a frame later, the centre would jump there and back before it eases
   const [tween, setTween] = useState<'rail' | 'pane' | undefined>();
   const was = useRef({ rail, panel });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = was.current;
     was.current = { rail, panel };
     if (before.rail && !rail) setTween('rail');

@@ -89,7 +89,6 @@ for (const fontSize of [14, 24]) {
       expect(Math.abs(geometry.endpoint - geometry.lastMidpoint)).toBeLessThan(1);
       await testInfo.attach('family-guide-geometry', { body: JSON.stringify(geometry), contentType: 'application/json' });
       await expect(parent.locator('.nested-caret')).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath(`family-expanded-font${fontSize}.png`) });
 
       await parent.getByRole('button', { name: 'Hide nested sessions' }).click();
       await expect(family.locator('.thread-row')).toHaveCount(0);
@@ -122,7 +121,6 @@ for (const fontSize of [14, 24]) {
         await expect(row(id)).not.toHaveClass(/linked-child/);
       }
       await expect(family).toHaveCount(0);
-      await page.screenshot({ path: testInfo.outputPath(`family-detached-font${fontSize}.png`) });
     });
   });
 }

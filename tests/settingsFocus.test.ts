@@ -20,11 +20,12 @@ function rig(rowsAt: number[]) {
   const row = {
     scrollIntoView: (o: { block: 'center' }) => log.push(`scroll:${o.block}`),
     classList: { add: (c: string) => log.push(`add:${c}`), remove: (c: string) => log.push(`remove:${c}`) },
+    closest: () => null,
   };
   const scope = {
     querySelectorAll: (selector: string) => {
-      // one look a frame: the group titles asked for after the rows are the same look
-      if (selector === '.settings-group-title') return [];
+      // one look a frame: what is asked for after the rows (group titles, a notice) is the same look
+      if (selector !== '.settings-row-title') return [];
       draws++;
       return rowsAt.includes(draws)
         ? [{ textContent: 'Follow-up behavior', closest: () => row }]
@@ -33,20 +34,21 @@ function rig(rowsAt: number[]) {
   };
   const frames: (() => void)[] = [];
   const laters: (() => void)[] = [];
+  const waits: number[] = [];
   const env = {
     frame: (run: () => void) => frames.push(run),
     cancelFrame: (id: number) => log.push(`cancelFrame:${id}`),
-    later: (run: () => void, _ms: number) => laters.push(run),
+    later: (run: () => void, ms: number) => (waits.push(ms), laters.push(run)),
     cancelLater: (id: number) => log.push(`cancelLater:${id}`),
   };
-  return { log, scope, env, frames, laters, draws: () => draws };
+  return { log, scope, env, frames, laters, waits, draws: () => draws };
 }
 
 test('a row already drawn is scrolled to the middle and marked, then unmarked when the flash ends', () => {
   const r = rig([1]);
   focusSettingRow(r.scope, 'Follow-up behavior: Queue or Steer', r.env);
   assert.deepEqual(r.log, ['scroll:center', `add:${FOUND_CLASS}`]);
-  r.laters[0]();
+  r.laters[1]();
   assert.equal(r.log.at(-1), `remove:${FOUND_CLASS}`);
 });
 
@@ -61,18 +63,23 @@ test('a row drawn later is looked for on each frame until it appears', () => {
 });
 
 test('a title with no text never matches', () => {
-  const row = { scrollIntoView() {}, classList: { add() {}, remove() {} } };
+  const row = { scrollIntoView() {}, classList: { add() {}, remove() {} }, closest: () => null };
   const r = rig([]);
   const scope = { querySelectorAll: () => [{ textContent: null, closest: () => row }] };
   focusSettingRow(scope, 'Follow-up behavior', r.env);
   assert.equal(r.frames.length, 1);
 });
 
-test('a row that never draws is given up on after a bounded number of frames', () => {
+test('a row that never draws is looked for on every frame of a second, whatever the frame rate, then once more', () => {
   const r = rig([]);
   focusSettingRow(r.scope, 'Follow-up behavior', r.env);
-  while (r.frames.length) r.frames.shift()!();
-  assert.equal(r.draws(), 40);
+  for (let i = 0; i < 119; i++) r.frames.shift()!();
+  assert.equal(r.draws(), 120, 'a fast screen gets no less time');
+  assert.deepEqual(r.waits, [1000]);
+  r.laters[0]();
+  r.frames.shift()!();
+  assert.equal(r.draws(), 121);
+  assert.equal(r.frames.length, 0);
   assert.deepEqual(r.log, []);
 });
 
@@ -96,6 +103,7 @@ test('a machine is found by its id, whatever characters it holds, and flashed on
     getAttribute: (_name: string) => id,
     scrollIntoView: () => log.push(`scroll:${id}`),
     classList: { add: () => log.push('add'), remove: () => log.push('remove') },
+    closest: () => null,
   });
   let drawn = [row('ssh:other')];
   const frames: (() => void)[] = [];

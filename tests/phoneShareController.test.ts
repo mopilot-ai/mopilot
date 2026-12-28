@@ -107,6 +107,7 @@ test('the list is read once per connection and again when the app comes forward;
   r.replies['chats.recent'] = () => ({ chats: [] });
   await r.change({ pairs: r.state.pairs.slice(0, 1) });
   assert.equal(reads(), 2);
+  assert.deepEqual(r.calls.find(([m]) => m === 'chats.recent')?.[1], { limit: 50 }, 'a whole page, of which the newest are offered');
   await r.change({});
   await r.change({ pairs: [...r.state.pairs] });
   assert.equal(reads(), 2);

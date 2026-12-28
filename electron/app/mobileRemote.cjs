@@ -20,6 +20,8 @@ function openMobileRemote({ userData, live, safeStorage, fs, power }, makeRemote
     optedIn: () => live.remoteConsent.enabled(),
     confirm: (req) => live.remoteSettings?.confirm(req) ?? Promise.resolve(null),
     onChannel: (channel) => {
+      // connections have started or stopped, not only been asked to: the menu-bar item, and the windows with its switches, follow
+      live.alwaysOn?.sync();
       const service = live.chromePanel?.service;
       if (!service) return;
       unsubscribe();

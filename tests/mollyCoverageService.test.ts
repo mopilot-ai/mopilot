@@ -78,11 +78,11 @@ test('a default error sink and a generic store failure still report the page', (
   const failing = world({ openFail: new Error('boom') });
   assert.deepEqual(failing.service.state(), {
     ok: false,
-    error: { code: 'damaged', message: 'Your bots could not be read. A copy was kept.' },
+    error: { code: 'failed', message: 'The bots database could not be opened.' },
   });
   assert.throws(
     () => failing.service.list(),
-    (e: any) => e.code === 'damaged' && e.message === 'Your bots could not be read. A copy was kept.',
+    (e: any) => e.code === 'failed' && e.message === 'The bots database could not be opened.',
   );
   fs.rmSync(failing.root, { recursive: true, force: true });
   // no onError given: a failure is recorded only as the page's state
@@ -101,7 +101,7 @@ test('a default error sink and a generic store failure still report the page', (
     broadcast: () => undefined,
     fsOps: fs,
   });
-  assert.equal((bare.state() as any).error.message, 'Your bots could not be read. A copy was kept.', 'never the raw error');
+  assert.equal((bare.state() as any).error.message, 'The bots database could not be opened.', 'never the raw error');
 });
 
 test('a bot made without an id source, and deeper slug collisions', async () => {
@@ -235,7 +235,7 @@ test('a store that throws null still has a message, and list() covers both error
     broadcast: () => undefined,
     fsOps: fs,
   });
-  assert.deepEqual(nullish.state(), { ok: false, error: { code: 'damaged', message: 'Your bots could not be read. A copy was kept.' } });
+  assert.deepEqual(nullish.state(), { ok: false, error: { code: 'failed', message: 'The bots database could not be opened.' } });
   assert.throws(() => nullish.list());
 });
 
@@ -263,4 +263,19 @@ test('a damaged or newer store answers twice and names both codes', () => {
     );
     fs.rmSync(w.root, { recursive: true, force: true });
   }
+});
+
+test('a store that cannot be opened says the cause a person can act on, and never says a copy was kept', () => {
+  const said = (extra: object) => {
+    const w = world({ openFail: Object.assign(new Error('/secret/path'), extra) });
+    const { error } = w.service.state() as any;
+    fs.rmSync(w.root, { recursive: true, force: true });
+    assert.equal(error.code, 'failed');
+    return error.message;
+  };
+  assert.equal(said({ errcode: 5 }), 'Another program is using the bots database.');
+  assert.equal(said({ errcode: 13 }), 'The disk is full.');
+  assert.equal(said({ code: 'ENOSPC' }), 'The disk is full.');
+  assert.equal(said({ errcode: 14 }), 'MoPilot is not allowed to open or change the bots database.');
+  assert.equal(said({ code: 'EACCES' }), 'MoPilot is not allowed to open or change the bots database.');
 });

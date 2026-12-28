@@ -6,10 +6,9 @@ import { useState } from 'react';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';
 import { openLink } from '../../session/open';
+import { chromeStillDown } from '../../session/nativeAvailability';
 import { useSession } from '../../store/session/useSession';
 import { Unplug } from '../ui/icons';
-
-const STILL_DOWN = 'Still disconnected. Check that Chrome is open and Claude is signed in.';
 
 export function ChromeLinkNotice({ threadId }: { threadId: string }) {
   const link = useSession(threadId).chromeLink;
@@ -21,7 +20,7 @@ export function ChromeLinkNotice({ threadId }: { threadId: string }) {
     setFailed(null);
     try {
       const results = await native.availability.chromeReconnect(threadId);
-      if (!results.some((r) => r.link?.connected)) setFailed(results.find((r) => r.error)?.error ?? STILL_DOWN);
+      if (!results.some((r) => r.link?.connected)) setFailed(results.find((r) => r.error)?.error ?? chromeStillDown());
     } catch (e) {
       setFailed(errorText(e));
     } finally {

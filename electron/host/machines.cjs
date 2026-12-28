@@ -184,8 +184,9 @@ function createMachines({
         noteIgnored('keep the name of a machine’s Host', error);
       }
     });
-  /** The list the windows draw: each machine's dot, name and one-line reason, and whether every one has answered once. */
-  function list() {
+  /** The list the windows draw: each machine's dot, name and reason, and whether all have answered once. `reread`: a registry not read whole is read again first. */
+  function list(/** @type {{ reread?: boolean } | undefined} */ o = undefined) {
+    if (o?.reread && registry.membershipIncomplete?.()) registry.reload();
     const rows = registry.list().map((r) => {
       // what each agent is ready for (a signed-out one never hides the machine; the user's key or the organization's lease also runs chats there, so the machine is ready, not waiting on a sign-in)
       const agents = agentsOf(keyedHarnesses(r.harnesses, apiKeys, orgAccess), r.name);
@@ -226,9 +227,8 @@ function createMachines({
       ...(registry.membershipIncomplete?.() && { registryUnreadable: true }),
     };
   }
-  // an older Host reached over ssh is brought up to this app's build by itself (autoUpdate.cjs); never while the keys are being rotated
   const autoUpdate = automatically(
-    allowed,
+    allowed, // brings an older ssh Host up to this app's build (autoUpdate.cjs); never during a key rotation
     autoUpdateOn,
     () => list().machines,
     (id) => service.updateHost(id, true),

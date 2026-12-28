@@ -1,6 +1,22 @@
 // What a chat page says when its read failed, under the Mac's reason: that it could not be loaded and a Retry, unless the chat does not exist (then there is nothing to retry).
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { Button, useStyles } from './ui';
+
+/** Nothing of the chat is here: what happened stands in the middle, where the page waited, with the way to try again under it. */
+export function NothingLoaded({ why, retry }: { why: string; retry: () => void }) {
+  const styles = useStyles();
+  return (
+    <View style={{ alignItems: 'center', gap: 4, marginTop: 24, paddingHorizontal: 32 }}>
+      <Text style={[styles.heading, { textAlign: 'center' }]}>Could not load this chat</Text>
+      <Text accessibilityRole="alert" style={[styles.muted, { textAlign: 'center' }]}>
+        {why}
+      </Text>
+      <View style={{ marginTop: 12, minWidth: 128 }}>
+        <Button secondary title="Retry" onPress={retry} />
+      </View>
+    </View>
+  );
+}
 
 export function LoadFailure({
   empty,

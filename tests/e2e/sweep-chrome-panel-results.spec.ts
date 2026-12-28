@@ -142,18 +142,59 @@ test('the side panel: what a press comes to outside it', async ({ page: app, har
     await expect(panel.locator('#copy-notice')).toHaveText('Copied');
     expect(await harness.app.evaluate(({ clipboard }) => clipboard.readText())).toContain('With the tab');
   });
-  await s.press('Enable Full access: the button says so, and the next message runs with it', async () => {
-    await panel.locator('#perm').click();
-    await panel.getByRole('menuitemradio', { name: /^Full access/ }).click();
-    await panel.getByRole('menuitemradio', { name: /Enable Full access/ }).click();
-    await expect(panel.locator('#perm')).toHaveText(/Full access/);
+  // --- what the chat may do, picked in a chat whose last turn ran with less
+  const perm = panel.locator('#perm');
+  const level = (name: RegExp) => panel.getByRole('menuitemradio', { name });
+  const openAlpha = async () => {
+    await panel.getByRole('button', { name: 'Show sidebar' }).click();
+    await sidebar.locator('#recents .row-chat').filter({ hasText: 'Alpha chat' }).click();
+    await expect(panel.locator('#rows')).toContainText('Hello alpha', { timeout: 20_000 });
+  };
+  await openAlpha();
+  await send('Before full access');
+  await s.press('Full access: one entry, one question in the menu’s place, and Cancel leaves it as it was', async () => {
+    const was = await perm.textContent();
+    await perm.click();
+    await expect(panel.locator('#perm-menu').getByText('Full access')).toHaveCount(1);
+    // a double click asks, and answers nothing
+    await level(/^Full access/).dblclick();
+    await expect(panel.locator('#perm-menu')).toHaveText(/^Turn on Full access\?/);
+    await expect(level(/./)).toHaveCount(0);
+    await panel.getByRole('menuitem', { name: 'Cancel', exact: true }).click();
+    await expect(perm).toHaveText(was!);
+    await expect(perm).toBeFocused();
+  });
+  await s.press('Turn on: the button says so, also once the chat is opened again, and the next message runs with it', async () => {
+    await perm.click();
+    await level(/^Full access/).click();
+    await panel.getByRole('menuitem', { name: 'Turn on', exact: true }).click();
+    await expect(perm).toHaveText('Full access');
     await expect(panel.locator('#perm-menu')).toBeHidden();
+    // the menus are read again, and no message has gone since the pick
+    await panel.getByRole('button', { name: 'New chat', exact: true }).click();
+    await openAlpha();
+    await expect(perm).toHaveText('Full access');
     await send('With full access');
     const log = harness.codexLog();
     const at = log.findIndex((e) => e.method === 'turn/start' && String(e.params.input?.[0]?.text ?? '').includes('With full access'));
     expect(
       JSON.stringify(log.slice(0, at + 1).findLast((e) => /"(dangerFullAccess|readOnly|workspaceWrite)"/.test(JSON.stringify(e.params)))),
     ).toContain('dangerFullAccess');
+  });
+  await s.press('Read-only picked while a turn runs: it waits, and says so until the turn has ended', async () => {
+    await box.fill('Keep going SLOW');
+    await panel.getByRole('button', { name: 'Send' }).click();
+    const stop = panel.getByRole('button', { name: 'Stop', exact: true });
+    await expect(stop).toBeVisible({ timeout: 30_000 });
+    await perm.click();
+    await level(/^Read-only/).click();
+    await expect(perm).toHaveText('Read-only · next');
+    await perm.click();
+    await expect(level(/^Read-only/)).toContainText('From the next turn');
+    await expect(level(/^Read-only/)).toHaveAttribute('aria-checked', 'true');
+    await panel.keyboard.press('Escape');
+    await stop.click();
+    await expect(perm).toHaveText('Read-only', { timeout: 30_000 });
   });
   s.done();
 });

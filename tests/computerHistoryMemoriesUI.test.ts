@@ -228,3 +228,21 @@ test('the status row says the failure only while it is the status: a paused or s
   assert.equal(statusDetail({ ...st('unavailable'), error: null }), undefined);
   assert.equal(statusDetail(st('off')), undefined);
 });
+
+test('memories: a day with entries that cannot be read says how many, and is not called empty', async () => {
+  reset(on());
+  let answer = { text: '', unreadable: 2 };
+  f.memoriesAnswer = async () => ({ ok: true, state: f.state, memories: [], block: null, ...answer });
+  const v = await mount();
+  const day = () => v.host.querySelector('.row[data-desc="2026-10-18"]');
+  await v.click(v.button('Show', day()));
+  assert.equal(v.q('.config-warning').textContent, "2 entries couldn't be read.");
+  assert.equal(v.q('.ch-day-text'), null);
+  // what could be read still shows, and opening the day again reads it again
+  answer = { text: '- 14:02 Notes', unreadable: 1 };
+  await v.click(v.button('Hide'));
+  await v.click(v.button('Show', day()));
+  assert.equal(v.q('.config-warning').textContent, "1 entry couldn't be read.");
+  assert.equal(v.q('.ch-day-text').textContent, '- 14:02 Notes');
+  await v.close();
+});

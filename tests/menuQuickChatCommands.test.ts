@@ -89,6 +89,11 @@ test('with Quick Chat in front, Close hides it, Quick Chat toggles it, and Paste
   assert.deepEqual(click('Paste and Match Style'), [['mini', 'paste']]);
 });
 
+test('Log Out… goes to the window as a page to open: signing out itself is asked for there', () => {
+  const sent = menu({}).click('Log Out…');
+  assert.deepEqual(sent.at(-1)?.slice(-1), ['logout']);
+});
+
 test('zoom changes every window, so it brings none up', () => {
   const { click } = menu({ focused: 'mini' });
   assert.equal(click('Zoom In')[0][0], 'app');
@@ -124,7 +129,7 @@ test('with no window to see, Close does nothing instead of opening one', () => {
 test('a window brought up for Settings or the terminal is told to show them, never to close them', () => {
   const { click } = menu({ focused: null, minimized: true });
   assert.deepEqual(click('Settings…'), [['raise', 'settings', 'reveal']]);
-  assert.deepEqual(click('Open Terminal'), [['raise', 'open-terminal', 'reveal']]);
+  assert.deepEqual(click('Toggle Terminal'), [['raise', 'open-terminal', 'reveal']]);
 });
 
 test('a window in sight takes the command before a minimized first one', () => {

@@ -7,8 +7,13 @@ import { setChatConfig } from '../../store/projects';
 import { ProjectMenu } from './ProjectMenu';
 import { useChatPermission } from '../../session/useComposerHarness';
 import { useSessionField } from '../../store/session/useSession';
-import { turnBusy } from '../../store/session/sessionState';
-import { PLAN_PERMISSION_HINT, effectivePermission } from '../../../shared/effectivePermission.mjs';
+import {
+  type EffectivePermission,
+  PLAN_PERMISSION_HINT,
+  effectivePermission,
+  permissionPick,
+  turnHoldsPermission,
+} from '../../../shared/effectivePermission.mjs';
 import { PERMISSION_LABEL } from '../../../shared/permissionMenu.mjs';
 import { useStore } from '../../store/core';
 import { permissionMenu } from '../../harness/permissionsMenu';
@@ -372,16 +377,16 @@ export { permissionIcon };
 /** A basic harness's modes take the permission slot (harnessPicker/ModePicker.tsx). */
 export { ModePicker };
 
+const nameOf = (mode: EffectivePermission) => (mode === 'plan' ? 'Plan mode' : PERMISSION_LABEL[mode]);
+
 /** Codex's and Claude Code's permission modes; a basic harness has its own (ModePicker). */
 export function PermissionPicker({ threadId, harness }: { threadId: string | null; harness: HarnessId }) {
   const menu = permissionMenu(harness);
   const mode = useChatPermission(threadId);
   const next = useStore((s) => effectivePermission(threadId ? s.chatConfig[threadId] : null, s.prefs.permission));
-  const busy = useSessionField(threadId, (s) => turnBusy(s) || s.runningElsewhere);
+  const held = useSessionField(threadId, turnHoldsPermission);
   // A turn with a captured sandbox keeps it. The picker still records and selects the saved setting immediately.
-  const turnScopedPick = menu.keepsTurnSandbox && mode !== 'plan' && next !== 'plan';
-  const selected = turnScopedPick ? next : mode;
-  const shown = turnScopedPick && !busy ? next : mode;
+  const { shown, selected, waits } = permissionPick({ keepsTurnSandbox: menu.keepsTurnSandbox, mode, next, held });
   // "Approve for me" only where the model can auto-approve (Claude's supportsAutoMode, D-67)
   const noAuto = useEffectiveSelection(harness, threadId).model?.autoMode === false;
   const a = useAnchor();
@@ -410,11 +415,11 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
             <WebLink href={menu.learnMore}>Learn more</WebLink>
           </div>
           {mode === 'plan' && <p className="perm-mode-note">{PLAN_PERMISSION_HINT}</p>}
-          {shown !== 'plan' && shown !== next && (
+          {waits && (
             <p className="perm-mode-note">
-              {turnScopedPick
-                ? `The current turn keeps ${PERMISSION_LABEL[mode]}. Later turns use ${PERMISSION_LABEL[next]}.`
-                : `${next === 'plan' ? 'Plan mode' : PERMISSION_LABEL[next]} applies to your next message.`}
+              {waits === 'turn'
+                ? `The current turn keeps ${nameOf(mode)}. Later turns use ${nameOf(next)}.`
+                : `${nameOf(next)} applies to your next message.`}
             </p>
           )}
           <MenuList className="perm-list" label={menu.title}>

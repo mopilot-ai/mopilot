@@ -232,7 +232,7 @@ Opening the menu asks for the harness list again (`panelMenus.mjs:93`, `PanelHar
 
 ### 5.5 Permission menu
 
-`#perm` shows the checked row's label, or "Set by <harness>" (disabled) when the harness has no modes (`panelMenus.mjs:106-112`). Pill: 1px line, radius 999, padding `4px 22px 4px 8px`, `max-width 38%`, chevron absolutely placed `right 8px` in the padding (`sidepanel.css:133-135`). Menu: `h4` with the block's title (e.g. "What MoPilot can do"), one row per mode with label, 11px detail, `✓` on the current one; a mode the model cannot take is disabled with its reason as detail. Picking "Full access" (when not already) first shows `h4` "Full access can edit files, run commands and act on websites without approval." and a row "Enable Full access" / "Only continue if you trust this task."; only that second row applies it (`panelMenus.mjs:186-191,237-257`). Closing or switching target retires the confirmation.
+`#perm` shows the checked row's label, or "Set by <harness>" (disabled) when the harness has no modes (`panelMenus.mjs:106-112`). Pill: 1px line, radius 999, padding `4px 22px 4px 8px`, `max-width 38%`, chevron absolutely placed `right 8px` in the padding (`sidepanel.css:133-135`). Menu: `h4` with the block's title (e.g. "What MoPilot can do"), one row per mode with label, 11px detail, `✓` on the pick; a mode the model cannot take is disabled with its reason as detail. A pick that a running turn, or a mode the harness has not confirmed yet, holds back until the next message is marked on the button ("Full access · next") and on its row ("From your next message"). Picking "Full access", or an agent's own mode that asks nothing (Gemini CLI's YOLO), when it is not the pick already, puts one question in the menu's place, "Turn on Full access?", with Cancel (focused) and Turn on (`panelMenus.mjs` `#question`). Closing the menu or switching target retires it.
 
 ### 5.6 Plus menu and attachments
 
@@ -279,7 +279,7 @@ Coverage for section 5:
 | Harness rows, switch pending "From your next message", chevron mask 10px, label with ellipsis | `chromePanelMenus`, `chromeSidePanel` | harness-switch |
 | Harness list asked again on opening | `chromePanelHarnessRefresh` | none |
 | Permission menu rows, checked row, title "What MoPilot can do" | `chromePanelMenus`, `chromePanelPermissionPresets` | side-panel, harness-switch, design (Ask for approval) |
-| Full access second confirmation | `chromePanelMenus` | none |
+| Full access question; a pick that waits | `chromePanelFullAccess` | `sweep-chrome-panel-results` |
 | "Set by <harness>" disabled variant | `chromePanelMenus` | none |
 | + menu opens, two items visible | `chromePanelAttach` | side-panel (`composerMenus`) |
 | Add a screenshot (chip, errors), Add files, 10-file cap, "Adding…" | `chromePanelAttach` | none |
@@ -628,7 +628,7 @@ Every state below has no assertion in any `tests/e2e/cuj-chrome-*.spec.ts`. The 
 | 5 | Sidebar | Archived filter, By project, project filter and project-scoped New chat, Scheduled rows and time formats, "Waiting" tag, status dots, row menu "Open in MoPilot", View all, sidebar Extension settings, empty / loading / failed list strings | `chromePanelSidebar`, `chromePanelSidebarMain` |
 | 6 | Composer | Queue a follow-up while a turn runs (Send visible during running) | `chromePanelThread` |
 | 7 | Composer | Harness list asked again when the model menu opens | `chromePanelHarnessRefresh` |
-| 8 | Composer | Full access two-step confirmation; "Set by <harness>" disabled permission pill | `chromePanelMenus` |
+| 8 | Composer | Full access asks one question; "Set by <harness>" disabled permission pill | `chromePanelFullAccess`, `chromePanelMenus` |
 | 9 | Composer | + menu: Add a screenshot (chip, errors), Add files (chip, remove ×, "Adding…", 10-file cap), "Don't include this tab" toggle | `chromePanelAttach`, `chromeSidePanel` |
 | 10 | Composer | `/` navigation (arrows, Enter pick), skill chip; `@` chat rows, arrows, Tab | `chromePanelSlash`, `chromePanelMention` |
 | 11 | Composer | Mic / Dictate in every state, `mic.html` | `chromePanelDictate`, `chromePanelDictateUI` |

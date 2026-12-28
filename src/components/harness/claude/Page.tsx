@@ -1,17 +1,17 @@
 // Settings → Claude Code: its header, then three sections (Overview, Extensions, Advanced). Accounts and keys are
 // managed in Accounts & billing.
 import { useState } from 'react';
-import { HARNESS_TABS, isHarnessTab, type HarnessTab } from '../../../lib/settingsNav';
 import { useHarnessStatus } from '../../../session/harness/select';
 import { Group, Row } from '../../pages/Settings';
 import { InstructionsEditor } from '../../pages/HarnessSettings';
 import { HarnessTabs, ModelsAndBilling } from '../../pages/settings/HarnessPage';
+import { useHarnessTab } from '../useHarnessTab';
 import { AccountCard, HarnessHeader } from '../Overview';
 import { ClaudeAdvanced } from './parts';
 import { ClaudeExtensions } from './Extensions';
 
 export function ClaudePage({ tab }: { tab?: string }) {
-  const [t, setT] = useState<HarnessTab>(isHarnessTab(tab) ? tab : HARNESS_TABS[0].id);
+  const [t, setT] = useHarnessTab(tab);
   const st = useHarnessStatus('claude');
   // the editor opens on demand, as Codex's does
   const [editing, setEditing] = useState(false);
@@ -38,7 +38,7 @@ export function ClaudePage({ tab }: { tab?: string }) {
           <ClaudeExtensions bin={st.bin} />
         ) : (
           <Group title="Extensions">
-            <Row title="Available once Claude Code is installed and signed in" />
+            <Row title="Available once Claude Code is installed and signed in" setting="instead" />
           </Group>
         ))}
       {t === 'advanced' && <ClaudeAdvanced />}

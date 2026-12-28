@@ -30,6 +30,7 @@ import {
   settle,
   shown,
   title,
+  typesElsewhere,
   until,
   view,
   walk,
@@ -58,9 +59,9 @@ test('F12 jumps into another file; back and forward walk there, and two quick pr
   assert.equal(button(r.host, 'Previous place')!.disabled, true);
   await click(button(r.host, 'Next place')!);
   await until(() => shown(r.host) === 'b.ts', 'forward');
-  await walk(r.host, true);
+  await walk(true);
   await until(() => shown(r.host) === 'a.ts', 'back by key');
-  await walk(r.host, false);
+  await walk(false);
   await until(() => shown(r.host) === 'b.ts', 'forward by key');
   // ⌃G's jump is recorded too
   const go = async (line: string) => {
@@ -82,6 +83,71 @@ test('F12 jumps into another file; back and forward walk there, and two quick pr
     [4, 1],
   );
   await r.unmount();
+});
+
+test('a key pressed while the next file is still being read steps too', async (t) => {
+  const r = await open();
+  put(r.host, 'greet();');
+  await f12(r.host);
+  await until(() => shown(r.host) === 'b.ts' && caretLine(r.host) === 1, 'at the definition');
+  // the step's first read asks whether the file is still there, the next one is for showing it
+  const read = native.fs.readText;
+  let show!: () => void;
+  const slow = new Promise<void>((resolve) => (show = resolve));
+  let reads = 0;
+  t.mock.method(native.fs as any, 'readText', async (path: string) => {
+    if (path === '/repo/a.ts' && ++reads > 1) await slow;
+    return read(path);
+  });
+  await walk(true);
+  await until(() => shown(r.host) === 'a.ts', 'on the way back');
+  assert.equal(r.host.querySelector('.cm-content'), null);
+  assert.equal(document.activeElement, r.host.querySelector('.file-view'));
+  await walk(false);
+  await until(() => shown(r.host) === 'b.ts' && caretLine(r.host) === 1, 'forward again');
+  assert.equal(document.activeElement, view(r.host).contentDOM);
+  show();
+  await r.unmount();
+});
+
+test('one who types elsewhere while the answer is on its way keeps the keyboard', async () => {
+  const answers: ((found: unknown) => void)[] = [];
+  fx.textSearch = (_cwd, q) => (q ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve({ matches: [], truncated: false }));
+  disk['/repo/a.ts'] = SEARCHED;
+  const r = await open();
+  const message = document.body.appendChild(document.createElement('textarea'));
+  put(r.host, 'greet();');
+  await f12(r.host);
+  await until(() => answers.length === 1, 'asked for the definition');
+  message.focus();
+  answers[0]({ matches: [{ path: 'b.ts' }], truncated: false });
+  await until(() => shown(r.host) === 'b.ts' && r.host.querySelector('.cm-content') && caretLine(r.host) === 1, 'the definition');
+  assert.equal(document.activeElement, message);
+  // a list that comes late leaves it there as well
+  await f12(r.host, true);
+  await until(() => answers.length === 2, 'asked for the references');
+  message.focus();
+  answers[1]({ matches: [{ path: 'a.ts' }], truncated: true });
+  await until(() => title(r.host)?.startsWith('References to'), 'the references');
+  assert.equal(document.activeElement, message);
+  message.remove();
+  await r.unmount();
+});
+
+test('typing elsewhere is a text field or a page in a frame outside the file views, and nothing else', () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const at = (html: string) => {
+    host.innerHTML = html;
+    host.querySelector<HTMLElement>('[data-at]')!.focus();
+    assert.equal(document.activeElement, host.querySelector('[data-at]'), html);
+    return typesElsewhere();
+  };
+  for (const field of ['<input data-at>', '<textarea data-at></textarea>', '<div contenteditable="true" tabindex="0" data-at></div>'])
+    assert.deepEqual([at(field), at(`<div class="file-view">${field}</div>`)], [true, false], field);
+  assert.equal(at('<iframe tabindex="0" data-at></iframe>'), true);
+  assert.equal(at('<button data-at></button>'), false);
+  host.remove();
+  assert.equal(typesElsewhere(), false);
 });
 
 test('a gone file is passed over, and a step that cannot read says so', async () => {
@@ -176,12 +242,17 @@ test('the menu acts at the caret; a home folder searches the file alone and says
 test('⌘-click asks for the definition; a language server’s answer is what opens', async () => {
   const r = await open();
   view(r.host).posAtCoords = (() => A.indexOf('greet();')) as any;
+  // clicked while a message is being written: the person is in the code from then on
+  const message = document.body.appendChild(document.createElement('textarea'));
+  message.focus();
   await act(async () => {
     view(r.host).contentDOM.dispatchEvent(
       new (window as any).MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, [isMac ? 'metaKey' : 'ctrlKey']: true }),
     );
   });
-  await until(() => shown(r.host) === 'b.ts', 'jumped');
+  await until(() => shown(r.host) === 'b.ts' && r.host.querySelector('.cm-content'), 'jumped');
+  assert.equal(document.activeElement, view(r.host).contentDOM);
+  message.remove();
   await r.unmount();
 });
 
@@ -207,6 +278,7 @@ test('a slow search says Searching… and stops on Esc, its X, typing or another
   await start();
   await click(button(r.host, 'Stop searching')!);
   assert.equal(stopped(), 2);
+  assert.equal(document.activeElement, view(r.host).contentDOM, 'the button is gone, the keys go on');
   await start();
   await act(async () => view(r.host).dispatch({ changes: { from: 0, insert: ' ' } }));
   await until(() => !r.host.textContent!.includes('Searching…'), 'typing stops it');

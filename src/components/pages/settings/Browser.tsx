@@ -40,6 +40,9 @@ function Destination({ value, onChange }: { value: 'in-app' | 'default'; onChang
 /* ------------------------------------------------------------------ */
 export function BrowserSettings() {
   const prefs = useStore((s) => s.prefs);
+  // clearing data takes imported sign-ins with it, so what imports brought is read again
+  const [cleared, setCleared] = useState(0);
+  const onCleared = () => setCleared((n) => n + 1);
   return (
     <>
       <p className="settings-sub settings-lead">The browser agents use, and the built-in browser's data.</p>
@@ -79,7 +82,7 @@ export function BrowserSettings() {
         )}
       </Group>
       <BrowserUseSettings />
-      <BrowserProfiles />
+      <BrowserProfiles onCleared={onCleared} />
       <Group title="Data">
         <BrowserStorageRow />
         <Row
@@ -97,12 +100,13 @@ export function BrowserSettings() {
               if (!confirm('Clear all browsing data from the built-in browser?')) return;
               // main reports a clear that failed part way, so the data may still be there
               await native.browser.clearData().then(() => toast('Browsing data cleared'), toastFailure("Couldn't clear browsing data"));
+              onCleared();
             }}
           >
             Clear browsing data
           </button>
         </Row>
-        <BrowserImportData />
+        <BrowserImportData key={cleared} />
       </Group>
       <Group title="Downloads">
         <Row title="Location" desc={prefs.downloadsDir ? shortPath(prefs.downloadsDir, 40) : 'System Downloads folder'}>

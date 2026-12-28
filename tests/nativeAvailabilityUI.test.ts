@@ -633,26 +633,26 @@ test('the Claude Code row: Reconnect for chats whose link is down, and what a fa
     await act(async () => finish([{ chatId: 'c', link: linkOf(true), error: null }]));
     await flush();
     assert.deepEqual(f.calls, [['chromeReconnect', null]]);
-    f.reconnectAnswer = async () => [{ chatId: 'c', link: linkOf(false), error: 'socket closed' }];
-    f.calls = [];
-    await m.click(m.button('Reconnect'));
-    assert.deepEqual(f.calls, [
+    const says = async (answer: () => Promise<any>) => {
+      f.reconnectAnswer = answer;
+      f.calls = [];
+      await m.click(m.button('Reconnect'));
+      return f.calls;
+    };
+    assert.deepEqual(await says(async () => [{ chatId: 'c', link: linkOf(false), error: 'socket closed' }]), [
       ['chromeReconnect', null],
       ['toast', "Couldn't reconnect Claude in Chrome: socket closed", 'error'],
     ]);
-    f.reconnectAnswer = async () => {
-      throw new Error('ipc gone');
-    };
-    f.calls = [];
-    await m.click(m.button('Reconnect'));
-    assert.deepEqual(f.calls, [
+    // the call went through and Chrome is still away: said, as the chat's own Reconnect says it
+    assert.deepEqual(await says(async () => [{ chatId: 'c', link: linkOf(false), error: null }]), [
+      ['chromeReconnect', null],
+      ['toast', 'Still disconnected. Check that Chrome is open and Claude is signed in.', 'error'],
+    ]);
+    assert.deepEqual(await says(() => Promise.reject(new Error('ipc gone'))), [
       ['chromeReconnect', null],
       ['toast', "Couldn't reconnect Claude in Chrome: ipc gone", 'error'],
     ]);
-    f.reconnectAnswer = () => Promise.reject(null);
-    f.calls = [];
-    await m.click(m.button('Reconnect'));
-    assert.deepEqual(f.calls.at(-1), ['toast', "Couldn't reconnect Claude in Chrome: null", 'error']);
+    assert.deepEqual((await says(() => Promise.reject(null))).at(-1), ['toast', "Couldn't reconnect Claude in Chrome: null", 'error']);
   } finally {
     await m.close();
   }

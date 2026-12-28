@@ -188,6 +188,15 @@ test('refresh failures preserve a pull request draft, while changing the checkou
   await unmount();
 });
 
+test('without the GitHub CLI the pull request row says to install it', async () => {
+  reset({ t1: { cwd: '/repo' } }, { t1: { turns: [] } });
+  // what main answers when there is no gh to run: a code, and nothing said
+  impl.gh = async () => ({ ...fail(), code: 'ENOENT' });
+  const { host, unmount } = await mount();
+  assert.match(host.textContent!, /GitHub CLI isn’t installed\. Install it, then run `gh auth login`\./);
+  await unmount();
+});
+
 test('a first pull request lookup error offers retry, and an older failed read cannot replace the answer', async () => {
   reset({ t1: { cwd: '/repo' } }, { t1: { turns: [] } });
   impl.gh = async () => fail('GitHub CLI is not logged in');

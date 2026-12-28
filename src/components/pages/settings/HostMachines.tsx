@@ -1,7 +1,7 @@
 // Settings › Connections › Machines: the machines Host can run chats on, one row each (MachineRow), an Add machine button that opens the one Add machine sheet (AddMachineDialog), and the Sign-in section (how machines sign in, Sign out everywhere).
 import { useEffect, useRef, useState } from 'react';
 import { useHostAccess } from '../../../lib/host';
-import { useHostMachines } from '../../../lib/hostMachines';
+import { readHostMachinesAgain, useHostMachines } from '../../../lib/hostMachines';
 import { useHostSignins } from '../../../lib/hostSignin';
 import { useGitSignIn } from '../../../lib/hostGitSignIn';
 import { installAndWait, useHostInstalls } from '../../../lib/hostInstall';
@@ -11,6 +11,7 @@ import { MachineRow } from './MachineRow';
 import { useAppVersion } from '../../../lib/useAppVersion';
 import { openAddMachine } from '../../../lib/addMachine';
 import { useFlag } from '../../../lib/flags';
+import { useEffectOn } from '../../../lib/effects';
 import { useStore } from '../../../store/core';
 import { focusMachineRow, windowFocusEnv } from '../../../lib/settingsFocus';
 import { AddByCodeDialog } from './AddByCodeDialog';
@@ -32,7 +33,11 @@ function useMinuteClock() {
 export function HostMachines({ onInstall = installAndWait }: { onInstall?: InstallAgent }) {
   const allowed = useHostAccess();
   const installs = useHostInstalls();
-  const { machines } = useHostMachines();
+  const { machines, registryUnreadable } = useHostMachines();
+  // another part of the window may still be following the list: opening the page on a failed read asks again
+  useEffectOn([], () => {
+    if (registryUnreadable) readHostMachinesAgain();
+  });
   const signins = useHostSignins();
   const gitSignIns = useGitSignIn(machines);
   const now = useMinuteClock();
@@ -62,24 +67,30 @@ export function HostMachines({ onInstall = installAndWait }: { onInstall?: Insta
           Add machine
         </button>
       </div>
+      {registryUnreadable && (
+        <div className="config-warning" role="alert">
+          Couldn't read the saved machines.{' '}
+          <button className="btn-pill soft" onClick={readHostMachinesAgain}>
+            Retry
+          </button>
+        </div>
+      )}
       <div ref={list} className="machine-list" aria-label="My machines">
-        {machines.length === 0 ? (
-          <div className="machine-empty">No machines yet.</div>
-        ) : (
-          machines.map((m) => (
-            <MachineRow
-              key={m.id}
-              machine={m}
-              signins={signins}
-              installs={installs}
-              onInstall={onInstall}
-              now={now}
-              gitSignIn={gitSignIns.get(m.id)}
-              chats={indexes.get(m.id)}
-              appVersion={appVersion}
-            />
-          ))
-        )}
+        {machines.length === 0
+          ? !registryUnreadable && <div className="machine-empty">No machines yet.</div>
+          : machines.map((m) => (
+              <MachineRow
+                key={m.id}
+                machine={m}
+                signins={signins}
+                installs={installs}
+                onInstall={onInstall}
+                now={now}
+                gitSignIn={gitSignIns.get(m.id)}
+                chats={indexes.get(m.id)}
+                appVersion={appVersion}
+              />
+            ))}
       </div>
       {byCode && <AddByCodeDialog onClose={() => setByCode(false)} />}
       <PendingChatDeletions />

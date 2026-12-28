@@ -146,7 +146,7 @@ export function Thread({
   // the messages shown are the ones this phone keeps: the header's line says it
   const [saved, setSaved] = useState(false);
   const resetCards = useRef<() => void>(() => undefined);
-  const { transcriptOwner, link, followSent, lost, refresh, onScreen } = useFollowedTranscript({
+  const { transcriptOwner, link, followSent, lost, refresh, retry, onScreen } = useFollowedTranscript({
     store,
     base,
     runtime,
@@ -160,7 +160,7 @@ export function Thread({
   });
   // the facts of the thread this screen needs: a streamed word changes none of them, so it redraws the list and not this screen
   const meta = useThreadMeta(store, transcriptOwner, link, offline);
-  const settings = useChatControls(request, chatId, followSent, meta.notes, meta.move, meta.running);
+  const settings = useChatControls(request, chatId, followSent, meta.notes, meta.move, meta.running, meta.stands);
   const switchPending = !!settings.pendingAgent;
   const followMoving = useMovingSend(queued, offline, settings); // the pill says "moving" only while the message that carries the move is in flight
   // a stop or an answer that was in flight as the connection went: the Mac may have taken it; the notice goes when the chat shows what became of it
@@ -297,7 +297,7 @@ export function Thread({
           saved={setSaved}
           {...{ store, link, runtime, request, chatId, offline, historyKey, rowCache, earlier, cards, find, gone, lost, error }}
           {...{
-            refresh,
+            retry,
             setError,
             queued,
             via,

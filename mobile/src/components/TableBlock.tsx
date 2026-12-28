@@ -1,5 +1,6 @@
 // A reply's table: a header row and body rows with a hairline between them and nothing around them, its columns fitted to the page or, when they cannot be, in a sideways scroll.
-import { StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { useRef } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View, type TextStyle, type ViewInstance } from 'react-native';
 import { nativeGate } from '../presentation/nativeGate';
 import { blockText } from '../presentation/replyText';
 import { COLUMN_GAP, columnWidths } from '../presentation/tableColumns';
@@ -22,6 +23,7 @@ const plain = (node: MarkdownNode): string => node.value ?? (node.children ?? []
 export function TableBlock({ node, body, opts }: { node: MarkdownNode; body: TextStyle; opts: BlockOptions }) {
   const theme = useTheme();
   const { width, fontScale } = useWindowDimensions();
+  const block = useRef<ViewInstance>(null);
   const rows = node.children!;
   const size = typo.subhead.fontSize!;
   const widths = columnWidths(
@@ -80,7 +82,7 @@ export function TableBlock({ node, body, opts }: { node: MarkdownNode; body: Tex
                   cell={cell}
                   header={r === 0}
                   align={node.align?.[c]}
-                  selectTable={() => opts.onBlock?.('table', blockText(node))}
+                  selectTable={() => opts.onBlock?.('table', blockText(node), block.current)}
                   fallback={words}
                 />
               </View>
@@ -94,6 +96,7 @@ export function TableBlock({ node, body, opts }: { node: MarkdownNode; body: Tex
   );
   return (
     <SideScroll
+      ref={block}
       color={theme.bg}
       contentContainerStyle={{ minWidth: '100%' }}
       onTouchStartCapture={opts.cells ? () => nativeGate.touch(false) : undefined}
@@ -106,8 +109,8 @@ export function TableBlock({ node, body, opts }: { node: MarkdownNode; body: Tex
         accessible={false}
         onLongPress={() =>
           opts.cells && nativeGate.touchedNative()
-            ? nativeGate.awaitMenu(() => opts.onBlock?.('table', blockText(node)))
-            : opts.onBlock?.('table', blockText(node))
+            ? nativeGate.awaitMenu(() => opts.onBlock?.('table', blockText(node), block.current))
+            : opts.onBlock?.('table', blockText(node), block.current)
         }
         delayLongPress={350}
         style={{ flexGrow: 1 }}

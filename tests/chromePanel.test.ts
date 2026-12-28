@@ -350,11 +350,17 @@ test('the relay tells the panel when a chat’s turn changes, on the extension c
     const send = mock.fn();
     s.relay.peer = { send, open: true };
     s.onSessionPatch({ chatId: 'c1', patch: { turn: 'awaitingUser' } });
+    s.onSessionPatch({ chatId: 'c1', patch: { goal: null } });
+    s.onSessionPatch({ chatId: 'c1' });
+    // the open chat's permission menu is read again once its harness runs in another mode
     s.onSessionPatch({ chatId: 'c1', patch: { plan: true } });
+    s.onSessionPatch({ chatId: 'c1', patch: { permission: 'bypassPermissions' } });
     s.onSessionPatch({ chatId: 'c1', patch: { turn: 'idle' } });
     const events = send.mock.calls.map((c: any) => c.arguments[0]).filter((m: any) => m.type === 'panel');
     assert.deepEqual(events, [
       { type: 'panel', event: { kind: 'turn', chatId: 'c1', state: 'waiting' } },
+      { type: 'panel', event: { kind: 'changed', chatId: 'c1' } },
+      { type: 'panel', event: { kind: 'changed', chatId: 'c1' } },
       { type: 'panel', event: { kind: 'turn', chatId: 'c1', state: 'idle' } },
     ]);
     // no extension connected: nothing to tell

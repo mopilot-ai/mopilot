@@ -10,6 +10,7 @@ const { store: S, resetState } = await loadStore();
 const { placeTab, withPin, pinnedFirst } = await import('../src/lib/paneTabOrder.ts');
 const { pinPaneTab, reorderPaneTab, askClosePaneTab } = await import('../src/store/paneTabPins.ts');
 const { keepPaneTabs, keptTab, forgetPaneTabs, KEPT_CHATS } = await import('../src/store/keptPaneTabs.ts');
+const { askedFor, followPaneChanges } = await import('../src/store/unaskedPanes.ts');
 const { chatPaneForView } = await import('../src/store/chatPanes.ts');
 const { startTabDrag } = await import('../src/components/titleBar/tabDrag.ts');
 
@@ -98,10 +99,13 @@ test('a chat keeps its tabs once one is pinned or dragged, and brings them back 
   stop();
   // the reload: the window starts with no tabs, on home, then shows the chat
   resetState();
-  set({ paneTabs: [], paneActive: '' });
+  set({ paneTabs: [], paneActive: '', diffPanel: { open: true } });
+  const unfollow = followPaneChanges();
   const again = keepPaneTabs();
   set({ route: { name: 'thread', id: 'c1' } });
   assert.deepEqual(ids(), ['t1', 'b1', 'changes']);
+  assert.equal(askedFor(st().paneActive), false, 'a terminal in front leaves the keyboard in the message box');
+  unfollow();
   assert.equal(st().paneTabs[0].pinned, true);
   assert.equal(st().paneActive, 'changes');
   // unpinned and never dragged again: nothing is kept

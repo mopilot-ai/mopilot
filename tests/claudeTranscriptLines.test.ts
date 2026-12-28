@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const { eachRecord, CHUNK } = createRequire(import.meta.url)('../electron/platform/claudeTranscriptLines.cjs');
+const { eachRecord, holdsText, CHUNK } = createRequire(import.meta.url)('../electron/platform/claudeTranscriptLines.cjs');
 
 async function read(text: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-lines-'));
@@ -56,6 +56,23 @@ test('a record comes with where its line begins in the file, in a later chunk as
       ['c', c],
       ['d', c + lines[2].length + 1],
     ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a text is found wherever it stands, also across two chunks, and any one of several is enough', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-lines-'));
+  const file = path.join(dir, 't.jsonl');
+  try {
+    // it begins three bytes before the first chunk ends
+    fs.writeFileSync(file, `first${'x'.repeat(CHUNK - 8)}across${'y'.repeat(CHUNK)}last`);
+    for (const text of ['first', 'across', 'last']) assert.equal(await holdsText(file, [text]), true, text);
+    assert.equal(await holdsText(file, ['nowhere', 'last']), true);
+    assert.equal(await holdsText(file, ['nowhere', 'lastly']), false);
+    fs.writeFileSync(file, '');
+    assert.equal(await holdsText(file, ['first']), false);
+    await assert.rejects(holdsText(path.join(dir, 'gone.jsonl'), ['first']), { code: 'ENOENT' });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

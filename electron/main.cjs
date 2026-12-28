@@ -282,7 +282,7 @@ const live = {
 /** @typedef {typeof live} Live */
 
 /* What main.cjs passes each electron/app module; the modules import these typedefs as their deps types. */
-const commandsDeps = () => ({ shell, isWin });
+const commandsDeps = () => ({ isWin });
 /** @typedef {ReturnType<typeof commandsDeps>} CommandsDeps */
 const { run, winExists, WIN_APP_PATHS, openInWindows } = createCommands(commandsDeps());
 const appStateDeps = () => ({ app, isFlagEnabled, claude, live, broadcast: (...a) => appWindows.broadcastAll(...a) });

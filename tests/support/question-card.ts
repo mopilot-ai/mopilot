@@ -2,12 +2,13 @@
 // QuestionCard with its answers recorded, and the clicks, keys and typing the tests drive it with.
 import { window } from './dom.ts';
 import { iconStubs, mockSource } from './stubs.ts';
+import { lookAtScreen } from './lookAtScreen.ts';
 
 mockSource('src/components/ui/icons.tsx', iconStubs());
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 export const { QuestionCard, draftAnswers } = await import('../../src/components/thread/QuestionCard.tsx');
-export { createElement, act, createRoot, window };
+export { createElement, act, createRoot, lookAtScreen, window };
 
 export const options = [
   { label: 'First', description: 'One option' },
@@ -61,6 +62,7 @@ export async function mount(questions = [question] as any[], id = 'request', pro
     dispose: async () => {
       await act(() => root.unmount());
       host.remove();
+      lookAtScreen();
     },
   };
 }

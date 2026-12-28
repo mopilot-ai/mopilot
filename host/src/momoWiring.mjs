@@ -137,7 +137,7 @@ export function momoHomeFor(
     tools = null,
     rules = scheduleRules(rrule.RRule),
   },
-  /** @type {{ quirks?: (id: string) => any }} */ { quirks } = {},
+  /** @type {{ quirks?: (id: string) => any, services?: string }} */ { quirks, services } = {},
 ) {
   // MoMo's stores are sealed with a key of their own (<config>/momo), so a move carries that key and a wipe deletes it; the grant and the home record stay on the Host's
   const dataKeyDir = path.join(paths.configDir, 'momo');
@@ -209,6 +209,8 @@ export function momoHomeFor(
   }
   // the services other lanes plug in (host/src/momoServices/), after the home's own parts exist
   loadMomoServices({ deps, report });
+  // a test's own are in a folder of its own: a file it writes among the Host's is read, and missed, by the tests beside it
+  if (services) loadMomoServices({ dir: services, deps, report });
   // a service that offers `bind` gets the brain and the chat's sink once, after its own module has run
   bindService(view, 'tasks', { check, chat }, report);
   // MoMo's memory and the owner's rules in the turns of its chats, while this Host is the home (a provider only the running home sets)

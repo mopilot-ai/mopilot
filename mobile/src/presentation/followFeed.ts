@@ -1,7 +1,8 @@
 // A followed chat's rows kept current without the person asking: the snapshot, the live events after it, and a quiet re-read when the live feed cannot be trusted (an event outside the live turn, a gap, a read that overflowed), one at a time and the newest wins.
 import { catchingUp } from '../catchUp';
 import { snapshot, update, UNREADABLE, type Data, type Thread } from './thread';
-import { COMPUTER_CHANGED } from './follow';
+import { COMPUTER_CHANGED, NOT_LOADED } from './follow';
+import { tooLarge, unanswered } from '../remote/requestError';
 import { perf } from '../perfLog';
 import { createLiveWatch, type WatchOptions } from './liveWatch';
 
@@ -18,6 +19,8 @@ export const RESYNC_SLOW_MS = 2000;
 export const RETRY_MS = [1000, 2000, 4000];
 /** After a first read that failed (nothing shown yet): read again after 2, 4 and 8 s, then every 15 s while the chat is open, so a chat whose relay or computer answers again, or that a computer still starting did not have yet, comes back by itself. */
 export const FIRST_RETRY_MS = [2000, 4000, 8000, 15000];
+/** After a read that nobody answered in its whole time: as long as a computer takes before it gives one up, so a chat that is too much for it leaves it half of its time. */
+export const UNANSWERED_RETRY_MS = 30_000;
 /** First-read failures a read again cannot cure: an answer this phone cannot read, and a computer that changed (the page then follows the new one). */
 const NO_CURE = new Set([UNREADABLE, COMPUTER_CHANGED]);
 /** What a person is told when every quiet re-read failed. */
@@ -72,6 +75,8 @@ export function createFollowFeed(o: {
   let mark: string | null = null;
   let timer: unknown = null;
   let failures = 0;
+  /** The computer has no memory for this chat (`tooLarge`): a try costs it gigabytes, so only the person's Retry, or a gap in the connection, makes another. */
+  let large = false;
   let pending: Data[] = [];
   let pendingBytes = 0;
   let stopped = true;
@@ -87,7 +92,7 @@ export function createFollowFeed(o: {
         reread: () => net.netRead(),
         // with nothing shown there is no read of the net's to make: back in front, or connected again, the first read is tried at once
         back: () => {
-          if (current === null) net.refresh();
+          if (current === null && !large) net.refresh();
         },
         timers,
         options: o.watch,
@@ -150,20 +155,29 @@ export function createFollowFeed(o: {
   /** Reads the chat again soon, for an event the feed could not take. */
   const resync = () => {
     mark = null;
-    if (timer !== null) return;
+    if (timer !== null || large) return;
     const at = now();
     resyncs = resyncs.filter((asked) => at - asked < RESYNC_SPAN_MS);
     schedule(resyncs.length < RESYNC_BURST ? RESYNC_MS : RESYNC_SLOW_MS);
     resyncs.push(at);
   };
-  const retryOrGiveUp = () => {
+  const retryOrGiveUp = (message: string) => {
+    if (large) {
+      // the read that an earlier failure still owes is not made either
+      if (timer !== null) timers.clear(timer);
+      timer = null;
+      return o.on.failed(message, true);
+    }
+    const spent = unanswered(message);
     failures += 1;
-    if (failures > RETRY_MS.length) {
+    const last = failures > RETRY_MS.length;
+    // a blip is not told; a read that nobody answered in its whole time was none: it is told now, and tried on
+    if (spent || last) o.on.failed(QUIET_FAILURE, true);
+    if (last) {
       failures = 0;
-      o.on.failed(QUIET_FAILURE, true);
       return;
     }
-    schedule(RETRY_MS[failures - 1]!);
+    schedule(spent ? UNANSWERED_RETRY_MS : RETRY_MS[failures - 1]!);
   };
   async function load(quiet: boolean) {
     const mine = ++generation;
@@ -187,7 +201,7 @@ export function createFollowFeed(o: {
         !incoming.history.length &&
         (held.items.length || held.history.length)
       )
-        throw new Error('Request timed out waiting for chat history.');
+        throw new Error(NOT_LOADED);
       let thread = { ...incoming, historyStale: false };
       // a quiet re-read that comes back with no rows at all never blanks a chat that shows some (a side chat the computer lost, a ring that emptied): the rows stay, the session and revision are the answer's
       if (
@@ -213,7 +227,7 @@ export function createFollowFeed(o: {
       }
       // an event outside the live turn that came while this read was out is one the snapshot may not hold
       if (thread.historyStale) again = true;
-      reading = false;
+      reading = large = false;
       failures = 0;
       emit(thread, quiet);
       if (again) resync();
@@ -222,13 +236,14 @@ export function createFollowFeed(o: {
       reading = false;
       watch?.failed();
       const message = e instanceof Error ? e.message : String(e);
+      large = tooLarge(message);
       // a quiet re-read retries and, after the last try, says so; a read with nothing shown yet says why at once, every time, and is tried again until one answers
-      if (current !== null) return retryOrGiveUp();
+      if (current !== null) return retryOrGiveUp(message);
       o.on.failed(message, false);
       // a refresh asked while this read was out is still owed: what it knew of may have come after the answer
-      if (NO_CURE.has(message) && !again) return;
+      if ((NO_CURE.has(message) || large) && !again) return;
       failures += 1;
-      schedule(FIRST_RETRY_MS[Math.min(failures, FIRST_RETRY_MS.length) - 1]!);
+      schedule(unanswered(message) ? UNANSWERED_RETRY_MS : FIRST_RETRY_MS[Math.min(failures, FIRST_RETRY_MS.length) - 1]!);
     } finally {
       if (mine === generation) pending = [];
     }
@@ -271,7 +286,7 @@ export function createFollowFeed(o: {
       current = null;
       mark = null;
       reading = false;
-      again = false;
+      again = large = false;
       failures = 0;
       resyncs = [];
       off = o.subscribe(handle);
@@ -294,7 +309,7 @@ export function createFollowFeed(o: {
     },
     /** The net's own read: not the person's Refresh, so it does not wipe the failures counted or the retry on its way. True when it started a read (one already out answers instead, and then asks once more). */
     netRead() {
-      if (stopped || current === null) return false;
+      if (stopped || current === null || large) return false;
       if (reading) {
         again = true;
         return false;
@@ -307,6 +322,7 @@ export function createFollowFeed(o: {
       // asked for by the person or after a gap: every row, whatever is shown
       mark = null;
       failures = 0;
+      large = false;
       if (timer !== null) timers.clear(timer);
       timer = null;
       if (reading) again = true;

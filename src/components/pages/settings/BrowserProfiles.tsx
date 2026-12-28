@@ -50,7 +50,7 @@ function NameSheet({ profile, onClose }: { profile?: BrowserProfile; onClose: ()
   );
 }
 
-export function BrowserProfiles() {
+export function BrowserProfiles({ onCleared = () => undefined }: { onCleared?: () => void }) {
   const state = useBrowserProfiles();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const close = () => setSheet(null);
@@ -59,6 +59,7 @@ export function BrowserProfiles() {
   const clear = async (profile: BrowserProfile) => {
     close();
     if (await profileChange(api.clear(profile.id))) toast(`Cleared the data of ${profile.name}`);
+    onCleared();
   };
   const remove = (profile: BrowserProfile) => {
     close();

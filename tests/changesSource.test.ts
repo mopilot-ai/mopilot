@@ -39,6 +39,7 @@ const live = () => true;
 let fake: ReturnType<typeof fakeNative>;
 let hostDiff: () => Promise<any>;
 let info: () => Promise<any>;
+let problem: () => Promise<any>;
 let localDiff: () => Promise<string>;
 let status: () => Promise<any>;
 let hostTurn: (q: any) => Promise<any>;
@@ -46,12 +47,14 @@ beforeEach(() => {
   discards.length = 0;
   hostDiff = async () => ({ value: { isRepo: true, patch: PATCH, truncated: false, unreadable: false } });
   info = async () => ({ root: '/repo' });
+  problem = async () => ({ is: 'plain' });
   localDiff = async () => PATCH;
   status = async () => ({ files: [] });
   hostTurn = async () => ({ value: { isRepo: true, baseline: true, patch: PATCH, truncated: false } });
   fake = fakeNative({
     git: {
       info: () => info(),
+      problem: () => problem(),
       diff: () => localDiff(),
       // The branch scope reads the default's merge base and patch.
       run: async (_cwd: string, [flag, command]: string[]) => {
@@ -338,4 +341,19 @@ test('Last Turn says how many big new files the Host left out, and a configurati
   const words = 'Git on this machine could not read its configuration. Check its ~/.gitconfig and the repository’s .git/config.';
   hostDiff = async () => ({ error: { message: words, code: 'unavailable' } });
   assert.deepEqual(await machine.read('uncommitted', false, live), { kind: 'notice', text: words, hostId: BOX.id });
+});
+
+test('a folder git could not read says what failed; only one that is no repository reads as one', async () => {
+  info = async () => null;
+  const source = localChangesSource('/repo');
+  assert.deepEqual(await source.read('uncommitted', false, live), { kind: 'notRepo' });
+  await assert.rejects(source.history.refs(), /This folder is not a git repository/);
+  for (const [answer, words] of [
+    [{ is: 'gone' }, /This folder isn’t there any more/],
+    [{ is: 'failed', why: 'fatal: detected dubious ownership' }, /Git failed: fatal: detected dubious ownership/],
+  ] as const) {
+    problem = async () => answer;
+    await assert.rejects(source.read('uncommitted', false, live), words);
+    await assert.rejects(source.history.commits({ skip: 0, query: '' }), words);
+  }
 });

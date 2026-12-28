@@ -55,6 +55,8 @@ test('every harness: Add account first, then Use an API key, which opens the key
       [...row.children].map((e) => e.textContent),
       ['Add account', 'Use an API key'],
     );
+    // a Settings search for "API key" lands on this row (src/lib/settingsLanding.ts)
+    assert.equal(row.getAttribute('data-setting'), 'add-account');
     assert.equal(v.host.querySelector('[data-key-form]'), null);
     await click(byText(v.host, 'Use an API key'));
     // the form names this harness's own provider, and the action steps aside while it is open

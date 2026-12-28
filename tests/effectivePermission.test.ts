@@ -1,7 +1,14 @@
 // Native permission projection preserves temporary restrictions, unknown boundaries and destination ownership across harnesses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectivePermission, namesNoMode, reportedPermission, standingMode } from '../shared/effectivePermission.mjs';
+import {
+  effectivePermission,
+  namesNoMode,
+  permissionPick,
+  reportedPermission,
+  standingMode,
+  turnHoldsPermission,
+} from '../shared/effectivePermission.mjs';
 
 test('native restrictions win over saved settings and unknown reports retain the saved fallback', () => {
   for (const [native, expected] of [
@@ -85,4 +92,41 @@ test('a message leaves its mode to the chat unless it names Plan or a permission
     { compact: true },
   ])
     assert.equal(namesNoMode(opts), false, JSON.stringify(opts));
+});
+
+test('what a picker shows: a pick at once where the harness reports nothing between turns, else once it is confirmed', () => {
+  const on = 'full-access';
+  const was = 'default';
+  for (const [keepsTurnSandbox, mode, next, held, shown, selected, waits] of [
+    // nothing waits
+    [true, on, on, true, on, on, null],
+    [false, on, on, false, on, on, null],
+    // Codex: the next turn takes the pick, a running one keeps what it started with
+    [true, was, on, false, on, on, null],
+    [true, was, on, true, was, on, 'turn'],
+    // Claude Code: what it last confirmed, until the next message
+    [false, was, on, false, was, was, 'message'],
+    [false, was, on, true, was, was, 'message'],
+    // Plan is left with its own switch, and one to come starts with the next message
+    [true, 'plan', on, false, 'plan', 'plan', null],
+    [false, 'plan', on, true, 'plan', 'plan', null],
+    [true, was, 'plan', false, was, was, 'message'],
+  ] as const)
+    assert.deepEqual(permissionPick({ keepsTurnSandbox, mode, next, held }), { shown, selected, waits }, `${mode} to ${next}`);
+});
+
+test('a turn holds the permission it started with, but one that is still starting takes the pick', () => {
+  for (const [session, held] of [
+    [{ turn: 'running', activeTurn: { id: 'turn-1' } }, true],
+    [{ turn: 'running', activeTurn: null }, true],
+    [{ turn: 'awaitingUser', activeTurn: { id: 'turn-1' } }, true],
+    [{ turn: 'idle', runningElsewhere: true }, true],
+    // the harness has not named it: its settings are read on the way to it
+    [{ turn: 'running', activeTurn: { id: 'pending-message-1' } }, false],
+    [{ turn: 'idle', activeTurn: null, runningElsewhere: false }, false],
+    [{ turn: 'crashed' }, false],
+    [null, false],
+    [undefined, false],
+  ] as const)
+    assert.equal(turnHoldsPermission(session), held, JSON.stringify(session));
 });

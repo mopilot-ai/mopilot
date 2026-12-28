@@ -13,6 +13,7 @@ let gh: (args: string[]) => Gh = () => ({ ok: true, stdout: '[]' });
 let gitInfo: { branches: string[] } | null = null;
 let gitLog = '';
 let gone = false;
+let broken = '';
 let gitFails = '';
 const cwd = '/repo/app';
 stubStore({
@@ -27,8 +28,8 @@ installNativeStub({
   git: {
     gh: async (dir: string, args: string[]) => (calls.push(['gh', dir, args.slice(0, 3).join(' ')]), gh(args)),
     info: async () => gitInfo,
+    problem: async () => (gone ? { is: 'gone' } : broken ? { is: 'failed', why: broken } : gitInfo ? null : { is: 'plain' }),
     run: async (_dir: string, args: string[]) => {
-      if (args[0] === '--version') return { ok: !gone };
       if (gitFails) throw new Error(gitFails);
       return { ok: true, stdout: gitLog };
     },
@@ -66,6 +67,26 @@ test('a failed list offers Retry in place, and a bare number is looked up in the
   const view = calls.find((c) => c[0] === 'gh' && String(c[2]).startsWith('pr view 5'));
   assert.equal(view?.[1], cwd);
   await type(box, '');
+  await v.unmount();
+});
+
+test('a team search that fails alone says why in its section and offers Retry there, which reads the lists again', async () => {
+  let teamFails = true;
+  gh = (args) => (teamFails && args.includes('review-requested:@me') ? { ok: false, stderr: 'search timed out' } : ok([pr]));
+  useReview.setState({ lists: { mine: null, review: null, team: null } });
+  const v = await render(h(ReviewNav));
+  await flush();
+  const alerts = () =>
+    [...v.host.querySelectorAll('.sidebar-scroll [role=alert]')].map(
+      (e) => `${e.closest('.sidebar-section')?.querySelector('.side-label')?.textContent} | ${e.textContent}`,
+    );
+  assert.deepEqual(alerts(), ["Needs my team's review | Couldn't search: search timed out Retry"], 'the other lists are there');
+  assert.equal(v.host.querySelectorAll('.review-pr-row').length, 2);
+  teamFails = false;
+  await click(byText(v.host, 'Retry'));
+  await flush();
+  assert.deepEqual(alerts(), []);
+  assert.equal(v.host.querySelectorAll('.review-pr-row').length, 3);
   await v.unmount();
 });
 
@@ -198,4 +219,23 @@ test('a check with no page is not a button to press', async () => {
     ],
   );
   await v.unmount();
+});
+
+test('when git fails, local review and a bare number say that and what git said', async () => {
+  gitInfo = null;
+  gitLog = '';
+  gone = false;
+  broken = 'You have not agreed to the Xcode license agreements.';
+  const v = await mountLocal();
+  assert.equal(alertText(v), `Git failed in app: ${broken}`);
+  assert.equal(startButton(v).disabled, true);
+  calls.length = 0;
+  const box = v.host.querySelector('input[placeholder="Search or paste a PR link"]')!;
+  await type(box, '#5');
+  await press(box, 'Enter');
+  await flush();
+  assert.deepEqual(calls, [['toast', `Git failed in app: ${broken}`, 'error']]);
+  await type(box, '');
+  await v.unmount();
+  broken = '';
 });

@@ -348,7 +348,7 @@ export async function loadMain(cfg: Config = {}) {
       EXTENSION_URL: 'https://ext.example',
     },
     'electron/capabilities/browser/origins.cjs': {
-      OriginGrants: cls('OriginGrants', () => ({ list: fn(() => ['site']) })),
+      OriginGrants: cls('OriginGrants', () => ({ list: fn(() => ['site']), writeError: null })),
       // the real address helper: modules main loads for real (the key button's IPC) read origins with it
       originOf: require(path.join(ROOT, 'electron', 'capabilities', 'browser', 'origins.cjs')).originOf,
     },

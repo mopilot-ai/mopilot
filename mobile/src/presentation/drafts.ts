@@ -1,5 +1,5 @@
 // Draft ownership survives chat navigation, only takes back the text the computer accepted, and drops the keyboard's late report of it.
-import { withQuote } from '../replyContext';
+import { withQuote } from '../../../shared/quotedReply.mjs';
 import type { DraftKeeper } from './keptDrafts';
 import { splitDraft } from './quoteChips';
 

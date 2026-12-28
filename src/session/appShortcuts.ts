@@ -53,9 +53,11 @@ import { AGENT_TAB_COMMANDS } from './agentTabCommands';
 import { markChatUnread, pinChat } from './chatMenuActions';
 import { openChatLink } from './chatLink';
 import { shortcutRunner } from './shortcutRunner';
+import { commandBlocked, keyRefused, sayWhyNot } from './commandBlocked';
 import { pressRecent } from '../lib/recentSwitcher';
 import { mouseHistoryButtons, swipeHistory } from './movingAround';
 import { stepPrompt } from '../lib/promptStep';
+import { findInChat } from '../lib/chatViews';
 import { PLAIN_ACTIONS } from './plainActions';
 
 /** Hides the bottom terminal panel, asking first while a command runs in it. */
@@ -117,7 +119,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
     // the modifier held with the key being run, for the recent-chats switcher
     let held: string | null = null;
     const runAction = (id: string, tid: string | null): unknown => {
-      if (besideWhileDocked(id)) return;
+      if (besideWhileDocked(id) || keyRefused(id, { chatId: tid, ids: flatIds() })) return;
       switch (id) {
         case 'archive':
           return tid && archiveThread(tid);
@@ -137,15 +139,14 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           const view = [...document.querySelectorAll<HTMLElement>('.thread-view')].find((v) => v.dataset.threadId === tid);
           // a long thread renders only the turns near the viewport: the others' code comes from their replies
           const code = view ? lastCodeBlock(view, () => (tid && getState().runtime[tid]?.turns) || []) : null;
-          if (code !== null) copyText(code, 'Copied code block');
-          return;
+          return code === null ? toast('No code block to copy') : copyText(code, 'Copied code block');
         }
         case 'find-in-chat': {
           // a file's code with focus in the side pane finds in the file (src/components/panels/files/FilePreview.tsx)
           const file = document.activeElement?.closest('.file-view');
           if (file?.querySelector('.file-editor')) return file.dispatchEvent(new CustomEvent('find-in-file'));
           // the chat's view opens find (ThreadView); its key never comes from a browser page or terminal (appFocus)
-          return tid && window.dispatchEvent(new CustomEvent('find-in-chat', { detail: { threadId: tid } }));
+          return findInChat(tid);
         }
         case 'quick-chat':
           return native.win.mini();
@@ -170,6 +171,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
               if (!current()) return;
               const action = env.actions.find((a) => a.command);
               if (action) runEnvironmentAction(action, t.cwd);
+              else toast('This project has no actions');
             })
             .catch((error) => {
               if (current()) toastFailure('Could not run the environment action')(error);
@@ -416,7 +418,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'clear-unreads':
           return setState({ unread: {} });
         case 'next-attention': {
-          const id = nextAttention(flatIds(), s);
+          const id = nextAttention(flatIds(), s, focusedChat(s));
           return id && navigate({ name: 'thread', id });
         }
         case 'start-voice':
@@ -433,9 +435,10 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           return AGENT_TAB_COMMANDS[cmd]?.(arg);
       }
     };
-    const offApp = native.app.onCommand(handle);
+    const offApp = native.app.onCommand(sayWhyNot(handle, () => ({ chatId: targetChat(), ids: flatIds() })));
     const offSent = sentGoFor(flatIds, getState, navigate, () => handle('new-chat'), toast);
     shortcutRunner.current = (id) => execute(id, focusedChat(getState()));
+    shortcutRunner.blocked = (id) => commandBlocked(id, { chatId: focusedChat(getState()), ids: flatIds() });
     const workspace = (e: Event) => {
       const d = (e as CustomEvent<{ combo: string; paneId: string }>).detail;
       const s = getState();
@@ -486,7 +489,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
     const offMouse = mouseHistoryButtons();
     return () => {
       disposed = true;
-      shortcutRunner.current = null;
+      Object.assign(shortcutRunner, { current: null, blocked: null });
       offApp();
       offSent();
       offMouse();

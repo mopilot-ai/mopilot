@@ -10,14 +10,15 @@ import type { Harness } from './app';
 
 export const plain = (text: string) => ({ v: 1, enc: 'plain', data: Buffer.from(text).toString('base64') });
 
-/** Main answers `channel` with each of `answers` in turn, then with its own handler again. `null`: the call fails. */
+/** Main answers `channel` with each of `answers` in turn, then with its own handler again. `null`: the call fails. What the page sent is kept for standIpc.ts `sent`. */
 export const script = (h: Harness, channel: string, answers: unknown[]) =>
   h.app.evaluate(
     ({ ipcMain }, { channel, answers }) => {
       const map = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
       const real = map.get(channel)!;
       const left = [...answers];
-      map.set(channel, async () => {
+      map.set(channel, async (_event, ...sent) => {
+        ((globalThis as any).__sent ??= []).push([channel, ...sent]);
         const next = left.shift();
         if (!left.length) map.set(channel, real);
         if (next === null) throw new Error('scripted failure');

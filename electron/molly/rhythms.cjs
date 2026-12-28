@@ -21,6 +21,8 @@ const RUN_TIMEOUT_MS = 30 * 60_000;
 const RUN_GRACE_MS = 60_000;
 /** What a background run's chat is marked with: nobody is there, and a call that needs approval stops it. */
 const UNATTENDED = Object.freeze({ unattended: true, computer: false, onApproval: 'skip' });
+/** What a run says when the app closed before its turn finished. */
+const CUT_OFF = 'MoPilot closed before it finished.';
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const GITHUB_PR = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
@@ -29,7 +31,8 @@ const GITHUB_PR = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
  * @param {{ need: () => any, sync: () => any, hold: (work: () => Promise<any>) => Promise<any>, enabled: () => boolean, requireBot: (id: string) => any, botChats: any,
  *           memory: () => any, folderOf: (bot: any) => string, readPr: (url: string, cwd: string) => Promise<any>,
  *           markUnattended: (chatId: string, scheduled: object) => void, broadcast: (channel: string) => void,
- *           now: () => number, newId: () => string, fsOps: any, onError: (e: Error) => void }} o
+ *           now: () => number, newId: () => string, fsOps: any, onError: (e: Error) => void, ending: () => boolean }} o
+ *           `ending`: the app is quitting, so a turn that stops now is one the quit cut off
  */
 function createRhythms({
   need,
@@ -47,9 +50,16 @@ function createRhythms({
   newId,
   fsOps,
   onError,
+  ending,
 }) {
   let checking = false;
   let running = false;
+  /** The runs started since the app opened: one from before, still running, was cut off. */
+  const mine = new Set();
+  /** Why a run's turn is failing, by run, until the turn ends. */
+  const causes = new Map();
+  /** The runs whose first message is on its way, each with how its turn ended meanwhile. @type {Map<string, ((s: any) => void) | null>} */
+  const starting = new Map();
 
   /** One wait for a pull request: the bot is woken once, on the first change or the deadline. */
   function watchPr(botId, chatId, { url, attempt = 1, worker = null, itemNumber = null, forMinutes = null } = /** @type {any} */ ({})) {
@@ -178,15 +188,20 @@ function createRhythms({
   /** Starts one background run in a chat of its own; a run that cannot start is recorded as failed. */
   async function startRun(s, bot, kind, prompt) {
     const run = s.runs.start({ id: newId(), botId: bot.id, kind });
+    mine.add(run.id);
+    starting.set(run.id, null);
     try {
       const { chatId } = await botChats.open(bot, kind, null, { permission: 'read-only' });
       markUnattended(chatId, UNATTENDED);
       s.runs.setChat(run.id, chatId);
       await botChats.tell(chatId, prompt, kind === 'look' ? 'Look around' : 'Memory tidy-up');
       clearAgentProblem(s, bot.id);
+      starting.get(run.id)?.(s);
     } catch (error) {
       noteAgentProblem(s, bot.id, error);
-      s.runs.end(run.id, 'failed', plainCause(error));
+      endRun(s, run, 'failed', plainCause(error));
+    } finally {
+      starting.delete(run.id);
     }
     broadcast('molly:changed');
     return s.runs.get(run.id);
@@ -234,6 +249,58 @@ function createRhythms({
   /** Notes the MEMORY.md a tidy-up left, so the next night waits for it to change. */
   const rememberTidy = (s, bot) => s.setting.set(`tidy:left:${bot.id}`, memory().read(bot));
 
+  /** The running background run whose chat this is, or null. */
+  function runOf(chatId) {
+    const run = sync()?.runs.byChat(chatId);
+    return run?.status === 'running' ? run : null;
+  }
+
+  /** Records a run's end; a tidy-up that finished leaves memory as tidied. */
+  function endRun(s, run, status, /** @type {string | null | undefined} */ note = null) {
+    s.runs.end(run.id, status, note);
+    causes.delete(run.id);
+    const bot = s.bots.get(run.botId);
+    if (status === 'done' && run.kind === 'tidy' && bot) rememberTidy(s, bot);
+  }
+
+  /** A turn of a run's chat is failing: its cause is kept for the run's end. */
+  function turnFailed(chatId, failed) {
+    const run = runOf(chatId);
+    if (!run) return;
+    const code = typeof failed?.signal === 'string' ? failed.signal : undefined;
+    causes.set(run.id, plainCause({ code, message: failed?.message }, 'Its turn failed.'));
+  }
+
+  /** A run's chat asked for an approval, which nobody is there to give: its turn is stopped. */
+  function runSkipped(chatId) {
+    const run = runOf(chatId);
+    if (run) causes.set(run.id, 'It needed your approval, which a background run cannot ask for.');
+  }
+
+  /**
+   * Ends a run as its turn ended. A refused message ends a turn too, before the send says why (signed out, out of usage), so
+   * while the first one is on its way the send comes first. Returns whether the run ended now.
+   */
+  function endWithTurn(run, status, /** @type {string | null} */ note = null) {
+    if (starting.has(run.id)) return starting.set(run.id, (s) => endRun(s, run, status, note)), false;
+    endRun(sync(), run, status, note);
+    return true;
+  }
+
+  /** A turn of a run's chat ended: the run is done when the turn completed, else failed. Returns whether a run ended. */
+  function turnEnded(chatId, completed) {
+    const run = runOf(chatId);
+    if (!run) return false;
+    if (completed) return endWithTurn(run, 'done');
+    return endWithTurn(run, 'failed', ending() ? CUT_OFF : (causes.get(run.id) ?? 'Its turn stopped before it finished.'));
+  }
+
+  /** The agent of a run's chat quit in the middle of its turn. */
+  function turnCrashed(chatId) {
+    const run = runOf(chatId);
+    if (run && endWithTurn(run, 'failed', 'Its agent quit before it finished.')) broadcast('molly:changed');
+  }
+
   /** Ends runs whose chat went quiet or ran too long; then starts the runs that are due. */
   async function tickRuns() {
     if (running || !enabled()) return;
@@ -248,10 +315,12 @@ function createRhythms({
           const last = s.runs.last(bot.id, kind);
           if (last?.status === 'running') {
             const age = now() - last.startedAt;
-            if (age > RUN_TIMEOUT_MS) s.runs.end(last.id, 'failed', 'It ran past 30 minutes.');
-            else if (age > RUN_GRACE_MS && last.chatId && !botChats.working(last.chatId)) {
-              s.runs.end(last.id, 'done');
-              if (kind === 'tidy') rememberTidy(s, bot);
+            const working = !!last.chatId && botChats.working(last.chatId);
+            if (!mine.has(last.id) && !working) endRun(s, last, 'failed', CUT_OFF);
+            else if (age > RUN_TIMEOUT_MS) endRun(s, last, 'failed', 'It ran past 30 minutes.');
+            else if (age > RUN_GRACE_MS && last.chatId && !working) {
+              const cause = causes.get(last.id);
+              endRun(s, last, cause ? 'failed' : 'done', cause);
             }
           }
         }
@@ -329,7 +398,20 @@ function createRhythms({
     };
   }
 
-  return { watchPr, schedule, nextRepeat, checkPrs, tickRuns, runNow, tidy, undoTidy, start, runs: (botId) => need().runs.list(botId) };
+  return {
+    watchPr,
+    schedule,
+    nextRepeat,
+    checkPrs,
+    tickRuns,
+    runNow,
+    tidy,
+    undoTidy,
+    start,
+    turnEnded,
+    runEvents: { turnFailed, turnCrashed, runSkipped },
+    runs: (botId) => need().runs.list(botId),
+  };
 }
 
 module.exports = { createRhythms, PR_TICK_MS, PR_READ_FAILURES, RUN_TIMEOUT_MS, RUN_GRACE_MS, UNATTENDED };

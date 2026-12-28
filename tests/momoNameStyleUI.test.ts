@@ -118,6 +118,20 @@ test('style: one line of MoMo’s persona in memory, the rest of it kept; read a
   await flush();
   assert.deepEqual(memory.writes, ['persona=Style: detailed\nLikes tea']);
   assert.equal(pressed(), 'Detailed');
+  // while one is saved no segment takes a press that would be dropped
+  const write = memory.writeFile;
+  let save!: () => void;
+  memory.writeFile = (...file: any[]) => new Promise((done) => (save = () => done(write(...file))));
+  await click(byText(host, 'Warm'));
+  await flush();
+  const waits = () => [...host.querySelectorAll('.segmented button')].map((b) => b.getAttribute('aria-disabled'));
+  assert.deepEqual(waits(), ['true', 'true', 'true']);
+  assert.equal(host.querySelector('.segmented button:disabled'), null, 'the pressed one keeps the keyboard');
+  await click(byText(host, 'Detailed'));
+  memory.writeFile = write;
+  await act(async () => save());
+  await flush();
+  assert.deepEqual([waits(), pressed()], [[null, null, null], 'Warm'], 'the press while it was saved changed nothing');
   // the Memory tab changed the persona: read again
   memory.persona = 'Likes tea';
   await memory.changed();

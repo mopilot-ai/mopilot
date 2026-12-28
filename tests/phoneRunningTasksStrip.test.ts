@@ -1,6 +1,7 @@
 // The phone's line above the composer for what still runs (#6151 G6): only for a computer that says it lists the tasks; "2 running", the sheet with each task, its time and its stop, a task's page with its steps and output.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { useState } from 'react';
 import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
 import { withOutbox } from './support/phone/outbox-kit';
 import { waitFor } from './support/waitFor';
@@ -51,18 +52,23 @@ function computer(o: { runningTasks?: boolean; tasks?: any[]; stopped?: boolean 
   };
   return { request, calls, state, reads: () => calls.filter(([m]) => m === 'chat.tasks').length };
 }
+/** The strip in its chat, which keeps what the computer last said (`remote/useKnownChat.ts`). */
+function InChat(props: any) {
+  const [last, learned] = useState<any>(null);
+  return createElement(RunningTasks, { ...props, last, learned });
+}
 async function strip(request: any, on = true, chatId = 'c') {
   await unmountAll();
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   mounted.push(root);
-  await act(async () => root.render(createElement(RunningTasks, { request, chatId, on })));
+  await act(async () => root.render(createElement(InChat, { request, chatId, on })));
   await wait();
   return {
     text: () => document.body.textContent!,
-    render: async (next: boolean) => {
-      await act(async () => root.render(createElement(RunningTasks, { request, chatId, on: next })));
+    render: async (next: boolean, chat = chatId) => {
+      await act(async () => root.render(createElement(InChat, { request, chatId: chat, on: next })));
       await wait();
     },
   };
@@ -159,6 +165,75 @@ test('a task that ends while its page is open says so there; closed, with nothin
   await click('Close');
   await wait();
   assert.equal(stripButton(), undefined);
+});
+
+test('a task’s page outlives a read that failed: it still runs there, and its time goes on', async () => {
+  tasksPoll.busy = 5;
+  tasksPoll.idle = 5;
+  const mac = computer({ tasks: [agent] });
+  const v = await strip(mac.request);
+  await openStrip();
+  await click('Review');
+  mac.state.fail = true;
+  const before = mac.reads();
+  await until(() => mac.reads() > before + 2, 'it is asked again');
+  assert.doesNotMatch(v.text(), /Ended/);
+  await click('Back');
+  assert.doesNotMatch(v.text(), /Nothing is running now/, 'nor is the list empty');
+  await click('Review');
+  mac.state.fail = false;
+  mac.state.tasks = [];
+  await until(() => /Sub-agent · Ended/.test(v.text()), 'the computer says that it ended');
+});
+
+test('the open sheet keeps what it said while the computer is away and until it is read again; closed meanwhile, its tasks go', async () => {
+  const mac = computer({ tasks: [agent] });
+  const v = await strip(mac.request);
+  const stop = () => [...document.querySelectorAll('button')].find((b) => /^Stop /.test(b.getAttribute('aria-label') ?? ''));
+  const off = () => stop()?.getAttribute('aria-disabled');
+  await openStrip();
+  assert.equal(off(), 'false');
+  await click('Review');
+  assert.equal(off(), 'false');
+  await v.render(false);
+  assert.doesNotMatch(v.text(), /Ended/);
+  assert.equal(off(), 'true', 'nobody is there to be told');
+  await click('Back');
+  assert.doesNotMatch(v.text(), /Nothing is running now/);
+  assert.equal(off(), 'true');
+  mac.state.tasks = [];
+  const away = mac.reads();
+  await v.render(true);
+  await until(() => mac.reads() > away && /Nothing is running now\./.test(v.text()), 'the computer says that nothing runs any more');
+  // closed while nobody confirms the count
+  mac.state.tasks = [agent];
+  const again = await strip(mac.request);
+  await openStrip();
+  await again.render(false);
+  assert.ok(stop());
+  await click('Close');
+  await wait();
+  await openStrip();
+  assert.equal(stop(), undefined, 'the line is the one the chat remembers: it opens nothing');
+  // while the computer is there and a read of them fails, the line goes too
+  tasksPoll.busy = 5;
+  await strip(mac.request);
+  await openStrip();
+  tasksPoll.idle = 60_000;
+  mac.state.fail = true;
+  const before = mac.reads();
+  await until(() => mac.reads() > before, 'it is asked again');
+  await wait();
+  assert.ok(stop());
+  await click('Close');
+  assert.equal(stripButton(), undefined);
+});
+
+test('the open sheet does not keep the tasks of another chat', async () => {
+  const v = await strip(computer({ tasks: [agent] }).request);
+  await openStrip();
+  await v.render(false, 'another');
+  assert.match(v.text(), /Nothing is running now\./);
 });
 
 test('a list that empties while open says so', async () => {

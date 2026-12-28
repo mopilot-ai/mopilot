@@ -52,18 +52,25 @@ export function readTasks(reply: unknown, now: number): Tasks {
   return { tasks, ahead: at - now };
 }
 
-/** `on`: the chat is followed and its computer is there. `detail`: the task whose page is open, whose output is asked for. */
-export function useRunningTasks(request: Owned, chatId: string, on: boolean, detail: string | null) {
+/** `on`: the chat is followed and its computer is there. `open`: the sheet of the tasks is. `detail`: the task whose page is open, whose output is asked for. */
+export function useRunningTasks(request: Owned, chatId: string, on: boolean, open: boolean, detail: string | null) {
   const [read, setRead] = useState<Tasks>(NONE);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
   // the computer has said (tasks, none, or that it lists none): until then a screen may show what the chat last had
   const [answered, setAnswered] = useState(false);
-  const asked = useRef(detail);
-  asked.current = detail;
+  const asked = useRef({ open, detail });
+  asked.current = { open, detail };
   const again = useRef<(() => void) | null>(null);
+  /** The last read failed while the sheet was open: what the sheet goes on showing goes with it. */
+  const unsure = useRef(false);
+  /** Whose tasks the last read shows. */
+  const whose = useRef({ request, chatId });
   useEffect(() => {
-    setRead(NONE);
+    const same = whose.current.request === request && whose.current.chatId === chatId;
+    whose.current = { request, chatId };
+    // the open sheet keeps what it says while the computer is away, and until it is read again: a task that runs would be "Ended" there, a list of them empty
+    if (!same || !asked.current.open) setRead(NONE);
     setError(null);
     setStopping(null);
     setAnswered(false);
@@ -83,17 +90,20 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
       out = true;
       let running = 0;
       try {
-        const reply = await request('chat.tasks', { chatId, ...(asked.current ? { taskId: asked.current } : {}) });
+        const { detail: taskId } = asked.current;
+        const reply = await request('chat.tasks', { chatId, ...(taskId ? { taskId } : {}) });
         const answer = readTasks(reply, Date.now());
         running = answer.tasks.length;
         if (live) {
+          unsure.current = false;
           setRead(answer);
           setAnswered(true);
         }
       } catch {
-        // a count that could not be read again is not shown
         if (live) {
-          setRead(NONE);
+          // a count that could not be read again is not shown; the open sheet keeps it, as above, until it closes
+          unsure.current = asked.current.open;
+          if (!unsure.current) setRead(NONE);
           setAnswered(true);
         }
       }
@@ -124,6 +134,10 @@ export function useRunningTasks(request: Owned, chatId: string, on: boolean, det
       clearTimeout(timer);
     };
   }, [request, chatId, on]);
+  // closed before the computer has said it again: the line over the composer is what the chat remembers (`useTaskMemory`), or none after a read that failed
+  useEffect(() => {
+    if (!open && (unsure.current || !answered)) setRead(NONE);
+  }, [open, answered]);
   // a task's page asks for its output at once
   useEffect(() => {
     if (detail) again.current?.();

@@ -37,17 +37,21 @@ function chromeExecutable({ platform = process.platform, env = process.env, exis
 }
 
 /**
- * Opens `url` in Chrome: in the given profile, and in the pinned scratch folder when the run set one.
+ * Opens `url` in Chrome: in the given profile, in a window of its own if asked (else a tab of the window in front), and in the pinned scratch folder when the run set one.
  * Resolves once Chrome started; rejects when it can't be started, or when a bench run named no scratch folder.
  * @param {string} url
- * @param {{ profileDir?: string, env?: Record<string, string | undefined>, platform?: NodeJS.Platform, spawn?: typeof proc.spawn }} [o]
+ * @param {{ profileDir?: string, ownWindow?: boolean, env?: Record<string, string | undefined>, platform?: NodeJS.Platform, spawn?: typeof proc.spawn }} [o]
  */
-function openInChrome(url, { profileDir = '', env = process.env, platform = process.platform, spawn = proc.spawn } = {}) {
+function openInChrome(
+  url,
+  { profileDir = '', ownWindow = false, env = process.env, platform = process.platform, spawn = proc.spawn } = {},
+) {
   const pin = pinnedChrome(env);
   if (pin && 'refuse' in pin) return Promise.reject(new Error(pin.refuse));
   const args = [];
   if (pin) args.push(`--user-data-dir=${pin.dir}`);
   if (profileDir) args.push(`--profile-directory=${profileDir}`);
+  if (ownWindow) args.push('--new-window');
   args.push(url);
   return new Promise((resolve, reject) => {
     const child = spawn(chromeExecutable({ platform, env }), args, { detached: true, stdio: 'ignore', windowsHide: true });

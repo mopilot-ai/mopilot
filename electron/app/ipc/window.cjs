@@ -4,6 +4,9 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { copyFile } = require('../../platform/fileClipboard.cjs');
 const { createLinuxDesktop } = require('../linuxDesktop.cjs');
 const { appMenus } = require('../contextMenu.cjs');
+const path = require('node:path');
+
+const isDirectory = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory();
 
 /**
  * @param {import('electron').IpcMain} ipcMain
@@ -98,7 +101,9 @@ function register(ipcMain, deps) {
     if (target === 'finder') return shell.openPath(p);
     if (isWin) return openInWindows(target, p);
     if (linux) return linux.open(target, p);
-    return run('open', ['-a', apps[target] || target, p]);
+    // a terminal runs the file it is handed: it opens in the file's folder, as on Windows and Linux
+    const at = /^(terminal|iterm)$/.test(target) && !isDirectory(p) ? path.dirname(p) : p;
+    return run('open', ['-a', apps[target] || target, at]);
   });
   ipcMain.handle('clipboard:write', (_e, t) => clipboard.writeText(t));
   ipcMain.handle('clipboard:writeFile', (_e, p) => copyFile(p, { clipboard, ClipboardItem: require('electron').ClipboardItem, run }));

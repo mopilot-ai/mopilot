@@ -1,11 +1,12 @@
 // Approval stack subscriptions and routing to harness and MoPilot-owned card families.
-import { useMemo, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, type CSSProperties } from 'react';
 import { useStore, toastFailure } from '../../store/core';
 import { resolveRequest } from '../../store/notifications';
 import { interrupt } from '../../store/send';
 import { liveAction } from '../../store/liveAction';
 import type { PendingRequest } from '../../store/types';
 import { ghostCount } from './approvalLogic';
+import { cardCame } from './typingTail';
 import type { SageApprovalParams } from '../../lib/native';
 import { Info } from '../ui/icons';
 import { useSession } from '../../store/session/useSession';
@@ -49,8 +50,12 @@ export function Approvals({ threadId, cwd }: { threadId: string; cwd: string }) 
   // the card takes the composer's place, Stop included: it stays reachable here
   const running = useStore((s) => s.runtime[threadId]?.activeTurnId ?? null);
   const total = pending.length + sage.length;
-  if (!total) return null;
   const req = pending[0];
+  const shown = (req ?? sage[0])?.id;
+  useLayoutEffect(() => {
+    if (shown !== undefined) cardCame();
+  }, [shown]);
+  if (!total) return null;
   const sageParams = sage[0]?.params as SageApprovalParams | undefined;
   const desktopCard = sageParams?.kind === 'computerAccessSet' || sageParams?.kind === 'computerTakeover';
   return (

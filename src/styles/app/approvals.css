@@ -51,6 +51,13 @@
   max-height: 60vh;
   overflow: hidden;
 }
+/* it holds the focus for its keys (Enter, Esc, the numbers): the ring is on the button Enter presses, which Space does not */
+.approval-card:focus {
+  outline: none;
+}
+.approval-card:focus-visible :is(.ap-split > .ap-btn:first-child, .approval-footer > .btn.primary) {
+  outline: auto 1px -webkit-focus-ring-color;
+}
 /* each card comes in as the next one is promoted: from .97 scale, 6px up and .75 opacity */
 .approval-card {
   transform-origin: top;

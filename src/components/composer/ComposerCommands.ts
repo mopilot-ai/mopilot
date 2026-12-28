@@ -10,6 +10,7 @@ import { currentCwdForNewChat } from '../../store/projects';
 import { showPanel } from '../../store/shellPanels';
 import { runGoalCommand } from '../../session/harness/goalCommand';
 import { isClaudeComposer, logoutRoute } from '../../session/harness/select';
+import { besideChat } from '../../session/besideChat';
 import { planInit, initPrompt, machineInit, hasPointer, withPointer } from '../../harness/polyfills/init';
 import { runShell, shellAttachment } from '../../harness/polyfills/shell';
 import { whileCommand } from '../../store/moveChat';
@@ -103,9 +104,9 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     run: ({ threadId, args }) => (threadId && !blocked(threadId, 'compact') ? compactThread(threadId, args) : false),
   },
   { name: 'fork', needsThread: true, run: ({ threadId }) => threadId && forkThread(threadId) },
-  { name: 'tasks', needsThread: true, run: ({ threadId }) => threadId && toggleTasksPane(threadId) },
-  { name: 'diff', run: () => openChanges() },
-  { name: 'status', run: () => showPanel('summary', true) },
+  { name: 'tasks', needsThread: true, run: ({ threadId }) => threadId && besideChat(threadId, () => toggleTasksPane(threadId)) },
+  { name: 'diff', run: ({ threadId }) => besideChat(threadId, () => openChanges()) },
+  { name: 'status', run: ({ threadId }) => besideChat(threadId, () => showPanel('summary', true)) },
   { name: 'mcp', run: () => navigate({ name: 'settings', section: 'plugins', tab: 'mcps' }) },
   { name: 'skills', run: () => navigate({ name: 'plugins', tab: 'skills' }) },
   {

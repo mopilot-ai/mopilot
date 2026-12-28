@@ -48,7 +48,10 @@ test('an update restart without detail; Cancel and Escape answer no', async () =
   const backdrop = host.querySelector('.sketch-backdrop')!;
   await act(() => backdrop.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as any));
   assert.ok(host.querySelector('.dialog'));
-  await act(() => backdrop.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as any));
+  // the dialog is gone before the window hears the key, so the key itself says it was the dialog's (the side pane stays)
+  const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  await act(() => backdrop.dispatchEvent(escape as any));
+  assert.equal(escape.defaultPrevented, true);
   assert.deepEqual(calls.splice(0), [
     ['answer', 2, false],
     ['answer', 3, false],

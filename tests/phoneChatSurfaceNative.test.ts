@@ -21,9 +21,13 @@ function body(source: string, signature: string): string {
 }
 
 test('every function of the module runs on the main queue (Expo runs a view function on a background queue unless told), and the view checks it in debug builds', () => {
-  const functions = module_.split('\n').filter((line) => line.includes('AsyncFunction('));
-  assert.equal(functions.length, 3, 'pin, toEnd and scrollTo');
-  for (const line of functions) assert.match(line, /\.runOnQueue\(\.main\)\s*$/, line.trim());
+  const functions = module_.split('AsyncFunction(').slice(1);
+  assert.deepEqual(
+    functions.map((text) => /^"(\w+)"\)/.exec(text)?.[1]),
+    ['openMenu', 'pin', 'toEnd', 'scrollTo'],
+  );
+  // the queue stands behind the brace that closes the function, on the same line or on one of its own
+  for (const text of functions) assert.match(text, /\}\.runOnQueue\(\.main\)$/m, text.split('\n', 1)[0]);
   for (const name of ['func pin(', 'func toEnd(', 'func scrollTo(']) {
     assert.match(body(view, name), /mainOnly\(\)/, `${name} checks the queue`);
   }

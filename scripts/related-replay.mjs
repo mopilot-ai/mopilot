@@ -52,7 +52,7 @@ export function replay(
   /** @type {Map<string, number>} */
   const perFile = new Map();
   const rows = changes.map((change) => {
-    const graph = change.files.filter((f) => isGraphFile(f) && exists(f));
+    const graph = change.files.filter((f) => (isGraphFile(f) || users.has(f)) && exists(f));
     const sources = graph.filter((f) => !isTestFile(f));
     for (const file of sources) if (!perFile.has(file)) perFile.set(file, relatedTests([file], users).length);
     const related = relatedTests(graph, users);

@@ -22,7 +22,7 @@ const { createWaitOps } = require('./waitOps.cjs');
 const { createSuggestionOps } = require('./suggestionOps.cjs');
 const { itemInThread } = require('./scope.cjs');
 const { createDueWaits } = require('./dueWaits.cjs');
-const { damagedWords } = require('./damaged.cjs');
+const { unusable } = require('./damaged.cjs');
 const { checkLink } = require('./linkCheck.cjs');
 const { createCutOff } = require('./cutOff.cjs');
 const { createTurnsNow } = require('./turnsNow.cjs');
@@ -153,6 +153,7 @@ function createMolly({
     newId: makeId,
     fsOps,
     onError,
+    ending,
   });
 
   /** Opens or closes the store to follow the flag; a damaged store stays reported until acknowledged. */
@@ -178,8 +179,8 @@ function createMolly({
   function need() {
     const s = sync();
     if (!s) {
-      const code = error ? (error.name === 'StoreNewerError' ? 'newer' : 'damaged') : 'off';
-      throw failure(code, code === 'off' ? 'Bots are off.' : damagedWords(code));
+      const why = error ? unusable(error) : { code: 'off', message: 'Bots are off.' };
+      throw failure(why.code, why.message);
     }
     return s;
   }
@@ -416,9 +417,11 @@ function createMolly({
     },
     /** Workers the last quit cut off go under Needs you: as the app opens, and when Bots are turned on later. */
     recoverCutOff,
+    // a background run's turn is failing, was stopped for an approval, or lost its agent
+    ...rhythms.runEvents,
     /**
-     * A turn of a bot chat ended: pages read again when the bot edited its files, its Home Chat has switched agent, or its
-     * agent finished a turn after it was signed out or out of usage.
+     * A turn of a bot chat ended: pages read again when a background run ended with it, the bot edited its files, its Home
+     * Chat has switched agent, or its agent finished a turn after it was signed out or out of usage.
      */
     turnEnded: (chatId, { completed = false } = {}) => {
       const bot = botOfChat(chatId);
@@ -426,7 +429,8 @@ function createMolly({
       const found = s?.bots.get(bot);
       if (!found) return;
       const well = completed && homeMove.runsOn(chatId, found) && clearAgentProblem(s, found.id);
-      if ([homeMove.settle(found), getMemory().refresh(found), well].includes(true)) broadcast('molly:changed');
+      const ran = rhythms.turnEnded(chatId, completed);
+      if ([ran, homeMove.settle(found), getMemory().refresh(found), well].includes(true)) broadcast('molly:changed');
     },
     forgetMemory: (botId, fact) => {
       const out = getMemory().forget(requireBot(botId), fact);
@@ -470,10 +474,7 @@ function createMolly({
     state() {
       if (!enabled()) return { ok: false, error: { code: 'off', message: 'Bots are off.' } };
       const s = sync();
-      if (!s) {
-        const code = error?.name === 'StoreNewerError' ? 'newer' : 'damaged';
-        return { ok: false, error: { code, message: damagedWords(code) } };
-      }
+      if (!s) return { ok: false, error: unusable(error) };
       ensureFirst(s);
       const mem = getMemory();
       return {
@@ -489,6 +490,7 @@ function createMolly({
           suggestions: s.suggestions,
           homeMoveOf: homeMove.view,
           cutOffOf: cutOff.isCutOff,
+          goneOf: (chatId) => !chats.records?.has(chatId) || !!chats.isDeleted?.(chatId),
         }),
       };
     },

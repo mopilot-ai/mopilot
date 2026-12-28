@@ -5,8 +5,9 @@ import { openLink } from '../../../session/open';
 import { MessageCircleQuestion, ExternalLink, MousePointerClick, AlertTriangle } from '../../ui/icons';
 import { elicitationAnswer, nativeAppAnswer, type NativeAppApproval as NativeAppGrant } from '../../../harness/elicitation';
 import { withKeys } from '../../../lib/listKeys';
-import type { ElicitationRequest, ElicitationView } from './shared';
-import { cardAutoFocus } from '../approvalLogic';
+import { useWindowListener } from '../../../lib/effects';
+import { useCardFocus, type ElicitationRequest, type ElicitationView } from './shared';
+import { approvesOnEnter, cardOwnsKey, isTypingTarget } from '../approvalLogic';
 /** A form field of an MCP elicitation's requested schema, as the card reads it (Codex and Claude alike). */
 type ElicitationField = { title?: string; type?: string; enum?: string[] };
 type ElicitationValue = string | number | boolean;
@@ -101,8 +102,15 @@ export function NativeAppApproval({ req, approval }: { req: ElicitationRequest; 
   // an app approval leads with "Allow this conversation", as Codex App's card does (elevated risk too);
   // any other request leads with the narrowest grant
   const lead = approval.scopes.findIndex((s) => s.value === approval.lead);
+  const root = useCardFocus();
+  useWindowListener('keydown', (e) => {
+    if (isTypingTarget(e.target as HTMLElement | null) || document.querySelector('.popover-layer') || !cardOwnsKey(e, root.current)) return;
+    if (!approvesOnEnter(e)) return;
+    e.preventDefault();
+    answer(approval.lead);
+  });
   return (
-    <div className="approval-card" data-risk={approval.risk ?? undefined}>
+    <div ref={root} className="approval-card" data-risk={approval.risk ?? undefined} role="group" aria-label={approval.title} tabIndex={-1}>
       <div className="approval-head">
         <span className="approval-icon">
           <MousePointerClick size={18} strokeWidth={1.6} />
@@ -144,12 +152,7 @@ export function NativeAppApproval({ req, approval }: { req: ElicitationRequest; 
           Decline
         </button>
         {approval.scopes.map((s, i) => (
-          <button
-            key={s.value}
-            className={`btn ${i === lead ? 'primary' : 'ghost'} sm`}
-            ref={i === lead ? cardAutoFocus : undefined}
-            onClick={() => answer(s.value)}
-          >
+          <button key={s.value} className={`btn ${i === lead ? 'primary' : 'ghost'} sm`} onClick={() => answer(s.value)}>
             {s.label}
           </button>
         ))}

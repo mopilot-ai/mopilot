@@ -95,6 +95,7 @@ export default {
   notStarted: '它没有启动。',
   tooLong: '这个对话太长了，请开始新对话。',
   closedMeanwhile: '工作期间 MoPilot 已关闭。',
+  sendItAgain: '要重试，请连同图片或引用重新发送消息。',
   running_one: '{{count}} 个运行中',
   running_other: '{{count}} 个运行中',
   subAgent: '子任务',

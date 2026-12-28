@@ -7,7 +7,7 @@ import { showInFinder } from './open';
 import { copyChatLink } from './copyChatLink';
 import { forkChat, moveBlocked, regenerateChatTitle, regenerateTitleBlocked } from './chatMenuActions';
 import { openMoveChat } from '../store/moveChat';
-import { shortcutRunner } from './shortcutRunner';
+import { NO_CHAT, shortcutRunner } from './shortcutRunner';
 
 export interface PaletteAction {
   id: string;
@@ -33,7 +33,6 @@ export interface ActionContext {
   compactBlocked: string | null;
 }
 
-const NO_CHAT = 'Open a chat first';
 /**
  * The app actions the palette leaves out: ones that only act inside a browser page or a terminal, the numbered chat keys,
  * the palette itself, and the two that close what has the focus: with the palette open that is not the tab the person
@@ -90,7 +89,7 @@ export function paletteActions(c: ActionContext): PaletteAction[] {
     title: a.title,
     section: 'App',
     shortcutId: a.id,
-    unavailable: a.scope === 'chat' && !c.chatId ? NO_CHAT : null,
+    unavailable: shortcutRunner.blocked ? shortcutRunner.blocked(a.id) : a.scope === 'chat' && !c.chatId ? NO_CHAT : null,
     needsChat: a.scope === 'chat',
     run: runApp(a.id),
   }));

@@ -1,6 +1,6 @@
 // The side panel's Harness rows in Chrome's real per-tab frame, on fake Codex and Claude Code: a new chat's harness picked
-// in the model menu, then that chat switched to the other harness for its next message, which lands there; the permission
-// menu's title and the chevrons are checked on the way, with screenshots of each menu.
+// in the model menu, then that chat switched to the other harness for its next message, which lands there and takes Full
+// access; the permission menu's title and the chevrons are checked on the way, with screenshots of each menu.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
@@ -101,4 +101,13 @@ test('a chat started on Codex in the side panel moves to Claude Code with its ne
   await openList();
   await expect.poll(() => side.inPanel(MENU_ROWS)).toEqual(expect.arrayContaining(['Codex', 'Claude Code ✓']));
   await side.screenshot(info.outputPath('switched.png'));
+  await side.click('#model');
+
+  // Full access on Claude Code's own live session: one question in the menu's place, and the button follows what the harness confirms
+  await side.click('#perm');
+  await side.click('#perm-menu > .menu-item:last-child');
+  await expect.poll(() => side.inPanel(`document.querySelector('#perm-menu strong')?.textContent`)).toBe('Turn on Full access?');
+  await side.screenshot(info.outputPath('full-access-question.png'));
+  await side.click('#perm-menu .primary');
+  await expect.poll(() => side.inPanel(`document.getElementById('perm').textContent`), { timeout: 20_000 }).toBe('Full access');
 });

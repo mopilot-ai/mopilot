@@ -73,13 +73,16 @@ export function MomoMemory({
   return (
     <View style={{ gap: 12 }}>
       <ErrorLine text={error ?? memory.error} />
+      {!error && !!memory.error && <Button secondary title="Retry" onPress={memory.reload} />}
       {data?.saved && <Text style={styles.muted}>Saved copy from your Mac. Changes need a connection.</Text>}
       <Field placeholder="Search memory" value={query} onChangeText={setQuery} />
       <Button
         secondary
         title="Search"
         onPress={() => {
-          setSearched(query.trim());
+          // the same words again are asked again
+          if (query.trim() === searched) memory.reload();
+          else setSearched(query.trim());
           setEditing(null);
           setForgetting(null);
         }}

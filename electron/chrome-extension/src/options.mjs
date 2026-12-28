@@ -101,6 +101,7 @@ export function startOptions(g, o = {}) {
     connected = now;
     steps(r);
     if (now) offer = null;
+    void woke?.(now);
     const v = viewOf(r, offer?.port);
     $('dot').className = `dot ${v.tone}`;
     $('line').textContent = v.text;
@@ -181,7 +182,8 @@ export function startOptions(g, o = {}) {
   const asked = new URLSearchParams(String(location.hash || '').replace(/^#/, ''));
   const offered = asked.get('pair');
   if (offered || welcome) history.replaceState(null, '', location.pathname);
-  if (asked.has('wake')) markWakePage(g);
+  // opened only to wake the extension: it goes once that is done
+  const woke = asked.has('wake') ? markWakePage(g) : null;
   /** @type {{ code: string, port: number } | null} the code MoPilot offered where it has no native host, until Connect used it */
   let offer = null;
   if (offered && offered !== 'host') {

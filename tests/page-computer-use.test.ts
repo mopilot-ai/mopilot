@@ -225,6 +225,27 @@ test('grants list per app with their level and chat, and remove revokes them', a
   await v.unmount();
 });
 
+test('saved apps that cannot be read say so in both lists, with Retry; what could be read still shows', async () => {
+  const saved = (host: HTMLElement) => [...host.querySelectorAll('.config-warning')];
+  const none = (host: HTMLElement) => host.querySelectorAll('[data-row="No apps yet"]').length;
+  st = status({ unread: true });
+  const v = await render(h(ComputerUseSettings));
+  await flush();
+  assert.equal(saved(v.host).length, 2, 'Always allowed and Blocked apps');
+  assert.equal(saved(v.host)[0].textContent, "Couldn't read the saved apps. Retry");
+  assert.equal(none(v.host), 1, 'only the chats, which keep their own');
+  st = status({ unread: true, deny: { builtIn: [], user: ['com.example.bank'] } });
+  await click(byText(v.host, 'Retry'));
+  await flush();
+  assert.equal(saved(v.host).length, 1);
+  assert.ok(v.host.querySelector('[data-row="com.example.bank"]'));
+  st = status();
+  await click(byText(v.host, 'Retry'));
+  await flush();
+  assert.deepEqual([saved(v.host).length, none(v.host)], [0, 2]);
+  await v.unmount();
+});
+
 test('what was approved on a machine is its own group, under its name, apart from this Mac’s lists, and Remove acts on that machine', async () => {
   st = status({
     machines: [

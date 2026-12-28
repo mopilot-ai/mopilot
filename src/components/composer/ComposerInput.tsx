@@ -17,7 +17,7 @@ import { FileTypeIcon } from '../ui/FileTypeIcon';
 import { deleteAdjacentSkill } from '../../lib/skillDeletion';
 import { useCommandHighlight } from './useCommandHighlight';
 import { useComposerComposition } from '../../lib/composerComposition';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
 import { readEditor, caretIn, caretOffset, placeCaret, selectedText } from '../../lib/composerEditorDocument';
 import type { slashCommandPresentation } from '../../lib/composerSkills';
 import { editComposerList, restoreComposerLists, startComposerList } from '../../lib/composerLists';
@@ -118,10 +118,8 @@ export function ComposerInput({
   useEffect(() => {
     if (!sessionMenu) return;
     const dismiss = (event: globalThis.KeyboardEvent | MouseEvent) => {
-      if (event.type === 'keydown') {
-        const key = event as globalThis.KeyboardEvent;
-        if (key.key === 'Escape' && !imeComposing(key)) setSessionMenu(null);
-      } else if (!(event.target as HTMLElement)?.closest('[role="menu"]')) setSessionMenu(null);
+      if (event.type === 'keydown') cancelOnEscape(event as globalThis.KeyboardEvent, () => setSessionMenu(null));
+      else if (!(event.target as HTMLElement)?.closest('[role="menu"]')) setSessionMenu(null);
     };
     document.addEventListener('keydown', dismiss);
     document.addEventListener('mousedown', dismiss);

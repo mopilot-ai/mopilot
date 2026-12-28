@@ -18,7 +18,7 @@ export function createChannels(ctx: RuntimeContext) {
       batchAcks: true,
       // the frames inside the gap are gone, so what is shown is read again
       onCatchUp: catchUpHandler(chosen, ctx.publish, ctx.connection.relink),
-      onHole: () => chosen() && ctx.connection.missed(),
+      onHole: () => chosen() && ctx.connection.missed(true),
       onMalformed: ({ inReplyTo }) => {
         if (owner === ctx.generation) ctx.requests.unreadable(inReplyTo, pairId);
       },

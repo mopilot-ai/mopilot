@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { window } from './support/dom.ts';
+import { takenBeforeTheApp } from './support/appEscape.ts';
 import { createElement as h, act } from 'react';
+import { flushSync } from 'react-dom';
 import { render, click, flush } from './support/shell-chrome-kit.ts';
 import { mockSource, stubStore } from './support/stubs.ts';
 import { installNativeStub } from './support/ports/native.ts';
@@ -163,8 +165,12 @@ test('New channel and New group are actions: a button with a plus and its name, 
   await r.unmount();
 });
 
+/** Presses a key; true when something took it before the app's own listener heard it. */
 const key = (k: string) =>
-  act(async () => void window.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+  act(async () => {
+    document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }) as any);
+    return takenBeforeTheApp();
+  });
 const mousedown = (el: Element) => act(async () => void el.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as any));
 
 test('"New channel or group" is one row that opens the two; Escape and a click elsewhere close it (design 5.1)', async () => {
@@ -179,7 +185,7 @@ test('"New channel or group" is one row that opens the two; Escape and a click e
     [...r.host.querySelectorAll('[role=menuitem]')].map((b) => b.textContent),
     ['New channel', 'New group'],
   );
-  await key('Escape');
+  assert.equal(await key('Escape'), true, 'the key is the menu’s: MoMo’s own Escape would close the open pane too');
   assert.equal(r.host.querySelector('[role=menu]'), null);
   await click(row());
   await mousedown(r.host.querySelector('[role=menu]')!);
@@ -275,6 +281,22 @@ test('the centre eases into the room a closed rail or pane leaves, and not when 
   await click(r.host.querySelector('button[aria-label="Tasks"]'));
   await click(r.host.querySelector('button[aria-label="Tasks"]'));
   assert.equal(centre().getAttribute('data-tween'), 'pane');
+  await r.unmount();
+});
+
+test('the first frame without the rail eases already: the centre never jumps into the room and back', async () => {
+  reset();
+  const r = await mount();
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    // what React has done by itself before the browser can paint, with no later task
+    flushSync(() => store.setPrefs({ momoRailHidden: true }));
+    const centre = r.host.querySelector('[data-rail]') as HTMLElement;
+    assert.deepEqual([centre.dataset.rail, centre.dataset.tween], ['hidden', 'rail']);
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = true;
+  }
   await r.unmount();
 });
 

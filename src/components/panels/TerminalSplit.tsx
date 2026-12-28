@@ -139,6 +139,8 @@ export function TerminalSplit({
   restored,
   onTerminal,
   moves,
+  unasked = (change) => change(),
+  asked,
 }: {
   tab: Tab;
   layout?: PaneNode;
@@ -157,6 +159,9 @@ export function TerminalSplit({
   onTerminal?: (pane: string, term: Terminal | null) => void;
   /** its surface's tabs, for a pane dragged by its handle (none: no handle) */
   moves?: PaneMoves;
+  /** makes a change nobody asked for, and whether the person asked for this tab: only then its terminal takes the keyboard */
+  unasked?: (change: () => void) => void;
+  asked?: () => boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stopDrag = useRef<(() => void) | null>(null);
@@ -202,11 +207,16 @@ export function TerminalSplit({
     // a command that leaves its lines keeps its pane, beside others too, until it is closed
     if (kept) return noteEnded(pane);
     const rest = closePane(now.current.layout, pane);
-    // the last pane keeps its exited shell on screen, as a tab of one pane does
-    if (!rest) return onExit(code);
-    const nextFocus = now.current.focused === pane ? panesOf(rest)[0] : now.current.focused;
-    now.current = { layout: rest, focused: nextFocus };
-    onLayout(rest, nextFocus);
+    const change = () => {
+      // the last pane keeps its exited shell on screen, as a tab of one pane does
+      if (!rest) return onExit(code);
+      const nextFocus = now.current.focused === pane ? panesOf(rest)[0] : now.current.focused;
+      now.current = { layout: rest, focused: nextFocus };
+      onLayout(rest, nextFocus);
+    };
+    // what takes its place takes the keyboard only from it: a shell that ends by itself may end while the person types elsewhere
+    if (box.current!.contains(document.activeElement)) change();
+    else unasked(change);
   };
   const drag = (d: PaneDivider, e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -266,6 +276,7 @@ export function TerminalSplit({
               tab={paneTab(tab, pane)}
               visible={visible}
               focused={pane === focused}
+              asked={asked}
               restored={restored?.[pane]}
               onExit={(code, kept) => paneExited(pane, code, kept)}
               onTerminal={onTerminal && ((term) => onTerminal(pane, term))}

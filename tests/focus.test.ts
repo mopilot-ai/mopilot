@@ -14,6 +14,17 @@ test('another text field keeps the keyboard; the page body or a button does not'
   assert.equal(typingElsewhere(composer, { tagName: 'BUTTON' }), false);
   assert.equal(typingElsewhere(composer, composer), false);
   assert.equal(typingElsewhere(composer, null), false);
+  // a dialog over the app has the keyboard on its own box; a field of that dialog may still take it, and a menu keeps nobody off
+  const inside = (selector: string, holds: unknown[]) => ({
+    tagName: 'DIV',
+    closest: (s: string) => (s.includes(selector) ? { contains: (node: unknown) => holds.includes(node) } : null),
+  });
+  assert.equal(typingElsewhere(composer, inside('[aria-modal="true"]', [])), true);
+  assert.equal(typingElsewhere(composer, inside('[aria-modal="true"]', [composer])), false);
+  assert.equal(typingElsewhere(composer, inside('.popover-layer', [])), false);
+  // the terminal of the chat the person has left: it is off screen, and still has the keyboard until the next paint
+  assert.equal(typingElsewhere(composer, { tagName: 'TEXTAREA', checkVisibility: () => false }), false);
+  assert.equal(typingElsewhere(composer, { tagName: 'TEXTAREA', checkVisibility: () => true }), true);
 });
 
 test('onActivate: Enter or Space on the element runs it, as a click would, and keeps the key from scrolling', () => {

@@ -60,7 +60,7 @@ The relay sends its hello and then flushes the mailbox (`relay/src/hub.mjs`: `st
 
 Without these a stale frame would mark an absent phone present, the relay would never say offline again, event skipping would stop, the counter would grow unboundedly again (#5019) and a spurious `live.missed` would be sealed. The marker is sealed at most once a minute per pair.
 
-On `live.missed` for the chosen computer the phone counts a return (`runtimeConnect.ts` `missed()`, `relinks`) and every screen reads again in place, unless it already read on the same socket within the last 3 s. The connection is not touched, no page closes and nothing is said. An older phone ignores the event: every listener filters by `ev` name or by `chatId`, and `shared/remote/phoneSession.mjs` does not branch on `ev`.
+On `live.missed` for the chosen computer the phone counts a return (`runtimeConnect.ts` `missed()`, `relinks`) and every screen reads again in place, unless it already read on the same socket within the last 3 s. A hole (`onHole`) found in those 3 s is read once more when they are over: what was lost may be younger than the answers. The connection is not touched, no page closes and nothing is said. An older phone ignores the event: every listener filters by `ev` name or by `chatId`, and `shared/remote/phoneSession.mjs` does not branch on `ev`.
 
 ### Skipped events and what restores each
 
@@ -77,7 +77,7 @@ On `live.missed` for the chosen computer the phone counts a return (`runtimeConn
 
 | Event | Why it stays sealed |
 | --- | --- |
-| `momo.changed` | Its volume is low. MoMo's pages read again at each return (`momo/useLoad.ts`, `momo/useFollowedChat.ts`), so skipping it would be possible; nothing needs it. |
+| `momo.changed`, `momo.home.changed` | Their volume is low. MoMo's pages and home read again at each return (`momo/useLoad.ts`, `momo/useFollowedChat.ts`, `screens/momoPhone/useMomoHome.ts`), so skipping them would be possible; nothing needs it. |
 | `review.changed` | The Changes page reads again at each return (`screens/Review.tsx`). The Changes chip in the chat (`remote/useChangeCounts.ts`) does not: it reads again only on this event and at the end of a turn, so the event must arrive. |
 | `frames.state` | No phone consumer (as for `frames.frame`), so skipping it would lose nothing, but this was not needed and it carries on/off state, so it stays sealed. |
 | `pty.exit` | A stream that ended while the phone was away is only known if the replay carries the exit; `#resume` (`mirrorPty.cjs:106-111`) replays output only, so this was not verified. It is also sent once per terminal. |

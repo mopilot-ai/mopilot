@@ -8,44 +8,84 @@ const apiPath = '../mobile/src/momo/api';
 const { momoFollow } = await import(followPath);
 const { messageOf } = await import(apiPath);
 
+/** A computer whose answers wait until they are let go, one after the other; `refuse` lets the next one go as a refusal. */
+function slow() {
+  const out: { answer: (value?: unknown) => void; refuse: (e: Error) => void }[] = [];
+  const wait = () => new Promise((answer, refuse) => out.push({ answer: (value = {}) => answer(value), refuse }));
+  const m = momoRuntime({ 'momo.chat.follow': wait, 'momo.chat.unfollow': wait });
+  return { m, next: () => out.shift()!, asked: () => m.calls.map(([method, params]) => [method.replace('momo.chat.', ''), params]) };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
 test('requests keep their order, a refused one does not stop the next, and each carries its own params', async () => {
-  const order: string[] = [];
-  let release: () => void = () => {};
-  const m = momoRuntime({
-    'momo.chat.follow': () => new Promise<void>((resolve) => (release = () => (order.push('follow'), resolve()))),
-    'momo.chat.unfollow': () => (order.push('unfollow'), Promise.reject(new Error('gone'))),
-  });
+  const { m, next, asked } = slow();
   const first = momoFollow(m.runtime, 'momo.chat.follow');
   const second = momoFollow(m.runtime, 'momo.chat.unfollow');
-  const third = momoFollow(m.runtime, 'momo.chat.follow');
-  assert.equal(m.calls.length, 0);
-  await new Promise((resolve) => setImmediate(resolve));
-  release();
+  assert.deepEqual(asked(), [['follow', { items: 50 }]], 'the end waits for the answer of the follow');
+  next().answer();
   await first;
+  await tick();
+  const third = momoFollow(m.runtime, 'momo.chat.follow');
+  assert.deepEqual(asked().at(-1), ['unfollow', {}], 'the next follow waits for the end');
+  next().refuse(new Error('gone'));
   await assert.rejects(second, /gone/);
-  await new Promise((resolve) => setImmediate(resolve));
-  release();
+  await tick();
+  next().answer();
   await third;
-  assert.deepEqual(order, ['follow', 'unfollow', 'follow']);
-  assert.deepEqual(
-    m.calls.map(([method, p]) => [method, p]),
-    [
-      ['momo.chat.follow', { items: 50 }],
-      ['momo.chat.unfollow', {}],
-      ['momo.chat.follow', { items: 50 }],
-    ],
-  );
+  assert.deepEqual(asked(), [
+    ['follow', { items: 50 }],
+    ['unfollow', {}],
+    ['follow', { items: 50 }],
+  ]);
 });
 
 test('a request queued for another computer is refused rather than sent to the new one', async () => {
-  const m = momoRuntime({ 'momo.chat.follow': () => ({}) });
-  const stale = momoFollow(m.runtime, 'momo.chat.follow');
+  const { m, next } = slow();
+  const first = momoFollow(m.runtime, 'momo.chat.follow');
+  const stale = momoFollow(m.runtime, 'momo.chat.unfollow');
   m.set({ generation: 2 });
+  next().answer();
+  await first;
   await assert.rejects(stale, /computer changed/);
-  assert.equal(m.calls.length, 0);
+  assert.equal(m.calls.length, 1);
+  void momoFollow(m.runtime, 'momo.chat.unfollow');
   const other = momoFollow(m.runtime, 'momo.chat.follow');
   m.set({ selectedPair: 'q' });
+  next().answer();
   await assert.rejects(other, /computer changed/);
+  assert.equal(m.calls.length, 2);
+});
+
+test('a chat of MoMo opened again while it is read waits for that answer, and one that hangs holds up no other', async () => {
+  const { m, next, asked } = slow();
+  const main = momoFollow(m.runtime, 'momo.chat.follow');
+  void momoFollow(m.runtime, 'momo.chat.unfollow');
+  const again = momoFollow(m.runtime, 'momo.chat.follow');
+  const channel = momoFollow(m.runtime, 'momo.chat.follow', 'ch1');
+  assert.deepEqual(asked(), [
+    ['follow', { items: 50 }],
+    ['follow', { items: 50, channelId: 'ch1' }],
+  ]);
+  next().answer({ chatId: 'main' });
+  next().answer({ chatId: 'c1' });
+  assert.deepEqual(await Promise.all([main, again, channel]), [{ chatId: 'main' }, { chatId: 'main' }, { chatId: 'c1' }]);
+  await tick();
+  assert.equal(m.calls.length, 2, 'the end that had not left is not sent: the chat is on screen');
+});
+
+test('MoMo’s chat opened again is asked for again when something came of a chat meanwhile', async () => {
+  const { m, next } = slow();
+  const first = momoFollow(m.runtime, 'momo.chat.follow');
+  void momoFollow(m.runtime, 'momo.chat.unfollow');
+  m.emit({ ev: 'chats.changed' });
+  m.emit({ ev: 'session.patch', chatId: 'main' });
+  const again = momoFollow(m.runtime, 'momo.chat.follow');
+  assert.equal(m.calls.length, 1);
+  next().answer('old');
+  assert.equal(await first, 'old');
+  await tick();
+  next().answer('new');
+  assert.equal(await again, 'new');
 });
 
 test('letting go after another computer was chosen tells the one it was followed on', async () => {

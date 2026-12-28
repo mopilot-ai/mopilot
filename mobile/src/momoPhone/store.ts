@@ -2,6 +2,7 @@
 import type { MomoChatRow, MomoNoteView } from '../../../shared/momoView';
 import type { HomeCopy, HomeLoad } from './homeCache';
 import type { Admit } from './stamps';
+import { explain } from '../remote/requestError';
 import { publicTurns, start, step, type QEffect, type QEvent, type QState } from './queue';
 import { say } from './say';
 import { SNOOZE_MS } from './wire';
@@ -283,7 +284,7 @@ export function createMomoStore(
     try {
       result = await transport.send({ kind: 'check-turn', turnId: id });
     } catch (e) {
-      result = { ok: false, cause: e instanceof Error ? e.message : String(e) };
+      result = { ok: false, cause: explain(e) };
     }
     if (disposed) {
       // whoever asked still gets the answer; nothing here changes
@@ -333,7 +334,7 @@ export function createMomoStore(
           ? await onPhone(options.google, intent.intent)
           : await transport.send(intent);
     } catch (e) {
-      result = { ok: false, cause: e instanceof Error ? e.message : String(e) };
+      result = { ok: false, cause: explain(e) };
     }
     inflight.delete(key);
     if (disposed) return result;
@@ -405,7 +406,7 @@ export function createMomoStore(
         if (!taken(view)) throw new Error(say('notTheHomeAnyMore'));
         failure = null;
       } catch (e) {
-        failure = { cause: e instanceof Error ? e.message : String(e), fix: null };
+        failure = { cause: explain(e), fix: null };
       }
       loading = false;
       if (!disposed) publish();

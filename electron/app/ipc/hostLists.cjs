@@ -5,7 +5,7 @@ const { withoutPendingDeletions } = require('../../host/withoutPendingDeletions.
 
 const NONE = Object.freeze({ machines: [], resolved: true });
 
-/** @param {{ ipcMain: { handle: (channel: string, fn: (...a: any[]) => unknown) => void }, handle: (channel: string, fn: (...a: any[]) => unknown) => void, allowed: () => boolean, service: () => { list: () => unknown, chatIndex: () => unknown, row: (id: string) => unknown }, live?: () => any, chats?: any, folders?: any, deps?: any }} o */
+/** @param {{ ipcMain: { handle: (channel: string, fn: (...a: any[]) => unknown) => void }, handle: (channel: string, fn: (...a: any[]) => unknown) => void, allowed: () => boolean, service: () => { list: (o?: { reread?: boolean }) => unknown, chatIndex: () => unknown, row: (id: string) => unknown }, live?: () => any, chats?: any, folders?: any, deps?: any }} o */
 function registerHostLists({ ipcMain, handle, allowed, service, chats, folders, deps }) {
   const live = () => deps?.live;
   const pending = () => chats?.pendingDeletions() ?? [];
@@ -22,7 +22,7 @@ function registerHostLists({ ipcMain, handle, allowed, service, chats, folders, 
     }
     return withoutPendingDeletions(/** @type {any[]} */ (service().chatIndex()), pending());
   }
-  ipcMain.handle('host:machines', () => (allowed() ? service().list() : NONE));
+  ipcMain.handle('host:machines', () => (allowed() ? service().list({ reread: true }) : NONE));
   ipcMain.handle('host:chatIndex', (_e, open) => (allowed() ? indexOf(open) : []));
   const adopt = createAdoptMachineChat({
     row: (id) => /** @type {any} */ (service().row(id)),

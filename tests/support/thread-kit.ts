@@ -6,6 +6,7 @@ import { mock, afterEach } from 'node:test';
 import { registerHooks } from 'node:module';
 import { sourceExports } from './source-modules.ts';
 import { STORE_SLICES, storeSliceNames, stubSlice } from './stubs.ts';
+import { lookAtScreen } from './lookAtScreen.ts';
 import { inspect } from 'node:util';
 import { createElement, act, useSyncExternalStore, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -84,6 +85,8 @@ export const stubComponent = (name: string) => (props: any) =>
 /* ---------------------------------------------------------------- the store */
 
 export const baseState = () => ({
+  // the window shows a chat: a page without a side pane is a test's own to say
+  route: { name: 'thread', id: 'chat' } as Record<string, any>,
   threads: {} as Record<string, any>,
   runtime: {} as Record<string, any>,
   chatNotes: {} as Record<string, any>,
@@ -171,6 +174,7 @@ export async function render(el: ReactElement) {
       mounted.delete(r);
       await act(async () => r.unmount());
       host.remove();
+      lookAtScreen();
     },
   };
 }

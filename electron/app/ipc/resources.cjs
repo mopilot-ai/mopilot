@@ -84,9 +84,13 @@ function register(ipcMain, deps, o) {
     for (const [kind, dir] of Object.entries(folders(app))) out[kind] = (await dirSize(dir)).bytes;
     return out;
   });
+  // false: there is no such folder to show
   ipcMain.handle('resources:reveal', async (_e, kind) => {
     const dir = folders(app)[String(kind)];
-    return !!dir && !(await shell.openPath(dir));
+    if (!dir || !fs.existsSync(dir)) return false;
+    const error = await shell.openPath(dir);
+    if (error) throw new Error(error);
+    return true;
   });
   ipcMain.handle('resources:health', () => health({ app, statfs, pressure }));
 }

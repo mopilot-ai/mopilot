@@ -50,6 +50,7 @@ mock.module('../src/components/harness/codex/settings.tsx', {
 mock.module('../src/components/harness/codex/PluginSettings.tsx', { namedExports: stubs('PluginSettings') });
 const { ClaudePage } = await import('../src/components/harness/claude/Page.tsx');
 const { CodexPage } = await import('../src/components/harness/codex/Page.tsx');
+const { searchHit } = await import('../src/lib/searchHit.ts');
 
 // the page's sections; the header above the tabs is checked on its own
 const shown = (host: HTMLElement) =>
@@ -125,4 +126,24 @@ test('the Codex page connects once and shows each tab, or what needs Codex while
   assert.equal(r2.host.querySelector('nav')?.getAttribute('data-tab'), 'overview');
   assert.ok(shown(r2.host).includes('Personalization'));
   await r2.unmount();
+});
+
+test("a Settings search hit goes back to the section its route names, whichever the page's own tabs went to since", async () => {
+  store.set({ ok: true });
+  claudeStatus = { state: 'ready', bin: '/bin/claude' };
+  const { act } = await import('react');
+  for (const Page of [CodexPage, ClaudePage])
+    for (const [named, other] of [
+      [undefined, 'extensions'],
+      ['advanced', 'overview'],
+    ]) {
+      const r = await mount(h(Page, { tab: named }));
+      const at = () => r.host.querySelector('nav')?.getAttribute('data-tab');
+      await tab(r.host, other!);
+      assert.equal(at(), other);
+      // the same hit again: the route, and so `tab`, stays as it is
+      await act(async () => searchHit());
+      assert.equal(at(), named ?? 'overview');
+      await r.unmount();
+    }
 });

@@ -148,6 +148,7 @@ function register(ipcMain, deps, o = {}) {
     unseal: (text) => safe.decryptString(Buffer.from(text, 'base64')),
     push: (event) => asks.push('slack', event),
     onError: (e) => noteIgnored("keep a bot's Slack connection", e),
+    onChange: () => broadcastAll('molly:changed'),
     // direct messages seen before, from the newest of each, to catch up after a dropped connection
     missed: (botId) => {
       const newest = new Map();
@@ -235,8 +236,24 @@ function register(ipcMain, deps, o = {}) {
     addHook(live.controller, 'onFailure', (chatId, failure) => {
       try {
         agentFailing(chatId, failure);
+        service.turnFailed(chatId, failure);
       } catch (error) {
         noteIgnored('remember why a bot’s turn failed', error);
+      }
+    });
+    // a background run whose turn ends without finishing is recorded with why
+    addHook(live.controller, 'onSkipped', (chatId) => {
+      try {
+        service.runSkipped(chatId);
+      } catch (error) {
+        noteIgnored('record a skipped background run', error);
+      }
+    });
+    addHook(live.controller, 'onCrash', (chatId) => {
+      try {
+        service.turnCrashed(chatId);
+      } catch (error) {
+        noteIgnored('record a background run whose agent quit', error);
       }
     });
     addHook(live.controller.state, 'publish', (e) => {
@@ -366,7 +383,9 @@ function register(ipcMain, deps, o = {}) {
   // the kept copy of a damaged store, shown in the file manager; its path never reaches the page
   handle('molly:revealCopy', () => {
     const copy = /** @type {any} */ (service.error)?.setAside;
-    deps.shell.showItemInFolder(copy && fsOps.existsSync(copy) ? copy : file);
+    // the store's own path holds an empty new file once the damaged one is set aside, so it is never shown in its place
+    if (!copy || !fsOps.existsSync(copy)) throw Object.assign(new Error('There is no copy to show.'), { code: 'no_copy' });
+    deps.shell.showItemInFolder(copy);
     return true;
   });
   handle('molly:acknowledge', () => {

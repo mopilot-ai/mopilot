@@ -194,7 +194,8 @@ function SignedOutBanner() {
   const who = called(out.login, out.email);
   const recheck = () => {
     void refreshClaudeAccounts();
-    return recheckClaude();
+    // the banner's login, which a chat may hold apart from the one new chats use
+    return recheckClaude(out.login);
   };
   const use = (id: string) => (chatId ? pinClaudeChat(chatId, id) : switchClaudeAccount(id));
   return (

@@ -159,6 +159,7 @@ test('rendered Markdown: the outline closes without a caret, a jump and the way 
   assert.equal(rows(r.host).length, 2);
   await key(filter, { key: 'Escape' });
   assert.equal(r.host.querySelector('.file-nav'), null);
+  assert.equal(document.activeElement, r.host.querySelector('.file-view'), 'no code to go back to: the view hears its keys');
   await click(button(r.host, 'Outline')!);
   await until(() => rows(r.host).length === 2, 'headings');
   await click(r.host.querySelectorAll('.file-nav-row')[1]);

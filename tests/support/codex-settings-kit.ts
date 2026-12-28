@@ -38,7 +38,10 @@ const stubs: Record<string, string> = {
   '../../../store/projects': f + `export const currentCwdForNewChat=()=>f.cwd??'/proj';`,
   '../../../store/connection': f + `export const loadConfig=async()=>{f.calls.push('loadConfig');};`,
   '../../../harness/adapters/codex': f + 'export const codexRequest=(m,p)=>{f.calls.push(m);f.params.push([m,p]);return f.answer(m,p);};',
-  '../../../session/open': f + `export const openFile=(p)=>{f.opened.push(p);};export const openLink=(u)=>{f.opened.push(u);};`,
+  '../../../session/open':
+    f +
+    `export const openFile=(p)=>{f.opened.push(p);};export const openLink=(u)=>{f.opened.push(u);};
+    export const codexHomeNow=async()=>{const home=f.state.codexHome??f.mainHome;if(!home) throw new Error('main is gone');return home;};`,
   '../../ui/WebLink':
     f +
     `import {jsx} from 'react/jsx-runtime';

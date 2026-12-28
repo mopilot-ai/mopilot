@@ -13,6 +13,7 @@ import { InStatusSlot, useStatusSlot } from '../thread/statusSlot';
 import { InlineCounts } from '../tasks/SessionsCount';
 import { claudeActivityLabel } from '../../session/activityUx';
 import { markActivity } from '../../session/activityWords';
+import { besideChat } from '../../session/besideChat';
 import { activeStepLabel, Shimmer } from '../thread/items/presentation';
 import {
   itemSteps,
@@ -219,7 +220,10 @@ export function AgentRow({ run, chatId }: { run: AgentRun; chatId: string }) {
   const running = status === 'running';
   const verb = agentVerb(status);
   return (
-    <button className={`agent-row agent-card-cell ${status}`} onClick={() => openAgentPage(chatId, run.key, run.description)}>
+    <button
+      className={`agent-row agent-card-cell ${status}`}
+      onClick={() => besideChat(chatId, () => openAgentPage(chatId, run.key, run.description))}
+    >
       <MorphText morphKey={verb} className="agent-row-verb">
         {running ? <Shimmer>{verb}</Shimmer> : <span className="agent-row-verb-text">{verb}</span>}
       </MorphText>

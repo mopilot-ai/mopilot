@@ -4,6 +4,7 @@ import { MorphText } from '../ui/MorphText';
 import { stopAllTasks } from '../../store/send';
 import { useStore } from '../../store/core';
 import { toggleTasksPane } from '../../store/panes';
+import { besideChat } from '../../session/besideChat';
 import { awaitsApproval, FINISHED_HOLD_MS, finishedLabel, isRunningTask, runningLabel, waitingLabel } from '../../lib/tasks';
 import { useSession } from '../../store/session/useSession';
 import { useChatTasks } from './TaskList';
@@ -71,7 +72,7 @@ export function useTasksTabPressed(chatId: string): boolean {
 
 function TasksCount({ chatId, pill }: { chatId: string; pill: PillState }) {
   const pressed = useTasksTabPressed(chatId);
-  const open = () => toggleTasksPane(chatId);
+  const open = () => besideChat(chatId, () => toggleTasksPane(chatId));
   if (!pill.live) {
     return (
       <button className="tasks-count" title="View background tasks" aria-pressed={pressed} onClick={open}>

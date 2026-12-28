@@ -13,11 +13,11 @@ const WORDS = {
   'model-gone': "The bot's model is no longer available.",
 };
 
-/** One plain sentence for why a send or a start failed. @param {any} error */
-function plainCause(error) {
+/** One plain sentence for why a send, a start or a turn failed; `unknown`: said when the cause is none of the known ones. @param {any} error */
+function plainCause(error, unknown = 'The message could not be sent.') {
   if (error?.code === 'chat_gone') return 'Its chat is gone.';
   const reason = failureReason({ message: error?.message, signal: error?.code, phase: 'start' });
-  return WORDS[reason] ?? 'The message could not be sent.';
+  return WORDS[reason] ?? unknown;
 }
 
 const PROBLEM = { 'signed-out': 'signed-out', 'usage-limit': 'usage-limit' };

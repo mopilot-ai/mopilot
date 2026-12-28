@@ -2,9 +2,10 @@
 
 import { native } from '../lib/native';
 import { useStore, toast, toastFailure } from '../store/core';
-import { openPaneTab } from '../store/panes';
+import { navigate, openPaneTab } from '../store/panes';
+import { hasSidePane, inQuickChat } from '../store/split';
 import { basename } from '../lib/paths';
-import { lookupMessagePath } from '../lib/messagePaths';
+import { lookupMessagePath, type MessagePath } from '../lib/messagePaths';
 import { linkTarget } from '../lib/linkTarget';
 import { parseRemoteCwd, remoteCwd, remotePathOf } from '../lib/remoteFolder';
 import { type LineSpan } from '../lib/lineSpan';
@@ -56,6 +57,14 @@ export function revealPath(p: string): void {
   native.shell.reveal(p).catch(toastFailure(`Couldn't show ${basename(p)}`));
 }
 
+/** Codex's home: as its app-server says it, else where main reads it while no Codex runs. */
+export const codexHomeNow = async (): Promise<string> => useStore.getState().codexHome ?? (await native.fs.configRoots()).codexHome;
+
+/** Open Codex's home, or a file in it; one that can't be found or opened is a toast. */
+export function openInCodexHome(file?: string): void {
+  codexHomeNow().then((home) => openFile(file ? `${home}/${file}` : home), toastFailure("Couldn't find the settings folder"));
+}
+
 /** Open a link in the system browser; one that doesn't open is a toast, not a click that did nothing. */
 export function openLink(url: string): void {
   native.shell.openExternal(url).catch(toastFailure("Couldn't open the link"));
@@ -78,9 +87,9 @@ function isLocalSite(url: string): boolean {
  */
 export function openUrl(url: string, modified = false): void {
   if (!/^https?:\/\//i.test(url)) return openLink(url);
-  const { prefs } = useStore.getState();
-  const destination = isLocalSite(url) ? prefs.localUrlDestination : prefs.webLinkDestination;
-  if ((destination === 'default') !== modified) openLink(url);
+  const s = useStore.getState();
+  const destination = isLocalSite(url) ? s.prefs.localUrlDestination : s.prefs.webLinkDestination;
+  if ((destination === 'default') !== modified || !hasSidePane(s)) openLink(url);
   else openPaneTab('browser', { url, title: url });
 }
 
@@ -96,6 +105,15 @@ export function fileOpenRoute(path: string, span: LineSpan = {}): 'browser' | 'f
 }
 
 /**
+ * Opens a file a reply names outside the app. Whoever wrote the reply picked it, so a click never runs it: a script, a program
+ * or an installer (`opens` false) is shown in Finder, unless an editor is the one that opens files.
+ */
+function openOutside(found: MessagePath): void {
+  if (found.opens || useStore.getState().prefs.openDestination !== 'finder') openPath(found.path);
+  else revealPath(found.path);
+}
+
+/**
  * Open a path a reply names, checked again at the click since it may be gone by now: a folder in Finder, a file beside
  * the conversation (Cmd-click, Ctrl elsewhere: in the preferred app). "~" is the home folder and a relative path is in
  * the chat's folder; one that isn't there is a toast.
@@ -107,14 +125,18 @@ export async function openMessagePath(path: string, cwd?: string | null, span: L
     const at = remotePathOf(path, remote.folder);
     // the chat's machine is not known yet: nothing opens here or there
     if (!remote.machineId) return toast('Still checking where this chat runs. Try again in a moment.', 'error');
+    if (inQuickChat()) return toast('That file is on another machine. Open this chat in the app to see it.', 'error');
     if (external || !at) return toast('That file is on another machine. It opens in the app.', 'error');
-    return openPaneTab('file', {
+    openPaneTab('file', {
       path: at,
       line: span.line,
       endLine: span.endLine,
       cwd: remoteCwd(remote.machineId, remote.folder),
       title: basename(at),
     });
+    // it can't open outside, so a page without a side pane gives way to Home, which shows it
+    if (!hasSidePane(useStore.getState())) navigate({ name: 'home' });
+    return;
   }
   let found;
   try {
@@ -124,11 +146,14 @@ export async function openMessagePath(path: string, cwd?: string | null, span: L
     return;
   }
   if (!found) return toast(`Couldn't find ${basename(path)}`, 'error');
-  if (found.kind === 'dir') return showInFinder(found.path);
-  if (external) return openPath(found.path);
+  // an app is a folder too: it is shown there, not started
+  if (found.kind === 'dir') return found.opens ? showInFinder(found.path) : revealPath(found.path);
+  if (external) return openOutside(found);
   const route = fileOpenRoute(found.path, span);
   // a page opens as a page, in the browser tab main allows for that one file; a file with no preview is shown in Finder
   if (route === 'finder') return revealPath(found.path);
+  // nothing would show it beside this page (MoMo, Bots, Quick Chat): it opens in its own app
+  if (!hasSidePane(useStore.getState())) return openOutside(found);
   if (route === 'browser') {
     let page;
     try {

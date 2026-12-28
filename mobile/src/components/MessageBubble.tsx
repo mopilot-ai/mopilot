@@ -123,7 +123,7 @@ export const MessageBubble = memo(function MessageBubble({
     return (
       <>
         {attached}
-        <YourBubble {...touch}>
+        <YourBubble ref={menu.held} {...touch}>
           <Tap feel="none" accessible={false} onLongPress={menu.open} delayLongPress={350}>
             {quotes && (
               <View style={worded && { marginBottom: 8 }}>

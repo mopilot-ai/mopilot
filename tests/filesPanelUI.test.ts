@@ -325,7 +325,7 @@ for (const oldState of ['cached', 'pending result', 'pending failure']) {
 }
 
 for (const nested of [false, true])
-  for (const failure of [new Error('EACCES'), 'read failed', null, '']) {
+  for (const failure of [new Error('Permission denied.'), 'read failed', null, '']) {
     test(`a ${nested ? 'nested' : 'root'} folder read failure ${String(failure)} can be retried`, async (t) => {
       const path = nested ? '/retry/src' : '/retry';
       tree['/retry'] = nested ? [{ fileName: 'src', isDirectory: true }] : [];
@@ -347,7 +347,7 @@ for (const nested of [false, true])
       await settle(act);
       const retry = r.host.querySelector(`[aria-label="Retry reading ${path}"]`) as HTMLButtonElement | null;
       assert.ok(retry);
-      assert.match(retry.textContent ?? '', /Could not read folder/);
+      assert.match(retry.textContent ?? '', /^Could not read folder: [\w ]+\. Retry$/);
       assert.ok(!r.host.querySelector('.file-node.muted:not(button)'));
       failing = false;
       await act(async () => retry.click());

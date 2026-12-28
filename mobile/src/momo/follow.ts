@@ -1,7 +1,9 @@
-// Serialize MoMo follow and unfollow requests so a retired view cannot unsubscribe its replacement.
+// Serialize MoMo follow and unfollow requests, chat by chat, so a retired view cannot unsubscribe its replacement.
 import type { MobileRuntime } from '../contracts';
+import { COMPUTER_CHANGED } from '../presentation/follow';
+import { linesOf, type FollowLines } from '../presentation/followLine';
 
-const tails = new WeakMap<MobileRuntime, Promise<unknown>>();
+const lines = new WeakMap<MobileRuntime, FollowLines>();
 
 export function momoFollow(
   runtime: MobileRuntime,
@@ -12,18 +14,21 @@ export function momoFollow(
   pair: string | null = runtime.snapshot().selectedPair,
 ): Promise<unknown> {
   const owner = runtime.snapshot();
-  const result = (tails.get(runtime) ?? Promise.resolve())
-    .catch(() => {
-      /* Continue the queue after a refused request. */
-    })
-    .then(() => {
-      const now = runtime.snapshot();
-      const channel = channelId ? { channelId } : {};
-      if (method === 'momo.chat.unfollow' && pair && pair !== now.selectedPair) return runtime.request(method, channel, pair);
-      if (now.selectedPair !== owner.selectedPair || now.generation !== owner.generation)
-        throw new Error('The connected computer changed. Try again.');
-      return runtime.request(method, method === 'momo.chat.follow' ? { items: 50, ...channel } : channel);
+  const line = linesOf(lines, runtime);
+  const key = JSON.stringify([owner.selectedPair, owner.generation, channelId]);
+  const channel = channelId ? { channelId } : {};
+  const current = () => {
+    const now = runtime.snapshot();
+    if (now.selectedPair !== owner.selectedPair || now.generation !== owner.generation) throw new Error(COMPUTER_CHANGED);
+  };
+  if (method === 'momo.chat.unfollow')
+    return line.end(key, () => {
+      if (pair && pair !== runtime.snapshot().selectedPair) return runtime.request(method, channel, pair);
+      current();
+      return runtime.request(method, channel);
     });
-  tails.set(runtime, result);
-  return result;
+  return line.follow(key, { chat: null, same: '', gaps: owner.relinks ?? 0 }, () => {
+    current();
+    return runtime.request(method, { items: 50, ...channel });
+  });
 }

@@ -47,7 +47,7 @@ export function RunningTasks({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<RunningTask | null>(null);
-  const { tasks, ahead, answered, error, stopping, stop } = useRunningTasks(request, chatId, on, open ? (picked?.id ?? null) : null);
+  const { tasks, ahead, answered, error, stopping, stop } = useRunningTasks(request, chatId, on, open, open ? (picked?.id ?? null) : null);
   const before = useTaskMemory(tasks, ahead, answered, last, learned);
   // the task's page keeps what it last knew once the task is gone from the list
   const listed = tasks.find((task) => task.id === picked?.id);
@@ -89,6 +89,7 @@ export function RunningTasks({
             ahead={ahead}
             error={error}
             stopping={stopping === shown.id}
+            away={!on}
             stop={() => void stop(shown.id)}
           />
         ) : (
@@ -101,6 +102,7 @@ export function RunningTasks({
                     task={task}
                     ahead={ahead}
                     stopping={stopping === task.id}
+                    away={!on}
                     stop={() => void stop(task.id)}
                     open={() => setPicked(task)}
                   />
@@ -132,15 +134,17 @@ function useFacts(task: RunningTask, ahead: number, state?: string): string {
     .join(' · ');
 }
 
-function StopDisc({ title, stopping, stop }: { title: string; stopping: boolean; stop: () => void }) {
+/** `away`: its computer cannot be told now, so the button is off. */
+function StopDisc({ title, stopping, away, stop }: { title: string; stopping: boolean; away: boolean; stop: () => void }) {
   const theme = useTheme();
   const { t } = useTranslation();
+  const off = stopping || away;
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={t('transcript.stopTask', { name: title })}
-      accessibilityState={{ disabled: stopping, busy: stopping }}
-      disabled={stopping}
+      accessibilityState={{ disabled: off, busy: stopping }}
+      disabled={off}
       onPress={stop}
       style={{
         width: size.disc,
@@ -151,7 +155,11 @@ function StopDisc({ title, stopping, stop }: { title: string; stopping: boolean;
         backgroundColor: theme.fill,
       }}
     >
-      {stopping ? <ActivityIndicator size="small" color={theme.ink2} /> : <Icon name="stop.fill" glyph="■" size={14} color={theme.ink} />}
+      {stopping ? (
+        <ActivityIndicator size="small" color={theme.ink2} />
+      ) : (
+        <Icon name="stop.fill" glyph="■" size={14} color={away ? theme.ink3 : theme.ink} />
+      )}
     </Tap>
   );
 }
@@ -160,12 +168,14 @@ function TaskRow({
   task,
   ahead,
   stopping,
+  away,
   stop,
   open,
 }: {
   task: RunningTask;
   ahead: number;
   stopping: boolean;
+  away: boolean;
   stop: () => void;
   open: () => void;
 }) {
@@ -187,7 +197,7 @@ function TaskRow({
           {facts}
         </Text>
       </Tap>
-      {task.stoppable && <StopDisc title={task.title} stopping={stopping} stop={stop} />}
+      {task.stoppable && <StopDisc title={task.title} {...{ stopping, away, stop }} />}
     </View>
   );
 }
@@ -198,6 +208,7 @@ function TaskPage({
   ahead,
   error,
   stopping,
+  away,
   stop,
 }: {
   task: RunningTask;
@@ -205,6 +216,7 @@ function TaskPage({
   ahead: number;
   error: string | null;
   stopping: boolean;
+  away: boolean;
   stop: () => void;
 }) {
   const theme = useTheme();
@@ -219,7 +231,7 @@ function TaskPage({
           {!!task.latestTool && <Text style={quiet}>{t('transcript.latest', { name: task.latestTool })}</Text>}
           {running && !task.stoppable && <Text style={quiet}>{t('transcript.stopThere')}</Text>}
         </View>
-        {running && task.stoppable && <StopDisc title={task.title} stopping={stopping} stop={stop} />}
+        {running && task.stoppable && <StopDisc title={task.title} {...{ stopping, away, stop }} />}
       </View>
       <ErrorLine text={error} />
       {!!task.output && <CodeBlock code={task.output} selectable />}

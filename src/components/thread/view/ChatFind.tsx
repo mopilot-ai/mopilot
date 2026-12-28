@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import type { TurnState } from '../../../store/types';
 import { chatFindMatches, firstMatch, foldTerm, stepMatch, type ChatFindMatch } from '../../../session/chatFind';
+import { chatViewFor } from '../../../lib/chatViews';
 import { useEffectOn } from '../../../lib/effects';
 import { ChevronDown, ChevronUp, Search, X } from '../../ui/icons';
 import { findRanges, showFindHighlights } from './chatFindRanges';
@@ -170,12 +171,7 @@ export function useChatFindRequest(threadId: string, scrollRef: RefObject<HTMLEl
     const onFind = (event: Event) => {
       if ((event as CustomEvent<{ threadId?: string }>).detail?.threadId !== threadId) return;
       const mine = scrollRef.current?.closest('.thread-view');
-      // a view hidden behind another (the side pane in full view) is not where find can show
-      const views = [...document.querySelectorAll<HTMLElement>('.thread-view')].filter(
-        (v) => v.dataset.threadId === threadId && !v.closest('[hidden]'),
-      );
-      const focused = document.activeElement?.closest<HTMLElement>('.thread-view');
-      if (!mine || mine !== (focused && views.includes(focused) ? focused : views[0])) return;
+      if (!mine || mine !== chatViewFor(threadId)) return;
       // nothing focused (the page itself) gives focus to the transcript on close
       const active =
         document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;

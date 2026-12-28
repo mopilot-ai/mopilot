@@ -138,12 +138,12 @@ export type ImportStarted = { ok: true; jobId: string; sites: ImportSite[]; fail
 
 export type ImportFinished = { ok: true; results: Partial<Record<ImportKind, ImportKindResult>> } | ImportFailure;
 
-/** What imports brought, for Settings → Browser → Imported data. */
+/** What imports brought, for Settings → Browser → Imported data; `profile` names the profile it went into, when not the shared one. */
 export interface ImportedData {
   history: { source: string; count: number }[];
   bookmarks: { source: string; count: number }[];
-  cookies: { site: string; source: string; importedAt: number; count: number }[];
-  passwords: { source: string; count: number }[];
+  cookies: { site: string; source: string; importedAt: number; count: number; profile?: { id: string; name: string } }[];
+  passwords: { source: string; count: number; profile?: { id: string; name: string } }[];
   last: { source: string; profile: string; at: number; results: Partial<Record<ImportKind, ImportKindResult>> } | null;
 }
 

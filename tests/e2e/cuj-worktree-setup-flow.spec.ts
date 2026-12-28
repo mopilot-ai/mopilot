@@ -93,6 +93,9 @@ test('an orca.yaml setup script is approved, runs in view, fails, retries and as
   await sidebar(page).getByRole('button', { name: 'New chat in demo' }).click();
   await send(page, 'second');
   await expect(dialog(page)).toContainText("demo's setup script changed. Run the new version?");
+  // the next keys of somebody typing as it comes are no answer (#6766)
+  await expect(dialog(page)).toBeFocused();
+  for (const key of ['Space', 'Enter']) await page.keyboard.press(key);
   await shot('setup-6-changed');
   await dialog(page).getByRole('button', { name: "Don't run" }).click();
   await expect(page.getByRole('main').getByText('fake-codex: second', { exact: true })).toBeVisible();

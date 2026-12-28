@@ -111,8 +111,11 @@ test('on a subscription each provider ends with its reset cards, folded, and no 
   assert.equal(r.host.querySelector('details summary')?.textContent, 'Usage limit resets');
   assert.equal((r.host.querySelector('details') as HTMLDetailsElement).open, false);
   assert.deepEqual(resets(r.host), ['claude']);
+  // the names a Settings search finds it by: any provider's, or this one's
+  assert.equal(r.host.querySelector('details')?.dataset.setting, 'resets resets-claude');
   await r.render(h(ProviderExtras, { h: 'codex' }));
   assert.deepEqual(resets(r.host), ['codex']);
+  assert.equal(r.host.querySelector('details')?.dataset.setting, 'resets resets-codex');
   await r.unmount();
 });
 

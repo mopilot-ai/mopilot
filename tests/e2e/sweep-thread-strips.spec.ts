@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
+import { pressMenu } from './fixtures/menu';
 import { SYSTEM_THEME } from './fixtures/shoot';
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
@@ -134,12 +135,14 @@ test.describe('a terminal chat', () => {
     seed: { uiState: { prefs: { defaultHarness: 'acp:opencode' } } },
   });
 
-  test('its ended agent is started again from the bar', async ({ page }) => {
+  test('its ended agent is started again from the bar, and the menu’s Find in Chat searches its terminal', async ({ page, harness }) => {
     await page.getByRole('button', { name: 'Add files and more' }).click();
     await page.locator('.add-panel-item', { hasText: /^opencode$/ }).click();
     const bar = page.locator('.terminal-chat-bar');
     await expect.poll(runs).toBe(1);
     await bar.getByRole('button', { name: /^(Start again|Start over)$/ }).click();
     await expect.poll(runs).toBe(2);
+    expect(await pressMenu(harness, 'Find in Chat')).toBe(true);
+    await expect(page.getByRole('textbox', { name: 'Find in terminal' })).toBeFocused();
   });
 });

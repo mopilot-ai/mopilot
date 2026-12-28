@@ -2,8 +2,8 @@
 // window closes (and starts so with --no-startup-window), and chrome.tabs.create without a windowId then throws
 // "No current window". The tab opens in a new normal window instead, unfocused unless asked, so the user's work in
 // another app keeps the focus. Overlapping opens while that window is being made share it rather than each making one.
-// A chat's tab takes the place of the page that only woke the extension, if one is there (#6648, wakePage.mjs).
-import { wakePage } from './wakePage.mjs';
+// A chat's tab takes the place of the page that only woke the extension, where that can't close itself (#6648, wakePage.mjs).
+import { wakePages } from './wakePage.mjs';
 
 const NO_WINDOW = /no current window/i;
 
@@ -43,18 +43,23 @@ export function tabOpener(chrome, log) {
       if (opening === made) opening = null;
     }
   };
-  /** Opens the tab where `page` is, unless its chat has a window already, and closes the page once the tab keeps the window. */
-  const replace = async (/** @type {any} */ page, /** @type {any} */ props, /** @type {boolean} */ focused) => {
-    const place = props.windowId == null ? { windowId: page.windowId, index: page.index, active: page.active } : {};
-    const tab = await chrome.tabs.create({ ...props, ...place }).catch((/** @type {unknown} */ error) => {
+  return async (props, { focused = false, chat = false } = {}) => {
+    const woke = chat ? await wakePages(chrome).catch((error) => void log('look for the page that woke the extension', error)) : undefined;
+    const page = woke?.pages[0];
+    if (!page) return open(props, focused, false);
+    const { others } = woke;
+    // in a window of its own beside others the page closes itself. That window is in front now, so the tab says where it goes: where the user was last
+    const apart = others.length > 0 && !others.some((t) => t.windowId === page.windowId);
+    const place = apart
+      ? { windowId: others.reduce((a, b) => (b.lastAccessed > a.lastAccessed ? b : a)).windowId }
+      : { windowId: page.windowId, index: page.index, active: page.active };
+    const tab = await chrome.tabs.create(props.windowId == null ? { ...props, ...place } : props).catch((/** @type {unknown} */ error) => {
       log('open a tab where the page that woke the extension is', error);
       return open(props, focused, false);
     });
-    await chrome.tabs.remove(page.id).catch((/** @type {unknown} */ error) => log('close the page that woke the extension', error));
+    // the page goes once the tab keeps the window
+    if (!apart)
+      await chrome.tabs.remove(page.id).catch((/** @type {unknown} */ error) => log('close the page that woke the extension', error));
     return tab;
-  };
-  return async (props, { focused = false, chat = false } = {}) => {
-    const page = chat && (await wakePage(chrome).catch((error) => log('look for the page that woke the extension', error)));
-    return page ? replace(page, props, focused) : open(props, focused, false);
   };
 }

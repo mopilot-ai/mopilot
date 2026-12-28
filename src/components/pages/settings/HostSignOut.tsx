@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { toast } from '../../../store/core';
 import { native } from '../../../lib/native';
+import { useHostMachines } from '../../../lib/hostMachines';
 import type { HostSignOutResult } from '../../../lib/native/host';
 import { userError } from '../../../../shared/userError.mjs';
 import { agentLabel } from '../../../../shared/host/agentReadiness.mjs';
@@ -21,12 +22,14 @@ export function signOutLine(r: HostSignOutResult): string {
 export function HostSignOut({ onSignedOut }: { onSignedOut: () => void }) {
   const [asking, setAsking] = useState(false);
   const [running, setRunning] = useState(false);
-  const [results, setResults] = useState<HostSignOutResult[] | null>(null);
+  const { registryUnreadable } = useHostMachines();
+  // `unread`: main could not read every saved machine, so it did not reach them all
+  const [results, setResults] = useState<{ machines: HostSignOutResult[]; unread: boolean } | null>(null);
   const run = async () => {
     setAsking(false);
     setRunning(true);
     try {
-      setResults(await native.host.signOutEverywhere());
+      setResults({ machines: await native.host.signOutEverywhere(), unread: !!registryUnreadable });
       onSignedOut();
     } catch (e) {
       toast(userError(e), 'error');
@@ -53,14 +56,15 @@ export function HostSignOut({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       {results && (
         <ul className="host-signout-results" aria-label="Sign out results">
-          {results.length === 0 ? (
-            <li>No machines.</li>
+          {results.machines.map((r) => (
+            <li key={r.id} className={`host-signout ${r.state}`}>
+              {signOutLine(r)}
+            </li>
+          ))}
+          {results.unread ? (
+            <li className="host-signout offline">Saved machines that couldn't be read were not signed out.</li>
           ) : (
-            results.map((r) => (
-              <li key={r.id} className={`host-signout ${r.state}`}>
-                {signOutLine(r)}
-              </li>
-            ))
+            !results.machines.length && <li>No machines.</li>
           )}
         </ul>
       )}

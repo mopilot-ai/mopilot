@@ -1,6 +1,6 @@
 // A rail row that does something, set apart from the places above it (Main, Everything, channels), which are links to where MoMo is: a plus and the action's words, full width like a row ("New channel or group"). With two things to make (a channel, a group) it opens a small menu of them (closes on Escape and on a click anywhere else).
 import { useEffect, useRef, useState } from 'react';
-import { imeComposing } from '../../../lib/focus';
+import { cancelOnEscape } from '../../../lib/focus';
 import { Plus } from '../../ui/icons';
 import { SHELL_COPY } from './shellCopy';
 import styles from './momoShell.module.css';
@@ -31,12 +31,13 @@ export function PlusMenu({
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !imeComposing(e) && setOpen(false);
+    // heard first, so MoMo's own Escape leaves the open pane alone
+    const esc = (e: KeyboardEvent) => cancelOnEscape(e, () => setOpen(false));
     window.addEventListener('mousedown', away);
-    window.addEventListener('keydown', esc);
+    window.addEventListener('keydown', esc, true);
     return () => {
       window.removeEventListener('mousedown', away);
-      window.removeEventListener('keydown', esc);
+      window.removeEventListener('keydown', esc, true);
     };
   }, [open]);
   const pick = (run: () => void) => () => {

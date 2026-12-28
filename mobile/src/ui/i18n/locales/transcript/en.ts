@@ -95,6 +95,7 @@ export default {
   notStarted: 'It did not start.',
   tooLong: 'This chat is too long. Start a new one.',
   closedMeanwhile: 'MoPilot closed while it was working.',
+  sendItAgain: 'To retry, send your message again with its pictures or quotes.',
   running_one: '{{count}} running',
   running_other: '{{count}} running',
   subAgent: 'Sub-agent',

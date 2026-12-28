@@ -9,7 +9,7 @@ import { navigate } from '../../store/panes';
 import { Tooltip } from '../ui/Popover';
 import { SquarePen } from '../ui/icons';
 import { useTitleBarSlot } from '../titleBar/titleBarSlot';
-import { mollyCall, selectedBot, useMollyEnabled, useMollyState } from './useMolly';
+import { mollyCall, refreshMolly, selectedBot, useMollyEnabled, useMollyState } from './useMolly';
 import { BotHomeChat } from './BotHomeChat';
 import { BotHome } from './BotHome';
 import { BotChats } from './BotChats';
@@ -131,7 +131,13 @@ export function BotsRoute({ route }: { route: Route }) {
         <div className={`${s.card} ${s.error}`}>
           <h2 className={s.title}>Your bots could not open</h2>
           <p className={s.purpose}>{state.error.message}</p>
-          {state.error.code === 'newer' ? null : (
+          {state.error.code === 'newer' ? null : state.error.code !== 'damaged' ? (
+            <div className={s.actions}>
+              <button type="button" className={s.button} disabled={loading} onClick={() => void refreshMolly()}>
+                Try again
+              </button>
+            </div>
+          ) : (
             <div className={s.actions}>
               <button
                 type="button"

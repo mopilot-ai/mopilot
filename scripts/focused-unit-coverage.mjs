@@ -54,8 +54,8 @@ export function parseCoverageArgs(
   }
   if (related) {
     const base = opts.changed ?? 'origin/main';
-    const changed = changedFiles(base, git);
-    const users = changed.length ? graph(repoRoot) : new Map();
+    const users = changedPaths(base, git, { deleted: true }).length ? graph(repoRoot) : new Map();
+    const changed = changedFiles(base, git, users);
     const reached = changed.length ? relatedTests(changed, users) : [];
     // release-only, so named for the change to update rather than run (scripts/related-tests.mjs)
     opts.specs = relatedSpecs(changed, users);

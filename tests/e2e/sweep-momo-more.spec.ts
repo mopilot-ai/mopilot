@@ -2,6 +2,7 @@
 // e2e-runner: nightly
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
+import { pressMenu } from './fixtures/menu';
 import { goToMomoSettings, momoChatSession, openMomo, settingsGroup } from './fixtures/momo';
 import { pressHides } from './fixtures/pressAway';
 
@@ -51,7 +52,7 @@ test('Hide Quick Chat hides its window', async ({ page, harness }) => {
 test.describe('with both agents', () => {
   test.use({ harnesses: 'both' });
 
-  test('a bot takes another agent and opens its Home Chat', async ({ page }) => {
+  test('a bot takes another agent and opens its Home Chat, which the menu’s Find in Chat searches', async ({ page, harness }) => {
     test.setTimeout(120_000);
     const bot = () => page.evaluate(async () => (await (window as any).native.molly.state()).bots[0]);
     await page.getByRole('complementary').getByRole('button', { name: 'Bots', exact: true }).click();
@@ -63,5 +64,9 @@ test.describe('with both agents', () => {
     await page.getByRole('button', { name: 'Chats', exact: true }).first().click();
     await page.getByRole('button', { name: /^Say hello to / }).click();
     await expect.poll(async () => (await bot()).chats.some((c: any) => c.role === 'home'), { timeout: 30_000 }).toBe(true);
+    // the page shows the chat without being its own page
+    await expect(page.locator('.thread-view[data-thread-id]')).toBeVisible();
+    expect(await pressMenu(harness, 'Find in Chat')).toBe(true);
+    await expect(page.getByRole('textbox', { name: 'Find in chat' })).toBeVisible();
   });
 });

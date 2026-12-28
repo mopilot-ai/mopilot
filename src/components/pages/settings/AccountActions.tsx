@@ -33,7 +33,7 @@ export function AccountActions({ h, add }: { h: HarnessId; add: ReactNode }) {
           />
         </div>
       )}
-      <div className="acct-add-row" data-harness={h}>
+      <div className="acct-add-row" data-harness={h} data-setting="add-account">
         {add}
         {/* no key yet: the form; a saved key not in use: switch to it (not every harness lists its key as a row) */}
         {billing.mode !== 'apiKey' && !editing && (

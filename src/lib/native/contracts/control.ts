@@ -77,6 +77,8 @@ export interface ComputerStatus {
   permissions: Record<ComputerPermission, boolean> | null;
   /** the capability health record's verdict on computer use (electron/capabilities/capabilityHealth.cjs) */
   health?: CapabilityHealthSurface | null;
+  /** the file of the always-allowed and blocked apps can't be read: a list that is empty then says nothing */
+  unread?: boolean;
   grants: { global: ComputerGrant[]; chats: { chatId: string; grants: ComputerGrant[] }[] };
   /** what is approved on each Host's desktop, apart from this Mac's lists */
   machines?: { id: string; name: string; global: ComputerGrant[]; chats: { chatId: string; grants: ComputerGrant[] }[] }[];

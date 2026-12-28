@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { Plus } from '../ui/icons';
 import type { DiffCell, DiffCommentPicker } from './DiffComments';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
+import { shortcutsBlocked } from '../../lib/shortcutFocus';
 
 type Columns = (DiffCell | undefined)[][];
 interface SelectionPosition {
@@ -115,10 +116,12 @@ export function DiffCommentSurface({
       update();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !imeComposing(event) && ownedRange(root)) {
-        window.getSelection()!.removeAllRanges();
-        setSelected(null);
-      }
+      // Escape drops the selected lines; it must not also hide the side pane they are in
+      if (!shortcutsBlocked() && ownedRange(root))
+        cancelOnEscape(event, () => {
+          window.getSelection()!.removeAllRanges();
+          setSelected(null);
+        });
     };
     const resize = new ResizeObserver(update);
     resize.observe(root);
@@ -128,7 +131,7 @@ export function DiffCommentSurface({
     window.addEventListener('pointercancel', up);
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
-    window.addEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
     update();
     return () => {
       resize.disconnect();
@@ -138,7 +141,7 @@ export function DiffCommentSurface({
       window.removeEventListener('pointercancel', up);
       window.removeEventListener('scroll', update, true);
       window.removeEventListener('resize', update);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener('keydown', key, true);
     };
   }, [identity, enabled]);
   return (

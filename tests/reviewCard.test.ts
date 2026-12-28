@@ -171,6 +171,20 @@ test('while fixes run the card says so; once every finding is settled it offers 
   await v.unmount();
 });
 
+test('where nothing stands beside the chat, Walk through says so, and Apply fixes or a finished review shows no diff', async () => {
+  setStore({ route: { name: 'bots' } });
+  const v = await render(card({ running: true }));
+  await v.rerender(card({ running: false }));
+  assert.equal(callsTo('store:toast').length, 0, 'nobody pressed anything');
+  await settle(() => button(v, 'Apply fixes')!.click());
+  assert.equal(callsTo('store:askFixes').length, 1);
+  assert.equal(callsTo('store:toast').length, 0);
+  await settle(() => button(v, 'Walk through in diff')!.click());
+  assert.deepEqual(callsTo('store:toast'), [['This page has no side panel to show it in']]);
+  assert.equal(callsTo('store:openFindingsWalk').length, 0);
+  await v.unmount();
+});
+
 test("only the chat's latest review acts; a review that finishes while shown opens its findings in the diff", async () => {
   const v = await render(card({ latest: false }));
   assert.ok(!v.$('.findings-action'));

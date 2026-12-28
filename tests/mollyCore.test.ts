@@ -110,6 +110,10 @@ test('MEMORY.md facts, the loaded lines, forgetting, putting back and restoring'
   assert.equal(forgotten.removed, '* Old note · from: chat');
   assert.doesNotMatch(forgotten.text, /Old note/);
   assert.deepEqual(memory.forgetFact(text, 'nothing'), { text, removed: null, index: -1 });
+  // the page's Forget sends the words of the pressed line: a newer line that also contains them stays
+  const tea = '# Memory\n- 2026-12-02 Likes tea with milk\n- 2026-12-01 Likes tea\n';
+  assert.equal(memory.forgetFact(tea, 'Likes tea').removed, '- 2026-12-01 Likes tea');
+  assert.equal(memory.forgetFact(tea, 'with milk').removed, '- 2026-12-02 Likes tea with milk');
   assert.deepEqual(memory.forgetFact(text, ''), { text, removed: null, index: -1 });
   const back = memory.putBackFact(forgotten.text, forgotten.removed, forgotten.index);
   assert.match(back, /Old note/);

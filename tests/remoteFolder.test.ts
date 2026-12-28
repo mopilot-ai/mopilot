@@ -11,13 +11,13 @@ const toasts: unknown[][] = [];
 const tabs: unknown[][] = [];
 mock.module('../src/store/core.ts', {
   namedExports: {
-    useStore: { getState: () => ({ prefs: {} }) },
+    useStore: { getState: () => ({ prefs: {}, route: { name: 'home' } }) },
     toast: (...a: unknown[]) => toasts.push(a),
     toastFailure: () => () => undefined,
   },
 });
-mock.module('../src/store/panes.ts', { namedExports: { openPaneTab: (...a: unknown[]) => tabs.push(a) } });
-const fake = fakeNative({ fs: { messagePath: async () => ({ path: '/local', kind: 'file' }) } });
+mock.module('../src/store/panes.ts', { namedExports: { openPaneTab: (...a: unknown[]) => tabs.push(a), navigate: () => undefined } });
+const fake = fakeNative({ fs: { messagePath: async () => ({ path: '/local', kind: 'file', opens: true }) } });
 installNative(fake);
 const { RemoteFolderContext, parseRemoteCwd, remoteCwd, remotePathOf, useLinkCwd } = await import('../src/lib/remoteFolder.ts');
 const { lookupMessagePath, useMessagePath, resetMessagePaths } = await import('../src/lib/messagePaths.ts');
@@ -59,7 +59,7 @@ test('a path in a chat on a machine is not looked up on this Mac: no request, no
   assert.equal(found, null);
   assert.equal(fake.callsTo('fs.messagePath').length, 0, 'main was never asked');
   // this Mac's own folder still asks
-  assert.deepEqual(await lookupMessagePath('src/a.ts', '/Users/me/app'), { path: '/local', kind: 'file' });
+  assert.deepEqual(await lookupMessagePath('src/a.ts', '/Users/me/app'), { path: '/local', kind: 'file', opens: true });
   assert.equal(fake.callsTo('fs.messagePath').length, 1);
 });
 
