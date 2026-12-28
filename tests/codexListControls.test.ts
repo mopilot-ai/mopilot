@@ -86,6 +86,14 @@ test('a hook source opens its hooks and closes them again', async () => {
   await v.unmount();
 });
 
+test('a git marketplace can be upgraded whichever way its path is separated', async () => {
+  for (const path of ['/home/.codex/.tmp/marketplaces/team', 'C:\\Users\\a\\.codex\\.tmp\\marketplaces\\team']) {
+    const v = await mount(h(MarketplaceItem, { m: { name: 'team', path, plugins: [] } as never, onChange: () => {} }));
+    assert.equal((byText(v.host, 'button', 'Upgrade') as HTMLButtonElement).disabled, false, path);
+    await v.unmount();
+  }
+});
+
 test('a git marketplace upgrades and says what happened; Remove asks first', async () => {
   const m = { name: 'team', path: '/home/.codex/.tmp/marketplaces/team', plugins: [] } as never;
   let changed = 0;

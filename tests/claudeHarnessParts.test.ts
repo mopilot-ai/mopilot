@@ -299,7 +299,7 @@ test('the banner stays hidden until the login lapsed, then offers the other acco
   await click([...r.host.querySelectorAll('button')].find((b) => b.textContent === 'Sign in')!);
   assert.deepEqual(
     calls.filter((c) => !(['useComposerFamily', 'signedOut'] as (string | null)[]).includes(c[0])),
-    [['pin', 't1', 'o1'], ['refreshAccounts'], ['recheck'], ['relogin', 'L1']],
+    [['pin', 't1', 'o1'], ['refreshAccounts'], ['recheck', 'L1'], ['relogin', 'L1']],
   );
 
   // a Codex chat runs on no Claude login: Claude Code's lapsed one is not its banner (and a Claude chat showed Codex's)

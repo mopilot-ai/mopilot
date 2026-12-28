@@ -66,6 +66,23 @@ export function filePreviewKind(path) {
   return KINDS[previewExtension(path)] ?? 'source';
 }
 
+/** Source and documents (with no preview here) that their default app only reads, on every system. */
+const READ = new Set(
+  (
+    'avi c cc cpp css diff go h heic heif hpp ini java json jsonl key kt log m markdown md mkv mm numbers odp pages patch rs scss ' +
+    'sql swift tif tiff toml ts tsx txt xml yaml yml'
+  ).split(' '),
+);
+
+/**
+ * Whether opening the file in its default app only shows it. A script, a program, an installer or a name with no known
+ * extension may run instead, so this lists what is safe, not what is not.
+ */
+export function opensToRead(path) {
+  const kind = filePreviewKind(path);
+  return (kind !== 'source' && kind !== 'canvas') || READ.has(previewExtension(path));
+}
+
 const BINARY = ['pdf', 'workbook', 'word', 'slides', 'legacy', 'database', 'book', 'rich'];
 
 export function isBinaryPreviewPath(path) {

@@ -338,6 +338,20 @@ test('needs admin rights: the command to run yourself, with Copy', async () => {
   await v.unmount();
 });
 
+test('an admin-only install already on the newest version asks for nothing', async () => {
+  await set([info({ installed: '2.1.302', newer: false, updatable: false, blockedReason: 'needs-admin' })]);
+  const v = await view();
+  assert.doesNotMatch(v.host.textContent!, /Needs admin rights/);
+  assert.equal(maybeText(v.host, 'Copy'), null);
+  assert.equal(v.host.querySelector('.hver-version')!.textContent, '2.1.302 · Native installer');
+  // with no version or no newest to compare, the step still stands
+  for (const unknown of [{ installed: null }, { latest: null }]) {
+    await set([info({ newer: false, updatable: false, blockedReason: 'needs-admin', ...unknown })]);
+    assert.match(v.host.textContent!, /Needs admin rights/);
+  }
+  await v.unmount();
+});
+
 test("the picker's note: only an update on offer, while nothing runs", async () => {
   const r = await render(h(UpdateAvailable, { kind: 'claude' }));
   await set([info()]);

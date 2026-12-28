@@ -13,7 +13,7 @@ const SILENT_MS = 20_000;
 
 class PairPage {
   /**
-   * @param {{ openPage: (url: string) => unknown, offer: (user: boolean) => string, pageId?: () => string, hostRoute?: () => boolean,
+   * @param {{ openPage: (url: string, how: { ownWindow: boolean }) => unknown, offer: (user: boolean) => string, pageId?: () => string, hostRoute?: () => boolean,
    *           silentMs?: number, onSilent?: () => void }} o
    *   offer: a new one-time claim code's token, which replaces any earlier one (PairOffers); pageId: the id whose page opens;
    *   hostRoute: the native host is installed; onSilent: from now on the user goes on in Chrome, not in MoPilot
@@ -48,7 +48,8 @@ class PairPage {
     timer?.unref?.();
     this.timer = timer;
     try {
-      await this.o.openPage(host ? hostPairUrl(id, wake) : claimUrl(pairing.port, token, id, wake));
+      // a page nobody asked for comes and goes without touching the user's window, and the tab in front there
+      await this.o.openPage(host ? hostPairUrl(id, wake) : claimUrl(pairing.port, token, id, wake), { ownWindow: wake });
     } catch (error) {
       clearTimeout(/** @type {any} */ (timer));
       throw error;

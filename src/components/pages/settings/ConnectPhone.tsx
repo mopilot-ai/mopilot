@@ -50,7 +50,8 @@ function Panel({ held }: { held: { current: boolean } }) {
   const [image, setImage] = useState('');
   const fullView = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [renewals, setRenewals] = useState(0);
+  const renewals = useRef(0);
+  const [stopped, setStopped] = useState(false);
   const revision = useRef(0);
   const mounted = useRef(true);
   const starting = useRef(false);
@@ -98,7 +99,6 @@ function Panel({ held }: { held: { current: boolean } }) {
   const phase = pairing?.state;
   // a Mac the relay is turning away cannot register a code: the reason shows instead, and the code follows once it is let in
   const pairable = !!visible && visible.signedIn && visible.enabled && visible.running && !visible.locked && !visible.refusal;
-  const stopped = renewals >= MAX_RENEWALS;
   held.current = HELD.includes(phase ?? '');
   // the phone behind the last prompt names the toast; a renewed code is a new phone, so it starts blank
   if (pairing?.device) device.current = phoneName(pairing.device);
@@ -123,12 +123,17 @@ function Panel({ held }: { held: { current: boolean } }) {
       starting.current = false;
     }
   }, []);
-  // the QR is up as soon as it can be, and a lapsed one is replaced until nobody seems to be scanning
+  // the QR is up as soon as it can be, and a lapsed one is replaced until nobody seems to be scanning. The last is not: a code
+  // made then would wait unseen, and main refuses Show code another while one waits
   useEffect(() => {
     if (!pairable || error || stopped || starting.current || acting.current || (pairing && !RENEW.includes(pairing.state))) return;
-    if (pairing) setRenewals((n) => n + 1);
+    if (pairing && ++renewals.current > MAX_RENEWALS) return setStopped(true);
     void begin();
   }, [pairable, pairing, error, stopped, begin]);
+  const recount = () => {
+    renewals.current = 0;
+    setStopped(false);
+  };
   useEffect(() => {
     let active = true;
     setImage('');
@@ -171,7 +176,7 @@ function Panel({ held }: { held: { current: boolean } }) {
     void action(() => native.remoteSettings.setEnabled(true));
   };
   const retry = () => {
-    setRenewals(0);
+    recount();
     if (!visible?.enabled) {
       // phone access is not on yet: it is switched on again, and the code follows
       setError('');
@@ -307,7 +312,7 @@ function Panel({ held }: { held: { current: boolean } }) {
   if (!pairing?.qr) return <Body text="Starting…" />;
   // a new code on request: the one on show is withdrawn first, and the renewals count starts over. One at a time: the button is off while it works
   const refresh = () => {
-    setRenewals(0);
+    recount();
     setRefreshing(true);
     void action(async () => {
       // main withdraws the code only while nobody has scanned it: a phone that just did keeps its prompt

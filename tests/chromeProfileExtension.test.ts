@@ -1,15 +1,11 @@
-// extensionInProfile: an extension on, off or missing in the Chrome profile a page opens in, from that profile's preferences; ownExtensionInProfile: MoPilot's own, and whether the store warns before it is added there; extensionProfile: which profile has it.
+// extensionInProfile: an extension on, off or missing in the Chrome profile a page opens in, from that profile's preferences; extensionProfile: which profile has it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const {
-  extensionInProfile,
-  ownExtensionInProfile,
-  extensionProfile,
-} = require('../electron/capabilities/browser/chromeProfileExtension.cjs');
+const { extensionInProfile, extensionProfile } = require('../electron/capabilities/browser/chromeProfileExtension.cjs');
 const { extensionIds } = require('../electron/capabilities/browser/chromeExtensionIds.cjs');
 
 const ID = 'jhnfobeoiefjfneilcdkljfnapchmoej';
@@ -64,41 +60,8 @@ test('the profile: the one named, else the one Chrome opens, else Default; the c
   assert.equal(extensionInProfile(ID, { env: {}, fs: fakeFs({}) }), null);
 });
 
-test('MoPilot’s own extension: where it is missing, whether Enhanced protection warns before it is added, as Chrome reads that setting', () => {
-  const own = (files: Record<string, string>, o: any = {}) => ownExtensionInProfile({ userData: ROOT, fs: fakeFs(files), ...o });
-  const chrome = (safebrowsing: unknown, account?: unknown) => ({
-    [at('Default', 'Preferences')]: JSON.stringify({ safebrowsing, account_values: account && { safebrowsing: account } }),
-  });
-  const warns = (safebrowsing: unknown, account?: unknown) => own(chrome(safebrowsing, account)).enhanced;
-  assert.equal(warns({ enhanced: true }), true);
-  // a profile signed in to Google keeps the setting for the account (a real one read on 2026-12-25), before its own value
-  assert.equal(warns({}, { enabled: true, enhanced: true }), true);
-  assert.equal(warns({ enabled: false }, { enabled: true, enhanced: true }), true);
-  assert.equal(warns({ enhanced: true }, { enhanced: false }), false);
-  // Safe Browsing off, standard protection, nothing saved, or something else there
-  for (const set of [{ enabled: false, enhanced: true }, { enhanced: false }, {}, undefined, null, 'x', { enhanced: 'yes' }])
-    assert.equal(warns(set), false, JSON.stringify(set));
-  // Preferences can't be read, while Secure Preferences says the extension is missing
-  assert.equal(own({ [at('Default')]: prefs({}) }).enhanced, false);
-
-  // asked of the profile the extension is looked for in
-  const two = {
-    [path.join(ROOT, 'Local State')]: JSON.stringify({ profile: { last_used: 'Profile 2' } }),
-    [at('Profile 2', 'Preferences')]: JSON.stringify({ safebrowsing: { enhanced: true } }),
-    [at('Default', 'Preferences')]: '{}',
-  };
-  assert.equal(own(two).enhanced, true);
-  assert.equal(own(two, { profileDir: 'Default' }).enhanced, false);
-
-  // and only where it is missing
-  const [id] = extensionIds();
-  assert.deepEqual(own({ ...chrome({ enhanced: true }), [at('Default')]: prefs({ [id]: {} }) }), { id, state: 'on' });
-  assert.deepEqual(own({ ...chrome({ enhanced: true }), [at('Default')]: prefs({ [id]: { state: 0 } }) }), { id, state: 'off' });
-  assert.deepEqual(own({}), { id, state: null });
-});
-
 test('the profile MoPilot’s extension is reached in: the last used one, else, once it has connected, the one used most lately that has it on', () => {
-  const [id] = extensionIds();
+  const [id, dev] = extensionIds();
   const on = prefs({ [id]: {} });
   const off = prefs({ [id]: { state: 0 } });
   const none = prefs({});
@@ -119,8 +82,21 @@ test('the profile MoPilot’s extension is reached in: the last used one, else, 
   // the user went on in a profile without it, or in one Chrome hasn't written yet (#6646)
   const two = { Home: home, Work: work };
   for (const text of [none, null]) assert.deepEqual(found('Home', two, { Home: text, Work: on }), ['Work', 'on']);
-  // turned off where the user is: it stays off, whatever another profile has
-  assert.deepEqual(found('Home', two, { Home: off, Work: on }), ['', 'off']);
+  // turned off by the user where they are: it stays off, whatever another profile has
+  const why = (disable_reasons: unknown) => prefs({ [id]: { disable_reasons } });
+  // also when it is the copy loaded unpacked that they turned off there, beside an offer of the store's (an edition with
+  // no store listing has the unpacked one only)
+  const both = dev ? [prefs({ [id]: { disable_reasons: [8192] }, [dev]: { disable_reasons: [1] } })] : [];
+  for (const text of [off, why([1]), why([8192, 1]), why(8193), ...both])
+    assert.deepEqual(found('Home', two, { Home: text, Work: on }), ['', 'off']);
+  // off there only because Chrome says so: on a Mac MoPilot's offer is in every profile until the user takes it (#6757)
+  for (const text of [why([8192]), why(8192), why([4])]) {
+    assert.deepEqual(found('Home', two, { Home: text, Work: on }), ['Work', 'on']);
+    assert.deepEqual(found('Home', two, { Home: text, Work: on }, { paired: false }), ['', 'off']);
+    assert.deepEqual(found('Home', two, { Home: text, Work: on }, { profileDir: 'Home' }), ['Home', 'off']);
+    // on nowhere: the offer in front of the user is what they can turn on
+    assert.deepEqual(found('Home', two, { Home: text, Work: off }), ['', 'off']);
+  }
   // it never connected: the profile in use is the one to add it to, not one it was once added to
   assert.deepEqual(found('Home', two, { Home: none, Work: on }, { paired: false }), ['', 'missing']);
   // of several that have it on, the one used most lately, whatever their order; one with no time comes last

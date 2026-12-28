@@ -11,6 +11,7 @@ import { mayHaveBiomeExecutable } from './biome-candidate.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const TEST_DIRS = ['tests', 'web/tests'];
+const UNIT_TEST = /^(?:web\/)?tests\/[^/]+\.test\.ts$/;
 export const SOURCE = /\.(?:[cm]?js|[cm]?ts|[jt]sx|css|sh)$/;
 const MODULE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
 const EXTENSIONS = ['', ...MODULE_EXTENSIONS, ...MODULE_EXTENSIONS.map((ext) => `/index${ext}`)];
@@ -31,8 +32,8 @@ const STUB_CALL = /\b(?:mock\.module|autoMock)\s*\(/g;
 export const GUARDS_DECLARATION = /^export const GUARDS\b[^=]*=\s*\[([^\]]*)\]/m;
 
 // generated protocol types are never part of the graph; hidden folders (.next, lint fixtures) never are either
-export const walk = (/** @type {string} */ dir) =>
-  treeFiles(dir, SOURCE, { skip: (p, isDirectory) => isDirectory && path.basename(p) === 'protocol' });
+export const walk = (/** @type {string} */ dir, include = SOURCE) =>
+  treeFiles(dir, include, { skip: (p, isDirectory) => isDirectory && path.basename(p) === 'protocol' });
 
 /** Whether a match starts in a `//` comment or inside a quoted string on its line, where it is text, not a call. */
 function inText(/** @type {string} */ text, /** @type {number} */ at) {
@@ -140,16 +141,17 @@ export function referencesOf(file, text, repoRoot = root) {
   for (const name of named) {
     // an installed package's file exists only where the job installed that folder's dependencies: it stands for the
     // package.json that installs it (in every checkout, and what a dependency bump changes), so every job builds the same graph
-    const installed = /^((?:[\w.-]+\/)*?)node_modules\//.exec(name);
+    const installed = /^((?:[\w.-]+\/)*?)node_modules(?:\/|$)/.exec(name);
     if (installed) {
       if (existsSync(path.join(repoRoot, installed[1], 'package.json'))) out.add(`${installed[1]}package.json`);
       continue;
     }
     const target = resolveSpecifier(`./${name}`, path.join(repoRoot, 'x'), repoRoot);
     if (target) out.add(target);
-    // a folder a test scans (every component's source, say) reaches each source file in it
+    // a folder a test scans (every component's source, say) reaches each source file in it, and for the test itself every
+    // other file (#6730: a test of the phone's Swift, which names the folder and then its files, first failed on main)
     else if (existsSync(path.join(repoRoot, name)) && statSync(path.join(repoRoot, name)).isDirectory()) {
-      for (const file of walk(path.join(repoRoot, name))) out.add(path.relative(repoRoot, file));
+      for (const inside of walk(path.join(repoRoot, name), UNIT_TEST.test(file) ? /./ : SOURCE)) out.add(path.relative(repoRoot, inside));
     }
   }
   // The sweep builds this graph before npm install. Conservatively include candidates, even inert source samples:

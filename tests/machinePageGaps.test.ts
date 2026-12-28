@@ -35,8 +35,11 @@ beforeEach(() => setHost({}));
 const data = await import('../src/lib/machinePageData.ts');
 const { parseMachineList } = await import('../src/lib/hostMachines.ts');
 const { MachinePage } = await import('../src/components/pages/settings/MachinePage.tsx');
-const { MachineRulesSection } = await import('../src/components/pages/settings/MachineRulesSection.tsx');
-const { MachineSpendingSection } = await import('../src/components/pages/settings/MachineSpendingSection.tsx');
+const { useOwnerWrites } = await import('../src/components/pages/settings/ownerWrites.ts');
+/** A section with the page's one writer. */
+const owned = (Section: any) => (p: any) => h(Section, { ...p, writes: useOwnerWrites(p.doc, p.onSaved) });
+const MachineRulesSection = owned((await import('../src/components/pages/settings/MachineRulesSection.tsx')).MachineRulesSection);
+const MachineSpendingSection = owned((await import('../src/components/pages/settings/MachineSpendingSection.tsx')).MachineSpendingSection);
 const { MachineStatusSection } = await import('../src/components/pages/settings/MachineStatusSection.tsx');
 const tick = () => new Promise((r) => setImmediate(r));
 const machine = (o: object = {}) =>
@@ -123,6 +126,30 @@ test('rules: quiet hours say their span and turn off', async () => {
   await r.unmount();
 });
 
+test('rules: while one is saved no other takes a choice, and each keeps the keyboard', async () => {
+  const sent: any[] = [];
+  let save!: () => void;
+  setHost({ setOwnerPolicy: (doc: any) => (sent.push(doc), new Promise((done) => (save = () => done({ doc })))) });
+  const r = await render(h(MachineRulesSection, { doc: DOC, rules: data.readRules(DOC)!, onSaved: () => undefined }));
+  const control = (l: string) => one(r.host, `[aria-label="${l}"]`) as HTMLButtonElement;
+  const press = (l: string) => act(async () => control(l).click());
+  const waiting = () =>
+    ['Notify when a run is done', 'Quiet hours', 'Pause a run after'].map((l) => control(l).getAttribute('aria-disabled'));
+  await press('Notify when a run is done');
+  assert.deepEqual(waiting(), ['true', 'true', 'true']);
+  assert.equal(r.host.querySelector('button:disabled'), null, 'a button that is turned off would drop the focus');
+  await press('Quiet hours');
+  await press('Pause a run after');
+  assert.equal(document.body.querySelector('[role^=menuitem]'), null);
+  assert.equal(sent.length, 1, 'a second write would carry the document from before the first');
+  await act(async () => save());
+  assert.deepEqual(waiting(), [null, null, null]);
+  await press('Quiet hours');
+  assert.equal(sent.length, 2);
+  await act(async () => save());
+  await r.unmount();
+});
+
 test('spending: a limit main refuses says why', async () => {
   setHost({ setOwnerPolicy: async () => Promise.reject(new Error('Limit is too high.')) });
   const r = await render(
@@ -135,6 +162,29 @@ test('spending: a limit main refuses says why', async () => {
   await act(async () => (one(r.host, '[aria-label="Daily limit"]') as HTMLButtonElement).click());
   await act(async () => (one(document.body, '[role^=menuitem]', '$5') as HTMLElement).click());
   assert.match(toasts.at(-1)!, /Limit is too high/);
+  await r.unmount();
+});
+
+test('a limit waits while a rule is saved, so neither takes the other back', async () => {
+  const sent: any[] = [];
+  let save!: () => void;
+  setHost({
+    ownerPolicy: async () => DOC,
+    hostStatus: async () => ({ spend: { dayUsd: 4 } }),
+    setOwnerPolicy: (doc: any) => (sent.push(doc), new Promise((done) => (save = () => done({ doc })))),
+  });
+  const r = await render(h(MachinePage, { machine: machine(), now: 0, onClose: () => undefined }));
+  await act(tick);
+  const press = (l: string) => act(async () => (one(document.body, `[aria-label="${l}"]`) as HTMLButtonElement).click());
+  const was = DOC.notify.done;
+  await press('Notify when a run is done');
+  await press('Daily limit');
+  assert.equal(document.body.querySelector('[role^=menuitem]'), null, 'its document would be the one from before the rule');
+  await act(async () => save());
+  await press('Daily limit');
+  await act(async () => (one(document.body, '[role^=menuitem]', '$5') as HTMLElement).click());
+  assert.deepEqual([sent.length, sent[1].notify.done, sent[1].spend.dayUsd], [2, !was, 5]);
+  await act(async () => save());
   await r.unmount();
 });
 

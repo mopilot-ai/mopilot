@@ -21,8 +21,7 @@ stubStore({ openPaneTab: (kind: string, tab: unknown) => calls.push(['tab', kind
 mock.module('../src/session/open.ts', {
   namedExports: {
     openFile: () => {},
-    openMessagePath: () => {},
-    openPath: (p: string) => calls.push(['open', p]),
+    openMessagePath: (...a: unknown[]) => calls.push(['open', ...a]),
     revealPath: (p: string) => calls.push(['reveal', p]),
   },
 });
@@ -112,7 +111,7 @@ test('clicking opens the skill pane; with the modifier it opens the file', async
   await act(() => a.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }) as any));
   assert.deepEqual(calls, [
     ['tab', 'skill', { path: '/s/plain/SKILL.md', title: 'plain' }],
-    ['open', '/s/plain/SKILL.md'],
+    ['open', '/s/plain/SKILL.md', null, {}, true],
   ]);
   await act(() => m.root.unmount());
   openSkill('/x/y/SKILL.md');

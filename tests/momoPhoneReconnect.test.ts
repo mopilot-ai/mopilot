@@ -21,8 +21,11 @@ test('the home is read again when the connection comes back and when the app com
     stamps: async () => ({ view: () => true, push: () => true }),
     forgetScope: async () => undefined,
   };
+  let relinks = 0;
+  const told = new Set<() => void>();
   const runtime: Any = {
-    snapshot: () => ({ user: { id: 'u1' }, selectedPair: 'p1', phase: 'online' }),
+    snapshot: () => ({ user: { id: 'u1' }, selectedPair: 'p1', phase: 'online', relinks }),
+    subscribe: (fn: () => void) => (told.add(fn), () => told.delete(fn)),
     request: async (method: string) => {
       if (method === 'machine.hello') return { capabilities: { momo: true, momoHome: true } };
       if (method === 'momo.home.view') return views.push(1), { view: fixtureView().view };
@@ -51,8 +54,34 @@ test('the home is read again when the connection comes back and when the app com
   assert.equal(views.length, 2, 'back in front: read again');
   await draw(true);
   assert.equal(views.length, 2, 'staying online reads nothing more');
+  relinks++;
+  await act(async () => told.forEach((fn) => fn()));
+  await flush();
+  assert.equal(views.length, 3, 'something the computer sent was lost: read again, though it was never away');
   await act(async () => root.unmount());
   host.remove();
+});
+
+test('something lost while no home is offered yet reads nothing', async () => {
+  forgetMomoHomeAnswers();
+  const told = new Set<() => void>();
+  const asked: string[] = [];
+  let relinks = 0;
+  const runtime: Any = {
+    snapshot: () => ({ user: { id: 'u1' }, selectedPair: 'p1', phase: 'online', relinks }),
+    subscribe: (fn: () => void) => (told.add(fn), () => told.delete(fn)),
+    request: (method: string) => (asked.push(method), new Promise(() => {})),
+    onEvent: () => () => undefined,
+  };
+  const Probe = () => (useMomoHome(runtime, true), null);
+  const root = createRoot(document.createElement('div'));
+  await act(async () => root.render(createElement(Probe)));
+  await flush();
+  relinks++;
+  await act(async () => told.forEach((fn) => fn()));
+  await flush();
+  assert.ok(told.size && asked.every((method) => method === 'machine.hello'), asked.join());
+  await act(async () => root.unmount());
 });
 
 test('pressing Cancel on a move says Cancelling… on the card at once, and Cancel is not offered again', async () => {

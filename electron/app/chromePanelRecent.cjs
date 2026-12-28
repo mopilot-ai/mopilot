@@ -6,6 +6,7 @@ const { listChats } = require('../capabilities/tools/chatList.cjs');
 const { nativeIdsOf } = require('../platform/chats.cjs');
 const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
+const { stateOf } = require('../remote/chatState.cjs');
 
 /** The login a chat runs on where its harness has several accounts to tell apart, else null; a failed read costs the chip, never the list. */
 function accountChipOf(/** @type {any} */ live, /** @type {string} */ chatId) {
@@ -64,6 +65,20 @@ function linkOf(/** @type {any} */ live, /** @type {string} */ chatId) {
   return { parentId: link.parentId, ...(link.lastReport?.how && { ended: link.lastReport.how }) };
 }
 
+/**
+ * The listed chats that wait for the person, each with the chats it was started from, which it is shown under.
+ * @param {any} live @param {Set<string>} listed @returns {Set<string>}
+ */
+function waitingIn(live, listed) {
+  const { state } = live.controller;
+  /** @type {Set<string>} */
+  const found = new Set();
+  for (const id of state.all())
+    if (listed.has(id) && stateOf(state.get(id).turn) === 'waiting')
+      for (let at = id; at && !found.has(at); at = linkOf(live, at)?.parentId) found.add(at);
+  return found;
+}
+
 /** Whether MoPilot has a chat on this harness that the list would show: among the archived ones, or the others. */
 function hasChatOn(/** @type {any} */ live, /** @type {string} */ family, /** @type {boolean} */ archived) {
   // MoMo's chats are in no list
@@ -97,13 +112,15 @@ function createRecentList({ sources, live, home, projects, prefs, changed }) {
     adopt: (chatId) => shown.has(chatId) && !live.chats.records.has(chatId) && live.chats.ensure(chatId),
     /**
      * One page, newest first. A phone and the panel get what is read by now and are told of the rest (`changed`). A
-     * caller told nothing later passes `settle`: how long to wait for the harnesses' lists, and where to put the
-     * harnesses whose chats are still missing.
+     * caller told nothing later says how long to wait for the harnesses' lists (`waitMs`) and where to put the harnesses
+     * whose chats are still missing (`unavailable`). `waitingFirst`: the chats that wait for the person come before all
+     * others, so a phone's first page has them however many chats are newer, each with the chats it is shown under; a
+     * search and the archive keep the order of time.
      * @param {number} limit @param {boolean} archived @param {number} [offset] @param {string} [query]
-     * @param {{ waitMs: number, unavailable: { harness: string, error: string }[] }} [settle]
+     * @param {{ waitMs?: number, unavailable?: { harness: string, error: string }[], waitingFirst?: boolean }} [how]
      */
-    async read(limit, archived, offset = 0, query = '', settle) {
-      const sessions = await readAll(cached, archived, settle?.waitMs);
+    async read(limit, archived, offset = 0, query = '', { waitMs, unavailable: missing, waitingFirst = false } = {}) {
+      const sessions = await readAll(cached, archived, waitMs);
       const { chats, unavailable = [] } = listChats(
         {
           projects: projects(),
@@ -114,12 +131,13 @@ function createRecentList({ sources, live, home, projects, prefs, changed }) {
           sessions,
           maxLimit: 201,
           query,
+          ...(waitingFirst && !archived && !query && { first: (/** @type {Set<string>} */ listed) => waitingIn(live, listed) }),
         },
         { limit, offset, include_archived: archived, only_archived: archived },
       );
       // a harness that isn't installed fails every read and has no chats to miss, unless MoPilot has some from before
-      for (const u of settle ? unavailable : [])
-        if (!(/** @type {any} */ (sessions[u.harness]).notInstalled) || hasChatOn(live, u.harness, archived)) settle?.unavailable.push(u);
+      for (const u of missing ? unavailable : [])
+        if (!(/** @type {any} */ (sessions[u.harness]).notInstalled) || hasChatOn(live, u.harness, archived)) missing?.push(u);
       for (const c of chats) shown.add(c.id);
       return chats.map((c) => recentRow(live, c));
     },

@@ -16,7 +16,6 @@ let gitLog: any = '';
 let cwd = '/repo/app';
 let failChat: any = null;
 let failReview: any = null;
-
 stubStore({
   useStore: store.useStore,
   startReview: async (...a: any[]) => {
@@ -39,6 +38,7 @@ installNativeStub({
   git: {
     gh: async (dir: string, args: string[]) => (calls.push(['gh', dir, args.slice(0, 3).join(' ')]), gh(args)),
     info: async (dir: string) => (calls.push(['gitInfo', dir]), typeof gitInfo === 'function' ? gitInfo() : gitInfo),
+    problem: async () => null,
     run: async (dir: string, args: string[]) => (
       calls.push(['gitRun', dir, args[0]]), typeof gitLog === 'function' ? gitLog() : { ok: true, stdout: gitLog }
     ),
@@ -104,8 +104,8 @@ test('the lists load once, show skeletons until then, and filter by title or num
   assert.equal(section(v.host, 'Needs my review').querySelector('.empty-note')!.textContent, 'None');
   assert.equal(
     section(v.host, "Needs my team's review").querySelector('.empty-note')!.textContent,
-    "Couldn't search: secondary rate limit",
-    'a failed team search says so instead of reading as none',
+    "Couldn't search: GitHub is limiting requests. Try again in a few minutes. Retry",
+    'a failed team search says so instead of reading as none, with a way to ask again',
   );
   // gh takes everything after `--` as the query: the flags come first, and the review lists split direct requests
   // from a team's (`team-review-requested` needs a team name; gh rejects @me there)
@@ -155,16 +155,16 @@ for (const fails of [false, true])
     await v.unmount();
   });
 
-test('a failed search shows its first line, and refresh from the menu searches again', async () => {
+test('a failed search says what to do, and refresh from the menu searches again', async () => {
   gh = () => ({ ok: false, stderr: 'gh: not logged in\nrun gh auth login' });
   const v = await render(h(ReviewNav));
   await click(v.host.querySelector('[aria-label="Code review options"]'));
   await click(byText(v.host, 'Refresh'));
-  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh: not logged in Retry');
+  assert.match(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent!, /^GitHub CLI isn’t signed in\. .* Retry$/);
   gh = () => ({ ok: false, stderr: '' });
   await click(v.host.querySelector('[aria-label="Code review options"]'));
   await click(byText(v.host, 'Refresh'));
-  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'gh failed Retry');
+  assert.equal(v.host.querySelector('.sidebar-scroll > .empty-note')!.textContent, 'GitHub did not answer. Retry');
   gh = () => {
     throw 'raw';
   };

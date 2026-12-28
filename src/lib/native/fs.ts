@@ -16,7 +16,7 @@ declare module '../native' {
     fs: {
       exists(p: string): Promise<boolean>;
       /** The file or folder a path in a reply names ("~" is home, a relative path is in `cwd`), or null when nothing is there. */
-      messagePath(text: string, cwd: string | null): Promise<{ path: string; kind: 'file' | 'dir' } | null>;
+      messagePath(text: string, cwd: string | null): Promise<{ path: string; kind: 'file' | 'dir'; opens: boolean } | null>;
       /** Make <root>/<date>/<slug> for a projectless chat. */
       mkdirProjectless(root: string, date: string, slug: string): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
       readText(p: string): Promise<string | null>;

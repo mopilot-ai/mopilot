@@ -9,6 +9,7 @@ import { MachineRulesSection } from './MachineRulesSection';
 import { MachineSpendingSection } from './MachineSpendingSection';
 import { MachineActivitySection } from './MachineActivitySection';
 import { MachineManagedSection } from './MachineManagedSection';
+import { useOwnerWrites } from './ownerWrites';
 
 export function MachinePage({
   machine,
@@ -37,15 +38,14 @@ export function MachinePage({
       rules: readRules(doc) ?? d.rules,
       spending: d.spending && readSpend({ spend: { dayUsd: d.spending.dayUsd, unpriced: d.spending.unpriced ? 1 : 0 } }, doc),
     }));
+  const writes = useOwnerWrites(data.ownerDoc, saved);
   return (
     <Modal title={machine.name} onClose={onClose}>
       <div className="machine-page">
         <MachineStatusSection machine={machine} now={now} onRemove={onRemove} />
         {data.devices && <MachineDevicesSection machineId={machine.id} machineName={machine.name} devices={data.devices} />}
-        {data.rules && data.ownerDoc && (
-          <MachineRulesSection doc={data.ownerDoc} rules={data.rules} managed={data.managed} onSaved={saved} />
-        )}
-        {data.spending && <MachineSpendingSection doc={data.ownerDoc} spend={data.spending} managed={data.managed} onSaved={saved} />}
+        {data.rules && data.ownerDoc && <MachineRulesSection rules={data.rules} managed={data.managed} writes={writes} />}
+        {data.spending && <MachineSpendingSection doc={data.ownerDoc} spend={data.spending} managed={data.managed} writes={writes} />}
         {data.activity && <MachineActivitySection name={machine.name} lines={data.activity} />}
         {data.managed && <MachineManagedSection managed={data.managed} />}
       </div>

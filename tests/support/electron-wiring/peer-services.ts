@@ -49,7 +49,7 @@ export function registerPeerServicesCases() {
     assert.equal(reference.reference, rec);
     const reader = reference.reader.nativeOpts;
     assert.equal(await reader.projectOf({ kind: 'codex', nativeId: 'n9' }), '/codex/n9');
-    h.claude.messages.mock.mockImplementation((id: string) => [`claude:${id}`]);
+    h.claude.took.mock.mockImplementation((id: string, uuid: string) => `claude:${id}:${uuid}`);
     h.claude.allTurns.mock.mockImplementation((id: string, opts: any) => [`claude:${id}:${opts.chatId}:${opts.cwd}:${opts.open}`]);
     assert.deepEqual(reader.claudeTurns('s', '/x', { open: true }), ['claude:s:s:/x:true']);
     // the prose-only read goes to the harness's replies reader with the folder
@@ -76,7 +76,7 @@ export function registerPeerServicesCases() {
     assert.equal((await o.readHistory('missing')).history, undefined);
     // a receipt reads the same native histories
     const receipt = o.readReceipt.receiptOpts;
-    assert.deepEqual(receipt.claudeMessages('s'), ['claude:s']);
+    assert.equal(receipt.claudeTook('s', 'note'), 'claude:s:note');
     assert.deepEqual(await receipt.acpHistory('acp:gemini:x'), []);
     assert.equal(receipt.codexTurns('t', {}), 'turns');
   });

@@ -426,7 +426,8 @@ test('a follow queued behind a refused one still goes; a refusal that is not an 
     },
   };
   const refused = followRequest(runtime, 'c1', 'chat.follow');
-  const next = followRequest(runtime, 'c1', 'chat.follow');
+  // (another number of rows: the same question would take the same answer)
+  const next = followRequest(runtime, 'c1', 'chat.follow', 60);
   await assert.rejects(refused, /refused/);
   await next;
   assert.deepEqual(sent, ['chat.follow', 'chat.follow']);

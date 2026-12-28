@@ -12,6 +12,7 @@ import { GIT_DIFF_FLAGS } from '../../shared/gitDiffFlags.mjs';
 import { parseUnifiedDiff, type DiffFile } from './diff';
 import { discardGitChanges, discardGitFile } from './gitDiscard';
 import { machineFolderKey } from './machineFolder';
+import { t } from './i18n';
 import { native } from './native';
 import { absPath } from './paths';
 import { repositoryDiffFiles } from './repositoryChanges';
@@ -99,13 +100,23 @@ async function readCommit(root: string, run: (args: string[]) => ReturnType<type
   return { kind: 'files', root, files: parseUnifiedDiff(diff.stdout), conflicted: [], commit: found.info };
 }
 
+/** Throws why git read no repository in `cwd`, unless the folder is simply not one. */
+async function sayGitProblem(cwd: string): Promise<void> {
+  const problem = await native.git.problem(cwd);
+  if (problem?.is === 'gone') throw new Error(t('This folder isn’t there any more'));
+  if (problem?.is === 'failed') throw new Error(t('Git failed: {0}', [problem.why]));
+}
+
 /** This Mac's folder: its git, its files, every control. */
 export function localChangesSource(cwd: string): ChangesSource {
   const rootOf = async () => (await native.git.info(cwd))?.root;
   const runner = (root: string) => (args: string[]) => native.git.run(root, ['--no-lazy-fetch', ...args]);
   const listed = async () => {
     const root = await rootOf();
-    if (!root) throw new Error('This folder is not a git repository');
+    if (!root) {
+      await sayGitProblem(cwd);
+      throw new Error('This folder is not a git repository');
+    }
     return runner(root);
   };
   return {
@@ -120,7 +131,10 @@ export function localChangesSource(cwd: string): ChangesSource {
     read: async (scope, fresh, live) => {
       const root = await rootOf();
       if (!live()) return null;
-      if (!root) return { kind: 'notRepo' };
+      if (!root) {
+        await sayGitProblem(cwd);
+        return { kind: 'notRepo' };
+      }
       if (scope.startsWith('commit:')) return readCommit(root, runner(root), scope.slice('commit:'.length));
       let from: string | undefined;
       if (scope.startsWith('compare:')) {

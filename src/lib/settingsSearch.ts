@@ -1,5 +1,6 @@
 // Settings search: the words each page answers to beyond its name, which pages a query finds and why, and the
 // pieces of a name to highlight. Pure; the sidebar draws the results (components/pages/Settings.tsx).
+import type { FlagKey } from './flags';
 
 /** What each page holds, in the words someone would type to find it. */
 export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
@@ -275,6 +276,9 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
     'Old downloads',
     'Logs',
   ],
+  // two pages that Settings lists only for some: an account MoMo is allowed for, and while Superagent's switch is on
+  momo: ['Brain', 'Routines', 'Proactivity', 'Quiet hours', 'Notify', 'Pause MoMo', 'Reset MoMo', 'Sources'],
+  superagent: ['Repository', 'Allowed people', 'Observe', 'Pause everything', 'GitHub', 'Rules'],
 };
 
 /** Words of rows that a system doesn't draw, by system and page: a hit on one would open the page and show nothing. */
@@ -284,116 +288,20 @@ const NOT_ON: Readonly<Record<string, Readonly<Record<string, readonly string[]>
   win32: { general: ['Quick Actions', 'Services menu', 'mopilot command', 'Command line tool'] },
 };
 
-/** The words each page answers to on `platform`, as Node names it. */
-export function keywordsOn(platform: string): Readonly<Record<string, readonly string[]>> {
-  const hidden = NOT_ON[platform];
-  if (!hidden) return KEYWORDS;
-  return Object.fromEntries(Object.entries(KEYWORDS).map(([page, words]) => [page, words.filter((w) => !hidden[page]?.includes(w))]));
+/** The same for rows that a switch (shared/flags) keeps out of a release until they are ready. */
+const BEHIND = {
+  'cli.enabled': { general: ['mopilot command', 'Command line tool'] },
+} satisfies Partial<Record<FlagKey, Record<string, string[]>>>;
+
+/** The words each page answers to on `platform`, as Node names it, with the switches as `on` says. */
+export function keywordsOn(platform: string, on: (flag: FlagKey) => boolean = () => true): Readonly<Record<string, readonly string[]>> {
+  const off = Object.entries(BEHIND).flatMap(([flag, pages]) => (on(flag as FlagKey) ? [] : [pages]));
+  const hidden: Readonly<Record<string, readonly string[]>>[] = Object.hasOwn(NOT_ON, platform) ? [NOT_ON[platform], ...off] : off;
+  if (!hidden.length) return KEYWORDS;
+  return Object.fromEntries(
+    Object.entries(KEYWORDS).map(([page, words]) => [page, words.filter((w) => !hidden.some((pages) => pages[page]?.includes(w)))]),
+  );
 }
-
-/** The tab of a page that has tabs which a matched word lives on, so a hit opens the tab that shows it (Connections: Control this Mac, Control other devices; Codex: Advanced). */
-const WORD_TAB: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  about: {
-    'Unused worktrees': 'resources',
-    'Saved terminal lines': 'resources',
-    'Old downloads': 'resources',
-    Logs: 'resources',
-  },
-  codex: { 'Control from ChatGPT': 'advanced', 'Remote Control': 'advanced', ChatGPT: 'advanced' },
-  connections: {
-    Phone: 'this-mac',
-    iPhone: 'this-mac',
-    'QR code': 'this-mac',
-    'Connect your phone': 'this-mac',
-    SSH: 'other',
-    'Remote hosts': 'other',
-    Machines: 'other',
-    'Control other devices': 'other',
-    'Control this Mac': 'this-mac',
-    'Allow connections': 'this-mac',
-  },
-};
-
-/**
- * Words that are not the title of what they find, by page: the word, then the titles the hit lands on, the first that
- * is drawn winning. Lists, not object keys: the build translates a list's strings, and the word searched and the titles
- * drawn are translated too.
- */
-const ROW_LANDS: Readonly<Record<string, readonly (readonly string[])[]>> = {
-  accounts: [
-    ['Cost', 'Estimated cost'],
-    ['Spend', 'Estimated cost'],
-    ['Price', 'Estimated cost'],
-    ['Set price', 'Estimated cost'],
-    ['Model price', 'Estimated cost'],
-  ],
-  appearance: [
-    ['Dark mode', 'Mode'],
-    ['Light mode', 'Mode'],
-    ['Accent color', 'Accent'],
-    ['Screen sharing', 'Hide private details'],
-  ],
-  general: [
-    ['New chats start with', 'Start new chats with'],
-    ['Last used', 'Start new chats with'],
-    ['Where new chats start', 'Where new chats start', 'Start new chats with'],
-    ['Default harness', 'New chats use', 'Start new chats with'],
-    ['Use for new chats', 'New chats use', 'Start new chats with'],
-    ['Default for new chats', 'New chats use', 'Start new chats with'],
-    ['Thinking effort', 'Thinking effort', 'Start new chats with'],
-  ],
-  privacy: [
-    ['Crash reports', 'Share usage data'],
-    ['Telemetry', 'Share usage data'],
-  ],
-  'computer-history': [
-    ['Allowed apps', 'Record activity'],
-    ['Allowed sites', 'Record activity'],
-    ['Retention', 'Keep memories for'],
-  ],
-  browser: [
-    ['Saved browser steps', 'Routines'],
-    ['Browser profiles', 'Browser profiles', 'Data'],
-    ['Cookies', 'Browsing data'],
-    ['Playwright Extension', 'Playwright Extension', 'Preferred browser'],
-    ['Connection token', 'Connection token', 'Preferred browser'],
-    ['Chrome profile', 'Chrome profile', 'Preferred browser'],
-  ],
-  voice: [
-    ['Speech', 'Dictation engine'],
-    ['Delete all recordings', 'Delete all recordings', 'Recent recordings'],
-  ],
-  git: [
-    ['Branches', 'Branch prefix'],
-    ['Clean up worktrees', 'Automatic cleanup'],
-  ],
-  about: [
-    ['Check for updates', 'Update automatically'],
-    // drawn only for an account that gets more than one channel
-    ['Update channel', 'Update channel', 'Update automatically'],
-    ['Report a bug', 'Copy diagnostics'],
-    ['Discord', 'Join the community'],
-  ],
-};
-
-/** The same for a group whose title a row also has, or that has no row to stand for it: tried before the rows above. */
-const GROUP_LANDS: Readonly<Record<string, readonly (readonly string[])[]>> = {
-  'computer-history': [
-    ['Allowed apps', 'Apps'],
-    ['Allowed sites', 'Sites'],
-  ],
-  about: [['CLI path', 'Harnesses']],
-};
-
-/** What a search hit on `word` of `section` lands on (lib/settingsFocus.ts), the word itself unless listed above. */
-export function landingFor(section: string, word: string): string[] {
-  const of = (table: typeof ROW_LANDS) => table[section]?.find(([w]) => w === word)?.slice(1) ?? [];
-  const found = [...of(GROUP_LANDS).map((t) => `group:${t}`), ...of(ROW_LANDS)];
-  return found.length ? found : [word];
-}
-
-/** The tab a search hit on `word` of `section` opens, or undefined when the page has none for it. */
-export const tabOfWord = (section: string, word: string | null): string | undefined => (word ? WORD_TAB[section]?.[word] : undefined);
 
 export interface SearchHit<T> {
   item: T;

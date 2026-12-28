@@ -102,7 +102,7 @@ test('main’s panel reads a chat back from its harness and follows it live; a f
     harness: 'Codex',
     account: 'b@x.com',
     model: 'gpt-5.5',
-    menuOwner: JSON.stringify(['codex', null, null, null, null, 'default', ['gpt-5.5', null]]),
+    menuOwner: JSON.stringify(['codex', null, null, null, null, 'default', null, ['gpt-5.5', null]]),
     state: 'running',
     approvals: [],
   });
@@ -123,7 +123,7 @@ test('main’s panel reads a chat back from its harness and follows it live; a f
     harness: 'Claude Code',
     account: null,
     model: 'sonnet',
-    menuOwner: JSON.stringify(['claude', null, null, null, null, 'default', ['sonnet', null]]),
+    menuOwner: JSON.stringify(['claude', null, null, null, null, 'default', null, ['sonnet', null]]),
     state: 'running',
     approvals: [],
   });

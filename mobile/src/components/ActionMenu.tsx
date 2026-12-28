@@ -1,6 +1,6 @@
-// A short menu of actions over the screen (a message's Copy and Select Text, a link's Open and Copy link): the system action sheet on iOS, a sheet of rows at the bottom elsewhere, drawn by the one host at the app's root.
+// A short menu of actions on something held (a message's Copy and Select Text, a link's Open and Copy link): the system's own menu, beside it, on iOS (the action sheet on an iOS or in a build without), a sheet of rows at the bottom elsewhere.
 import { useSyncExternalStore } from 'react';
-import { ActionSheetIOS, Modal, Platform, Text, useColorScheme, View } from 'react-native';
+import { ActionSheetIOS, Modal, Platform, Text, useColorScheme, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
@@ -8,14 +8,20 @@ import { typo } from '../typography';
 import { MENU_SCRIM, radii } from '../ui/ds/tokens';
 import { Group, GroupItem } from './Grouped';
 import { useReducedMotionEnabled } from '../ui/ds/useReducedMotion';
+import { touchedAt } from '../lastTouch';
+import { haptic } from '../motion';
+import { CANNOT, openHeldMenu } from '../platform/heldMenu';
 
-export type MenuAction = { label: string; run: () => void };
+/** `icon` is an SF Symbol; the action sheet and the rows elsewhere show the words alone. */
+export type MenuAction = { label: string; icon: string; run: () => void };
 export type ActionMenuOptions = {
   /** a grey line above the actions: what they act on (a link's address) */
   title?: string;
   actions: MenuAction[];
   /** the word for leaving without a choice */
   cancel: string;
+  /** what is held, for the menu to stand beside; without it the menu stands where the finger is */
+  held?: ViewInstance | null;
 };
 
 let shown: ActionMenuOptions | null = null;
@@ -29,12 +35,29 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** Asks which action to take. One menu at a time: a second call replaces the first. */
-export function showActionMenu(options: ActionMenuOptions) {
-  if (Platform.OS !== 'ios') return set(options);
+const showSheet = (options: ActionMenuOptions) =>
   ActionSheetIOS.showActionSheetWithOptions(
     { title: options.title, options: [...options.actions.map((a) => a.label), options.cancel], cancelButtonIndex: options.actions.length },
     (index) => options.actions[index]?.run(),
+  );
+
+/** Asks which action to take. One menu at a time: a second call replaces the first. */
+export function showActionMenu(options: ActionMenuOptions) {
+  if (Platform.OS !== 'ios') return set(options);
+  const finger = touchedAt();
+  const opened =
+    finger &&
+    openHeldMenu(
+      options.held ?? null,
+      finger,
+      options.title ?? '',
+      options.actions.map(({ label, icon }) => ({ title: label, icon })),
+    );
+  if (!opened) return showSheet(options);
+  haptic.menu();
+  opened.then(
+    (place) => (place === CANNOT ? showSheet(options) : options.actions[place]?.run()),
+    () => showSheet(options),
   );
 }
 

@@ -195,11 +195,11 @@ declare module '../native' {
         run(request: { jobId: string; sites: string[]; profile?: string }): Promise<ImportFinished>;
         cancel(jobId: string): Promise<boolean>;
         imported(): Promise<ImportedData>;
-        /** Removes the cookies an import wrote: one site, or all. Resolves to how many. */
-        removeCookies(site?: string): Promise<number>;
+        /** Removes the cookies an import wrote: one site's (in the named profile it is in), or all, in every profile. Resolves to how many. */
+        removeCookies(site?: string, profileId?: string): Promise<number>;
         deleteHistory(source?: string): Promise<number>;
         deleteBookmarks(source?: string): Promise<number>;
-        deletePasswords(source?: string): Promise<number>;
+        deletePasswords(source?: string, profileId?: string): Promise<number>;
         /** Opens System Settings → Privacy & Security → Full Disk Access (Safari). */
         openFullDiskAccess(): Promise<void>;
         /** Safari's passwords: the user picks the file Safari exported (main keeps the path); null when they cancel. */

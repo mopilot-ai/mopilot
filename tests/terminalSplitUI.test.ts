@@ -212,6 +212,39 @@ test('⇧⌘W with the focus on no pane of the split closes its first pane', asy
   await r.unmount();
 });
 
+test('a shell that ends while the person is elsewhere hands the keyboard to no other pane; one they are in does', async () => {
+  let asked = true;
+  const unasked = (change: () => void) => {
+    asked = false;
+    change();
+  };
+  const { el } = harness({ id: 't', cwd: '/r', title: 'r' }, { unasked, asked: () => asked });
+  const r = await render(el);
+  await settle(act);
+  for (const from of [0, 1]) {
+    await act(async () => terms[from].keyHandler!(key({ key: 'd', code: 'KeyD', metaKey: true })));
+    await settle(act);
+  }
+  const [, a, b] = spawned();
+  const before = terms[0].focused;
+  const message = document.body.appendChild(document.createElement('textarea'));
+  message.focus();
+  // the pane in focus ends: the first has the tab's focus now
+  await act(async () => ptyListener({ id: b, type: 'exit', exitCode: 0 }));
+  await settle(act);
+  assert.deepEqual([asked, terms[0].focused], [false, before]);
+
+  asked = true;
+  const view = r.host.querySelector(`[data-pane="${a}"] .term-view`) as HTMLElement;
+  view.tabIndex = 0;
+  await act(async () => view.focus());
+  await act(async () => ptyListener({ id: a, type: 'exit', exitCode: 0 }));
+  await settle(act);
+  assert.deepEqual([asked, terms[0].focused], [true, before + 1]);
+  message.remove();
+  await r.unmount();
+});
+
 test('a pane whose shell exits leaves the split; the last one’s exit is the tab’s, as before', async () => {
   const { seen, el } = harness({ id: 't', cwd: '/r', title: 'r' });
   const r = await render(el);

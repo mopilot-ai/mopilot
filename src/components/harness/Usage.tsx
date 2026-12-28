@@ -78,7 +78,11 @@ export function ProviderExtras({ h }: { h: HarnessId }) {
     <>
       <BillingNote h={h} />
       {!api && (
-        <details className="settings-disclosure provider-resets" onToggle={(e) => setExpanded(e.currentTarget.open)}>
+        <details
+          className="settings-disclosure provider-resets"
+          data-setting={`resets resets-${h}`}
+          onToggle={(e) => setExpanded(e.currentTarget.open)}
+        >
           <summary>Usage limit resets</summary>
           {h === 'codex' ? <CodexResetCards expanded={expanded} /> : <ClaudeResetCards expanded={expanded} />}
         </details>

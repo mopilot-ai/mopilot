@@ -56,7 +56,7 @@ function StyleField({ memory }: { memory: MomoMemoryBridge }) {
     }
     setBusy(false);
   };
-  return <Segmented<MomoStyle> label="Style" value={style} options={STYLES} onChange={(s) => void (!busy && pick(s))} />;
+  return <Segmented<MomoStyle> label="Style" value={style} options={STYLES} pending={busy} onChange={(s) => void pick(s)} />;
 }
 
 export function NameStyleSettings() {

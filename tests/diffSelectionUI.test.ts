@@ -4,6 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h, act } from 'react';
 import { autoMock, render, window } from './support/thread-kit.ts';
+import { takenBeforeTheApp } from './support/appEscape.ts';
 import type { DiffCell } from '../src/components/diff/DiffComments.tsx';
 
 autoMock('src/components/markdown/Markdown.tsx', 'md', { useResolvedDark: () => true });
@@ -123,9 +124,13 @@ test('the plus follows geometry, hides during a pointer drag and outside the vie
   await fire(window as any, new window.Event('resize') as any);
   await fire(window as any, new window.KeyboardEvent('keydown', { key: 'ArrowLeft' }) as any);
   assert.ok(plus());
-  await fire(window as any, new window.KeyboardEvent('keydown', { key: 'Escape' }) as any);
+  const escape = () => fire(document.body, new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }) as any);
+  await escape();
   assert.equal(plus(), null);
   assert.equal(window.getSelection()!.isCollapsed, true);
+  assert.ok(takenBeforeTheApp(), 'the lines take the key: the app’s own Escape would close the side pane they are in');
+  await escape();
+  assert.equal(takenBeforeTheApp(), false, 'with nothing selected it is the app’s');
   await select(code);
   const stale = plus()!;
   await act(() => {

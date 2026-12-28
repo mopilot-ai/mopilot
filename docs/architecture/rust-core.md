@@ -393,7 +393,7 @@ Once step 5 lands, Electron main holds only the items in §5. A move to Tauri is
   - darwin-x64 (`macos-15-intel`);
   - win32-x64 (MSVC);
   - linux-x64, for the unit-test shards;
-  - for the Host, on its own (job `core-host`): darwin-arm64 and darwin-x64 for macOS 13.5, and linux x64 and arm64, glibc (2.17 floor, `manylinux2014` containers) and musl (`crt-static` off, Alpine containers). See [docs/host.md](../host.md#the-rust-core-on-a-host).
+  - for the Host, on its own (job `core-host`): darwin-arm64 and darwin-x64 for macOS 13.5, both on `macos-15-intel`, and linux x64 and arm64, glibc (2.17 floor, `manylinux2014` containers) and musl (`crt-static` off, Alpine containers). See [docs/host.md](../host.md#the-rust-core-on-a-host).
 - **macOS.** asar already unpacks `**/*.node`, and osx-sign signs the Mach-O files there, so the addon gets the app's signature.
 - **Windows.** The `.node` file needs Authenticode signing alongside the executables.
 - **sage-mcp.** Windows and Linux ship the Rust tool bridge (`core/crates/sage-mcp`) beside the addon in `resources/core`, built with it (`scripts/build-core.mjs`), and the package stops when it is missing (`checkWindowsCore`, `checkLinuxCore`); macOS has the Swift one in `Contents/Helpers`. A Linux package takes its addon from the release's `linux-<arch>-gnu` Host build, held to glibc 2.17, and builds sage-mcp in that build's `manylinux2014` container, to the same floor; a Linux machine with no Host build builds both itself. The Linux package carries no Node and no JS bridge: the portable sage-mcp runs only where a core is beside it, on a Host and in a Linux checkout.

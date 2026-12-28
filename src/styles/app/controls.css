@@ -136,7 +136,10 @@ select.text-input {
   color: var(--text);
   max-width: 280px;
 }
-.select-btn:hover {
+.select-btn:disabled {
+  opacity: 0.5;
+}
+.select-btn:not(:disabled):hover {
   background: var(--row-hover);
 }
 .select-btn svg {

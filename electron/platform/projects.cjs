@@ -225,10 +225,13 @@ class ProjectsStore {
     this.state = null;
     /** @type {Error | null} protected data must never be replaced by normalized defaults */
     this.writeError = null;
+    /** whether the file itself failed to be read */
+    this.readFailed = false;
   }
   read() {
     if (!this.state) {
       const { data, error } = readCheckedStore(this.file, 'the project list', validProjectRoot);
+      this.readFailed = !!error;
       this.writeError = error
         ? new Error('The saved project list could not be read. Restore it and restart MoPilot before editing projects.', { cause: error })
         : null;
@@ -257,9 +260,17 @@ class ProjectsStore {
   }
   snapshot() {
     const s = this.read();
-    return { projects: s.projects, codexImported: s.codexImportedAt != null, codexImportFailure: s.codexImportFailure };
+    const unreadable = !!this.writeError && (this.readFailed || !s.projects.length);
+    return {
+      projects: s.projects,
+      codexImported: s.codexImportedAt != null,
+      codexImportFailure: s.codexImportFailure,
+      ...(unreadable && { unreadable }),
+    };
   }
   list() {
+    // a file that could not be read is read again: it may have been restored
+    if (this.writeError) this.state = null;
     return this.snapshot();
   }
   add(opts) {

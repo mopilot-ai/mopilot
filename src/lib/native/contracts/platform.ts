@@ -102,6 +102,8 @@ export interface ProjectsSnapshot {
   codexImported: boolean;
   /** the last import failed: when, why, and how many launches in a row */
   codexImportFailure?: { at: number; message: string; attempts: number } | null;
+  /** the saved list could not be read, so it may be missing projects */
+  unreadable?: boolean;
 }
 
 export interface PtySpawnOptions {

@@ -4,6 +4,7 @@ const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { cleanLine } = require('../../shared/molly/items.mjs');
 
 const { chatForWait } = require('./waitChat.cjs');
+const { plainCause, noteAgentProblem, clearAgentProblem } = require('./undelivered.cjs');
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
@@ -16,18 +17,31 @@ function createHanded({ need, sync, enabled, requireBot, chats, botChats, addIte
   let checking = false;
   const recordOf = (chatId) => chats.records?.get(chatId) ?? null;
 
-  /** Hands one ordinary chat to a bot: an item linked to it, and a wait that wakes the bot when the chat finishes a turn. */
+  /** Tells the bot it was handed a chat. */
+  async function introduce(botName, home, { ref, prompt, itemNumber }, goal) {
+    await botChats.tell(
+      home,
+      `Your owner handed you a chat to follow: "${prompt}" (chat ${ref}), item #${itemNumber}.${goal ? ` Their goal: ${goal}.` : ''} Read it with read_chat, write on the item what it is doing and what is left, and follow it up with send_message_to_chat when it needs a nudge. You are told each time it finishes a turn.`,
+      `${botName} follows a chat`,
+    );
+  }
+
+  /**
+   * Hands one ordinary chat to a bot: an item linked to it, and a wait that wakes the bot when the chat finishes a turn. A
+   * bot that could not be told yet is told at a later look, and the answer says why (`notTold`).
+   */
   async function hand(botId, chatId, { title = null, goal = null } = {}) {
     const s = need();
     const bot = requireBot(botId);
     const record = recordOf(chatId);
     if (!record || !botChats.isUsable(chatId)) throw failure('not_found', 'That chat is not here any more.');
     if (isOwnChatMeta(record.meta)) throw failure('own_chat', "A bot's or MoMo's own chat cannot be handed to a bot.");
+    // before anything is kept: a Home Chat that cannot be made hands nothing over
+    const { chatId: home } = await botChats.ensureHome(bot);
     if (s.waits.openFor(botId, 'chat', chatId).length) throw failure('already', `${bot.name} already follows that chat.`);
     const name = cleanLine(title, 120) || 'A chat you handed over';
     const item = addItem(botId, { title: `Follow: ${name}`, doneMeans: cleanLine(goal, 400) || null, source: 'handed' });
     linkItem(botId, item.number, 'session', chatId);
-    const { chatId: home } = await botChats.ensureHome(bot);
     const wait = s.waits.add({
       id: newId(),
       botId,
@@ -38,13 +52,18 @@ function createHanded({ need, sync, enabled, requireBot, chats, botChats, addIte
       itemNumber: item.number,
       spec: { seenAt: record.updatedAt ?? 0 },
     });
-    await botChats.tell(
-      home,
-      `Your owner handed you a chat to follow: "${name}" (chat ${chatId}), item #${item.number}.${goal ? ` Their goal: ${cleanLine(goal, 400)}.` : ''} Read it with read_chat, write on the item what it is doing and what is left, and follow it up with send_message_to_chat when it needs a nudge. You are told each time it finishes a turn.`,
-      `${bot.name} follows a chat`,
-    );
+    const words = cleanLine(goal, 400);
+    let notTold;
+    try {
+      await introduce(bot.name, home, wait, words);
+      clearAgentProblem(s, botId);
+    } catch (error) {
+      noteAgentProblem(s, botId, error);
+      notTold = plainCause(error);
+      s.waits.saveSpec(wait.id, { ...wait.spec, untold: { goal: words } });
+    }
     broadcast('molly:changed');
-    return { item: s.items.get(botId, item.number), wait };
+    return { item: s.items.get(botId, item.number), wait: s.waits.get(wait.id), ...(notTold ? { notTold } : {}) };
   }
 
   /** Tells each bot when a chat it follows finished a turn; a closed item or a gone chat ends the following. */
@@ -85,6 +104,17 @@ function createHanded({ need, sync, enabled, requireBot, chats, botChats, addIte
           continue;
         }
         const at = record.updatedAt ?? 0;
+        if (wait.spec.untold) {
+          try {
+            await introduce(bot.name, wait.chatId, wait, wait.spec.untold.goal);
+            clearAgentProblem(s, bot.id);
+            s.waits.saveSpec(wait.id, { seenAt: at });
+          } catch (error) {
+            noteAgentProblem(s, bot.id, error);
+            onError(error);
+          }
+          continue;
+        }
         if (at <= wait.spec.seenAt || botChats.working(wait.ref)) continue;
         try {
           await botChats.tell(

@@ -49,6 +49,7 @@ export async function searchRoot(path: string, cwd: string, home: string | undef
 const exists = async (path: string) => hasDraft(path) || (await native.fs.readText(path)) != null;
 
 export function useFileNav({
+  root: pane,
   path,
   cwd,
   text: given,
@@ -59,6 +60,8 @@ export function useFileNav({
   showSource,
   onNavigate,
 }: {
+  /** the file view itself */
+  root: RefObject<HTMLElement | null>;
   path: string;
   cwd: string;
   /** the file's text with any unsaved edit, once read */
@@ -83,7 +86,8 @@ export function useFileNav({
   const running = useRef<string | null>(null);
 
   const editor = () => code.current?.editor() ?? null;
-  const focusCode = () => editor()?.view.focus();
+  /** The keyboard goes back to the code, or to the view of a file shown another way: with nothing focused no key is heard. */
+  const focusBack = () => (editor()?.view ?? pane.current)?.focus();
   /** Drop the lookup under way: its answer neither jumps nor shows. */
   const cancel = () => {
     epoch.current++;
@@ -170,7 +174,7 @@ export function useFileNav({
     cancel();
     setPanel(null);
     setNavList(cwd, null);
-    focusCode();
+    focusBack();
   };
   const openPanel = (which: 'outline' | 'history') => {
     cancel();
@@ -239,7 +243,15 @@ export function useFileNav({
         <div className="file-nav file-nav-searching" role="status">
           <Spinner size={12} />
           <span className="file-nav-title">Searching…</span>
-          <button type="button" className="icon-btn xs" aria-label="Stop searching" onClick={cancel}>
+          <button
+            type="button"
+            className="icon-btn xs"
+            aria-label="Stop searching"
+            onClick={() => {
+              cancel();
+              focusBack();
+            }}
+          >
             <X size={14} />
           </button>
         </div>

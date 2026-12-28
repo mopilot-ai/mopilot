@@ -13,7 +13,7 @@ import { mockContextModules } from './support/context-kit.ts';
 import { fakeStore, one, render, settle } from './support/shell-panels-kit.ts';
 
 const NOW = 1_000_000_000_000;
-const store = fakeStore({ runtime: {}, segments: {} });
+const store = fakeStore({ runtime: {}, segments: {}, route: { name: 'thread', id: 'chat' } });
 const ctx = mockContextModules(store, { mockAccountView: false });
 let accounts: Account[] = [];
 let servingId: string | null = null;

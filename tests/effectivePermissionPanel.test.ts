@@ -20,7 +20,7 @@ for (const family of ['codex', 'claude']) {
             return save;
           },
         },
-        controller: { state: { get: () => state } },
+        controller: { state: { get: () => state }, ref: () => ({ key: 'native' }) },
         codex: { modelList: async () => ({ data: [] }) },
         patchPrefs: (patch: any) => {
           prefs = { ...prefs, ...patch };
@@ -37,7 +37,9 @@ for (const family of ['codex', 'claude']) {
     assert.match((await now()).permission.rows[0].detail, /Pick another to leave it/);
     state.permission = 'dontAsk';
     state.acp = { modes: { currentModeId: 'own' }, anchors: { own: 'full' } };
-    assert.equal((await now()).permission.value, 'read-only');
+    // Codex says nothing between turns: the saved choice is what comes next. Claude Code's own report stands until its next message.
+    const { value, next } = (await now()).permission;
+    assert.deepEqual([value, next], family === 'codex' ? ['full-access', undefined] : ['read-only', 'full-access']);
     state.permission = 'bypassPermissions';
     assert.equal((await now()).permission.value, 'full-access');
     state.permission = null;
@@ -66,7 +68,7 @@ test('a permission picked in Plan leaves it: the side panel and the phone have n
   const menus = createPanelOptions({
     live: {
       chats: { records: new Map([['chat', record]]), patchMeta: (_id: string, patch: any) => save && !!Object.assign(record.meta, patch) },
-      controller: { state: { get: () => state, patch: (_id: string, patch: any) => (state = { ...state, ...patch }) } },
+      controller: { state: { get: () => state, patch: (_id: string, patch: any) => (state = { ...state, ...patch }) }, ref: () => null },
       codex: { modelList: async () => ({ data: [] }) },
       patchPrefs: () => undefined,
     },

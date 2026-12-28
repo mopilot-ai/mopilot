@@ -3,6 +3,8 @@
 import { test, mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadMain, unloadMain, flush } from './support/electron-main-harness.ts';
 
 const require = createRequire(import.meta.url);
@@ -173,4 +175,21 @@ test('the in-page login help is on every pane view: a sign-in there is offered t
   // the offer, and the bar closing after the answer: nothing more
   assert.equal(h.windows[0].webContents.on_('browser:loginAssist').length, 2);
   assert.equal(scripts.filter((c) => c.includes('.take()')).length, 1);
+});
+
+test('a damaged bookmarks file is refused, not listed as empty, and is read again once restored', async () => {
+  const h = await ready();
+  const { BookmarkStore } = require('../electron/capabilities/browser/bookmarkStore.cjs');
+  const file = path.join(h.electron.app.getPath('userData'), 'browser-bookmarks.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{ not json');
+  await assert.rejects(async () => h.invoke('browser:bookmarks'), /damaged or can't be opened/);
+  const item = { id: 'a', title: 'A', url: 'https://a.test/', folderPath: [], addedAt: 1, source: 'local' };
+  fs.writeFileSync(file, JSON.stringify({ version: 1, items: [item], extra: 1 }));
+  assert.equal((await h.invoke('browser:bookmarks')).length, 1, 'what can be read of a damaged file shows');
+  fs.writeFileSync(file, JSON.stringify({ version: 1, items: [item] }));
+  assert.equal((await h.invoke('browser:bookmarks')).length, 1);
+  assert.equal(new BookmarkStore({ file }).writeError, null);
+  assert.deepEqual(await h.invoke('browser:toggleBookmark', { url: 'https://b.test/', title: 'B' }), { bookmarked: true, ok: true });
+  fs.rmSync(file);
 });

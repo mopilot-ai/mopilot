@@ -82,6 +82,8 @@ export const haptic = Object.freeze({
   approve: () => quiet(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
   /** a refusal, "Ask for changes" */
   deny: () => quiet(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)),
+  /** a held message opened its menu */
+  menu: () => quiet(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)),
   /** a picker or segment changed */
   select: () => quiet(() => Haptics.selectionAsync()),
   /** a send or action that failed */

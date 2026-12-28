@@ -57,7 +57,7 @@ class ChromeExtensionChannel extends ChromeRelay {
   /**
    * @param {{ pairing: { get: () => { secret: string, port: number, paired: boolean, name?: string } | null, rename?: (name: unknown) => string,
    *                      forPort: (port: number) => { secret: string, port: number, paired: boolean }, markPaired: () => void },
-   *           openPage: (url: string, chatId: string | null) => unknown,
+   *           openPage: (url: string, chatId: string | null, how?: { ownWindow: boolean }) => unknown,
    *           clientName?: (chatId: string) => string, installHint?: string, installed?: () => 'on' | 'off' | 'missing' | null,
    *           pageId?: () => string, storeId?: string | null, hostRoute?: () => boolean, silentMs?: number,
    *           connectMs?: number, commandMs?: number, authMs?: number, openMs?: number, graceMs?: number, port?: number, panel?: (m: any, reply: (message: object) => void) => unknown,
@@ -110,7 +110,7 @@ class ChromeExtensionChannel extends ChromeRelay {
     this.offers.on('change', (asking, pressed) => this.emit('ask', asking, pressed));
     this.page = new PairPage({
       ...o,
-      openPage: (url) => o.openPage(url, null),
+      openPage: (url, how) => o.openPage(url, null, how),
       offer: (user) => this.offers.offer(user),
       onSilent: () => this.emit('silent'),
     });

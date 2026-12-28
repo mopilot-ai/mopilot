@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { Switch } from '../ui/ds';
 import { useTranslation } from '../ui/i18n';
+import { permissionLine, permissionValue, permissionWhen } from '../presentation/permissionWords';
 import type { Account, Harness, Options, Project } from '../remote/client';
 import { useTheme } from '../theme';
 import { BottomSheet } from './BottomSheet';
-import { Group, GroupItem } from './Grouped';
+import { Group, GroupItem, GroupLabel } from './Grouped';
 import { Icon } from './Icon';
 import { typo } from '../typography';
 
@@ -31,9 +32,12 @@ export function ModelSheet({
   pickAccount,
   serving,
   agent,
+  notes,
 }: {
   /** An open chat's agent: a row under the models that opens the agent picker (New chat has its own Agent chip). */
   agent?: { label: string; open: () => void };
+  /** What stands under an open chat's permissions, as in the header's own sheet (permissionNotes). */
+  notes?: string[];
   open: boolean;
   close: () => void;
   options: Options;
@@ -113,7 +117,7 @@ export function ModelSheet({
               <GroupItem
                 key="permission"
                 title="Permissions"
-                value={labelOf(options.permissions, permission) ?? 'Choose'}
+                value={permissionValue(options, permission)}
                 end="chevron"
                 onPress={() => setPage('permission')}
               />
@@ -148,26 +152,31 @@ export function ModelSheet({
         </Group>
       )}
       {page === 'permission' && (
-        <Group>
-          {options.permissions.map((p) => (
-            <GroupItem
-              key={p.id}
-              title={p.label}
-              // the reason a row can't be picked replaces its line
-              detail={p.disabled ?? p.detail}
-              end={p.id === permission ? 'check' : 'none'}
-              muted={!!p.disabled}
-              onPress={
-                p.disabled
-                  ? undefined
-                  : () => {
-                      pickPermission(p.id);
-                      back();
-                    }
-              }
-            />
+        <>
+          <Group>
+            {options.permissions.map((p) => (
+              <GroupItem
+                key={p.id}
+                title={p.label}
+                detail={permissionLine(options, p)}
+                say={permissionWhen(options, p.id)}
+                end={p.id === permission ? 'check' : 'none'}
+                muted={!!p.disabled}
+                onPress={
+                  p.disabled
+                    ? undefined
+                    : () => {
+                        pickPermission(p.id);
+                        back();
+                      }
+                }
+              />
+            ))}
+          </Group>
+          {notes?.map((line) => (
+            <GroupLabel key={line}>{line}</GroupLabel>
           ))}
-        </Group>
+        </>
       )}
       {page === 'account' && (
         <LoginRows

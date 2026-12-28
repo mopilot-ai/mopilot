@@ -16,10 +16,10 @@ function setup(over: any = {}) {
     run: async (r: any) => (calls.push(['run', r]), over.run ? over.run() : { history: { status: 'ok' } }),
     cancel: (id: string) => (calls.push(['cancel', id]), true),
     imported: () => ({ history: [] }),
-    removeCookies: (s: any) => (calls.push(['removeCookies', s]), 2),
+    removeCookies: (...a: any[]) => (calls.push(['removeCookies', ...a]), 2),
     deleteHistory: (s: any) => (calls.push(['deleteHistory', s]), 3),
     deleteBookmarks: (s: any) => (calls.push(['deleteBookmarks', s]), 4),
-    deletePasswords: (s: any) => (calls.push(['deletePasswords', s]), 5),
+    deletePasswords: (...a: any[]) => (calls.push(['deletePasswords', ...a]), 5),
     passwordFile: null as string | null,
     setPasswordFile(f: string | null) {
       calls.push(['setPasswordFile', f]);
@@ -121,26 +121,30 @@ test('the other handlers pass cleaned arguments through', async () => {
   assert.equal(await t.call('browser:import:cancel', 9), true);
   assert.deepEqual(await t.call('browser:import:imported'), { history: [] });
   assert.equal(await t.call('browser:import:removeCookies', 'example.com'), 2);
+  assert.equal(await t.call('browser:import:removeCookies', 'example.com', 'work0001'), 2);
   assert.equal(await t.call('browser:import:removeCookies'), 2);
   assert.equal(await t.call('browser:import:deleteHistory', 'chrome'), 3);
   assert.equal(await t.call('browser:import:deleteHistory'), 3);
   assert.equal(await t.call('browser:import:deleteBookmarks', 'safari'), 4);
   assert.equal(await t.call('browser:import:deleteBookmarks'), 4);
   assert.equal(await t.call('browser:import:deletePasswords', 'chrome'), 5);
+  assert.equal(await t.call('browser:import:deletePasswords', 'chrome', 'work0001'), 5);
   assert.equal(await t.call('browser:import:deletePasswords'), 5);
   assert.deepEqual(
     t.calls.map((c: any) => c.join(':')),
     [
       'cancel:j1',
       'cancel:',
-      'removeCookies:example.com',
-      'removeCookies:',
+      'removeCookies:example.com:',
+      'removeCookies:example.com:work0001',
+      'removeCookies::',
       'deleteHistory:chrome',
       'deleteHistory:',
       'deleteBookmarks:safari',
       'deleteBookmarks:',
-      'deletePasswords:chrome',
-      'deletePasswords:',
+      'deletePasswords:chrome:',
+      'deletePasswords:chrome:work0001',
+      'deletePasswords::',
     ],
   );
   await t.call('browser:import:openFullDiskAccess');

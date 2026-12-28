@@ -90,6 +90,10 @@ test('failures are recorded per plugin and logged, and the next sync tries again
     state: 'failed',
     // a sentence without the RPC method; the method and Codex's words are logged (#1863)
     error: 'Marketplace refused.',
+    // for the card that offers to try again
+    name: 'tidy',
+    displayName: 'tidy',
+    servers: false,
   });
   assert.deepEqual(t.logs, ["Couldn't add the acme marketplace to Codex (marketplace/add): marketplace refused"]);
   t.logs.length = 0;

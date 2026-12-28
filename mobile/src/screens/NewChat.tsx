@@ -354,7 +354,9 @@ export function NewChat({
         >
           <Hero glyph={<HeroGlyph name="square.and.pencil" glyph="✎" />} title={t('firstRun.newChat.headline')} line={status}>
             <ErrorLine text={away ? null : (error ?? optionsError)} />
-            {!start && !!error && !away && <Button secondary title={t('firstRun.newChat.retry')} onPress={begin} />}
+            {!away && (start ? !!optionsError : !!error) && (
+              <Button secondary title={t('firstRun.newChat.retry')} onPress={start ? () => setAgain((n) => n + 1) : begin} />
+            )}
             {unconfirmed && <Notice {...unconfirmedNotice('start')} />}
           </Hero>
         </View>

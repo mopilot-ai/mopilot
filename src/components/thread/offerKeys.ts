@@ -2,6 +2,7 @@
 // and Escape for "Do it here", only while the card is on screen and after a short grace, so a key meant for the
 // composer the moment the card appeared isn't taken as an answer.
 import { useEffect, useRef, type RefObject } from 'react';
+import { holdsWords } from './typingTail';
 
 /** How long after the card can answer before its keys do (Claude Desktop's armGraceMs). */
 export const ARM_MS = 400;
@@ -31,10 +32,12 @@ export function useOfferKeys(ref: RefObject<HTMLElement | null>, enabled: boolea
       // An option or composer popup owns its Escape and Enter before the offer card does, and so does a window over the card.
       if (document.querySelector('.popover-layer, .tooltip.interactive, [aria-modal="true"]')) return;
       // so does a text field of its own (find in the chat, an inline rename): only the composer's keys answer the card
-      const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest('input, textarea, [contenteditable="true"]') && !target.closest('[data-composer-chat]')) return;
+      const field = e.target instanceof Element ? e.target.closest('input, textarea, [contenteditable="true"]') : null;
+      if (field && !field.closest('[data-composer-chat]')) return;
       const a = offerKey(e);
       if (!a || !armed || !shown) return;
+      // the chord sends the words in the message box, if there are any
+      if (a === 'start' && field && holdsWords(field)) return;
       // the card's answer, not the composer's Escape or send
       e.preventDefault();
       e.stopPropagation();

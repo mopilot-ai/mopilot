@@ -13,6 +13,12 @@ panel's tabs come back after a window reload or an app restart.
   agent's `run_in_terminal`, `read_terminal` and `stop_terminal_tab` keep addressing the pane they opened. A pane the
   user adds gets a new id that no chat opened, so agents cannot type into it, and typing in one pane does not
   give its neighbours to the user.
+- In the side pane a terminal takes the keyboard as it comes on screen only in the tab the person asked for, the one
+  their last change put in front (`src/store/unaskedPanes.ts`): they opened it, picked it, split it, stepped to it or
+  closed what stood before it. One that comes otherwise leaves the keyboard where it is: an agent opened it or closed its
+  own tab, a turn or a shell ended, or it came back with its chat, where the message box has the keyboard. The rest of a
+  message would go into the shell, and its Enter would run it. Code that changes the side pane for anybody but the
+  person does so inside `unasked(() => …)`.
 - A new pane is a login shell in the tab's folder. In a machine's tab (ssh) it opens ssh to the same machine and
   folder. The tab's own command or startup input runs only in its first pane.
 - Shortcuts are listed in [keyboard-shortcuts.md](keyboard-shortcuts.md). Clicking or focusing a pane makes it the

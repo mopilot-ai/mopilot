@@ -1,6 +1,6 @@
 // The Switch host dialog behind the host chip: pick a machine that can take the chat, name a folder on it, and see every refusal as a reason in place. The chat stays where it was until the continue succeeds; the composer's draft is never read or cleared here.
 import { useEffect, useId, useRef, useState } from 'react';
-import { busyField, isEnter, imeComposing } from '../../lib/focus';
+import { busyField, cancelOnEscape, isEnter } from '../../lib/focus';
 import { native } from '../../lib/native';
 import { hostContinue } from '../../lib/hostContinue';
 import { noteIgnored } from '../../lib/ignored';
@@ -166,7 +166,7 @@ export function SwitchHostDialog({
   // continuing without an unreachable source asks first
   const go = send && (ownerLost ? () => setPhase('confirm') : () => send(false));
   return (
-    <div className="sketch-backdrop" onKeyDown={(e) => e.key === 'Escape' && !imeComposing(e) && !busy && !browsing && onClose()}>
+    <div className="sketch-backdrop" onKeyDown={(e) => !busy && !browsing && cancelOnEscape(e, onClose)}>
       <div ref={box} tabIndex={-1} className="dialog acct-dialog switch-host" role="dialog" aria-modal="true" aria-labelledby={label}>
         <div className="dialog-head">
           <span id={label}>Switch host</span>

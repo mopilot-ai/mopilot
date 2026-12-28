@@ -4,18 +4,17 @@ const { basicAccountOf } = require('./chromePanelBasicAccount.cjs');
 const { modelLabel, effortLabel } = require('../../shared/modelLabels.mjs');
 const { claudeModels, claudeDefaultModel } = require('../../shared/claudeModels.mjs');
 const { chatModelChoice, effectiveModel, chatEffortChoice } = require('../../shared/modelChoice.mjs');
-const { permissionMenu, PERMISSION_ORDER, PERMISSION_LABEL } = require('../../shared/permissionMenu.mjs');
+const { PERMISSION_LABEL } = require('../../shared/permissionMenu.mjs');
 const { loginsOf } = require('./chromePanelShape.cjs');
 const { chatAccountOf } = require('./chromePanelChatAccount.cjs');
 const { noteIgnored } = require('../ignored.cjs');
-const { saveMeta } = require('../../shared/metaSave.mjs');
 const { acpModeControl, selectValues, permissionOf } = require('../../shared/acpMode.mjs');
-const { effectivePermission, standingMode } = require('../../shared/effectivePermission.mjs');
+const { createPanelPermission } = require('./chromePanelPermission.cjs');
 const { accessStops } = require('../session/switchPreflight.cjs');
 const { pickSetting } = require('../harness/acp/planMode.cjs');
 
 /** @typedef {{ id: string, label: string, description: string | null, efforts: { id: string, label: string }[], defaultEffort: string | null, more: boolean, autoMode?: boolean }} PanelModel */
-/** @typedef {{ id: string, label: string, detail: string, disabled?: string }} PanelPermission */
+/** @typedef {{ id: string, label: string, detail: string, disabled?: string, full?: boolean }} PanelPermission `full`: the row turns on Full access, whatever the harness calls the mode */
 
 /** An ACP config option of a category as a select's values. */
 const acpOption = (/** @type {any} */ acp, /** @type {string} */ category) =>
@@ -69,6 +68,16 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     }
   }
 
+  /** Whose menus an open chat has, as its own read names it; a failed read costs that, never the menus. */
+  function ownerOf(/** @type {string} */ chatId) {
+    try {
+      return menus.owner(chatId);
+    } catch (error) {
+      noteIgnored('read the panel menu owner', error);
+      return null;
+    }
+  }
+
   /** A basic harness's session state: the chat's open session, else the catalog with the defaults new chats start with. */
   function acpState(/** @type {string} */ basic, /** @type {string | undefined} */ chatId) {
     const own = chatId ? live.controller.state.get(chatId)?.acp : null;
@@ -82,43 +91,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     return { configOptions, modes };
   }
 
-  /** The same native-mode-first permission projection as the app's composer. */
-  const appPermission = {
-    menu(/** @type {'codex' | 'claude'} */ family, /** @type {PanelModel | undefined} */ model, /** @type {string | undefined} */ chatId) {
-      const menu = permissionMenu(family);
-      /** @type {PanelPermission[]} */
-      const rows = menu.rows.map((r) =>
-        // as the app's menu: a model that can't auto-approve can't take "Approve for me"
-        r.id === 'auto-review' && model?.autoMode === false ? { ...r, disabled: "This model can't auto-approve" } : r,
-      );
-      const state = chatId ? live.controller.state.get(chatId) : null;
-      const value = effectivePermission(
-        chatId ? live.chats.records.get(chatId)?.meta?.config : null,
-        prefs().permission,
-        // in Plan while its switch is on, and out of it once that is off: the agent hears of either only with the next message
-        state && { ...state, permission: state.plan === true ? 'plan' : standingMode(state) },
-      );
-      if (value === 'plan')
-        rows.unshift({
-          id: 'plan',
-          label: 'Plan mode',
-          detail: 'Reads and plans only. Pick another to leave it.',
-          disabled: 'Plan mode is active',
-        });
-      return { title: 'What MoPilot can do', value, rows };
-    },
-    permit(/** @type {{ value: string, chatId?: string }} */ p) {
-      if (!PERMISSION_ORDER.includes(/** @type {any} */ (p.value))) throw new Error("That permission isn't one MoPilot has.");
-      if (p.chatId && live.chats.records.has(p.chatId)) {
-        const config = live.chats.records.get(p.chatId)?.meta?.config ?? {};
-        if (!saveMeta(live.chats, p.chatId, { config: { ...config, permission: p.value } }))
-          throw new Error('The chat’s permissions could not be saved.');
-        // the pick is the way out of Plan here: the side panel and the phone have no switch for it, and their messages leave the mode to the chat
-        if (live.controller.state.get(p.chatId)?.plan === true) live.controller.state.patch(p.chatId, { plan: false });
-      }
-      live.patchPrefs({ permission: p.value });
-    },
-  };
+  const appPermission = createPanelPermission({ live, prefs, onMachine });
 
   /** A basic harness's open session, for a chat that has one: where a pick goes besides the default. */
   const sessionKey = (/** @type {string | undefined} */ chatId) =>
@@ -128,7 +101,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
    * Each family's menus and how a pick is applied: its models and the pick now, its permission menu, a model and effort
    * picked (the chat's own and the default new chats start with, as the app's picker), and a permission picked.
    * @type {Record<string, { models: (chatId: string | undefined, basic: string) => Promise<{ models: PanelModel[], model: string | null, effort: string | null, recommendedModel?: string | null, automatic?: boolean, automaticEffort?: boolean }>,
-   *   permissions: (chatId: string | undefined, basic: string, model: PanelModel | undefined) => { value: string | null } | null,
+   *   permissions: (chatId: string | undefined, basic: string, model: PanelModel | undefined) => { value: string | null, next?: string } | null,
    *   selection: (chatId: string | undefined, basic: string) => unknown[],
    *   choose: (p: { chatId?: string, model: string | null, effort: string | null }, basic: string) => Promise<void>,
    *   permit: (p: { chatId?: string, value: string }, basic: string) => Promise<void>,
@@ -261,11 +234,18 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       permissions(chatId, basic) {
         const control = acpModeControl(acpState(basic, chatId));
         if (!control) return null;
-        const mapping = live.acpAdmission?.list().find((/** @type {any} */ h) => h.id === basic)?.permissionModes;
+        const agent = live.acpAdmission?.list().find((/** @type {any} */ h) => h.id === basic);
         /** @type {PanelPermission[]} */
         const rows = control.options.map((o) => {
-          const p = permissionOf(mapping, o.id);
-          return { id: o.id, label: p ? PERMISSION_LABEL[p] : o.name, detail: o.description ?? '' };
+          const p = permissionOf(agent?.permissionModes, o.id);
+          // an agent's own mode that asks nothing (Gemini CLI's YOLO) is Full access by another name
+          const full = p === 'full-access' || agent?.anchors?.[o.id] === 'full';
+          return {
+            id: o.id,
+            label: p ? PERMISSION_LABEL[p] : o.name,
+            detail: o.description ?? '',
+            ...(full && { full }),
+          };
         });
         return { title: 'Mode', value: control.current, rows };
       },
@@ -334,7 +314,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     return models.model ? null : `Pick a model for ${label} in MoPilot first.`;
   }
 
-  return {
+  const menus = {
     switchBlocker,
     /** Opaque menu ownership: native session, account, a pending switch and the actual settings controls, never a display label. */
     owner(/** @type {string} */ chatId) {
@@ -342,13 +322,15 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       const meta = live.chats.records.get(chatId)?.meta;
       const native = live.controller.ref(chatId);
       const family = FAMILY[kind.family];
+      const permission = family.permissions(kind.permissionChatId, kind.basic ?? '', undefined);
       return JSON.stringify([
         kind.id,
         native?.key ?? null,
         native?.instance ?? null,
         meta?.account?.id ?? null,
         kind.pending?.model ?? null,
-        family.permissions(kind.permissionChatId, kind.basic ?? '', undefined)?.value ?? null,
+        permission?.value ?? null,
+        permission?.next ?? null,
         // while a switch waits, the target's defaults (the old harness's session is not this menu's)
         family.selection(kind.chatId, kind.basic ?? ''),
       ]);
@@ -357,6 +339,8 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     async options(/** @type {{ harness?: string, chatId?: string, plan?: boolean }} */ p) {
       const kind = kindFor(p);
       const family = FAMILY[kind.family];
+      // taken before the rest is read: after a change meanwhile the chat's next read names another
+      const menuOwner = p.chatId && !p.plan ? ownerOf(p.chatId) : null;
       // `plan`: asked only whose plan the next message spends (usage.glance), on a timer: a family whose plan meters no
       // model by name is not asked for its models
       const now =
@@ -395,6 +379,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         ...(kind.basic ? basicAccountOf(live.acpAdmission?.list().find((/** @type {any} */ x) => x.id === kind.basic)) : {}),
         switching: !!kind.pending,
         permission: family.permissions(kind.permissionChatId, kind.basic ?? '', picked),
+        ...(menuOwner && { menuOwner }),
       };
     },
     /** A model and effort picked: while a switch waits, the target's defaults and the model the switch goes on. */
@@ -419,11 +404,14 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         if (pendingPicks.get(p.chatId) === attempt) pendingPicks.delete(p.chatId);
       }
     },
-    /** A permission (or a basic harness's mode) picked. */
+    /** A permission (or a basic harness's mode) picked. Answers with how the menu stands when the pick waits for the next message, else nothing. */
     async permit(/** @type {{ harness?: string, chatId?: string, value: string }} */ p) {
       const kind = kindFor(p);
+      const family = FAMILY[kind.family];
       forgetTargets();
-      await FAMILY[kind.family].permit({ ...p, chatId: kind.permissionChatId }, kind.basic ?? '');
+      await family.permit({ ...p, chatId: kind.permissionChatId }, kind.basic ?? '');
+      const now = family.permissions(kind.permissionChatId, kind.basic ?? '', undefined);
+      return now?.next ? { value: now.value, next: now.next } : undefined;
     },
     /**
      * A chat's harness picked: its next message moves the chat there (the same pending switch the app's picker records, with
@@ -486,6 +474,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       });
     },
   };
+  return menus;
 }
 
 module.exports = { createPanelOptions };

@@ -12,7 +12,8 @@ import { AnnotationComment } from '../composer/AnnotationComment';
 import { messageBodyRange } from '../../lib/messageSelection';
 import { dispatchComposerFocus } from '../../lib/composerEvents';
 import { withKeys } from '../../lib/listKeys';
-import { imeComposing } from '../../lib/focus';
+import { cancelOnEscape } from '../../lib/focus';
+import { shortcutsBlocked } from '../../lib/shortcutFocus';
 import { SelectionPopover } from './SelectionPopover';
 
 interface Anchor {
@@ -152,18 +153,22 @@ export function SelectionToolbar({
       update();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !imeComposing(e)) {
-        window.getSelection()?.removeAllRanges();
-        setPending(null);
-        setAnchor(null);
-      }
+      // what is open over the page takes its own Escape, and so does the comment's field
+      if (shortcutsBlocked() || commentRef.current?.contains(e.target as Node)) return;
+      // with the actions or a comment up, Escape puts them away; it must not also hide the side pane
+      if (barRef.current || commentRef.current)
+        cancelOnEscape(e, () => {
+          window.getSelection()?.removeAllRanges();
+          setPending(null);
+          setAnchor(null);
+        });
     };
     document.addEventListener('selectionchange', update);
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('keyup', update);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('dblclick', update);
     // a selection the user still has must not depend on one frame's read: read now (the bar survives a remount
     // with text already selected) and again whenever the transcript moves under it
@@ -178,7 +183,7 @@ export function SelectionToolbar({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('keyup', update);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('dblclick', update);
     };
   }, [containerRef]);

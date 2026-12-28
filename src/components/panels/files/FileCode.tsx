@@ -12,7 +12,7 @@ import { FileServerStatus } from './FileServerStatus';
 import { onServerTrusted } from './serverTrust';
 import { QuoteSelection, useCanQuote, useQuotedRanges } from './QuoteSelection';
 import type { LookupKind } from '../../../lib/codeNav';
-import { takePending, useFolderNav } from '../../../lib/fileNav';
+import { takePending, typesElsewhere, useFolderNav } from '../../../lib/fileNav';
 
 type EditorModule = typeof import('./editor/codeEditor');
 
@@ -150,6 +150,7 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
     if (!editor || !pending) return;
     const place = takePending(root, path);
     if (!place) return;
+    if (!typesElsewhere()) editor.view.focus();
     const landed = editor.goToPlace(place.line, place.column, place.word);
     // the marking above has this line's target already, so it does not scroll again
     scrolledTo.current = `${landed}:${landed}`;
@@ -179,6 +180,11 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
     setJump(n);
     editor?.goTo(n);
   };
+  /** Close a bar and give the code the keyboard back: with nothing focused no key of the view is heard. */
+  const back = (close: () => void) => () => {
+    close();
+    editor!.view.focus();
+  };
   const retry = () => {
     setLoadError(null);
     setAttempt((n) => n + 1);
@@ -188,8 +194,8 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
     return <PreviewError message={loadError ? `Could not load the editor: ${loadError}` : 'Could not load the editor'} onRetry={retry} />;
   return (
     <>
-      {find !== null && editor && <FileFindBar target={editor} version={text} focusKey={find} onClose={() => setFind(null)} />}
-      {goTo && editor && <GoToLineBar lines={text.split('\n').length} onGo={go} onClose={() => setGoTo(false)} />}
+      {find !== null && editor && <FileFindBar target={editor} version={text} focusKey={find} onClose={back(() => setFind(null))} />}
+      {goTo && editor && <GoToLineBar lines={text.split('\n').length} onGo={go} onClose={back(() => setGoTo(false))} />}
       {!module && (
         <div className="center-pad">
           <Spinner size={16} />

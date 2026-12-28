@@ -9,9 +9,15 @@
 import { capabilityReasonText } from '../../../../shared/capabilityReasons.mjs';
 import { useState } from 'react';
 import { useEffectOn } from '../../../lib/effects';
-import { native, type NativeSetupAction, type NativeSurfaceStatus, type PairedBrowser } from '../../../lib/native';
+import { native, type ChromeLinkResult, type NativeSetupAction, type NativeSurfaceStatus, type PairedBrowser } from '../../../lib/native';
 import { isChromeExtensionAction, runChromeExtensionAction } from '../../../session/chromeExtensionActions';
-import { chromeLinkSummary, useChromeLinks, useNativeAvailability, type ChromeLinkSummary } from '../../../session/nativeAvailability';
+import {
+  chromeStillDown,
+  chromeLinkSummary,
+  useChromeLinks,
+  useNativeAvailability,
+  type ChromeLinkSummary,
+} from '../../../session/nativeAvailability';
 import { navigate } from '../../../store/panes';
 import { setPrefs, toast, toastFailure, useStore } from '../../../store/core';
 import { errorText } from '../../../lib/ignored';
@@ -128,12 +134,14 @@ function ClaudeChromeLink({ live }: { live: ChromeLinkSummary }) {
       on = false;
     };
   });
-  const act = async (what: () => Promise<{ error: string | null; deferred?: boolean }[]>, failed: string) => {
+  const act = async (what: () => Promise<ChromeLinkResult[]>, failed: string, stillDown?: string) => {
     setBusy(true);
     try {
       const results = await what();
       const errors = results.filter((r) => r.error);
       if (errors.length) toast(`${failed}: ${errors[0].error}`, 'error');
+      // the call went through and the extension stayed away
+      else if (stillDown && results.some((r) => r.link?.connected === false)) toast(stillDown, 'error');
       const waiting = results.filter((r) => r.deferred).length;
       // a chat mid-task keeps its browser until its turn ends
       if (waiting)
@@ -154,7 +162,7 @@ function ClaudeChromeLink({ live }: { live: ChromeLinkSummary }) {
         <button
           className="btn-pill soft"
           disabled={busy}
-          onClick={() => act(() => native.availability.chromeReconnect(null), "Couldn't reconnect Claude in Chrome")}
+          onClick={() => act(() => native.availability.chromeReconnect(null), "Couldn't reconnect Claude in Chrome", chromeStillDown())}
         >
           {busy ? 'Reconnecting…' : 'Reconnect'}
         </button>

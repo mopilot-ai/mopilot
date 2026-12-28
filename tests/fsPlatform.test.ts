@@ -20,7 +20,7 @@ function ipc() {
   return (ch: string, ...a: any[]) => h.get(ch)!({}, ...a);
 }
 
-test('fs:readDir lists entries, following directory symlinks; unreadable or relative paths are []', async (t) => {
+test('fs:readDir lists entries, following directory symlinks; a missing or relative path is []', async (t) => {
   const d = tmp(t);
   fs.mkdirSync(path.join(d, 'sub'));
   fs.writeFileSync(path.join(d, 'a.txt'), '');
@@ -39,6 +39,17 @@ test('fs:readDir lists entries, following directory symlinks; unreadable or rela
   assert.deepEqual(await call('fs:readDir', path.join(d, 'missing')), []);
   assert.deepEqual(await call('fs:readDir', 'relative'), []);
   assert.deepEqual(await call('fs:readDir', 42), []);
+});
+
+test('fs:readDir refuses a folder that cannot be read, in words and without its path', async (t) => {
+  const d = tmp(t);
+  fs.writeFileSync(path.join(d, 'a.txt'), '');
+  const call = ipc();
+  await assert.rejects(call('fs:readDir', path.join(d, 'a.txt')), { message: 'Not a directory.' });
+  t.mock.method(fs.promises, 'readdir', async () => {
+    throw Object.assign(new Error(`EACCES: permission denied, scandir '${d}'`), { code: 'EACCES' });
+  });
+  await assert.rejects(call('fs:readDir', d), { message: 'Permission denied.' });
 });
 
 test('fs:remove removes trees, tolerates missing paths, refuses roots and relative paths', (t) => {

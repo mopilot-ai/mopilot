@@ -103,7 +103,7 @@ export function mergeTargets(
 ): ShareTargets {
   const paired = new Set(computers.map((c) => c.pairId));
   const kept = old && old.owner === read.owner ? old.chats.filter((c) => c.pairId !== read.pairId && paired.has(c.pairId)) : [];
-  const fresh = read.chats.slice(0, MAX_TARGETS).flatMap((chat) => {
+  const fresh = read.chats.flatMap((chat) => {
     // never cut through a surrogate pair: half of one makes the whole list unreadable to the extension
     const title =
       typeof chat.title === 'string'

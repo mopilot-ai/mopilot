@@ -205,8 +205,8 @@ for (const harness of ['codex', 'claude', 'acp:gemini'])
       assert.ok(permission.rows.some((r: any) => r.id === 'full-access'));
       await panel.permit('full-access');
       assert.equal(requests.length, 0);
-      assert.match(els['perm-menu'].textContent, /Enable Full access/);
-      await panel.permit('full-access', true);
+      const [, , answers] = els['perm-menu'].children[0].children;
+      await answers.children[1].listeners.click({ detail: 1 });
       assert.deepEqual(requests, [{ harness, value: 'full-access' }]);
     }
   });
@@ -436,7 +436,7 @@ test('the requests: a chat or a harness, an option as MoPilot names one, and the
   const panel = new ChromePanel({
     options: async (t: any) => (calls.push(['options', t]), { models: [] }),
     choose: async (p: any) => calls.push(['choose', p]),
-    permit: async (p: any) => calls.push(['permit', p]),
+    permit: async (p: any) => void calls.push(['permit', p]),
     usable: async () => true,
     start: async (p: any) => (calls.push(['start', p]), 'c1'),
     send: async (p: any) => calls.push(['send', p]),

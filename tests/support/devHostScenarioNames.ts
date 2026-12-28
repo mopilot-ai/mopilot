@@ -19,6 +19,8 @@ export const SCENARIO_NAMES = [
   'child-ask',
   'projects',
   'silent-row',
+  'unread-chat',
+  'permission-chat',
   'side-chat',
   'child-answer',
   'plan',

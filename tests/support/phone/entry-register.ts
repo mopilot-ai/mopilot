@@ -78,7 +78,7 @@ registerHooks({
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier.endsWith('/SelectableTextProbe'))
       return { url: probe, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/index.js') && specifier === 'expo') return { url: expo, shortCircuit: true };
-    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/edgeNative')
+    if (context.parentURL?.endsWith('/mobile/App.tsx') && /^\.\/src\/platform\/(edge|heldMenu)Native$/.test(specifier))
       return { url: edge, shortCircuit: true };
     return next(specifier, context);
   },

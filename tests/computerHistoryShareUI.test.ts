@@ -219,3 +219,12 @@ test('a read that lands after the dialog closed or the range changed is dropped'
   await act(async () => preview({ ok: true, memories: [], text: '', block: null, unreadable: 0 }));
   void window;
 });
+
+test('entries that cannot be read are counted, not called no memories', async () => {
+  reset();
+  f.memories = async () => ({ ok: true, memories: [], text: '', block: null, unreadable: 3 });
+  const v = await mount({ state: 'sage', via: 'polyfill' });
+  assert.equal(v.q('.ch-share-empty').textContent, "3 entries couldn't be read.");
+  assert.equal(v.button('Share with this chat').disabled, true);
+  await v.close();
+});

@@ -28,7 +28,7 @@ export function HarnessHead({
   onRecheck: () => void;
 }) {
   return (
-    <div className="harness-head">
+    <div className="harness-head" data-setting="agent">
       <span className="harness-head-mark">{mark}</span>
       <div className="harness-head-text">
         <h1 className="settings-title harness-head-title">{label}</h1>

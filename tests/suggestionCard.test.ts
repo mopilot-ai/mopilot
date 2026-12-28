@@ -306,13 +306,13 @@ test('an offer whose call waits: found by its title, answered in that call, by i
     document.body.append(wrap);
     return input;
   };
-  const find = field(false);
-  for (const init of [{ key: 'Escape' }, { key: 'Enter', metaKey: true }])
-    await act(async () => void find.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true })));
-  assert.deepEqual(calls.splice(0), [], 'a field outside the composer keeps Escape and ⌘↵');
+  const press = (el: Element, k: string) =>
+    act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, metaKey: k === 'Enter', bubbles: true })));
+  const [find, box] = [field(false), Object.assign(field(true), { value: 'and the docs' })];
+  for (const [i, k] of ['Enter', 'Escape', 'Enter'].entries()) await press(i < 2 ? find : box, k);
+  assert.deepEqual(calls.splice(0), [], 'a field outside the composer keeps Escape and ⌘↵; words in the composer their ⌘↵');
   find.parentElement!.remove();
-  const box = field(true);
-  await act(async () => void box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  await press(box, 'Escape');
   await flush();
   assert.deepEqual(calls.splice(0), [['task', 't9', 'here']]);
   box.parentElement!.remove();

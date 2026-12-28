@@ -71,8 +71,15 @@ export function registerShortcutDispatchCases(fx: any) {
     await cmd('shortcut', 'find-in-chat');
     await set({ route: { name: 'home' } });
     await cmd('shortcut', 'find-in-chat');
+    // a bot's page shows its chat without being that chat's route: the menu item and the key search it
+    const bot = Object.assign(document.createElement('div'), { className: 'thread-view' });
+    bot.dataset.threadId = 'bot-home';
+    document.body.append(bot);
+    await cmd('shortcut', { id: 'find-in-chat' });
+    assert.equal(await press(window), true);
+    bot.remove();
     window.removeEventListener('find-in-chat', onFind);
-    assert.deepEqual(asked, [{ threadId: 'a' }, { threadId: 'a' }]);
+    assert.deepEqual(asked, [{ threadId: 'a' }, { threadId: 'a' }, { threadId: 'bot-home' }, { threadId: 'bot-home' }]);
     await unmount();
   });
   test('native shortcuts run once, including custom bindings', async () => {
@@ -108,7 +115,7 @@ export function registerShortcutDispatchCases(fx: any) {
     await set({ runtime: {} });
     const copies = writes.length;
     await cmd('shortcut', 'copy-code');
-    assert.equal(writes.length, copies);
+    assert.deepEqual([writes.length, calls.at(-1)], [copies, ['toast', 'No code block to copy']]);
     code.remove();
     await cmd('shortcut', 'copy-code');
     await cmd('shortcut', 'chat-2');

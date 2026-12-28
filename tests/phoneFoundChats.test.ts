@@ -134,13 +134,14 @@ test('a chat only the search found follows its computer too: renamed there, it i
   assert.deepEqual(v.asked, ['login', 'login']);
 });
 
-test('a question that is not answered is asked again, and what was found before stays', async (t) => {
+test('a question that is not answered is asked again under its reason, and what was found before stays', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let answers = false;
   let asked = 0;
+  let words = 'Connection closed';
   const ask = async () => {
     asked++;
-    if (!answers) throw new Error('timeout');
+    if (!answers) throw new Error(words);
     return { chats: OLD, more: false, query: 'login' };
   };
   const list = createListStatus();
@@ -151,15 +152,36 @@ test('a question that is not answered is asked again, and what was found before 
   const pass = (ms: number) => act(async () => t.mock.timers.tick(ms));
   await act(async () => root.render(createElement(Probe)));
   await pass(FIND_WAIT_MS);
-  assert.deepEqual([asked, seen.looking, seen.chats.length], [1, true, 0], 'no answer is not "no chats"');
+  assert.deepEqual([asked, seen.looking, seen.why], [1, true, null], 'the header tells a lost line');
+  words = 'Request timed out';
+  await pass(FIND_AGAIN_MS);
+  assert.deepEqual([asked, seen.looking, seen.why, seen.chats.length], [2, false, "Your computer didn't answer. Try again.", 0]);
   answers = true;
   await pass(FIND_AGAIN_MS);
-  assert.deepEqual([asked, seen.looking, seen.chats.length], [2, false, 2]);
+  assert.deepEqual([asked, seen.looking, seen.why, seen.chats.length], [3, false, null, 2]);
   answers = false;
   await act(async () => list.set({ reading: true }));
   await act(async () => list.set({ reading: false }));
   await pass(FIND_WAIT_MS);
-  assert.deepEqual([asked, seen.looking, seen.chats.length], [3, false, 2]);
+  assert.deepEqual([asked, seen.looking, seen.why, seen.chats.length], [4, false, null, 2]);
+});
+
+test('a search that is closed takes its reason with it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ask = async () => {
+    throw new Error('Request timed out');
+  };
+  const seen: (string | null)[] = [];
+  const Probe = ({ words }: { words: string }) => (seen.push(useFoundChats(ask, words).why), null);
+  const root = createRoot(document.createElement('div'));
+  left.push(async () => act(async () => root.unmount()));
+  const draw = (words: string) => act(async () => root.render(createElement(Probe, { words })));
+  await draw('login');
+  await act(async () => t.mock.timers.tick(FIND_WAIT_MS));
+  assert.match(seen.at(-1)!, /didn't answer/);
+  await draw('');
+  await draw('login');
+  assert.equal(seen.at(-1), null, 'the same words again start afresh');
 });
 
 test('an answer that comes after a newer one, or after the search was closed, changes nothing', async (t) => {
@@ -200,14 +222,21 @@ test('an older computer leaves the chats at hand and the way to load more; one t
   assert.ok(older.loads());
   await left.pop()!();
   const failing = await home(() => {
-    throw new Error('timeout');
+    throw new Error('Request timed out');
   });
   await click('Search');
   await inputText('Search chats', 'docs');
   await waitFor(() => failing.asked.length > 0, 'the search to be asked', { step: pause });
   assert.deepEqual(failing.rows(), ['Write docs']);
   assert.ok(failing.loads());
-  assert.match(failing.text(), /Searching all chats…/);
+  assert.match(failing.text(), /Your computer didn't answer\. Try again\./);
+  assert.doesNotMatch(failing.text(), /No chats found|Searching all chats…/, 'no answer is not "no chats"');
+  await inputText('Search chats', 'zzz');
+  await waitFor(() => failing.asked.includes('zzz') && !failing.text().includes('Searching all chats…'), 'the next words fail too', {
+    step: pause,
+  });
+  assert.deepEqual(failing.rows(), []);
+  assert.doesNotMatch(failing.text(), /No chats found/);
 });
 
 test('more matches than one answer holds are said; a list that holds every chat asks nothing', async () => {

@@ -61,10 +61,12 @@ function register(ipcMain, { importer, enabled, openExternal, chooseFile, trash 
   );
   ipcMain.handle('browser:import:cancel', (_e, jobId) => importer().cancel(text(jobId)));
   ipcMain.handle('browser:import:imported', () => importer().imported());
-  ipcMain.handle('browser:import:removeCookies', (_e, site) => importer().removeCookies(site ? text(site) : undefined));
+  // a line of a named profile's names it too; "Remove all" names neither
+  const named = (value) => (value ? text(value) : undefined);
+  ipcMain.handle('browser:import:removeCookies', (_e, site, profile) => importer().removeCookies(named(site), named(profile)));
   ipcMain.handle('browser:import:deleteHistory', (_e, source) => importer().deleteHistory(source ? text(source) : undefined));
   ipcMain.handle('browser:import:deleteBookmarks', (_e, source) => importer().deleteBookmarks(source ? text(source) : undefined));
-  ipcMain.handle('browser:import:deletePasswords', (_e, source) => importer().deletePasswords(source ? text(source) : undefined));
+  ipcMain.handle('browser:import:deletePasswords', (_e, source, profile) => importer().deletePasswords(named(source), named(profile)));
   ipcMain.handle('browser:import:openFullDiskAccess', () => openExternal(FULL_DISK_ACCESS));
   // the path stays in main: the dialog only learns the file's name
   ipcMain.handle('browser:import:choosePasswordFile', async (e) => {

@@ -222,7 +222,7 @@ test('availability: an extension said to be missing or off is looked for again, 
       assert.equal(reads(), i + 1);
     }
     // nobody added it: the page doesn't ask for ever
-    await answer('chrome.installEnhanced');
+    await answer('chrome.extensionOff');
     await wait(60_000);
     assert.equal(reads(), 6);
     // back from the store: Chrome writes the new extension down a little later, and the row follows it by itself

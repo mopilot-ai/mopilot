@@ -17,6 +17,7 @@ import { ComputerSheet } from './ComputerSheet';
 import type { SettingsStart } from '../remote/useSettingsRoute';
 import { RING_FROM_USED } from '../remote/usageGlance';
 import { Glass } from '../ui/ds/Glass';
+import { permissionLine, permissionNotes, permissionWhen, permissionWord } from '../presentation/permissionWords';
 import { SubsessionsContext } from '../presentation/subchats';
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import { HeadLine } from './HeadLine';
@@ -184,7 +185,7 @@ export function useChatHeader({
     last: last?.ring,
     learned: learnRing,
   });
-  const permissionWord = options ? options.permissionLabel : last?.pill?.permission;
+  const permissionNow = options ? permissionWord(options) : last?.pill?.permission;
   const value = changesValue(lines);
   const screens: ChatMenuItem[] = [];
   if (find) screens.push({ label: 'Find', icon: 'magnifyingglass', onPress: find });
@@ -211,7 +212,7 @@ export function useChatHeader({
   const settings: ChatMenuItem[] = [
     {
       label: 'Permissions',
-      detail: permissionWord ?? undefined,
+      detail: permissionNow ?? undefined,
       icon: 'checkmark.shield',
       disabled: !methods?.permit,
       onPress: () => show('permissions'),
@@ -279,8 +280,8 @@ export function useChatHeader({
                     <GroupItem
                       key={p.id}
                       title={p.label}
-                      // a mode the Mac cannot use now says why instead of what it does
-                      detail={p.disabled ?? (p.detail || undefined)}
+                      detail={permissionLine(options, p)}
+                      say={permissionWhen(options, p.id)}
                       end={p.id === options.permission ? 'check' : 'none'}
                       muted={!!p.disabled}
                       onPress={
@@ -300,12 +301,9 @@ export function useChatHeader({
                     />
                   ))}
                 </Group>
-                {options.macOnly.map((label) => (
-                  <GroupLabel key={label}>{`${label} is only available on your Mac.`}</GroupLabel>
+                {[...options.macOnly.map((label) => `${label} is only available on your Mac.`), ...permissionNotes(options)].map((line) => (
+                  <GroupLabel key={line}>{line}</GroupLabel>
                 ))}
-                {options.permission === null && !!options.permissionLabel && (
-                  <GroupLabel>{`Now: ${options.permissionLabel}, which only your Mac can set.`}</GroupLabel>
-                )}
                 <ErrorLine text={error} />
               </>
             )}

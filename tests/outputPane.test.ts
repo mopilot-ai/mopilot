@@ -11,6 +11,8 @@ mock.module('../src/lib/hostChats.ts', { namedExports: { ...realChats, hostOfCha
 const { store, resetState } = await loadStore();
 const { openSessionPane, openOutputFile } = await import('../src/store/outputs/pane.ts');
 const { revealSessionOutputs } = await import('../src/store/outputReveal.ts');
+const { askedFor, followPaneChanges } = await import('../src/store/unaskedPanes.ts');
+followPaneChanges();
 const st = () => store.useStore.getState();
 let turnNumber = 0;
 const write = (path: string) => ({ path, deleted: false });
@@ -45,6 +47,7 @@ test('a fresh visual output opens beside its own chat; independent files get tab
   );
   assert.equal(st().paneFull, false);
   assert.equal(st().paneActive, st().paneTabs[1].id);
+  assert.equal(askedFor(st().paneActive), false, 'nobody asked: a terminal beside it leaves the keyboard where it is');
 });
 
 test('updates refresh an existing file behind the selected tab and never reopen a closed tab or pane', async () => {

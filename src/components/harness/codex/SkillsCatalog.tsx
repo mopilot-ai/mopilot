@@ -16,6 +16,7 @@ import { useFileMenu } from '../../ui/FileMenu';
 import { listCodexSkills } from '../../../harness/codexSkills';
 import { SKILL_GEM } from '../../../lib/brandColors';
 import { useFocusWhileOpen } from '../../ui/MenuList';
+import { cancelOnEscape } from '../../../lib/focus';
 
 interface Skill {
   name: string;
@@ -293,7 +294,11 @@ function SkillDetail({
     await onRemoved();
   };
   return (
-    <div className="sketch-backdrop" onMouseDown={(e) => !removing && e.target === e.currentTarget && onClose()}>
+    <div
+      className="sketch-backdrop"
+      onMouseDown={(e) => !removing && e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => !removing && cancelOnEscape(e, confirmRemoval ? () => setConfirmRemoval(false) : onClose)}
+    >
       <div
         ref={box}
         className="skill-detail"

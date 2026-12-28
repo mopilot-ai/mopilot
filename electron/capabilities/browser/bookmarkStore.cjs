@@ -61,6 +61,17 @@ class BookmarkStore {
     this.formatError = null;
   }
 
+  /** Why the file on disk can't be written over, as listOrRefuse asks. */
+  get writeError() {
+    return this.formatError || this.unreadable;
+  }
+
+  /** Reads the file again. */
+  load() {
+    this.items = null;
+    this.#all();
+  }
+
   #all() {
     if (this.items) return this.items;
     // no file yet is a new profile; a damaged one shows as empty, but is never saved over (#commit), and a copy is kept

@@ -110,6 +110,15 @@ export function step(
 
 export const setNavList = (cwd: string, list: NavResult | null) => write(cwd, { list });
 
+/**
+ * Whether a person types outside every file view. A search can take seconds: a jump that lands or a list that opens
+ * then leaves the keyboard where it is, or the next letters would go into the file.
+ */
+export function typesElsewhere(): boolean {
+  const at = document.activeElement;
+  return !!at?.closest('input, textarea, [contenteditable="true"], iframe') && !at.closest('.file-view');
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => {

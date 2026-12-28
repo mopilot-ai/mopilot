@@ -19,7 +19,11 @@ export function registerElicitationCases() {
         { text: 'Always allow', cls: 'btn ghost sm' },
         { text: 'Allow this conversation', cls: 'btn primary sm' },
       ]);
-      assert.equal(document.activeElement === m.button('Allow this conversation'), true);
+      assert.equal(
+        document.activeElement === m.host.querySelector('.approval-card'),
+        true,
+        'the card, so that a stray Space allows nothing',
+      );
     } finally {
       await m.close();
     }

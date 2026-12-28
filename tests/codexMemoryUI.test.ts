@@ -3,6 +3,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture, mount, createElement, Personalization } from './support/codex-settings-kit.ts';
+import { installNativeStub } from './support/ports/native.ts';
+
+/** The files main sees: the folders there are, and what was written. */
+const disk = { folders: new Set<string>(), written: [] as string[][], refused: '' };
+installNativeStub({
+  fs: {
+    exists: async (p: string) => disk.folders.has(p),
+    writeText: async (p: string, text: string) => {
+      disk.written.push([p, text]);
+      return disk.refused ? { ok: false, error: disk.refused } : { ok: true };
+    },
+  },
+});
 
 test('Personalization turns Codex memory on and off, deletes memories after confirming, and edits instructions', async () => {
   const confirms: boolean[] = [];
@@ -46,8 +59,11 @@ test('Personalization turns Codex memory on and off, deletes memories after conf
     assert.deepEqual(fixture.toasts.at(-1), ['busy', 'error']);
 
     await v.clickLink('Learn more');
+    disk.folders.add('/home/.codex/rules');
     await v.clickRow('Custom rules');
+    await v.flush();
     assert.deepEqual(fixture.opened, ['https://developers.openai.com/codex/memory', '/home/.codex/rules']);
+    assert.deepEqual(disk.written, [], 'a rules folder that is there is left as it is');
     assert.equal(v.host.querySelector('.instructions-editor'), null);
     // AGENTS.md opens on Edit and closes on Done
     await v.click('Edit');
@@ -67,8 +83,22 @@ test('Personalization without Codex: only the file rows, the page says what need
     assert.equal(v.host.querySelector('.needs-codex'), null);
     assert.equal(v.host.textContent!.includes('Use memory'), false);
     assert.equal(v.host.textContent!.includes('AGENTS.md'), true);
+    // with no Codex running main still knows the home; a folder Codex never made is made, then opened
+    fixture.mainHome = '/main/.codex';
     await v.clickRow('Custom rules');
-    assert.deepEqual(fixture.opened, [], 'no rules folder before Codex home is known');
+    await v.flush();
+    assert.deepEqual(disk.written, [['/main/.codex/rules/default.rules', '']]);
+    assert.deepEqual(fixture.opened, ['/main/.codex/rules']);
+    disk.refused = 'Permission denied.';
+    await v.clickRow('Custom rules');
+    await v.flush();
+    assert.deepEqual(fixture.opened, ['/main/.codex/rules']);
+    assert.deepEqual(fixture.toasts.at(-1), ["Couldn't make the rules folder: Permission denied.", 'error']);
+    disk.refused = '';
+    fixture.mainHome = null;
+    await v.clickRow('Custom rules');
+    await v.flush();
+    assert.deepEqual(fixture.toasts.at(-1), ["Couldn't open the rules folder: main is gone", 'error']);
   } finally {
     await v.dispose();
   }

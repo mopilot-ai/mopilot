@@ -42,6 +42,7 @@
     "newChatStart.ts",
     "open.ts",
     "openSkill.ts",
+    "besideChat.ts",
     "openChat.ts",
     "sectionActions.ts",
     "pendingPermission.ts",

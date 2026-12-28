@@ -168,6 +168,8 @@ const UPDATE_HOOK = path.join(__dirname, 'fixtures', 'update-hook.cjs');
 /** Calls one of the update hook's controls in main (fixtures/update-hook.cjs). */
 const hook = (h: Harness, name: string, ...args: unknown[]) =>
   h.app.evaluate((_e, [n, a]) => (globalThis as any).__updateHook[n as string](...(a as unknown[])), [name, args] as const);
+/** What holds the stealth restart, as main reads it; the page tells main of a draft and of a turn's end a moment after it shows them. */
+const heldBy = (h: Harness, why: string[]) => expect.poll(() => hook(h, 'holds')).toEqual(why);
 /** The stealth restart's wait: a check, `ms` on the hook's clock, and another check (its timer checks every 30 s). */
 async function idleFor(h: Harness, ms: number) {
   await hook(h, 'tick');
@@ -223,25 +225,29 @@ test.describe('restart into an update', () => {
     expect(await hook(harness, 'status')).toBe('ready');
     await stop(page).click();
     await expect(stop(page)).toHaveCount(0);
+    await heldBy(harness, []);
     // so does a draft not yet sent
     await composer(page).fill('half-typed thought');
-    await page.waitForTimeout(1000);
+    await heldBy(harness, ['busy']);
     await idleFor(harness, 11 * 60_000);
     expect(await hook(harness, 'status')).toBe('ready');
     await composer(page).fill('');
-    await page.waitForTimeout(1000);
-    // with nothing to lose, not before ten minutes
+    await heldBy(harness, []);
+    // the user minimized the window and left: with nothing to lose, not before ten minutes
+    await appWindow(harness, 'minimize');
+    await expect.poll(() => appWindow(harness, 'state')).toMatchObject({ minimized: true });
+    const focused = await hook(harness, 'refocused');
     await idleFor(harness, 10 * 60_000 - 1000);
     expect(await hook(harness, 'status')).toBe('ready');
     expect(fs.existsSync(restartFile(harness))).toBe(false);
     expect(fs.existsSync(hookLog(harness))).toBe(false);
+    expect(await hook(harness, 'refocused'), 'no window took the focus meanwhile').toBe(focused);
 
-    // the user minimized the window and left; at ten minutes the app restarts into the update by itself
-    await appWindow(harness, 'minimize');
-    await expect.poll(() => appWindow(harness, 'state')).toMatchObject({ minimized: true });
+    // at ten minutes the app restarts into the update by itself
     const closed = closedNow(harness);
     await hook(harness, 'advance', 1000);
     await hook(harness, 'tick').catch(() => {});
+    await expect.poll(() => fs.existsSync(hookLog(harness)), { message: 'the app restarts into the update', timeout: 30_000 }).toBe(true);
     await closed;
     expect(fs.readFileSync(hookLog(harness), 'utf8')).toBe('quitAndInstall\n');
     expect(JSON.parse(fs.readFileSync(restartFile(harness), 'utf8'))).toMatchObject({

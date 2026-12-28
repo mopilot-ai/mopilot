@@ -409,3 +409,30 @@ test('BookmarksMenu: past the search limit it says how many more match', async (
   assert.equal(container.querySelectorAll('[role=menuitem]:not(.browser-bookmark-remove)').length, SEARCH_LIMIT + 1);
   assert.match(container.querySelector('.menu-empty')!.textContent!, /^3 more match/);
 });
+
+test('BookmarksMenu: saved bookmarks that cannot be read are said, and reopening reads them again; the star says why', async () => {
+  let fails = true;
+  f.handlers.bookmarks = async () => {
+    if (fails) throw new Error("The file that keeps them is damaged or can't be opened.");
+    return [];
+  };
+  await render(createElement(BookmarksMenu, { onOpen: () => {} }));
+  const toggle = () => click(container.querySelector('button[aria-label="Bookmarks"]')!);
+  const empty = () => [...document.querySelectorAll('.menu-empty')].map((e) => e.textContent).join('|');
+  await toggle();
+  await wait(0);
+  assert.equal(empty(), "Couldn't read the saved bookmarks: The file that keeps them is damaged or can't be opened.");
+  fails = false;
+  await toggle();
+  await toggle();
+  await wait(0);
+  assert.match(empty(), /^No bookmarks yet\./);
+  f.handlers.bookmarked = async () => false;
+  f.handlers.toggleBookmark = async () => {
+    throw new Error("Couldn't read the saved bookmarks, so they weren't changed");
+  };
+  await act(async () => root!.render(createElement(BookmarkStar, { url: 'https://a.test/', title: 'A' })));
+  await click(container.querySelector('.browser-star')!);
+  await wait(0);
+  assert.equal(f.calls.at(-1)[1], "Couldn't bookmark this page: Couldn't read the saved bookmarks, so they weren't changed");
+});

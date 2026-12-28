@@ -88,7 +88,7 @@ function chromeRelayFacts({ isFlagEnabled, setup, installedVersion, extensionUrl
   if (kind === 'extension') {
     const status = running ? /** @type {any} */ (setup).relay.status() : { paired: false, connected: false, asking: false };
     // the profile is read only while it matters: a connected extension is on wherever it runs
-    const inProfile = running && !status.connected ? /** @type {any} */ (setup).inProfile?.() : null;
+    const installed = running && !status.connected ? /** @type {any} */ (setup.inProfile?.().state ?? null) : null;
     const installUrl = storeUrl({ storeId });
     // the name the user gave this Chrome (Name this Chrome), which Settings shows
     const name = running ? chromeName(setup.pairing) : null;
@@ -102,8 +102,7 @@ function chromeRelayFacts({ isFlagEnabled, setup, installedVersion, extensionUrl
       asking: !!status.asking,
       ...(name ? { name } : {}),
       ...(status.host === false ? { host: false } : {}),
-      installed: inProfile?.state ?? null,
-      ...(inProfile?.enhanced ? { enhanced: true } : {}),
+      installed,
       installUrl,
     };
   }
@@ -323,7 +322,7 @@ function setupChromeRelay({
     // installed there: the Web Store's or the dev key's (#1632)
     const channel = new ChromeExtensionChannel({
       pairing: /** @type {any} */ (pairing),
-      openPage: (url) => open(url, { profileDir: inProfile().profileDir }),
+      openPage: (url, _chatId, how) => open(url, { profileDir: inProfile().profileDir, ...how }),
       // the chat's group is titled for the chat, as ChatGPT's is for its session
       clientName: (chatId) => (isDraft(chatId) ? 'New chat' : chatTitle(chatId) || clientName()),
       installHint: installHint(),
@@ -450,11 +449,14 @@ function setupChromeRelay({
     /**
      * A chat's session changed (app/sessions.cjs): its turn running, waiting for the user or ended shows on its tab
      * group in Chrome, with the chat's title (Claude in Chrome's ⌛ 🔔 ✅). Chats with no Chrome session send nothing.
-     * @param {{ chatId: string, patch?: { turn?: string } }} p
+     * @param {{ chatId: string, patch?: { turn?: string, permission?: string | null, plan?: boolean } }} p
      */
     /** Why the Chrome administrator's policy blocks `url` for every chat (Chrome's site table, app/browserSiteTables.cjs). */
     policyBlock: (/** @type {string} */ url) => relay.policyBlock(url),
     onSessionPatch(p) {
+      // the mode a harness has just confirmed, or Plan turned on or off: an open panel reads the chat again, and its permission menu with it
+      if (p?.patch && ('permission' in p.patch || 'plan' in p.patch))
+        panelPeer()?.send({ type: 'panel', event: { kind: 'changed', chatId: p.chatId } });
       const status = TURN_STATUS[p?.patch?.turn ?? ''];
       if (!status) return;
       relay.turnStatus(p.chatId, { title: chatTitle(p.chatId), status });

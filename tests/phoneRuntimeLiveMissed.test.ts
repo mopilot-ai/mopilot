@@ -114,3 +114,62 @@ test('a hole in what the computer sent reads the screens again, whichever versio
   assert.deepEqual([relinks(runtime), runtime.snapshot().phase], [before + 1, 'online']);
   runtime.disconnect();
 });
+
+test('a hole found while another reading covers it is read once more when that is over, for all of them together; a skipped notice is not', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
+  const before = relinks(runtime);
+  const hole = () => rig.session('p_first').options.onHole();
+  hole();
+  assert.equal(relinks(runtime), before + 1);
+  await time.advance(1000);
+  missed();
+  await time.advance(3000);
+  assert.equal(relinks(runtime), before + 1, 'what the computer skipped is in the answers');
+  hole();
+  await time.advance(2000);
+  hole();
+  hole();
+  await time.advance(900);
+  assert.equal(relinks(runtime), before + 2, 'the answers may still be on their way');
+  await time.advance(200);
+  assert.equal(relinks(runtime), before + 3, 'what was lost after them is read too');
+  await time.advance(5000);
+  assert.equal(relinks(runtime), before + 3);
+  runtime.disconnect();
+});
+
+test('a reading that is owed is called off by the next one, by another computer and by one that left', async (t) => {
+  rig.reset();
+  const time = rig.timers(t);
+  const runtime = await rig.online();
+  await time.advance(4000);
+  const hole = () => rig.session('p_first').options.onHole();
+  const owe = async () => {
+    hole();
+    await time.advance(1000);
+    hole();
+  };
+  await owe();
+  rig.close();
+  await time.advance(2500);
+  const met = relinks(runtime);
+  await time.advance(4000);
+  assert.equal(relinks(runtime), met, 'the return read everything');
+  await owe();
+  rig.presence('p_first', 'gone');
+  const left = relinks(runtime);
+  await time.advance(4000);
+  assert.equal(relinks(runtime), left, 'nobody is there to be asked');
+  rig.listing({ p_first: 'online', p_second: 'online' });
+  rig.close();
+  await time.advance(6000);
+  await owe();
+  await runtime.connect('p_second');
+  const other = relinks(runtime);
+  await time.advance(4000);
+  assert.equal(relinks(runtime), other, 'the other computer lost nothing');
+  runtime.disconnect();
+});

@@ -4,6 +4,7 @@ const { invoke, on } = require('./spec.cjs');
 module.exports = {
   sidebarRepository: invoke('git:sidebarRepository', 1),
   info: invoke('git:info', 1),
+  problem: invoke('git:problem', 1),
   status: invoke('git:status', 2),
   diff: invoke('git:diff', 3),
   run: invoke('git:run', 2),

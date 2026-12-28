@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { explain } from '../remote/client';
-import { READ_AGAIN_MS } from '../remote/relinked';
+import { READ_AGAIN_MS } from '../remote/readAgain';
 import { ROW_HEIGHT } from './rowLayout';
 import { Button, ErrorLine, useStyles } from './ui';
 

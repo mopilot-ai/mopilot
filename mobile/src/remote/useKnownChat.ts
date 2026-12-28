@@ -20,8 +20,10 @@ export function useKnownChat(
   const words = settled && pillWords(settled);
   const model = words?.model;
   const detail = words?.detail;
-  const permission = settled?.options.permissionLabel ?? undefined;
-  const permissionId = settled?.options.permission ?? settled?.options.permissionNow;
+  // so is a permission that waits for the next message: the chat runs in the other one
+  const runs = settled?.options.permissionRuns;
+  const permission = runs?.label ?? settled?.options.permissionLabel ?? undefined;
+  const permissionId = runs?.id ?? settled?.options.permission ?? settled?.options.permissionNow;
   const agent = settled ? (settled.harness?.label ?? null) : undefined;
   useEffect(() => {
     if (agent === undefined) return;

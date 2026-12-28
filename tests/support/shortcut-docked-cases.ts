@@ -1,4 +1,4 @@
-// The docked computer-use panel in the real App: the chat alone, what is beside it going on unseen, and no command that acts on it.
+// Panels nobody sees, in the real App: the docked computer-use panel (the chat alone, what is beside it going on) or a page without a side pane, and no command that acts on them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
@@ -23,6 +23,42 @@ export function registerDockedCases({ reset, mount, cmd, props, calls, unmount, 
     await cmd('docked', 'yes'); // only true docks
     assert.equal(document.documentElement.classList.contains('docked'), false);
     await unmount();
+  });
+
+  test('a key changes nothing behind a page that has no place for what it opens', async () => {
+    const pages: [string, string[]][] = [
+      [
+        'scheduled',
+        [
+          'open-browser-tab',
+          'open-changes',
+          'toggle-changes',
+          'toggle-files',
+          'toggle-workspace',
+          'cycle-layout',
+          'full-view',
+          'reopen-tab',
+        ],
+      ],
+      ['settings', ['toggle-sidebar', 'toggle-files']],
+    ];
+    for (const [name, ids] of pages) {
+      reset({ route: { name }, paneTabs: [{ id: 'files', kind: 'files' }], diffPanel: { open: false }, sidebarOpen: true });
+      await mount();
+      const behind = () => {
+        const { paneTabs, diffPanel, paneFull, sidebarOpen } = getState();
+        return { paneTabs, diffPanel, paneFull, sidebarOpen };
+      };
+      const before = behind();
+      calls.length = 0;
+      for (const id of ids) {
+        await cmd('shortcut', { id, combo: '⌘T' });
+        await cmd('shortcut', id);
+        assert.deepEqual(behind(), before, `${id} on ${name}`);
+      }
+      assert.deepEqual(calls, [], 'a key stays quiet');
+      await unmount();
+    }
   });
 
   test('docked, no command hides, resizes or closes a panel nobody sees; one that opens a panel has it there afterwards', async () => {

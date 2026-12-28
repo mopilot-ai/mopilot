@@ -80,7 +80,6 @@ mockSource('src/harness/chromeApproval.ts', { chromeApproval: nul, chromeSuggest
 mockSource('src/harness/adapters/codexApi.ts', { codexApi: { configRequirementsRead: async () => null } });
 mockSource('src/session/harness/acp.ts', { acpLabelOf: () => 'ACP' });
 mockSource('src/harness/copy.ts', { copy: () => 'copy' });
-mockSource('src/lib/focus.ts', { isEnter: (e: any) => e.key === 'Enter' });
 mockSource('src/components/thread/QuestionCard.tsx', { QuestionCard: nul });
 mockSource('src/components/thread/approvals/autoSwitch.tsx', { AutoSwitchItem: nul });
 const { act, createElement } = react;

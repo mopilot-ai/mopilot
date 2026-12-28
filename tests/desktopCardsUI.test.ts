@@ -54,7 +54,6 @@ const stubs: Record<string, Record<string, unknown>> = {
   'harness/chromeApproval.ts': { chromeApproval: nul, chromeSuggestion: nul, chromeTabUrl: nul, chromeTool: nul },
   'harness/adapters/codexApi.ts': { codexApi: { configRequirementsRead: async () => null } },
   'session/harness/acp.ts': { acpLabelOf: (x: any) => x },
-  'lib/focus.ts': { isEnter: (e: any) => e.key === 'Enter' },
   'components/thread/QuestionCard.tsx': { QuestionCard: () => react.createElement('div', { className: 'question-card' }, 'question') },
   'components/thread/approvals/autoSwitch.tsx': { AutoSwitchItem: nul },
 };
@@ -324,7 +323,7 @@ test('takeover card: asks once to control the screen; Enter or 1 allows, Esc den
   await key('Enter', { target: other });
   other.remove();
   await key('Enter', { isTrusted: false });
-  await key('x');
+  await key('F2');
   // a key another handler already took
   await act(async () => {
     const ev = trusted(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }) as any);
@@ -640,7 +639,7 @@ test('dev server card: names the requesting agent after the chat changes, the co
   document.body.append(layer);
   await key('Enter');
   layer.remove();
-  await key('x');
+  await key('F2');
   await click(button(/^Allow in this chat/)!, false);
   assert.deepEqual(answers(), []);
   await key('Enter');
@@ -712,7 +711,7 @@ test('browser permission card: names the site and what it wants; Allow once (Ent
   document.body.append(layer);
   await key('1');
   layer.remove();
-  await key('x');
+  await key('F2');
   await key('3');
   await click(button(/^Allow once/), false);
   assert.deepEqual(answers(), []);

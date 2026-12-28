@@ -26,9 +26,11 @@ export async function startFakeRelay(port: number, { signIn = false } = {}) {
     res.end('{}');
   });
   let mac: WebSocket | null = null;
+  let refusal: number | null = null;
   const pairs = new Map<string, boolean>();
   const relay = new WebSocketServer({ server, path: '/v1/ws' });
   relay.on('connection', (socket) => {
+    if (refusal) return socket.close(refusal);
     mac = socket;
     socket.send(
       json({
@@ -46,10 +48,15 @@ export async function startFakeRelay(port: number, { signIn = false } = {}) {
   });
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
   return {
-    /** A phone scans the code: its hello reaches the Mac, and this answers with the number the phone would show. */
-    async scan(qr: string, name: string) {
-      const prim = createNodePrimitives();
-      const sk = prim.randomBytes(32);
+    /**
+     * A phone scans the code: its hello reaches the Mac, and this answers with the number the phone would show. A `broken`
+     * one sends a one-time key of zeros, which the Mac refuses before it asks anyone.
+     */
+    async scan(qr: string, name: string, { broken = false } = {}) {
+      const real = createNodePrimitives();
+      const sk = real.randomBytes(32);
+      const zeros = (key: Uint8Array) => (Buffer.compare(key, sk) ? new Uint8Array(32) : real.x25519Base(key));
+      const prim = broken ? { ...real, x25519Base: zeros } : real;
       const identity = { phoneId: 'ph_e2e_phone', x: { pk: prim.x25519Base(sk), sk }, ed: prim.edKeypair() };
       let pending: unknown = null;
       const store = {
@@ -70,6 +77,11 @@ export async function startFakeRelay(port: number, { signIn = false } = {}) {
       };
       const phone = createPhonePairing({ prim, store, transport, relayUrl: url, plainRelay: true } as never);
       return (await phone.begin(qr, name)) as { safetyNumber: string };
+    },
+    /** The relay turns every Mac away with this close code (shared/remote/relayRefusal.mjs), or `null`: lets it in again. */
+    refuse(code: number | null) {
+      refusal = code;
+      if (code) for (const socket of relay.clients) socket.close(code);
     },
     /** A phone backgrounding or returning changes presence without deleting its saved pairing. */
     phoneOnline(online: boolean) {

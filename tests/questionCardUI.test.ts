@@ -2,7 +2,7 @@
 // Other tile and its field, typed answers, several choices and the arrows. tests/questionCardFlowUI.test.ts has the rest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, draftAnswers, mount, one, question } from './support/question-card.ts';
+import { createElement, draftAnswers, lookAtScreen, mount, one, question } from './support/question-card.ts';
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { QuestionReplyBubble } = await import('../src/components/thread/QuestionReplyBubble.tsx');
@@ -52,6 +52,7 @@ test('a single-choice click or number key answers at once with that label', asyn
   try {
     for (const init of [{ repeat: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }])
       await g.key('2', window, init);
+    lookAtScreen();
     // past the choices (3 is Other, 9 is nothing): no answer
     await g.key('9');
     assert.deepEqual(g.replies, []);

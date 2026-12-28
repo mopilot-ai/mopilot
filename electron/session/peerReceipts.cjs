@@ -2,16 +2,14 @@
 const { parseKind } = require('../../shared/harnessKind.mjs');
 
 /** Read-only reconciliation uses the recorded receiving segment, never its current replacement. */
-function createPeerReceiptReader({ claudeMessages, acpHistory, codexTurns }) {
+function createPeerReceiptReader({ claudeTook, acpHistory, codexTurns }) {
   /**
    * Each family's reader of a message's receipt: its user message's turn and item ids, or null when it isn't there.
    * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (kind: string, nativeId: string, id: string) => Promise<[string, string] | null>>}
    */
   const FIND = {
-    claude: async (_kind, nativeId, id) => {
-      const user = (await claudeMessages(nativeId)).find((m) => m.type === 'user' && m.uuid === id);
-      return user ? [`h-${user.uuid}`, user.uuid] : null;
-    },
+    // looked for, not read: a long chat's messages take seconds to parse, on the thread every window waits for
+    claude: async (_kind, nativeId, id) => ((await claudeTook(nativeId, id)) ? [`h-${id}`, id] : null),
     acp: async (kind, nativeId, id) => {
       const user = (await acpHistory(`${kind}:${nativeId}`)).find((r) => r.t === 'user' && r.user?.clientId === id);
       return user ? [user.turnId, user.user.id] : null;

@@ -1,9 +1,11 @@
 // An agent's step in the user's Chrome when the extension's windows are gone (cuj-chrome-windowless, cuj-chrome-wakes): it asks, is allowed and opens its page; a step that hangs or fails says in its error where it stood, since CI keeps no attachments of main's runs.
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page } from '@playwright/test';
 import type { Harness } from './app';
 import { pickScope } from './approvalScope';
+import { CHROME_BIN } from './chromeProfile';
 import type { ExtensionChrome } from './extensionChrome';
 
 /** A plain site on this machine: every address is the vendor's quote page. */
@@ -26,6 +28,21 @@ export const CALLS = {
   claude: (name: string, args: object) => `CUCALL mcp__mopilot_chrome__${name} ${JSON.stringify(args)}`,
   codex: (name: string, args: object) => `CUCALL chrome_${name} ${JSON.stringify(args)}`,
 };
+
+/**
+ * The user goes on in another profile of the same Chrome (on the folder `dir`), on the page `url`, and the extension's own
+ * profile closes its windows: Chrome lets go of it, the extension with it. What is open then, and which profile the other is.
+ */
+export async function inAnotherProfile(chrome: ExtensionChrome, dir: string, url: string) {
+  const args = [`--user-data-dir=${dir}`, '--profile-directory=Profile 1', '--no-first-run', '--no-default-browser-check', url];
+  spawn(CHROME_BIN, args, { detached: true, stdio: 'ignore' }).unref();
+  const pages = async () => (await chrome.targets()).filter((t) => t.type === 'page');
+  await expect.poll(async () => (await pages()).some((t) => t.url === url), { timeout: 30_000 }).toBe(true);
+  const other = (await pages()).find((t) => t.url === url)!.profile;
+  for (const p of chrome.context.pages()) if (p.url() !== url) await p.close();
+  await expect.poll(() => chrome.running(), { timeout: 30_000 }).toBe(false);
+  return { pages, other };
+}
 
 /** Sends a step that opens `url` in the user's Chrome, allows it in this chat, and waits until the agent is told of the page and its turn is over. */
 export async function stepOpens(page: Page, harness: Harness, chrome: ExtensionChrome, kind: keyof typeof CALLS, url: string) {

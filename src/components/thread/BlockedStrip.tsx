@@ -19,6 +19,7 @@ import { useStore, toast, toastFailure } from '../../store/core';
 import { sendMessage } from '../../store/send';
 import { chatOf, chatBasicHarness } from '../../store/chats';
 import { navigate, openPaneTab } from '../../store/panes';
+import { hasSidePane } from '../../store/split';
 import { askAgainMessage, choiceLabel, followUpFor, latestBlocked, type Blocked, type BlockedChoice } from '../../lib/blockedChoices';
 import { chatAgentTabs } from '../../lib/agentTabs';
 import { onMachineNow } from '../../lib/hostChats';
@@ -139,7 +140,9 @@ export function BlockedStrip({ threadId }: { threadId: string }) {
     // A refused visit left nothing of the agent's on that site: it opens for the user, with no hold to hand back. A chat
     // on a machine keeps the take over, as this Mac's pane is not where its browser is
     if (choice === 'takeOver' && b.reason === 'site_permission_denied' && b.origin && !onMachineNow(chatOf(threadId))) {
-      openPaneTab('browser', { url: b.origin, ownerChat: threadId });
+      // MoMo and Bots have no pane beside the chat: the site opens in the browser
+      if (hasSidePane(useStore.getState())) openPaneTab('browser', { url: b.origin, ownerChat: threadId });
+      else openLink(b.origin);
       return setWaiting({ id: b.id, threadId, blocked: b, choice: 'doItMyself' });
     }
     // the tab may have closed or its turn ended since the strip showed: nothing was taken over, so it isn't "Your turn"

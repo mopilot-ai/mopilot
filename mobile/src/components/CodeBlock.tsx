@@ -1,5 +1,6 @@
 // A reply's code: a quiet block that scrolls sideways, with a Copy button in its corner that says when it has copied.
-import { Text, useWindowDimensions, View } from 'react-native';
+import { useRef } from 'react';
+import { Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { monoFamily } from '../fonts';
 import { copyText } from '../platform/clipboard';
 import { nativeGate } from '../presentation/nativeGate';
@@ -33,16 +34,30 @@ function CopyButton({ code }: { code: string }) {
   );
 }
 
-export function CodeBlock({ code, selectable, onLongPress }: { code: string; selectable: boolean; onLongPress?: () => void }) {
+export function CodeBlock({
+  code,
+  selectable,
+  onLongPress,
+}: {
+  code: string;
+  selectable: boolean;
+  onLongPress?: (held: ViewInstance | null) => void;
+}) {
   const theme = useTheme();
+  const block = useRef<ViewInstance>(null);
   const { fontScale } = useWindowDimensions();
   const line = typo.mono.lineHeight! * fontScale;
   // the button stands on a patch of the block's own colour that covers whole lines, so no letter shows cut in half under it
   const covered = Math.min(code.split('\n').length, Math.max(1, Math.round(BUTTON / line)));
   return (
-    <View style={{ backgroundColor: theme.fill, borderRadius: radii.control, overflow: 'hidden' }}>
+    <View ref={block} style={{ backgroundColor: theme.fill, borderRadius: radii.control, overflow: 'hidden' }}>
       <SideScroll color={theme.fill} contentContainerStyle={{ padding: spacing.md, paddingRight: BUTTON + 2 * INSET }}>
-        <Tap feel="none" accessible={false} onLongPress={() => nativeGate.touchedNative() || onLongPress?.()} delayLongPress={350}>
+        <Tap
+          feel="none"
+          accessible={false}
+          onLongPress={() => nativeGate.touchedNative() || onLongPress?.(block.current)}
+          delayLongPress={350}
+        >
           <Text selectable={selectable} style={{ fontFamily: monoFamily(), ...typo.mono, color: theme.ink }}>
             {code}
           </Text>

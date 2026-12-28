@@ -102,9 +102,10 @@ test('a chat takes the screen and gives it back: a command in the terminal kept 
   expect(alive(shell), 'the shell is the one of before').toBe(true);
   await expect(bottom).not.toContainText('restored after restart');
   await expect.poll(sizes).toEqual(before);
-  // (the sidebar slides back in, so its terminal may be wider for a moment, never narrower)
-  await expect.poll(() => columns().at(-1)).toBe(wide);
-  expect(Math.min(wide, ...columns().slice(noted)), 'never resized for the small window').toBe(wide);
+  // (the sidebar slides back in, so its terminal may be wider for a moment, never narrower. The same width may end one column
+  // apart: xterm rounds a column's width by how many it had before)
+  await expect.poll(() => Math.abs(columns().at(-1)! - wide)).toBeLessThanOrEqual(1);
+  expect(Math.min(wide, ...columns().slice(noted)), 'never resized for the small window').toBeGreaterThanOrEqual(wide - 1);
   expect(read('greeted'), 'the action was not run again').toBe('ran');
 
   // (ended here, so closing the app has no running command to ask about)

@@ -1,5 +1,10 @@
 // Focus and keyboard helpers for text fields: whether another field has the keyboard, select-on-focus that yields to typing, busy fields.
-type El = { tagName: string; isContentEditable?: boolean };
+type El = {
+  tagName: string;
+  isContentEditable?: boolean;
+  checkVisibility?: () => boolean;
+  closest?: (selector: string) => { contains(node: unknown): boolean } | null;
+};
 
 /** Events that mean the user acted in a field: typing, a key (Home, an arrow) or the start of an IME composition. */
 const INTERACTIONS = ['input', 'keydown', 'compositionstart'] as const;
@@ -24,9 +29,14 @@ export function onFrameUnlessTyped(el: HTMLElement | null, fn: () => void) {
 /** Select a field's whole text on the next frame, as on taking focus, unless the user acts in it first. */
 export const selectUnlessTyped = (el: HTMLInputElement) => onFrameUnlessTyped(el, () => el.select());
 
+/** Whether the keyboard is in use away from `own`: in another text field, or in a dialog over the app, whose box has it at first. */
 export function typingElsewhere(own: El, active: El | null = typeof document === 'undefined' ? null : document.activeElement) {
   if (!active || active === own) return false;
-  return active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || !!active.isContentEditable;
+  // one that has just gone off screen (the terminal of the chat before this one) has the keyboard until the next paint
+  if (active.checkVisibility?.() === false) return false;
+  if (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable) return true;
+  const dialog = active.closest?.('.sketch-backdrop, [aria-modal="true"]');
+  return !!dialog && !dialog.contains(own);
 }
 
 /**

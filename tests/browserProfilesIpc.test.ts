@@ -41,13 +41,14 @@ test('IPC: state and writes; deleting is refused while in use, else closes its p
   const closed: any[] = [];
   let acting = false;
   let importing = false;
+  const imports: string[] = [];
   ipc.register(
     { handle: (c: string, fn: any) => handlers.set(c, fn) },
     {
       wiring: () => w.made,
       live: {
         browserTabs: { acting: () => acting },
-        browserImporter: () => ({ importingInto: () => importing }),
+        browserImporter: () => ({ importingInto: () => importing, cleared: async (profile: string) => imports.push(profile) }),
         paneViews: { close: (wc: any) => wc.view && !!closed.push(wc) },
       },
       webContents: { getAllWebContents: () => contents },
@@ -71,6 +72,8 @@ test('IPC: state and writes; deleting is refused while in use, else closes its p
     { session: {}, isDestroyed: () => false },
   ];
   assert.deepEqual(await call('browser:clearProfile', id), { ok: true });
+  // the sign-ins an import brought there went with the rest
+  assert.deepEqual(imports, [id]);
   acting = true;
   assert.deepEqual(await call('browser:removeProfile', id), { ok: false, message: 'An agent is using this profile. Stop it first.' });
   acting = false;

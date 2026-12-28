@@ -12,7 +12,7 @@ const { parsePluginId, pluginId } = require('../../shared/plugins/manifest.mjs')
 const { userError } = require('../../shared/userError.mjs');
 const { agentSkillName, agentSkillText, agentNameTaken } = require('../../shared/plugins/agentSkill.mjs');
 
-/** What a sync left of one store plugin. `name`, `displayName` and `servers` are kept for one that waits on the user's answer.
+/** What a sync left of one store plugin. `name`, `displayName` and `servers` are kept for one that isn't in Codex: the card names it.
  * @typedef {{ codexId: string, path: string, state: string, error?: string, name?: string, displayName?: string, servers?: boolean }} MirrorState */
 
 /** The Codex marketplace a store marketplace's plugins go to Codex through. */
@@ -23,6 +23,13 @@ function codexId(id) {
   const { name, marketplace } = /** @type {{name: string, marketplace: string}} */ (parsePluginId(id));
   return pluginId(name, codexMarketplace(marketplace));
 }
+
+/** What the card says of a plugin that isn't in Codex. */
+const forCard = (/** @type {any} */ spec) => ({
+  name: spec.name,
+  displayName: spec.displayName,
+  servers: Object.keys(spec.execution?.plans.codex.mcpServers ?? spec.mcpServers).length > 0,
+});
 
 /** Where a marketplace's derived plugin copies live (Codex loads no agents, so each agent gets a skill in a copy). */
 const DERIVED = '.codex-agents';
@@ -126,23 +133,33 @@ class CodexPluginMirror {
   }
 
   /**
-   * The answer, and the plugins that aren't in Codex because there is no yes. `servers`: one of them brings an MCP
-   * server, which only reaches Codex once installed (skills reach it through MoPilot's own tools meanwhile).
+   * The answer, and the plugins that aren't in Codex: there is no yes, or Codex refused them (`error`, the first one's
+   * reason). `servers`: one of them brings an MCP server, which only reaches Codex once installed (skills reach it
+   * through MoPilot's own tools meanwhile).
    */
   consentView() {
-    const held = Object.values(this.states).filter((s) => s.state === 'waiting' || s.state === 'off');
+    const held = Object.values(this.states).filter((s) => ['waiting', 'off', 'failed'].includes(s.state));
     return {
       decision: this.consent.get(),
-      plugins: held.map((s) => ({ name: /** @type {string} */ (s.name), displayName: s.displayName })),
+      // a refusal an older version recorded has only its Codex id
+      plugins: held.map((s) => ({
+        name: s.name ?? /** @type {{name: string}} */ (parsePluginId(s.codexId)).name,
+        displayName: s.displayName,
+      })),
       servers: held.some((s) => s.servers),
+      error: held.find((s) => s.error)?.error ?? null,
     };
   }
 
-  /** The user's answer: kept, then Codex brought in line with it. */
+  /**
+   * The user's answer: kept, then Codex brought in line with it. `running` false: Codex isn't up, and its next start
+   * does it. `error`: why Codex refused a plugin.
+   */
   async decide(/** @type {unknown} */ decision) {
     this.consent.set(decision);
     this.changed();
-    await this.sync();
+    const running = await this.sync();
+    return { running, error: running ? this.consentView().error : null };
   }
 
   /** The saved answer; Codex already holding what MoPilot gave it counts as a yes, so nobody is asked twice. */
@@ -219,7 +236,9 @@ class CodexPluginMirror {
       } catch (e) {
         // the row says why in a sentence; the RPC method and Codex's own words go to the log
         this.log(`Couldn't add the ${marketplace} marketplace to Codex (marketplace/add): ${message(e)}`);
-        for (const p of plugins) states[p.id] = { codexId: codexId(p.id), path: p.path, state: 'failed', error: userError(e) };
+        for (const p of plugins) {
+          states[p.id] = { codexId: codexId(p.id), path: p.path, state: 'failed', error: userError(e), ...forCard(p.spec) };
+        }
         continue;
       }
       for (const p of plugins) {
@@ -241,7 +260,7 @@ class CodexPluginMirror {
           states[p.id] = { codexId: id, path: p.path, state: 'installed' };
         } catch (e) {
           this.log(`Couldn't install ${id} in Codex (plugin/install): ${message(e)}`);
-          states[p.id] = { codexId: id, path: p.path, state: 'failed', error: userError(e) };
+          states[p.id] = { codexId: id, path: p.path, state: 'failed', error: userError(e), ...forCard(p.spec) };
         }
       }
     }
@@ -288,14 +307,7 @@ class CodexPluginMirror {
     }
     for (const d of deliver) {
       if (states[d.id] || given.includes(d)) continue;
-      states[d.id] = {
-        codexId: codexId(d.id),
-        path: d.path,
-        state: decision ? 'off' : 'waiting',
-        name: d.spec.name,
-        displayName: d.spec.displayName,
-        servers: Object.keys(d.spec.execution?.plans.codex.mcpServers ?? d.spec.mcpServers).length > 0,
-      };
+      states[d.id] = { codexId: codexId(d.id), path: d.path, state: decision ? 'off' : 'waiting', ...forCard(d.spec) };
     }
     const text = JSON.stringify(states, null, 2);
     const moved = text !== JSON.stringify(this.states, null, 2);

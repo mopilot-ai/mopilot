@@ -23,6 +23,7 @@
     "projects.ts",
     "sparseChoice.ts",
     "stop.ts",
+    "unaskedPanes.ts",
     "worktreeCleanup.ts",
     "worktreeScripts.ts",
     "localProjectDraft.ts",

@@ -68,7 +68,12 @@ test('Slack: the manifest link, connecting with sealed tokens, the status in the
   assert.equal(status.team, 'Acme');
   assert.equal(w.store.setting.get(`slack:${molly.id}`)!.includes('xoxb'), false, 'kept sealed');
   assert.equal(((await w.handlers.get('molly:state')!()).value as any).bots[0].slack.set, true);
+  // the page reads the bot again when its connection changed
+  const told = () => w.broadcasts.filter((b: any) => b.channel === 'molly:changed').length;
+  const before = told();
+  assert.ok(before > 0);
   assert.equal(((await w.handlers.get('molly:slackDisconnect')!(molly.id)).value as any).set, false);
+  assert.equal(told(), before + 1);
   w.stop();
   fs.rmSync(w.dir, { recursive: true, force: true });
 });

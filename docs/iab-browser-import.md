@@ -121,7 +121,10 @@ CFAbsoluteTime (seconds since 2001).
    a cookie that already exists (the user importing wants the other browser's newer session), then
    flushes the store. Expiry is the source's, clamped to Chromium's 400-day maximum.
 4. The ledger `userData/browser-import.json` records `[host, name, path, secure]` per site, so "Remove"
-   deletes exactly what an import wrote.
+   deletes exactly what an import wrote. An import into a named profile has its own ledger beside that
+   profile's saved logins (`imports.json`). Settings > Browser lists what every profile holds, a named
+   one's with its name; "Remove all" covers them all, and clearing a profile's data takes its sign-ins
+   off the list.
 5. A chat's own in-memory partition is never seeded; the dialog says sign-ins go to the shared profile.
 
 A job holds decrypted cookies in memory until `run` finishes, the user cancels, or 10 minutes pass.

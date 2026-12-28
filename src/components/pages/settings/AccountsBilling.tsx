@@ -15,7 +15,7 @@ import { MoPilotAccountSettings } from '../MoPilotSettings';
 import { hasMoPilotService } from '../../../lib/mopilotService';
 import { CodexCredits, ProviderExtras } from '../../harness/Usage';
 import { RouteUsageNote } from '../../harness/RouteNotice';
-import { HARNESS_LABEL } from '../../../harness/types';
+import { HARNESS_LABEL, type HarnessId } from '../../../harness/types';
 import { AccountActions } from './AccountActions';
 import { EstimatedCost } from './EstimatedCost';
 import { ProvidersModels } from './ProvidersModels';
@@ -27,7 +27,7 @@ import { installedBasics } from '../../../harness/launch';
 /** A provider's heading: its name (never a harness's) and its own buttons. */
 function ProviderHead({ id, children }: { id: ProviderId; children?: ReactNode }) {
   return (
-    <div className="provider-head">
+    <div className="provider-head" data-setting="accounts">
       <div className="provider-head-text">
         <h2 className="provider-name">{PROVIDER_LABEL[id]}</h2>
       </div>
@@ -37,9 +37,9 @@ function ProviderHead({ id, children }: { id: ProviderId; children?: ReactNode }
 }
 
 /** What a provider's block keeps out of the way until asked: Pay with, the provider URL and the rule for running out. */
-function Advanced({ children }: { children: ReactNode }) {
+function Advanced({ h, children }: { h: HarnessId; children: ReactNode }) {
   return (
-    <details className="settings-disclosure acct-advanced">
+    <details className="settings-disclosure acct-advanced" data-setting={`billing-${h}`}>
       <summary>Advanced</summary>
       {children}
     </details>
@@ -92,7 +92,7 @@ function ProviderBlock({ id, empty }: { id: 'mopilot' | 'anthropic' | 'openai'; 
         <ClaudeAccount footer={(add) => <AccountActions h="claude" add={add} />} />
         <RouteUsageNote harness="claude" label={HARNESS_LABEL.claude} />
         {!empty && <ProviderExtras h="claude" />}
-        <Advanced>
+        <Advanced h="claude">
           <HarnessBilling h="claude" />
         </Advanced>
       </>
@@ -105,7 +105,7 @@ function ProviderBlock({ id, empty }: { id: 'mopilot' | 'anthropic' | 'openai'; 
       <AccountsSettings only="codex" footer={(add) => <AccountActions h="codex" add={add} />} />
       <RouteUsageNote harness="codex" label={HARNESS_LABEL.codex} />
       {!empty && <ProviderExtras h="codex" />}
-      <Advanced>
+      <Advanced h="codex">
         <HarnessBilling h="codex">
           <CodexCredits />
         </HarnessBilling>

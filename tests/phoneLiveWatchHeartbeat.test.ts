@@ -48,6 +48,41 @@ test('a chat opened idle is on the heartbeat from the start, and a live event mo
   r.feed.stop();
 });
 
+test('a chat its computer has no memory to read is left alone by the net, in front and behind, until the person asks', async () => {
+  const large = new Error('This chat is too large to read');
+  const idle = (rev: number) => snap({ rev, session: { turn: 'idle' } });
+  const r = rig([idle(1), large, idle(2), idle(3)]);
+  r.feed.start();
+  await r.settle();
+  await r.tick(IDLE_MS[0]);
+  assert.equal(r.reads(), 2);
+  r.foreground();
+  for (let i = 0; i < 9; i++) await r.tick(IDLE_MS[2] * 8);
+  assert.equal(r.reads(), 2, 'half an hour later');
+  r.feed.refresh();
+  await r.settle();
+  assert.equal(r.shown.at(-1).thread.rev, 2);
+  await r.tick(IDLE_MS[2] * 8);
+  assert.equal(r.reads(), 4, 'one that could be read is looked after again');
+  r.feed.stop();
+  // with no rows yet, the way back to the app does not ask either, and the read an earlier failure still owed is not made
+  const none = rig([large, idle(1), new Error('Request timed out'), large, idle(2)]);
+  none.feed.start();
+  await none.settle();
+  none.foreground();
+  await none.tick(60_000);
+  assert.equal(none.reads(), 1);
+  none.feed.refresh();
+  await none.settle();
+  await none.tick(IDLE_MS[0]);
+  assert.equal(none.reads(), 3, 'nobody answered: asked again in 30 s');
+  await none.tick(IDLE_MS[2]);
+  assert.equal(none.reads(), 4, 'the net looks before that');
+  await none.tick(600_000);
+  assert.equal(none.reads(), 4);
+  none.feed.stop();
+});
+
 test('a short turn from the Mac whose live events all dropped shows up on the heartbeat, once, with no rows twice', async () => {
   const before = counts();
   // the Mac's revision does not move: only the rows do, and they are what tells the phone it was behind

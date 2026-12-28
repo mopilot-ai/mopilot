@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const shellEnv = require('../../platform/env.cjs');
 const { BRANCH_COMPARISON_GIT_ENV } = require('../../../shared/gitComparisonBase.mjs');
 const { createGitDiff } = require('../../platform/gitDiff.cjs');
+const { createGitQueries } = require('../../platform/gitQueries.cjs');
 const { writeTextAtomic } = require('../../platform/writeTextAtomic.cjs');
 const { testRunFolder } = require('../../platform/testChats.cjs');
 const { makeProjectlessFolder } = require('../../platform/projectlessFolder.cjs');
@@ -63,8 +64,10 @@ function register(ipcMain, deps) {
     });
   });
   ipcMain.handle('git:info', (_e, cwd) => gitInfo(cwd));
+  ipcMain.handle('git:problem', (_e, cwd) => gitProblem(cwd));
   ipcMain.handle('git:status', (_e, cwd, fresh) => gitStatus(cwd, fresh));
   const gitDiff = createGitDiff(run);
+  const { gitProblem } = createGitQueries({ run });
   ipcMain.handle('git:diff', (_e, cwd, file, fresh) => gitDiff(cwd, file, fresh));
   ipcMain.handle('git:run', (_e, cwd, args) => {
     // Pass Git's option through the environment so bundled and older command lines need no new parser flag.

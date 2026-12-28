@@ -129,3 +129,42 @@ test('whether an ended command leaves its lines goes with its exit: a failure of
     ['any', 2, true],
   ]);
 });
+
+test('a terminal that comes on screen unasked leaves the keyboard where it is; one the person shows or steps to takes it', async () => {
+  const first = terms.length;
+  const transport = () => ({ write() {}, resize() {}, close() {} });
+  let asked = true;
+  /** the panes on screen, the focused one first; the others are mounted and hidden */
+  const view = (front: string[]) =>
+    createElement(
+      'div',
+      null,
+      ['mine', 'other', 'beside'].map((id) =>
+        createElement(TermView, {
+          key: id,
+          tab: { id, cwd: '', title: id },
+          visible: front.includes(id),
+          focused: front[0] === id,
+          asked: () => asked,
+          transport,
+          onExit() {},
+        }),
+      ),
+    );
+  /** What happens to the panes, by the person or not; then the pane changes again before the next frame. */
+  const change = async (unasked: boolean, front: string[]) => {
+    asked = !unasked;
+    await r.rerender(view(front));
+    asked = unasked;
+    // the views' own frame was asked for before this one
+    await act(async () => void (await new Promise((done) => requestAnimationFrame(done))));
+    return terms.slice(first).map((t) => t.focused);
+  };
+  const r = await render(view([]));
+  assert.deepEqual(await change(false, ['mine']), [1, 0, 0]);
+  assert.deepEqual(await change(true, ['other', 'beside']), [1, 0, 0], 'an agent opens one, or closes what stood before it');
+  assert.deepEqual(await change(false, ['beside', 'other']), [1, 0, 1], 'the person steps to the pane beside it');
+  assert.deepEqual(await change(true, ['mine']), [1, 0, 1]);
+  assert.deepEqual(await change(false, ['other', 'beside']), [1, 1, 1], 'the person picks the tab');
+  await r.unmount();
+});

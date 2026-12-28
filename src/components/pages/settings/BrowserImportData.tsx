@@ -5,6 +5,7 @@ import { native, type ImportedData } from '../../../lib/native';
 import { isEnabled } from '../../../lib/flags';
 import { noteIgnored, errorText } from '../../../lib/ignored';
 import { toast } from '../../../store/core';
+import { useBrowserProfiles } from '../../../store/browserProfiles';
 import { pluralize } from '../../../lib/format';
 
 const NAMES: Record<string, string> = ownTable({
@@ -18,11 +19,17 @@ const NAMES: Record<string, string> = ownTable({
 });
 const nameOf = (id: string) => NAMES[id] ?? id;
 
+/** What went into a named profile, or into the shared one (no profile). */
+type Kept = { profile?: { id: string; name: string } };
+const inProfile = ({ profile }: Kept) => (profile ? ` · ${profile.name}` : '');
+const idOf = ({ profile }: Kept): [] | [string] => (profile ? [profile.id] : []);
+
 export function BrowserImportData() {
   return isEnabled('shared.browser.import') ? <ImportedLines /> : null;
 }
 
 function ImportedLines() {
+  const { profiles } = useBrowserProfiles();
   const [data, setData] = useState<ImportedData | null>(null);
   const load = useCallback(() => {
     native.browser.import
@@ -30,11 +37,12 @@ function ImportedLines() {
       .then(setData)
       .catch((e) => noteIgnored('read what was imported', e));
   }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `profiles` only says to read again (one was renamed or deleted)
   useEffect(() => {
     load();
     // a finished import changes what is listed
     return native.browser.import.onProgress(load);
-  }, [load]);
+  }, [load, profiles]);
   const remove = async (what: string, action: () => Promise<number>) => {
     try {
       await action();
@@ -68,23 +76,28 @@ function ImportedLines() {
         </div>
       ))}
       {data.passwords.map((p) => (
-        <div key={`p-${p.source}`} className="import-data-line">
+        <div key={`p-${p.source}-${p.profile?.id}`} className="import-data-line">
           <span>
             Imported passwords from {nameOf(p.source)}: {p.count}
+            {inProfile(p)}
           </span>
-          <button className="btn-pill soft" onClick={() => remove('passwords', () => native.browser.import.deletePasswords(p.source))}>
+          <button
+            className="btn-pill soft"
+            onClick={() => remove('passwords', () => native.browser.import.deletePasswords(p.source, ...idOf(p)))}
+          >
             Delete
           </button>
         </div>
       ))}
       {data.cookies.map((c) => (
-        <div key={`c-${c.site}`} className="import-data-line">
+        <div key={`c-${c.site}-${c.profile?.id}`} className="import-data-line">
           <span>
             Signed in to {c.site} from {nameOf(c.source)}: {pluralize(c.count, 'cookie')}
+            {inProfile(c)}
           </span>
           <button
             className="btn-pill soft"
-            onClick={() => remove(`sign-in for ${c.site}`, () => native.browser.import.removeCookies(c.site))}
+            onClick={() => remove(`sign-in for ${c.site}`, () => native.browser.import.removeCookies(c.site, ...idOf(c)))}
           >
             Remove
           </button>

@@ -44,12 +44,14 @@ export type CodexMirrorState = {
   error?: string;
 };
 
-/** The user's answer to adding plugins to Codex, and what isn't in Codex for lack of a yes. */
+/** The user's answer to adding plugins to Codex, and what isn't in Codex: for lack of a yes, or because Codex refused it. */
 export type CodexConsent = {
   decision: 'granted' | 'declined' | null;
   plugins: { name: string; displayName?: string }[];
   /** one of them brings an MCP server */
   servers: boolean;
+  /** why Codex refused the first of them it refused */
+  error?: string | null;
   /** Codex's settings file, which an install is recorded in */
   file: string;
 };
@@ -84,7 +86,8 @@ declare module '../native' {
       /** by store id, what the Codex mirror did */
       codexStates(): Promise<Record<string, CodexMirrorState>>;
       codexConsent(): Promise<CodexConsent>;
-      setCodexConsent(decision: 'granted' | 'declined'): Promise<void>;
+      /** resolves once Codex was brought in line; `running` false: its next start does it; `error`: why it refused a plugin */
+      setCodexConsent(decision: 'granted' | 'declined'): Promise<{ running: boolean; error: string | null }>;
       /** the optional built-in connectors (GitHub); on downloads (first time, checksum-verified) and installs for every harness, and rejects with why it couldn't */
       builtin: { list(): Promise<BuiltinConnector[]>; set(id: string, on: boolean): Promise<BuiltinConnector[]> };
       onChanged(cb: (e: { ids?: string[]; marketplaces?: boolean; codex?: boolean }) => void): () => void;

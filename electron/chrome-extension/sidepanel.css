@@ -244,6 +244,11 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--fg); outli
 .menu-item small { color: var(--muted); font-size: 11px; }
 .menu-item:disabled { opacity: 0.55; cursor: default; }
 .menu-item.more { color: var(--muted); }
+/* The question before Full access, in the menu's place. */
+.menu-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }
+.menu-ask strong { font-weight: 600; }
+.menu-ask p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.menu-ask div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .attached { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .chip.file { max-width: 100%; }
 .chip.file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

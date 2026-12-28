@@ -6,6 +6,7 @@ await setup();
 const { createElement: h } = await import('react');
 const { ConnectPhoneDialog, MAX_RENEWALS } = await import('../src/components/pages/settings/ConnectPhone.tsx');
 const { openConnectPhone, closeConnectPhone, isConnectPhoneOpen } = await import('../src/lib/phoneEntry.ts');
+const { createSettingsPairing } = await import('../electron/remote/settingsPairing.cjs');
 await import('../src/lib/native/remoteSettings.ts');
 
 const base = {
@@ -103,30 +104,40 @@ test('after the scan: one prompt with the phone name, Connect and Decline, the n
 });
 
 test('a lapsed QR is replaced by itself, until nobody seems to be scanning; a failure waits for Try again', async () => {
-  let state: any = { ...base, pairing: { state: 'expired', qr: null } };
-  const begin = () => {
-    state = { ...state, pairing: { state: 'waiting', qr: 'next' } };
-    return state.pairing;
-  };
-  responses['remoteSettings.begin'] = begin;
-  const v = await dialog(() => state);
-  for (let i = 0; i < MAX_RENEWALS + 1; i++) {
-    state = { ...state, pairing: { state: 'expired', qr: null } };
+  // main's own rule, not a stand-in that takes every begin: it refuses a second code while one waits
+  let made = 0;
+  const phone = { confirming: false, cancel: () => undefined, begin: async () => ({ qr: `code ${++made}`, expiresAt: 42 }) };
+  const main = createSettingsPairing(() => phone);
+  responses['remoteSettings.begin'] = () => main.begin('this window');
+  const v = await dialog(() => ({ ...base, pairing: main.snapshot('this window') }));
+  const shown = async () => {
     await flush(1100);
     await flush(20);
+    return !!v.host.querySelector('img[alt="Pairing QR code"]');
+  };
+  assert.ok(await shown());
+  for (let i = 0; i < MAX_RENEWALS; i++) {
+    main.event(phone, { state: 'expired' });
+    // the read that sees it lapsed asks for the next; the read after shows it
+    await flush(1100);
   }
-  assert.equal(count('remoteSettings.begin'), MAX_RENEWALS, 'it stopped renewing');
+  assert.ok(await shown(), 'the last code is on show for its whole time');
+  assert.equal(made, MAX_RENEWALS + 1);
+  main.event(phone, { state: 'expired' });
+  await flush(1100);
   assert.match(text(v.host), /The code timed out\./);
+  assert.equal(made, MAX_RENEWALS + 1, 'it stopped renewing: no code waits unseen');
   await click(button(v.host, 'Show code'));
-  assert.equal(count('remoteSettings.begin'), MAX_RENEWALS + 1);
-  state = { ...state, pairing: { state: 'failed', qr: null } };
+  assert.ok(await shown(), text(v.host));
+  assert.equal(made, MAX_RENEWALS + 2);
+  main.event(phone, { state: 'failed' });
   await flush(1100);
-  const before = count('remoteSettings.begin');
   await flush(1100);
-  assert.equal(count('remoteSettings.begin'), before, 'failed does not loop');
+  assert.equal(made, MAX_RENEWALS + 2, 'failed does not loop');
   assert.match(text(v.host), /Couldn't pair that phone/);
   await click(button(v.host, 'Try again'));
-  assert.equal(count('remoteSettings.begin'), before + 1);
+  assert.ok(await shown());
+  assert.equal(made, MAX_RENEWALS + 3);
   await v.unmount();
 });
 

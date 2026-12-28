@@ -69,6 +69,8 @@ export type Row = {
   /** how many pictures a message of yours carries, and the id the computer finds them by (messages.image) */
   images?: number;
   messageId?: string;
+  /** a message of yours on a machine came with pictures, which its record there does not hand out */
+  hostPictures?: true;
   /** what a message of yours quotes (lines of a file, selected text, a comment), shown above its words */
   quoted?: QuotedPart[];
   /** a message of yours as its agent got it, where that is more than its words: what Try again sends */
@@ -80,6 +82,7 @@ function picturesOf(count: number, id: unknown): { images?: number; messageId?: 
   const named = typeof id === 'string' && id && id.length <= 2048 ? id : undefined;
   return Number.isSafeInteger(count) && count > 0 && named ? { images: Math.min(count, 99), messageId: named } : {};
 }
+const hostPicturesOf = (item: Data): { hostPictures?: true } => (item.hostPictures === true ? { hostPictures: true } : {});
 /**
  * What you typed and what you quoted, from a message as its agent got it, which is how a turn still running and a chat on a machine give it: the
  * parts the app put around your words are not yours to read. A saved message of the Mac comes read already, its quotes beside it. Read once per item.
@@ -208,6 +211,7 @@ export function row(item: Data, shape: string): Row {
         ...wordsOf(item, out.text),
         ...(typeof item.clientId === 'string' ? { clientId: item.clientId } : {}),
         ...picturesOf(Number(item.images) || 0, item.id),
+        ...hostPicturesOf(item),
       };
     // item.limit is only ever true for a kind:'limit' statusNote (electron/capabilities/browser/chromePanelLive.cjs): a
     // routine's own note (#6243), whose text can read like a quota message, never sets it and so never reaches usageLimitFailure
@@ -234,6 +238,7 @@ export function row(item: Data, shape: string): Row {
           .join('\n'),
       ),
       ...picturesOf(content.filter((v: Data) => v.type === 'image' || v.type === 'localImage').length, item.messageId ?? item.id),
+      ...hostPicturesOf(item),
     };
   }
   if (type === 'agentMessage') return { role: 'assistant', text: String(item.text ?? '') };

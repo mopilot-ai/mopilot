@@ -7,6 +7,7 @@ import { isAbsolutePath, joinPath, relPath, sameDirectory } from '../lib/paths';
 import { get, set } from './core';
 import { closePaneTab } from './panes';
 import type { AppState, PaneTab } from './state';
+import { unasked } from './unaskedPanes';
 
 /**
  * How long a tab whose other copy already matches waits for its worktree folder to go: removing a checkout deletes its
@@ -87,7 +88,7 @@ export function noteFileShown(id: string, text: string) {
 function close(id: string) {
   copies.delete(id);
   waiting.delete(id);
-  closePaneTab(id);
+  unasked(() => closePaneTab(id));
 }
 
 /** What main says about the tab's worktree folder and its other copy, or null when it can't say. */

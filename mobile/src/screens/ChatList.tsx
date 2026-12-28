@@ -256,7 +256,7 @@ export function ChatList({
       ) : !plan || (failed && chats?.length === 0) ? (
         none(t('homeList.loadFailed'))
       ) : plan.listed.length === 0 && !plan.other ? (
-        !found.looking && none(searching ? t('homeList.noMatch') : t('homeList.empty'))
+        !found.looking && !found.why && none(searching ? t('homeList.noMatch') : t('homeList.empty'))
       ) : (
         <>
           {plan.sections.map((s) => section(s))}
@@ -274,6 +274,7 @@ export function ChatList({
         </>
       )}
       {found.looking && none(t('homeList.searching'))}
+      {found.why && none(found.why)}
       {found.more && none(t('homeList.moreMatch'))}
       {more && !!plan && !found.all && <LoadMoreChats loading={more.loading} disabled={busy} onPress={more.load} />}
       {inPlace}

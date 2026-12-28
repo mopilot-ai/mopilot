@@ -39,7 +39,9 @@ Alt+Right off the Mac) and File history work in every file view, with or without
 else line patterns) is called a definition; anything else is listed as "Text matches" and never opens by itself
 (`src/lib/codeNav.ts`). A server has 3 seconds, then ripgrep and the parsers answer, reading unsaved edits. A file in
 your home folder or the disk's root is searched alone. A commit opens in Changes only when the chat shows that file's
-repository; otherwise its id is copied. A file on a machine has the outline only.
+repository; otherwise its id is copied. A file on a machine has the outline only. The keyboard stays in the
+view: it goes with a jump, also while the next file is still being read, and back to the code when a bar or list closes.
+Someone typing outside the view when an answer comes keeps it.
 
 ## Pointing at files
 

@@ -46,6 +46,8 @@ mock.module('../src/components/ui/icons.tsx', {
 });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStubs });
 const { SkillsCatalog } = await import('../src/components/harness/codex/SkillsCatalog.tsx');
+const { installDialogKeys } = await import('../src/lib/dialogKeys.ts');
+installDialogKeys();
 
 const sk = (name: string, more: any = {}) => ({
   name,
@@ -64,6 +66,8 @@ const openSkill = async (host: HTMLElement, name: string) => {
   await flush();
   return host.querySelector('.skill-detail') as HTMLElement;
 };
+/** Escape while the keyboard is on nothing. */
+const escape = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
 const mouseDown = (el: Element) =>
   act(async () => {
     el.dispatchEvent(new (window as any).MouseEvent('mousedown', { bubbles: true }));
@@ -313,7 +317,7 @@ test('the detail shows the body without front matter, toggles, copies, reveals, 
   d = await openSkill(r.host, 'Sys');
   assert.equal(d.querySelector('.md')?.textContent, '');
   assert.equal(byText(d, 'button', 'Uninstall'), undefined);
-  await click(d.querySelector('[aria-label=Close]'));
+  await escape();
   assert.equal(r.host.querySelector('.skill-detail'), null);
 
   d = await openSkill(r.host, 'My Skill');
@@ -366,7 +370,8 @@ test('uninstalling asks first, deletes the skill folder, and reports failures', 
     'Uninstall Gone? This permanently deletes /home/me/.codex/skills/gone and its contents.',
   );
   assert.equal(d.querySelector('[role=switch]')?.hasAttribute('disabled'), true);
-  await click(byText(d, 'button', 'Cancel'));
+  // the button that asked is gone, and the keyboard with it: Escape takes the question back, not the skill
+  await escape();
   assert.equal(d.getAttribute('role'), 'dialog');
   assert.equal(d.querySelector('.md')?.textContent, 'body');
 
@@ -403,6 +408,7 @@ test('uninstalling asks first, deletes the skill folder, and reports failures', 
   // a second press while the first is running, and a click outside, do nothing
   await act(async () => reactProps(busy).onClick());
   await mouseDown(r.host.querySelector('.sketch-backdrop')!);
+  await escape();
   assert.ok(r.host.querySelector('.skill-detail'));
   assert.deepEqual(calls, [['remove', '/home/me/.codex/skills/gone']]);
   await act(async () => finish({ ok: true }));

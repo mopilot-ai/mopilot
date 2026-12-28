@@ -2,11 +2,9 @@
 import { useEffect, useRef } from 'react';
 import type { MobileRuntime } from '../contracts';
 import { ensureFollowed } from '../presentation/follow';
+import { READ_AGAIN_MS } from './readAgain';
 
 type Watched = Pick<MobileRuntime, 'snapshot'> & Partial<Pick<MobileRuntime, 'subscribe'>>;
-
-/** What was read again without success is read again after these waits (ms); after the last one the screen keeps what it has. */
-export const READ_AGAIN_MS = [2000, 4000, 8000];
 
 function watch(runtime: Watched, again: () => void, quiet: boolean): () => void {
   let { relinks, phase } = runtime.snapshot();

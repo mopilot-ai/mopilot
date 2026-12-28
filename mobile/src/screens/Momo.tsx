@@ -369,7 +369,7 @@ export function Momo({
             <View style={{ paddingHorizontal: 18, gap: 8 }}>
               <ErrorLine text={actionError ?? follow.error} />
               {unconfirmed.kind && <Notice {...unconfirmedNotice(unconfirmed.kind)} />}
-              {!!follow.error && <Button secondary title="Retry" onPress={follow.reload} />}
+              {!!follow.error && <Button secondary title="Retry" onPress={follow.retry} />}
               {!online && <Text style={styles.muted}>Your Mac is asleep or offline. Your message stays here until you can send it.</Text>}
               {online && !follow.error && sources.data && !sources.data.calendar && !sources.data.reminders && (
                 <Text style={styles.muted}>Connect Calendar and Reminders on your Mac in Settings &gt; MoMo &gt; Sources.</Text>

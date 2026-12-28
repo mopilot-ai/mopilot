@@ -12,7 +12,9 @@ let version: any = null;
 installNativeStub({ harnessUpdates: {}, harnessRuns: { stop: async () => true } });
 stubStore({ toast: () => undefined });
 mock.module('../src/harness/harnessUpdates.ts', { namedExports: { useVersionOf: () => version } });
-mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: { TermView: () => h('pre', { 'data-term': true }) } });
+mock.module('../src/components/panels/TerminalPanel.tsx', {
+  namedExports: { TermView: (p: any) => h('pre', { 'data-term': true, 'data-focused': String(p.focused) }) },
+});
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: () => undefined } });
 const { progressNote, elapsedText, SLOW_MS } = await import('../src/components/harness/UpdateProgress.tsx');
 const { useHarnessRuns } = await import('../src/session/harness/harnessRuns.ts');
@@ -60,7 +62,8 @@ test('while updating, the pill shows the time it has run and the terminal says i
   const v = await render(h(Both, { kind: 'codex' }));
   assert.match(v.host.querySelector('.hver-pill')!.textContent!, /Updating… 1m 5s/);
   assert.equal(v.host.querySelector('.install-note')!.textContent, 'Still downloading. This can take a few minutes on a slow connection.');
-  assert.ok(v.host.querySelector('[data-term]'));
+  // an update that waited for the chats starts while the person is anywhere: its log takes no keyboard
+  assert.equal(v.host.querySelector('[data-term]')!.getAttribute('data-focused'), 'false');
   await act(async () => useHarnessRuns.setState({ runs: [run({ stopped: true })] as any }));
   assert.match(v.host.querySelector('.hver-pill')!.textContent!, /Stopping…/);
   assert.equal(v.host.querySelector('.install-note'), null, 'a stopped request is not still downloading');

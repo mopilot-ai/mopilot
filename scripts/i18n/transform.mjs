@@ -77,11 +77,11 @@ const decodeEntities = (text) => text.replace(ENTITY, (...match) => entityText(.
 const knownEntities = (text) => [...text.matchAll(ENTITY)].every((match) => entityText(...match) !== undefined);
 
 /** Is every string in this file's lists interface text, one word too? Search words are the words on screen. */
-export const listsTextIn = (file) => /(^|\/)src\/lib\/settingsSearch\.ts$/.test(file);
+export const listsTextIn = (file) => /(^|\/)src\/lib\/settings(Search|Landing)\.ts$/.test(file);
 
 /** Does this file's object literals hold interface text? Stores and harness code keep ids, prompts and saved data in theirs. */
 export const objectTextIn = (file) =>
-  /(^|\/)src\/(components\/|harness\/(commands|copy)\.ts$|lib\/(agentNarration\/|(prInbox|scheduleTask|settingsNav|settingsSearch|tasks)\.ts$))/.test(
+  /(^|\/)src\/(components\/|harness\/(commands|copy)\.ts$|lib\/(agentNarration\/|(prInbox|scheduleTask|settingsNav|settingsSearch|settingsLanding|tasks)\.ts$))/.test(
     file,
   );
 

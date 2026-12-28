@@ -260,14 +260,16 @@ agentEnv.setCwdEnv(worktreeEnv);
 
 /**
  * Worktrees under root (<root>/<id>/<repo>), newest first. Only managed ones unless `all`, which
- * also lists those older builds or the official app made there (repo null).
+ * also lists those older builds or the official app made there (repo null). A root that can't be read
+ * lists nothing; `strict` throws for any such root that is there.
  */
-function listWorktrees(root, all = false) {
+function listWorktrees(root, all = false, strict = false) {
   const out = [];
   let ids = [];
   try {
     ids = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory());
-  } catch {
+  } catch (error) {
+    if (strict && /** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
     return out;
   }
   for (const e of ids) {
@@ -293,7 +295,8 @@ function listWorktrees(root, all = false) {
 
 /** Every worktree under root, with the branch each has checked out. */
 async function listAll(root) {
-  const list = listWorktrees(root, true);
+  // what Settings lists: only a missing root has no worktrees
+  const list = listWorktrees(root, true, true);
   for (const w of list) {
     const b = await git(['rev-parse', '--abbrev-ref', 'HEAD'], w.path);
     if (b.ok) w.branch = b.stdout.trim();

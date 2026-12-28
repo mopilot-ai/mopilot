@@ -112,16 +112,19 @@ export function OwnMcpNotice({ threadId }: { threadId: string }) {
       : why.kind === 'loop'
         ? `It compacted its context ${why.count} times in a row without getting further.`
         : `${kTokens(why.used)} of the model's ${kTokens(why.size)}-token window was still in use after ${why.after === 'compacting' ? 'compacting' : 'a turn that only replied'}.`;
-  const listed = s.servers.filter((m) => m.enabled);
+  // one MoPilot runs itself is already off in the harness, whatever the choice: there is nothing to turn off here
+  const listed = s.servers.filter((m) => m.enabled && !m.managed);
   const tools = why.kind === 'tools';
   // the failed turn stays the latest until the next message, so a choice made since is not yet tried: say what a refusal
   // with them off would mean
   const OWN_ALONE = " If it is refused again, MoPilot's own tools alone are more than the model accepts.";
   const next = !s.supported
     ? `MoPilot can't turn them off for ${s.label}: turn them off in ${s.label}'s own settings, or ${tools ? 'pick a model that takes more tools' : 'pick a model with a larger context window'}.`
-    : !listed.length
-      ? `${s.label}'s global settings list no MCP servers to turn off; ${tools ? 'a model that takes more tools would work' : 'a model with a larger context window has more room'}.`
-      : `Turn one off for MoPilot's ${s.label} chats only; your ${s.label} settings stay as they are. ${whenApplied(s)}${tools && (!s.load || listed.some((m) => m.off)) ? OWN_ALONE : ''}`;
+    : !listed.length && s.servers.some((m) => m.enabled && m.managed)
+      ? 'Its MCP servers run through MoPilot: turn them on or off in Settings › Connectors.'
+      : !listed.length
+        ? `${s.label}'s global settings list no MCP servers to turn off; ${tools ? 'a model that takes more tools would work' : 'a model with a larger context window has more room'}.`
+        : `Turn one off for MoPilot's ${s.label} chats only; your ${s.label} settings stay as they are. ${whenApplied(s)}${tools && (!s.load || listed.some((m) => m.off)) ? OWN_ALONE : ''}`;
   return (
     <div className="retry-banner turn-stall own-mcp" role="note">
       <Plug size={13} />

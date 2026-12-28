@@ -6,7 +6,7 @@ import { resourceRows, totalBytes, usageText, type ResourceRow } from '../../../
 import { formatBytes } from '../../../lib/browserDownloads';
 import { basename } from '../../../lib/paths';
 import type { ResourceSample } from '../../../lib/native/resources';
-import { get, threadTitle, toastFailure, useStore } from '../../../store/core';
+import { get, threadTitle, toast, toastFailure, useStore } from '../../../store/core';
 import { isMomoChat } from '../../../lib/momoChats';
 import { navigate } from '../../../store/panes';
 import { closeByHand } from '../../../store/paneTabPins';
@@ -152,7 +152,11 @@ function Leftovers() {
       alive = false;
     };
   }, [root]);
-  const reveal = (kind: 'downloads' | 'logs') => () => void native.resources.reveal(kind).catch(toastFailure("Couldn't open the folder"));
+  // the download folder is there only while an update downloads or waits
+  const reveal = (kind: 'downloads' | 'logs') => () =>
+    void native.resources
+      .reveal(kind)
+      .then((shown) => shown || toast('There’s nothing there to show.'), toastFailure("Couldn't open the folder"));
   const items = [
     { id: 'worktrees' as const, title: 'Unused worktrees', action: 'Review', run: () => navigate({ name: 'settings', section: 'git' }) },
     {

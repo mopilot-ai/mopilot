@@ -60,6 +60,20 @@ test('Codex reports the active sandbox while a turn is blocked or runs elsewhere
   }
 });
 
+test('Codex: the button keeps the pick while the message that takes it is still starting', async () => {
+  store.set({ chatConfig: { t1: { permission: 'full-access' } } });
+  setSessionState('t1', { turn: 'running', activeTurn: { id: 'pending-m1', human: true }, permission: 'default' });
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    assert.equal($('[aria-label="Change permissions"]').textContent, 'Full access');
+    // the harness has named the turn, which another message started in the earlier mode
+    await act(() => setSessionState('t1', { activeTurn: { id: 'turn-1', human: true } }));
+    assert.equal($('[aria-label="Change permissions"]').textContent, 'Ask for approval');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('a saved linked plan is described as next-message intent until native permission confirms it', async () => {
   store.set({ chatConfig: { t1: { permission: 'plan' } } });
   setSessionState('t1', { permission: 'default' });

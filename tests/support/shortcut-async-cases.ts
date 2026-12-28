@@ -90,13 +90,14 @@ export function registerShortcutAsyncCases(fx: any) {
       await first.promise;
     });
     assert.equal(calls.filter((c: any[]) => c[0] === 'openPaneTab').length, 2);
-    // main's resolver always answers with a list of actions (none, or none with a command, runs nothing)
+    // main's resolver always answers with a list of actions (none, or none with a command, runs nothing and says so)
     for (const env of [{ actions: [] }, { actions: [{ name: 'Empty', command: '' }] }]) {
       const run = await start();
       await act(async () => {
         run.read.resolve(env);
         await run.promise;
       });
+      assert.deepEqual(calls.at(-1), ['toast', 'This project has no actions']);
     }
     const failed = await start();
     await act(async () => {

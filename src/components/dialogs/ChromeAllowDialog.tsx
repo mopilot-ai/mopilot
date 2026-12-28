@@ -1,29 +1,27 @@
 // "Allow Chrome to connect?": the dialog that pairs MoPilot's Chrome extension when it asks by itself (electron/capabilities/browser/chromePairOffers.cjs).
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { busyField, cancelOnEscape, isEnter } from '../../lib/focus';
 import { native } from '../../lib/native';
 import { useNativeAvailability } from '../../session/nativeAvailability';
 import { toastFailure } from '../../store/core';
+import { useFocusWhileOpen } from '../ui/MenuList';
 import styles from '../chromeAllowDialog.module.css';
 
 /**
  * Up while main asks (the extension's health says chrome.allow); gone once answered or the extension connects. A dialog
  * rather than a sidebar card: the user has just turned the extension on in Chrome and come here to answer, and the
- * name field needs more room than the sidebar has. Escape is Not now; Enter in the name is Allow.
+ * name field needs more room than the sidebar has. Escape is Not now; Enter in the name is Allow. It can also come while
+ * the user is writing a message (Chrome starts, the extension's alarm), so it takes the keyboard itself, never the name:
+ * the rest of that message would be the browser's name, and its Enter would allow it.
  */
 export function ChromeAllowDialog() {
   const asking = useNativeAvailability()?.extension?.reasonCode === 'chrome.allow';
   const [name, setName] = useState('My Chrome');
   const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  // the name has the keyboard when the question comes up, selected so typing replaces it
-  useEffect(() => {
-    if (!asking) return;
-    input.current?.focus();
-    input.current?.select();
-  }, [asking]);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusWhileOpen(box, asking);
   if (!asking) return null;
   const canAllow = !busy && !!name.trim();
   const answer = (allow: boolean) => {
@@ -41,6 +39,8 @@ export function ChromeAllowDialog() {
       onKeyDown={(e) => cancelOnEscape(e, () => !busy && answer(false))}
     >
       <div
+        ref={box}
+        tabIndex={-1}
         className={`dialog ${styles.dialog}`}
         role="dialog"
         aria-modal="true"
@@ -60,7 +60,6 @@ export function ChromeAllowDialog() {
         <label className={styles.field}>
           Name this Chrome
           <input
-            ref={input}
             className="text-input"
             maxLength={80}
             value={name}

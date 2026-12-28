@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { rig } from './support/alwaysOnRig.ts';
 const require = createRequire(import.meta.url);
 const { createConsent } = require('../electron/remote/consent.cjs');
 const { openMobileRemote } = require('../electron/app/mobileRemote.cjs');
@@ -74,6 +75,35 @@ test('the production composition gates the shared service and retires its old pa
   options.onChannel(channel);
   live.mopilot.creds = null;
   assert.equal(options.optedIn(), false);
+});
+
+test('the always-on switches follow connections once they have started or stopped; a quit leaves the login item', () => {
+  const r = rig();
+  const { live } = r;
+  Object.assign(live, { alwaysOn: r.alwaysOn, mopilot: { creds: null }, remoteConsent: { enabled: () => true } });
+  const connections = Object.assign(live.remote, { pairing: null, sync: async () => {} });
+  let options: any;
+  openMobileRemote({ userData: r.userData, live, safeStorage: {}, fs: {} }, (o: any) => ((options = o), connections));
+  const turn = (on: boolean) => {
+    if (on) r.remote.start();
+    else r.remote.stop();
+    options.onChannel(live.remote.channel);
+  };
+  turn(true);
+  assert.equal(r.changes.at(-1)?.remoteOn, true, 'a Settings page that is open shows its switches');
+  turn(false);
+  assert.equal(r.changes.at(-1).remoteOn, false, 'and puts them away');
+  turn(true);
+  r.alwaysOn.set({ keepRunning: true, loginItem: true });
+  assert.equal(r.app.login.openAtLogin, true);
+  turn(false);
+  assert.equal(r.app.login.openAtLogin, false, 'with connections off there is nothing to start for');
+  turn(true);
+  assert.equal(r.app.login.openAtLogin, true);
+  // as the app quits: always-on ends, then the connections stop
+  r.alwaysOn.close();
+  turn(false);
+  assert.equal(r.app.login.openAtLogin, true, 'the next login still starts it');
 });
 
 test('the machine’s sleep and wake go on to the relay connection, with what macOS says of a dark wake', () => {

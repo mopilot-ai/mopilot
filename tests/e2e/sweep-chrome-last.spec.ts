@@ -95,9 +95,6 @@ test.describe('Settings page', () => {
     const { pairing } = await page.evaluate(() => (globalThis as any).chrome.storage.local.get('pairing'));
     const profile = scratchChromeProfile();
     profile.create();
-    // without developer mode Chrome leaves an unpacked extension disabled after it reloads itself
-    fs.mkdirSync(path.join(profile.dir, 'Default'));
-    fs.writeFileSync(path.join(profile.dir, 'Default', 'Preferences'), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
     const second = await startChrome(profile.dir);
     const other = await otherMoPilot();
     try {
@@ -106,6 +103,8 @@ test.describe('Settings page', () => {
         await p.locator('#code').fill(code);
         await p.getByRole('button', { name: 'Pair', exact: true }).click();
       };
+      // without developer mode Chrome turns an unpacked extension off once it reloads itself
+      await second.keepExtension();
       let theirs = await second.open('options.html');
       await expect(theirs.locator('#line')).toHaveText(/^(?!Connecting…$)./, { timeout: 30_000 });
       await pairByHand(theirs, pairing);

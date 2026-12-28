@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useEffectOn } from '../../../lib/effects';
+import { typesElsewhere } from '../../../lib/fileNav';
 import { imeComposing, isEnter } from '../../../lib/focus';
 import { X } from '../../ui/icons';
 
@@ -41,7 +42,9 @@ export function FileNavList({
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => (input.current ?? list.current)?.focus(), []);
+  useEffect(() => {
+    if (!typesElsewhere()) (input.current ?? list.current)?.focus();
+  }, []);
   useEffectOn([active], () => {
     box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   });

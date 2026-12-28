@@ -11,27 +11,31 @@ const stub = (source: string) => ({ url: 'data:text/javascript,' + encodeURIComp
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/src/session/open.ts')) {
-      if (specifier === '../lib/paths' || specifier === '../lib/platform') return next(specifier + '.ts', context);
+      if (['../lib/paths', '../lib/platform', '../store/split'].includes(specifier)) return next(specifier + '.ts', context);
       if (specifier === '../lib/native')
         return stub(
-          'export const native = { browser: { allowLocalPage: async p => { if (globalThis.__allowFails) throw new Error("main down"); return globalThis.__allowNull ? null : globalThis.__needsServer ? { needsServer: true } : "file://" + p; } }, shell: { reveal: p => (globalThis.__openCalls.push(["reveal", p]), Promise.resolve()), openPath: p => (globalThis.__openCalls.push(["finder", p]), "") } };',
+          'export const native = { browser: { allowLocalPage: async p => { if (globalThis.__allowFails) throw new Error("main down"); return globalThis.__allowNull ? null : globalThis.__needsServer ? { needsServer: true } : "file://" + p; } }, shell: { reveal: p => (globalThis.__openCalls.push(["reveal", p]), Promise.resolve()), openPath: p => (globalThis.__openCalls.push(["finder", p]), ""), openExternal: u => (globalThis.__openCalls.push(["external", u]), Promise.resolve()) } };',
         );
-      // main's answer as a fake: an absolute path joins nothing, a trailing slash is a folder, a path in __gone is not there
+      // main's answer as a fake: an absolute path joins nothing, a trailing slash is a folder, a path in __gone is not
+      // there, and one in __shown is a script or an app
       if (specifier === '../lib/messagePaths')
         return stub(
-          'export const lookupMessagePath = async (p, cwd) => { const abs = /^\\//.test(p) ? p : cwd + "/" + p; if ((globalThis.__gone ?? []).includes(abs)) return null; return /\\/$/.test(abs) ? { path: abs.replace(/\\/+$/, ""), kind: "dir" } : { path: abs, kind: "file" }; };',
+          'export const lookupMessagePath = async (p, cwd) => { const abs = /^\\//.test(p) ? p : cwd + "/" + p; if ((globalThis.__gone ?? []).includes(abs)) return null; const at = abs.replace(/\\/+$/, ""); return { path: at, kind: at === abs ? "file" : "dir", opens: !(globalThis.__shown ?? []).includes(at) }; };',
         );
       if (specifier === '../store/core')
         return stub(
-          'export const useStore = { getState: () => ({ prefs: { openDestination: "finder" } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
+          'export const useStore = { getState: () => ({ prefs: { openDestination: "finder" }, route: globalThis.__route ?? { name: "thread", id: "t" } }) }; export const toast = (...a) => globalThis.__openCalls.push(["toast", ...a]); export const toastFailure = (what) => (e) => globalThis.__openCalls.push(["toast", `${what}: ${e.message}`, "error"]);',
         );
       if (specifier === '../store/panes')
-        return stub('export const openPaneTab = (kind, tab) => globalThis.__openCalls.push([kind, tab]);');
+        return stub(
+          'export const openPaneTab = (kind, tab) => globalThis.__openCalls.push([kind, tab]); export const navigate = (r) => globalThis.__openCalls.push(["navigate", r.name]);',
+        );
     }
+    if (context.parentURL?.endsWith('/src/store/split.ts') && specifier === '../lib/docked') return next(specifier + '.ts', context);
     return next(specifier, context);
   },
 });
-const { fileOpenRoute, openMessagePath } = await import('../src/session/open.ts');
+const { fileOpenRoute, openMessageLink, openMessagePath } = await import('../src/session/open.ts');
 
 test('a plain click routes a file by type: a page in the browser, no preview in Finder, the rest in the file pane', async () => {
   calls.length = 0;
@@ -108,4 +112,55 @@ test('a page main refuses opens in the file pane, and one it fails on says why',
     ['file', 'toast'],
   );
   assert.equal(calls[1][1], "Couldn't open index.html: main down");
+});
+
+test('where no side pane stands, a link and a file open outside and a file on a machine brings Home with it', async () => {
+  calls.length = 0;
+  Object.assign(globalThis, { __route: { name: 'momo' }, __shown: ['/repo/setup.command', '/repo/out/MyApp.app'] });
+  try {
+    openMessageLink('https://example.com/a', '/repo');
+    openMessageLink('https://example.com/b', '/repo', { metaKey: true, ctrlKey: true });
+    for (const p of ['README.md', 'index.html', 'dist/app.zip', 'setup.command', 'out/MyApp.app/', 'src/'])
+      await openMessagePath(`/repo/${p}`, '/repo');
+    await openMessagePath('/srv/app/a.ts', remoteCwd('m1', '/srv/app'));
+  } finally {
+    delete (globalThis as any).__route;
+    delete (globalThis as any).__shown;
+  }
+  assert.deepEqual(
+    calls.map((c) => (typeof c[1] === 'string' ? c.slice(0, 2) : [c[0]])),
+    [
+      ['external', 'https://example.com/a'],
+      ['external', 'https://example.com/b'],
+      ['finder', '/repo/README.md'],
+      ['finder', '/repo/index.html'],
+      ['reveal', '/repo/dist/app.zip'],
+      // a script or an app would run: it is shown where it is
+      ['reveal', '/repo/setup.command'],
+      ['reveal', '/repo/out/MyApp.app'],
+      ['finder', '/repo/src'],
+      ['file'],
+      ['navigate', 'home'],
+    ],
+  );
+});
+
+test('Quick Chat has nothing beside its chat: a link opens outside, and a file on a machine says where it opens', async () => {
+  calls.length = 0;
+  (globalThis as any).location = { hash: '#mini' };
+  try {
+    openMessageLink('https://example.com/a', '/repo');
+    await openMessagePath('/srv/app/a.ts', remoteCwd('m1', '/srv/app'));
+  } finally {
+    delete (globalThis as any).location;
+  }
+  openMessageLink('https://example.com/a', '/repo');
+  assert.deepEqual(
+    calls.map((c) => c.slice(0, 2)),
+    [
+      ['external', 'https://example.com/a'],
+      ['toast', 'That file is on another machine. Open this chat in the app to see it.'],
+      ['browser', { url: 'https://example.com/a', title: 'https://example.com/a' }],
+    ],
+  );
 });

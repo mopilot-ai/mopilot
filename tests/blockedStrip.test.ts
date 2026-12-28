@@ -229,6 +229,14 @@ test('I’ll take over on a refused visit opens that site for the user, whatever
   assert.deepEqual(io, [], 'nothing was held, so nothing is handed back');
   assert.deepEqual(sent, [steer('I did that step myself in the browser. Check the page again first, then continue the task.')]);
   await v.unmount();
+  // MoMo has no pane beside its chat: the site opens in the browser
+  setStore({ route: { name: 'momo' } });
+  turn(refusal('browser_navigate', {}, 'The user did not allow https://d.test.', 'site_permission_denied'));
+  const alone = await strip();
+  await alone.click('I’ll take over');
+  assert.deepEqual([callsTo('store:openPaneTab').length, io.splice(0)], [1, [['openExternal', 'https://d.test']]]);
+  await alone.unmount();
+  setStore({ route: { name: 'thread', id: 'chat' } });
   onMachine = true;
   try {
     turn(refusal('browser_navigate', {}, 'The user did not allow https://d.test.', 'site_permission_denied'));

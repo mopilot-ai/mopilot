@@ -274,6 +274,43 @@ test('the extracted recent-list entrypoint hides current and previous MoMo chats
   assert.deepEqual(await recent.read(200, true), []);
 });
 
+test('a page that starts with the chats that wait has them however many are newer; a search and the archive keep the order of time', async () => {
+  const chats = Array.from({ length: 60 }, (_, i) => ({ key: `c${i}`, title: `Chat ${i}`, at: 1_000 - i, archived: i % 20 === 0 }));
+  // the last one waits, so does an older archived one, one runs, and one in the middle waits too; c30 was started by c57, and each of c57 and c58 by the other
+  const turns: Record<string, string> = { c59: 'awaitingUser', c40: 'awaitingUser', c58: 'running', c30: 'awaitingUser' };
+  // `in-no-list` waits too, and was started by c9: a harness whose list is not read yet has it, so nothing of it is shown
+  const parents: Record<string, string> = { c30: 'c57', c57: 'c58', c58: 'c57', c5: 'c6', 'in-no-list': 'c9' };
+  const recent = createRecentList({
+    sources: { codex: async () => chats, claude: async () => [], acp: async () => [] },
+    live: {
+      chats: { records: new Map() },
+      controller: {
+        state: { all: () => [...Object.keys(turns), 'in-no-list'], get: (id: string) => ({ turn: turns[id] ?? 'awaitingUser' }) },
+      },
+      orchestrator: { journal: { child: (id: string) => parents[id] && { parentId: parents[id] } } },
+    },
+    home: '/home/test',
+    projects: () => [],
+    prefs: () => ({}),
+    changed: () => undefined,
+  });
+  const page = async (...args: any[]) => (await (recent.read as any)(...args)).map((chat: any) => chat.id);
+  assert.deepEqual(
+    await page(6, false, 0, '', { waitingFirst: true }),
+    ['c30', 'c57', 'c58', 'c59', 'c1', 'c2'],
+    'with the chats that one of them was started from, which it is shown under',
+  );
+  assert.deepEqual(await page(3, false, 6, undefined, { waitingFirst: true }), ['c3', 'c4', 'c5'], 'the next page goes on after them');
+  assert.deepEqual(
+    [...(await page(100, false, 0, '', { waitingFirst: true }))].sort(),
+    [...(await page(100, false))].sort(),
+    'each chat once, and none is missing',
+  );
+  assert.deepEqual(await page(2, false), ['c1', 'c2'], 'the side panel and the menu bar keep the order of time');
+  assert.deepEqual(await page(2, false, 0, 'chat 5', { waitingFirst: true }), ['c5', 'c50']);
+  assert.deepEqual(await page(2, true, 0, '', { waitingFirst: true }), ['c0', 'c20']);
+});
+
 test('a page for a caller told nothing later waits for a slow harness, and names one whose chats it lacks (#6568)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let come: (list: any[]) => void = () => undefined;

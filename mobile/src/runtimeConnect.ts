@@ -58,6 +58,8 @@ export function createConnection(ctx: RuntimeContext) {
   let arrivals = 0;
   let awaySince: number | null = null;
   let missedSince: { epoch: number; at: number } | null = null;
+  /** Calls off the reading still owed for what was lost under the cover of the one before. */
+  let owed: (() => void) | null = null;
   /** Something about reaching this computer failed since it was last there; before that the phone is simply connecting. */
   let failed = false;
   /** Since when it is there and answers nothing. */
@@ -150,8 +152,14 @@ export function createConnection(ctx: RuntimeContext) {
     ctx.publish({ presence });
   }
 
+  function forgive() {
+    owed?.();
+    owed = null;
+  }
+
   /** The screens read again what they show: the phone may have missed something. */
   function relink() {
+    forgive();
     missedSince = { epoch: link.snapshot().epoch, at: now() };
     ctx.publish({ relinks: (ctx.state.relinks ?? 0) + 1 });
   }
@@ -316,6 +324,7 @@ export function createConnection(ctx: RuntimeContext) {
       wasThere = itLeft = failed = false;
       arrivals = 0;
       awaySince = missedSince = null;
+      forgive();
       ctx.publish({ selectedPair: pairId });
       want('selected', true);
       // the open socket's hello came before this computer was paired, or before the relay said anything of it: a new one says
@@ -369,10 +378,16 @@ export function createConnection(ctx: RuntimeContext) {
         want(reason, false);
       }
     },
-    /** The computer skipped events while it thought this phone away. */
-    missed() {
-      if (missedSince && missedSince.epoch === link.snapshot().epoch && now() - missedSince.at < MISSED_COVERED_MS) return;
-      relink();
+    /** The computer skipped events while it thought this phone away; `lost`: something it sent never came. */
+    missed(lost = false) {
+      const covered = missedSince?.epoch === link.snapshot().epoch ? missedSince.at + MISSED_COVERED_MS - now() : 0;
+      if (covered <= 0) return relink();
+      // what was lost may be younger than the answers to that reading: one more when its time is over, however much is lost until then
+      if (lost)
+        owed ??= setTimer(() => {
+          forgive();
+          if (there(ctx.state.selectedPair)) relink();
+        }, covered);
     },
     /** A pair joined just now on the open socket: the relay's answer says whether its computer is there. */
     joined(pairId: string, answer: unknown) {

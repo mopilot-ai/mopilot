@@ -10,6 +10,7 @@ import { showPanel } from './shellPanels';
 import { panelShown } from '../lib/shellFit';
 import { MAX_SPLIT_PANES, focusedChat, primaryChat, visibleChats } from './split';
 import { native } from '../lib/native';
+import { unasked } from './unaskedPanes';
 import { answerPane, isPaneRequest } from './windowPanes';
 import type { LayoutDescription, LayoutReply } from '../lib/native/layout';
 
@@ -95,5 +96,10 @@ export function answerLayout(raw: unknown, typing: () => boolean = userTyping): 
 
 /** Answers main's window tools, and its pane tools on the same channel (src/lib/windowPanes.ts), for as long as this window runs. */
 export function startWindowLayout(): () => void {
-  return native.layout.onRequest((id, req) => native.layout.reply(id, isPaneRequest(req) ? answerPane(req) : answerLayout(req)));
+  return native.layout.onRequest((id, req) =>
+    native.layout.reply(
+      id,
+      unasked(() => (isPaneRequest(req) ? answerPane(req) : answerLayout(req))),
+    ),
+  );
 }

@@ -34,10 +34,12 @@ function createWaitOps({ need, requireBot, botChats, homeHolds, newId, now, deli
       broadcast('molly:changed');
       return row;
     },
-    /** Try again on a wait that could not be delivered: its tries start over and it is sent now. */
+    /** Try again on a wait that could not be delivered: its tries start over and it is sent now. A paused bot sends nothing. */
     retryWait: (botId, id) => {
       const wait = own(botId, id);
       if (wait.status !== 'open') throw failure('not_found', 'No such wait.');
+      const bot = requireBot(botId);
+      if (bot.paused) throw failure('paused', `${bot.name} is paused. Resume it, then try again.`);
       const again = retryUndelivered(need(), wait);
       broadcast('molly:changed');
       deliver();

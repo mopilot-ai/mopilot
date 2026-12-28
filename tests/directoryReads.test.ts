@@ -188,7 +188,7 @@ test('directory-tree symlink reads are asynchronous and retain directory order a
   ]);
 });
 
-test('directory-tree failures preserve unreadable/link contracts and another folder can finish first', async (t) => {
+test('directory-tree failures: a folder that cannot be read is refused, a link to one is a file, and another folder can finish first', async (t) => {
   const old = deferred<any[]>();
   const current = [{ name: 'unreadable-link', isDirectory: () => false, isSymbolicLink: () => true }];
   t.mock.method(fs.promises, 'readdir', (root: string) => (root === '/tree-old' ? old.promise : Promise.resolve(current)));
@@ -200,6 +200,6 @@ test('directory-tree failures preserve unreadable/link contracts and another fol
   const result = [{ fileName: 'unreadable-link', isDirectory: false }];
   assert.deepEqual(await call('/tree-current'), result);
   old.reject(new Error('old readdir failed'));
-  assert.deepEqual(await pending, []);
+  await assert.rejects(pending, { message: 'Old readdir failed.' });
   assert.deepEqual(await call('/tree-current'), result);
 });

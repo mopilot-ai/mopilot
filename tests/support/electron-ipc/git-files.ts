@@ -75,6 +75,7 @@ export function registerGitFilesCases() {
     assert.equal(await h.invoke('git:diff', repo, 'new.txt'), 'ONE\nNEW new.txt\n');
     out['rev-parse --show-toplevel'] = { err: { code: 128 }, stdout: undefined, stderr: undefined };
     assert.equal(await h.invoke('git:info', repo), null);
+    assert.deepEqual(await h.invoke('git:problem', repo), { is: 'failed', why: 'git exited with 128' });
     out['status --porcelain=v1 -uall -z'] = { err: { message: 'x' } };
     assert.equal(await h.invoke('git:status', repo), null);
     h.cp.exec = () => ({ err: { code: 'ENOENT' }, stderr: 'no gh' });
@@ -103,7 +104,7 @@ export function registerGitFilesCases() {
     const h = await ready();
     assert.equal(await h.invoke('fs:exists', h.tmp), true);
     // a path a reply names: main resolves it in the chat's folder (electron/platform/messagePath.cjs)
-    assert.deepEqual(await h.invoke('fs:messagePath', '.', h.tmp), { path: h.tmp, kind: 'dir' });
+    assert.deepEqual(await h.invoke('fs:messagePath', '.', h.tmp), { path: h.tmp, kind: 'dir', opens: true });
     assert.equal(await h.invoke('fs:messagePath', 'missing.txt', h.tmp), null);
     const root = path.join(h.tmp, 'pl');
     assert.deepEqual(await h.invoke('fs:mkdirProjectless', root, '2026-10-10', 'my-chat'), {

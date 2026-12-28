@@ -5,9 +5,10 @@ import { abbreviateHome } from '../../lib/paths';
 import { fileManager } from '../../lib/platform';
 import { useState } from 'react';
 import { onActivate } from '../../lib/focus';
+import { useEffectOn } from '../../lib/effects';
 import { navigate } from '../../store/panes';
 import { toastFailure } from '../../store/core';
-import { createProject } from '../../store/projects';
+import { createProject, loadProjects } from '../../store/projects';
 import { deleteProjectGroup } from '../../session/projectGroupActions';
 import { showInFinder } from '../../session/open';
 import { native } from '../../lib/native';
@@ -28,6 +29,13 @@ export function Projects() {
     .filter((g) => g.saved && (!q || g.name.toLowerCase().includes(q.toLowerCase())))
     .map((g) => ({ ...g, last: projectRecency(g) }))
     .sort((a, b) => b.last - a.last);
+  // the saved list could not be read: said instead of "No projects yet"
+  const [unreadable, setUnreadable] = useState(false);
+  const load = () => loadProjects().then((r) => setUnreadable(!!r?.unreadable));
+  // opening the page reads the list again
+  useEffectOn([], () => {
+    void load();
+  });
   const add = async () => {
     const p = await native.dialog.openFolder();
     if (p) await createProject(p);
@@ -50,7 +58,15 @@ export function Projects() {
           <Search size={14} strokeWidth={1.7} />
           <input placeholder="Search projects" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {list.length === 0 && <div className="empty-state">{q ? 'No matching projects' : 'No projects yet'}</div>}
+        {unreadable && (
+          <div className="config-warning" role="alert">
+            Couldn't read the saved projects.{' '}
+            <button className="btn-pill soft" onClick={() => void load()}>
+              Retry
+            </button>
+          </div>
+        )}
+        {list.length === 0 && (q || !unreadable) && <div className="empty-state">{q ? 'No matching projects' : 'No projects yet'}</div>}
         {list.length > 0 && (
           <div className="settings-card">
             {list.map((g) => (

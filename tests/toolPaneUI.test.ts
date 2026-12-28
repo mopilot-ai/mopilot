@@ -5,7 +5,16 @@ import './support/dom.ts';
 import { createElement as h, act, useEffect } from 'react';
 import { fakeStore, render } from './support/shell-panels-kit.ts';
 import { stubStore } from './support/stubs.ts';
-const store = fakeStore({ paneTabs: [], paneActive: '', paneFull: false, agentTabs: {}, segments: {}, prefs: {} });
+const store = fakeStore({
+  route: { name: 'thread', id: 'a' },
+  paneTabs: [],
+  paneActive: '',
+  diffPanel: { open: true },
+  paneFull: false,
+  agentTabs: {},
+  segments: {},
+  prefs: {},
+});
 const layoutCalls: unknown[][] = [];
 stubStore({
   ...store.exports,
@@ -51,8 +60,8 @@ mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: { Term
 mock.module('../src/components/composer/Composer.tsx', { namedExports: { Composer: empty } });
 mock.module('../src/components/thread/ThreadView.tsx', { namedExports: { ThreadView: resource('chat') } });
 mock.module('../src/components/tasks/TasksTab.tsx', { namedExports: { TasksTab: empty } });
-let rechecks = 0;
-mock.module('../src/session/harness/claude.ts', { namedExports: { recheckClaude: async () => void rechecks++ } });
+const rechecks: unknown[] = [];
+mock.module('../src/session/harness/claude.ts', { namedExports: { recheckClaude: async (login?: string) => void rechecks.push(login) } });
 const { SidePane } = await import('../src/components/panels/SidePane.tsx');
 globalThis.ResizeObserver = class {
   observe() {}
@@ -226,19 +235,19 @@ test('a side-pane terminal tab splits into panes kept on its tab, and its last p
 
 test('a side-pane sign-in tab rechecks the sign-in when its own pane ends, split or not, and closes with its last pane', async () => {
   store.set({
-    paneTabs: [{ id: 'si', kind: 'terminal', ownerChat: 'a', cwd: '/a', title: 'claude auth login' }],
+    paneTabs: [{ id: 'si', kind: 'terminal', ownerChat: 'a', cwd: '/a', title: 'claude auth login', account: 'second' }],
     paneActive: 'si',
     prefs: {},
   });
   const v = await render(h(SidePane, { cwd: '/a', threadId: 'a' }));
-  rechecks = 0;
+  rechecks.length = 0;
   store.calls.length = 0;
   await act(async () => latest.si.onShortcut('split-terminal-right'));
   const added = (layoutCalls.at(-1) as any)[1].b.pane;
   await act(async () => latest[added].onExit(0));
-  assert.equal(rechecks, 0, 'the user’s own pane is not the sign-in');
+  assert.deepEqual(rechecks, [], 'the user’s own pane is not the sign-in');
   await act(async () => latest.si.onExit(0));
-  assert.equal(rechecks, 1);
+  assert.deepEqual(rechecks, ['second'], 'the login the tab was opened for');
   assert.deepEqual(
     store.calls.filter((c) => c[0] === 'closePaneTab'),
     [['closePaneTab', 'si']],
@@ -248,6 +257,6 @@ test('a side-pane sign-in tab rechecks the sign-in when its own pane ends, split
   store.set({ paneTabs: [{ id: 'plain', kind: 'terminal', ownerChat: 'a', cwd: '/a', title: 'zsh' }], paneActive: 'plain', prefs: {} });
   const w = await render(h(SidePane, { cwd: '/a', threadId: 'a' }));
   await act(async () => latest.plain.onExit(0));
-  assert.equal(rechecks, 1);
+  assert.equal(rechecks.length, 1);
   await w.unmount();
 });

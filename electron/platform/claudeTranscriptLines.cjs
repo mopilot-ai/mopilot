@@ -48,4 +48,22 @@ async function eachRecord(file, visit) {
   visitLine(carry, 0, carry.length, placed);
 }
 
-module.exports = { eachRecord, eachLineOf, visitLine, NEWLINE, CHUNK };
+/**
+ * Whether `file` holds one of `texts`. Its bytes are searched a chunk at a time and nothing is parsed: a chat of gigabytes is gone through in
+ * seconds, and the thread is free between chunks.
+ * @param {string} file @param {string[]} texts
+ */
+async function holdsText(file, texts) {
+  const wanted = texts.map((text) => Buffer.from(text));
+  const longest = Math.max(...wanted.map((bytes) => bytes.length));
+  /** @type {Buffer} the end of what was searched, where one of them may begin */
+  let carry = Buffer.alloc(0);
+  for await (const chunk of fs.createReadStream(file, { highWaterMark: CHUNK })) {
+    const data = Buffer.concat([carry, chunk]);
+    if (wanted.some((bytes) => data.includes(bytes))) return true;
+    carry = data.subarray(Math.max(0, data.length - longest + 1));
+  }
+  return false;
+}
+
+module.exports = { eachRecord, eachLineOf, visitLine, holdsText, NEWLINE, CHUNK };

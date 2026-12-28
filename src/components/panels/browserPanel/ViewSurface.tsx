@@ -1,5 +1,6 @@
 // Main-owned browser view binding, event subscription and bounds reporting.
 import { useStore } from '../../../store/core';
+import { unasked } from '../../../store/unaskedPanes';
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useEffectOn } from '../../../lib/effects';
 import { native } from '../../../lib/native';
@@ -54,7 +55,8 @@ export function ViewSurface({
   const [handle] = useState(() => new ViewHandle(native.browser.view));
   const [id, setId] = useState<number | null>(null);
   const closed = useRef(onClosed);
-  closed.current = onClosed;
+  // the page went by itself, or the agent closed it: nobody asked for what stands behind its tab
+  closed.current = () => unasked(onClosed);
   // read when the view binds, not a reason to bind again
   const chatNow = useRef(chat);
   chatNow.current = chat;

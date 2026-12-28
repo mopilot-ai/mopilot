@@ -52,11 +52,16 @@ export type IssueSource =
 /** What the branch picker's search names (electron/platform/startSource.cjs): a pull request, or (`kind`) a GitHub or Linear issue. */
 export type StartSource = PullRequestSource | IssueSource | LinearSource | JiraSource;
 
+/** Why `info` has nothing for a folder (electron/platform/gitQueries.cjs). */
+export type GitProblem = { is: 'gone' | 'plain' } | { is: 'failed'; why: string };
+
 declare module '../native' {
   interface NativeApi {
     git: {
       sidebarRepository(cwd: string): Promise<string | null>;
       info(cwd: string): Promise<GitInfo | null>;
+      /** Asked after `info` answered null; null when git reads the folder. */
+      problem(cwd: string): Promise<GitProblem | null>;
       status(cwd: string, fresh?: boolean): Promise<{ files: GitStatusFile[] } | null>;
       diff(cwd: string, file?: string, fresh?: boolean): Promise<string>;
       run(cwd: string, args: string[]): Promise<{ ok: boolean; code: number; stdout: string; stderr: string }>;

@@ -79,6 +79,8 @@ test('openInChrome: Chrome is started with the URL in the profile Your Chrome us
   assert.equal(spawned[0].child.unrefd, true);
   await openInChrome('u', { env: {}, platform: 'darwin', spawn });
   assert.deepEqual(spawned[1].args, ['u']);
+  await openInChrome('u', { ownWindow: true, profileDir: 'Default', env: {}, platform: 'darwin', spawn });
+  assert.deepEqual(spawned[2].args, ['--profile-directory=Default', '--new-window', 'u']);
   await assert.rejects(openInChrome('u', { env: { MOPILOT_CHROME_RELAY_EXECUTABLE: 'fail' }, spawn }), /ENOENT/);
 });
 

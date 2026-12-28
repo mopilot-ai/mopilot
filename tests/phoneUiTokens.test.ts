@@ -63,6 +63,7 @@ test('control sizes and the header margin follow design-v2 and gate G', () => {
     menuRow: 52,
     sheetRow: 52,
     sheetRowSub: 68,
+    sheetField: 48,
   });
   assert.equal(ds.PAGE_MARGIN, 16);
   for (const width of [320, 375, 393, 402]) assert.equal(ds.headerMargin(width), 16, `${width} pt wide`);

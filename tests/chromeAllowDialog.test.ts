@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
+import { waitFor } from './support/waitFor.ts';
 
 const calls: unknown[][] = [];
 let status: any = null;
@@ -130,12 +131,24 @@ const press = (el: Element, key: string, init: KeyboardEventInit = {}) =>
     el.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
   });
 
-test('the name has the keyboard, selected, when the question comes up', async () => {
-  status = { extension: { reasonCode: 'chrome.allow' } };
+test('a question that comes while a message is written takes the keys itself, not into the name: they answer nothing; the message gets them back', async () => {
+  calls.length = 0;
+  status = null;
   const { host, root } = await render();
-  const input = host.querySelector('input') as HTMLInputElement;
-  assert.equal(document.activeElement, input);
-  assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 'My Chrome'.length]);
+  const message = document.body.appendChild(document.createElement('textarea'));
+  message.focus();
+  status = { extension: { reasonCode: 'chrome.allow' } };
+  await act(() => root.render(createElement(ChromeAllowDialog)));
+  const dialog = host.querySelector('[role="dialog"]')!;
+  await waitFor(() => document.activeElement !== message, 'the question to take the keyboard');
+  assert.equal(document.activeElement, dialog);
+  for (const key of ['s', ' ', '1', 'Enter']) await press(document.activeElement!, key);
+  assert.deepEqual(calls, []);
+  assert.equal(host.querySelector('input')!.value, 'My Chrome');
+  status = null;
+  await act(() => root.render(createElement(ChromeAllowDialog)));
+  assert.equal(document.activeElement, message);
+  message.remove();
   await act(() => root.unmount());
 });
 

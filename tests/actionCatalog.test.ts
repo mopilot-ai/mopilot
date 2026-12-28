@@ -36,6 +36,7 @@ beforeEach(() => {
   store.reset({ pinned: {}, unread: {}, threads: {}, runtime: {}, prefs: {} });
   calls.length = 0;
   shortcutRunner.current = (id: string) => void calls.push(['shortcut', id]);
+  shortcutRunner.blocked = null;
 });
 
 test('every app action of the shortcut catalog is a row, keyed by its shortcut, except those that only act inside a browser page or a terminal, or close what has the focus', () => {
@@ -123,6 +124,13 @@ test('without a chat, its rows are dimmed with why and do nothing; app actions t
   assert.equal(byId(rows, 'app-copy-code').needsChat, true);
   assert.equal(byId(rows, 'app-toggle-sidebar').unavailable, null);
   assert.equal(byId(rows, 'app-toggle-sidebar').needsChat, false);
+});
+
+test('an app action that can do nothing in this window is dimmed with the reason its menu item gives', () => {
+  shortcutRunner.blocked = (id) => (id === 'back' ? 'Nothing to go back to' : null);
+  const rows = paletteActions(ctx());
+  assert.equal(byId(rows, 'app-back').unavailable, 'Nothing to go back to');
+  assert.equal(byId(rows, 'app-forward').unavailable, null);
 });
 
 test('a chat that cannot do an action says why in a few words: compact, folder and title', () => {

@@ -49,6 +49,7 @@ import { onComputerChanged } from './stoppedByYou';
 import { onWatchRecordDone } from './watchRecord';
 import './unsentReport';
 import { startWindowLayout } from './windowLayout';
+import { followPaneChanges } from './unaskedPanes';
 import { focusedChat, primaryChat, visibleChats } from './split';
 import { runtime } from './runtime';
 
@@ -372,6 +373,8 @@ export async function boot(options: { quickChat?: boolean } = {}) {
     .catch(ignoring('read whether the window is focused'));
   startAgentTabs();
   startClaudeSignIn();
+  // which tab of the side pane the person asked for: a terminal takes the keyboard only there as it comes on screen
+  followPaneChanges();
   // main's window tools (open_session_in, close_split) arrange this window's split view
   startWindowLayout();
   // Projects come from projects.json, with or without Codex.

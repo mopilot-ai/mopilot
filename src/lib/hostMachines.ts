@@ -264,6 +264,10 @@ function loginAccountOf(v: unknown): { loginAccount?: { name?: string; email?: s
     : {};
 }
 
+/** Asks main for the list again while it is followed: main reads a registry it could not read from its file again. */
+let readAgain: () => void;
+export const readHostMachinesAgain = () => readAgain();
+
 function follow() {
   // access is on only when main's bridge answered, so the Host bridge is there
   const h = native.host;
@@ -277,6 +281,7 @@ function follow() {
     if (parsed) loader.push(parsed);
   });
   void loader.load();
+  readAgain = () => void loader.load();
   stop = () => {
     loader.stop();
     off();

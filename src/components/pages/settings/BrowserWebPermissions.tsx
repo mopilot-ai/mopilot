@@ -29,20 +29,22 @@ const inProfile = (list: WebPermissionSite[], profile?: Allowed['profile']): All
 export function BrowserWebPermissions() {
   const { profiles } = useBrowserProfiles();
   const [sites, setSites] = useState<Allowed[] | null>(null);
-  // a list that couldn't be read says so: "No sites" would hide permissions that are still granted
+  // a list that couldn't be read says so: "No sites" would hide permissions that are still granted. The other profiles' still show
   const [failed, setFailed] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` only says to read again
   useEffect(() => {
     let live = true;
     setFailed(null);
-    Promise.all([
+    void Promise.allSettled([
       native.browser.webPermissions().then((s) => inProfile(s)),
       ...profiles.map((p) => native.browser.webPermissions(p.id).then((s) => inProfile(s, p))),
-    ]).then(
-      (lists) => live && setSites(lists.flat()),
-      (e: unknown) => live && setFailed(errorText(e)),
-    );
+    ]).then((lists) => {
+      if (!live) return;
+      const refused = lists.find((list) => list.status === 'rejected');
+      setFailed(refused ? errorText(refused.reason) : null);
+      setSites(lists.flatMap((list) => (list.status === 'fulfilled' ? list.value : [])));
+    });
     return () => {
       live = false;
     };
@@ -59,13 +61,14 @@ export function BrowserWebPermissions() {
   };
   return (
     <Group title="Site permissions" desc="Sites you chose “Always allow” for in the built-in browser. Removing one makes it ask again.">
-      {failed ? (
+      {failed && (
         <Row title="Couldn't read site permissions" desc={failed}>
           <button className="btn-pill soft" onClick={() => setReads((n) => n + 1)}>
             Retry
           </button>
         </Row>
-      ) : sites === null ? null : (
+      )}
+      {sites && (sites.length > 0 || !failed) && (
         <Row
           title={sites.length === 0 ? 'No sites' : 'Always allowed'}
           desc={

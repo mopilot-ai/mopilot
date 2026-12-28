@@ -8,6 +8,7 @@ import { mark } from './launchTrace';
 import { createListStatus } from './listStatus';
 import { askRecent } from './recentShare';
 import { listKeyOf, type ListCache } from './presentation/listCache';
+import { explain } from './remote/requestError';
 
 /** The Mac's `chats.changed` events of a burst are answered by one read this long after the first. */
 export const LIST_REREAD_MS = 300;
@@ -171,7 +172,7 @@ export function useChatList(o: {
           setFresh(true);
         }
       } catch (e: unknown) {
-        if (current()) o.setError(e instanceof Error ? e.message : String(e));
+        if (current()) o.setError(explain(e));
       } finally {
         if (current()) setReading(false);
       }

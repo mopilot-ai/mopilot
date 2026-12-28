@@ -123,6 +123,7 @@ function Message({ role, text, id }: { role: string; text: string; id: string })
     return (
       <RiseIn>
         <View
+          ref={menu.held}
           style={{
             alignSelf: 'flex-end',
             maxWidth: '82%',

@@ -48,7 +48,7 @@ function pairingCode({ port, secret }) {
 }
 
 /**
- * How the address of a page that only wakes a paired extension ends (#6648): a chat's tab then takes the page's place
+ * How the address of a page that only wakes a paired extension ends (#6648): the page goes once that is done
  * (chrome-extension/src/wakePage.mjs). An extension from before it (0.3.9) leaves the page open.
  */
 const wakes = (/** @type {boolean} */ wake) => (wake ? '&wake=1' : '');

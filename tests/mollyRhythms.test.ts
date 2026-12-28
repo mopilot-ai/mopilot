@@ -3,97 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { refusedSend } from './support/refusedSend.ts';
+import { world } from './support/molly-rhythms-world.ts';
 
 const require = createRequire(import.meta.url);
-const { DatabaseSync } = require('node:sqlite');
-const { createStore } = require('../electron/molly/store/index.cjs');
-const { migrate } = require('../electron/molly/store/migrations.cjs');
-const { createMolly } = require('../electron/molly/service.cjs');
 const { RUN_GRACE_MS, RUN_TIMEOUT_MS, PR_READ_FAILURES, UNATTENDED } = require('../electron/molly/rhythms.cjs');
 
 const PR = 'https://github.com/acme/app/pull/12';
-
-function world(o: { readPr?: (url: string, cwd: string) => Promise<any>; at?: number } = {}) {
-  let seq = 0;
-  let clock = o.at ?? new Date(2026, 11, 2, 10).getTime();
-  const now = () => clock;
-  const db = new DatabaseSync(':memory:');
-  migrate(db);
-  const store = createStore({ db, now, newId: () => `id-${++seq}` });
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'molly-rhythms-'));
-  const records = new Map<string, any>();
-  const working = new Set<string>();
-  const sent: any[] = [];
-  const marked: any[] = [];
-  const opened: any[] = [];
-  const errors: Error[] = [];
-  let failSend = false;
-  const chats = {
-    records,
-    isDeleted: () => false,
-    get: (id: string) => records.get(id) ?? null,
-    record: (id: string) => records.get(id) ?? null,
-    patchMeta(id: string, patch: any) {
-      const rec = records.get(id) ?? { segments: [{ kind: 'codex', nativeId: id }], updatedAt: now(), meta: {} };
-      records.set(id, { ...rec, meta: { ...rec.meta, ...patch }, updatedAt: now() });
-      return true;
-    },
-  };
-  const starter = {
-    startCodex(_cwd: string, _wt: any, options: any) {
-      const id = `codex-${++seq}`;
-      opened.push(options);
-      chats.patchMeta(id, { ...options.meta });
-      return id;
-    },
-  };
-  let readPr =
-    o.readPr ??
-    (async () => ({ state: 'OPEN', head: 'h1', pending: 1, checks: 1, checksPassed: false, mergeable: 'MERGEABLE', events: [] }));
-  const service = createMolly({
-    enabled: () => true,
-    openStore: () => store,
-    dir: root,
-    root,
-    chats,
-    chatStarter: starter,
-    controller: { state: { get: (id: string) => ({ turn: working.has(id) ? 'running' : 'idle', queue: [] }) } },
-    send: async (chatId: string, item: any) => {
-      if (failSend) return refusedSend(item, 'send failed');
-      sent.push({ chatId, text: item.content?.[0]?.text ?? item.text ?? JSON.stringify(item) });
-      return { action: 'started' };
-    },
-    prefs: () => ({ defaultHarness: 'codex', model: 'gpt', permission: 'default' }),
-    broadcast: () => {},
-    fsOps: fs,
-    now,
-    newId: () => `id-${++seq}`,
-    readPr: (url: string, cwd: string) => readPr(url, cwd),
-    markUnattended: (chatId: string, scheduled: any) => marked.push({ chatId, scheduled }),
-    onError: (e: Error) => errors.push(e),
-  });
-  const bot = service.createBot({ name: 'Molly' });
-  return {
-    service,
-    store,
-    records,
-    working,
-    sent,
-    marked,
-    opened,
-    errors,
-    root,
-    bot,
-    tick: (ms: number) => (clock += ms),
-    setRead: (fn: typeof readPr) => (readPr = fn),
-    failSends: (v: boolean) => (failSend = v),
-    texts: () => sent.map((x) => JSON.stringify(x)),
-    done: () => fs.rmSync(root, { recursive: true, force: true }),
-  };
-}
 
 test('a pull-request wait checks its URL and attempt, replaces an older one, and reads a baseline first', async () => {
   const w = world();

@@ -6,7 +6,7 @@ import net from 'node:net';
 import { webcrypto } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
-import { until } from './support/chrome-relay-kit.ts';
+import { tick, until } from './support/chrome-relay-kit.ts';
 import { fakeChromeApi, loopbackWebSocket, memoryPairing } from './support/chrome-extension-kit.ts';
 import { ask, client, fakeTimers, handshake, FakeWs, page, startOptions } from './support/extension-background/fixture.ts';
 
@@ -225,6 +225,15 @@ for (const [os, policy, says] of [
     assert.equal(app.channel.offers.asking, false, 'nothing to allow in MoPilot: the press was the yes');
   });
 
+/** Looks at the page again until it says so: an ask is out before what came of it is known. */
+async function shows(p: { refresh: () => unknown }, said: () => boolean) {
+  for (const end = Date.now() + 2000; ; await tick(5)) {
+    await p.refresh();
+    if (said()) return;
+    if (Date.now() > end) throw new Error('the page never says so');
+  }
+}
+
 test('Not now ends the waiting step at once, and the next one asks nothing; Connect pressed in Chrome asks again (#6657)', async () => {
   const app = await mopilot({ secret: MINE, port: await freePort(), paired: false });
   const ext = await extension('');
@@ -241,8 +250,7 @@ test('Not now ends the waiting step at once, and the next one asks nothing; Conn
   await ext.fire(ASK_AGAIN_MS);
   await until(() => ext.asked.length === 3);
   assert.deepEqual([app.opened.length, app.channel.offers.asking], [1, false]);
-  await p.refresh();
-  assert.equal(p.line(), 'Not connected');
+  await shows(p, () => p.line() === 'Not connected');
   // the user changed their mind, in Chrome
   await p.els.connect.listeners.click();
   assert.equal(p.line(), 'Allow it in MoPilot to finish connecting.');
@@ -371,8 +379,7 @@ test('Not now while MoPilot is on another port: Open MoPilot, which its page the
   assert.match(await step, /answered Not now/);
   await ext.fire(ASK_AGAIN_MS);
   await until(() => ext.asked.length === 2);
-  await p.refresh();
-  assert.equal(p.els.launch.hidden, false);
+  await shows(p, () => !p.els.launch.hidden);
   await p.els.launch.listeners.click();
   await allow(ext, app);
   await until(() => ext.status() === 'connected');

@@ -6,6 +6,7 @@ import { createElement as h, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installNativeStub } from './support/ports/native.ts';
 import { resolvedEnvironment } from './support/environment.ts';
+import { waitFor } from './support/waitFor.ts';
 
 const calls: [string, ...any[]][] = [];
 let environment: () => Promise<any> = async () => resolvedEnvironment();
@@ -157,6 +158,23 @@ test('side by side starts share one question; "run once" runs without rememberin
   await click(el, "Don't run");
   await act(async () => void (await one));
   assert.deepEqual(ran(), []);
+});
+
+test('a question that comes while a message is written takes the keyboard to none of its answers, and gives it back', async () => {
+  environment = async () => resolvedEnvironment({ source: 'orca', pending: { setup: pending('npm ci') } });
+  const el = await show(h(ScriptApprovalDialog));
+  const message = document.body.appendChild(document.createElement('textarea'));
+  message.focus();
+  let run!: Promise<unknown>;
+  await act(async () => {
+    run = S.runWorktreeScript('setup', '/src/app', '/wt/a/app');
+    await tick();
+  });
+  await waitFor(() => document.activeElement !== message, 'the question to take the keyboard');
+  assert.equal(document.activeElement, el.querySelector('[role="alertdialog"]'));
+  await click(el, 'Run once');
+  await act(async () => void (await run));
+  assert.equal(document.activeElement, message);
 });
 
 test('starts waiting on one question share its "always" and "never"; a long script says how long, without its blank runs', async () => {

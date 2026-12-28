@@ -3,6 +3,7 @@ import { updateLine } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
 import type { QueuedSend } from '../outbox';
 import { heldOf } from '../presentation/macQueue';
+import { explain } from '../remote/requestError';
 import { useTranslation } from '../ui/i18n';
 import { QueuedMessages } from './QueuedMessages';
 export { heldOf } from '../presentation/macQueue';
@@ -68,7 +69,7 @@ export function MacQueue({
       // a Host that refuses it again leaves the row with its reason (the Mac's queue says so): nothing to add above the chat
       await runtime.request('chat.queue.retry', { chatId, id });
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = explain(e);
       // a Mac from before this call answers "Unknown request"
       fail(/Unknown request/.test(message) ? updateLine('your Mac', 'retry queued messages') : message);
     }
@@ -87,7 +88,7 @@ export function MacQueue({
       }
       return false;
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = explain(e);
       // a Mac from before this call answers "Unknown request"
       fail(/Unknown request/.test(message) ? updateLine('your Mac', 'change queued messages') : message);
       return false;

@@ -282,7 +282,7 @@ test('a read that fails for another reason says why at once, with Retry', async 
   forgetRows();
   const t = await open({ answers: true, followFails: new Error('The chat could not be read.') });
   assert.match(t.host.textContent!, /The chat could not be read\./);
-  assert.match(t.host.textContent!, /Could not load this chat\./);
+  assert.match(t.host.textContent!, /Could not load this chat/);
   assert.doesNotMatch(t.host.textContent!, /Reconnecting…/);
   await t.done();
 });
@@ -290,19 +290,23 @@ test('a read that fails for another reason says why at once, with Retry', async 
 test('a connection that stays down is quiet for a few reads in a row, then is a failure the page says', async () => {
   const kitPath2 = '../mobile/src/remote/useReconnecting';
   const { reconnectingQuietly, QUIET_TRIES } = await import(kitPath2);
+  const followPath = '../mobile/src/presentation/follow';
+  const { NOT_LOADED } = await import(followPath);
   for (let tries = 1; tries <= QUIET_TRIES; tries++) {
     assert.equal(reconnectingQuietly('relay disconnected', tries), true);
     assert.equal(reconnectingQuietly('INVALID_STATE_ERR', tries), true);
-    assert.equal(reconnectingQuietly('Request timed out', tries), true);
+    assert.equal(reconnectingQuietly(NOT_LOADED, tries), true, 'a computer that has just started');
   }
+  assert.equal(reconnectingQuietly('Request timed out', 1), false, 'the computer was there and had its time');
   assert.equal(reconnectingQuietly('relay disconnected', QUIET_TRIES + 1), false);
   assert.equal(reconnectingQuietly('No such chat', 1), false);
 });
 
 test('the runtime’s transport words and bare codes are worded; anything else is shown as it is', async () => {
-  const clientPath = '../mobile/src/remote/client';
-  const { explain, UNREACHED } = await import(clientPath);
-  for (const text of ['Request timed out', 'relay acknowledgement timed out', 'Connection closed', 'INVALID_STATE_ERR', 'ERR_NETWORK_LOST'])
+  const wordsPath = '../mobile/src/remote/requestError';
+  const { explain, UNANSWERED, UNREACHED } = await import(wordsPath);
+  assert.equal(explain(new Error('Request timed out')), UNANSWERED);
+  for (const text of ['relay acknowledgement timed out', 'Connection closed', 'INVALID_STATE_ERR', 'ERR_NETWORK_LOST'])
     assert.equal(explain(new Error(text)), UNREACHED, text);
   assert.match(explain(new Error('Relay disconnected')), /offline or asleep/);
   assert.equal(explain('Refused'), 'Refused');

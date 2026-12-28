@@ -8,7 +8,7 @@ import { useStore, setPrefs, toastFailure } from '../../../store/core';
 import { navigate } from '../../../store/panes';
 import { native } from '../../../lib/native';
 import { copyText } from '../../../session/clipboard';
-import { openFile } from '../../../session/open';
+import { openInCodexHome } from '../../../session/open';
 import { abbreviateHome } from '../../../lib/paths';
 import { CHECK_FOR_UPDATES } from '../../../lib/uiLabels';
 import { installLine, sourceOfBin } from '../../../lib/cliSource';
@@ -252,12 +252,12 @@ export function CodexRuntime() {
           ) : undefined
         }
       >
-        <button className="btn-pill" onClick={() => codexHome && openFile(codexHome)}>
+        <button className="btn-pill" onClick={() => openInCodexHome()}>
           Open
         </button>
       </Row>
       <Row title="config.toml">
-        <button className="btn-pill" disabled={!codexHome} onClick={() => codexHome && openFile(`${codexHome}/config.toml`)}>
+        <button className="btn-pill" onClick={() => openInCodexHome('config.toml')}>
           Open
         </button>
       </Row>

@@ -1,11 +1,12 @@
 // The hooks that open MoMo's home screens: whether this account may see them on the computer it is connected to (asked again for every computer and whenever the home changes), and the store they read, made for one account and computer and dropped with them.
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { MobileRuntime } from '../../contracts';
 import { useLoad } from '../../momo/useLoad';
 import { listsVoice, momoHomeAllowed } from '../../momoPhone/gate';
 import { createMomoStore, type MomoStore } from '../../momoPhone/store';
 import { say } from '../../momoPhone/say';
 import { onForeground } from '../../platform/lifecycle';
+import { useRelinked } from '../../remote/relinked';
 import { CHANGED_EVENT, createRuntimeTransport, type Channel } from '../../momoPhone/transport';
 import { usePhoneHome } from './usePhoneHome';
 import type { HomeScope } from '../../momoPhone/homeCache';
@@ -211,12 +212,14 @@ export function useMomoHome(
   const own = phone.channel !== null;
   const store = useMomoHomeStore(runtime, own ? phone.scope : access.scope, own || (!target && access.allowed), phone.channel);
   const copy = useContext(HomeCacheContext);
-  // a change the home told while the phone could not hear (the connection was away, the app was behind) is found by reading again when it is back
+  // a change the home told while the phone could not hear (the connection was away, a word was lost, the app was behind) is found by reading again when it is back
+  const reread = useCallback(() => void store?.refresh(), [store]);
   const wasOnline = useRef(online);
   useEffect(() => {
-    if (online && !wasOnline.current) void store?.refresh();
+    if (online && !wasOnline.current) reread();
     wasOnline.current = online;
-  }, [online, store]);
+  }, [online, reread]);
+  useRelinked(runtime, reread);
   useEffect(() => (store ? onForeground(() => void store.refresh()) : undefined), [store]);
   // a computer that said it is not a MoMo home keeps nothing here: what was kept for it (it was one before) is forgotten; one that did not answer keeps its copy
   useEffect(() => {

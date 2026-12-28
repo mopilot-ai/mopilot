@@ -2,7 +2,7 @@
 import { createFakeDictation } from './fakeDictation.mjs';
 import { createRequire } from 'node:module';
 import { createFakeSwitch } from './fakeSwitch.mjs';
-import { CHOICES, codex, fakeAccounts, optionsOf, COMMANDS, fakeUsage, GONE, HARNESSES, SCHEDULED, SEEDS } from './fakeData.mjs';
+import { CHOICES, codex, fakeAccounts, optionsOf, COMMANDS, fakeScheduled, fakeUsage, GONE, HARNESSES, SEEDS } from './fakeData.mjs';
 import { createModelMenu } from './fakeModels.mjs';
 import { fakeChatOps } from './fakeChatOps.mjs';
 import { createPictures } from './fakePictures.mjs';
@@ -67,6 +67,7 @@ export function createFakeApp({
         readFailures.left -= 1;
         throw new Error(readFailures.message);
       }
+      await chats.get(chatId)?.beforeRead?.();
       return (chats.get(chatId)?.rows ?? []).slice(-n);
     },
   });
@@ -189,6 +190,7 @@ export function createFakeApp({
         throw new FailTurn(message);
       },
     };
+    chat.begins?.(picked.get(chat.id)?.permission);
     state.patch(chat.id, { turn: 'running' });
     live(codex.turn(chat.id, 'turn/started', 'inProgress'));
     log(`app: ${chat.id} turn started`);
@@ -346,17 +348,11 @@ export function createFakeApp({
     // the running tasks a Mac lists for a phone: this fake host has the flag off, so a phone shows no strip
     runningTasks: { on: () => false },
     surface: async (/** @type {string} */ chatId) => surfaces.of(chatId),
-    recent: async (/** @type {number} */ limit, /** @type {boolean} */ archived = false, /** @type {number} */ offset = 0, query = '') =>
-      recentRows(chats.values(), { limit, archived, offset, query }),
+    recent: async (/** @type {number} */ limit, archived = false, offset = 0, query = '', { waitingFirst = false } = {}) =>
+      recentRows(chats.values(), { limit, archived, offset, query, waits: (id) => waitingFirst && state.get(id)?.turn === 'awaitingUser' }),
     turn: (/** @type {string} */ id) => (known(id) ? state.get(id)?.turn : undefined),
     projects: () => [{ id: 'dev-repo', name: 'dev-repo' }],
-    scheduled: async () =>
-      SCHEDULED.map(({ id, name, in: soon, hostId, firesWhileMacAway }) => ({
-        id,
-        name,
-        next: soon === null ? null : now() + soon,
-        ...(hostId && { hostId, firesWhileMacAway }),
-      })),
+    scheduled: async () => fakeScheduled(now()),
     pin: (/** @type {string} */ id, /** @type {boolean} */ pinned) => known(id) && ((chats.get(id).pinned = pinned), true),
     // the sidebar's Rename and Archive and the Side chat, from a phone (electron/remote/methods/chatsManage.cjs)
     ...fakeChatOps({ chats, add, log, now }),
@@ -368,8 +364,13 @@ export function createFakeApp({
     newChatStart: () => ({ saved: 'codex', last: null, followLast: true, machines: {} }),
     usable: async (/** @type {string} */ _harness) => true,
     // the menus show what was chosen for the chat (a model's own default effort when none was) and name its agent, as the real app's
-    options: async (/** @type {any} */ target) =>
-      moves.named(target, optionsOf(target, picked.get(target.chatId ?? '') ?? {}, menuOf, models.list())),
+    options: async (/** @type {any} */ target) => {
+      const mine = picked.get(target.chatId ?? '') ?? {};
+      const named = moves.named(target, optionsOf(target, mine, menuOf, models.list()));
+      // a chat with the app's own permission menu (the `permission-chat` scenario)
+      const permission = chats.get(target.chatId)?.permissionMenu?.(mine.permission);
+      return permission ? { ...named, permission } : named;
+    },
     // a Codex chat takes skills beside its text, any other chat's commands go in the text (as the real app's menus)
     commands: async (/** @type {any} */ target) => ({
       commands: COMMANDS[(chats.get(target.chatId)?.harness ?? target.harness) === 'codex' ? 'skill' : 'text'],

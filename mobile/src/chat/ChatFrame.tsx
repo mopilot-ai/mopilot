@@ -58,7 +58,7 @@ export function ChatFrame({
   const size = useTopInset();
   const controller = scroll.controller;
   const docked = useRef(0);
-  useFieldInSight(controller ? scroll.ref : null, size.inset, docked, scroll.holdsPin);
+  const typing = useFieldInSight(controller ? scroll.ref : null, size.inset, docked, scroll.holdsPin);
   if (!controller) {
     return (
       <>
@@ -91,7 +91,7 @@ export function ChatFrame({
         <KeyboardDock scope={findOpen ? 'always' : 'focus'} style={{ position: 'absolute', left: 0, right: 0, bottom: rise }}>
           {/* the text starts to go a little above what stands here, is all but gone behind it and gone under it, as on Claude's own chat; over the keyboard it goes on behind the keys */}
           <FadeGradient edge="bottom" size={0} peak={1} style={{ top: -FADE_BELOW_CONTROLS, bottom: -rise, height: 'auto' }} />
-          <DockOverlays away={scroll.awayStore} ready={ready} jump={scroll.jump} />
+          <DockOverlays away={scroll.awayStore} ready={ready && !typing} jump={scroll.jump} />
           {/* the whole dock is what the surface reads natively and the page logic reads here */}
           <View
             pointerEvents="box-none"

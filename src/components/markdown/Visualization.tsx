@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { native } from '../../lib/native';
 import { absPath, basename, isAbsolutePath } from '../../lib/paths';
-import { openPath } from '../../session/open';
+import { openMessagePath } from '../../session/open';
 import { useFileMenu } from '../ui/FileMenu';
 import { useStore } from '../../store/core';
 import { loadVisualization, previewDocument, type LoadedVisualization } from '../../lib/visualization';
@@ -50,7 +50,7 @@ export function Visualization({ path, mode, title, cwd }: { path?: string; mode?
           )}
           {isAbsolutePath(resolved) && /\.html?$/i.test(resolved) && (
             // no room for a menu button of its own: the path's menu opens on a right-click or the keyboard here
-            <button type="button" onClick={() => openPath(resolved)} title={resolved} {...menu.target}>
+            <button type="button" onClick={() => void openMessagePath(resolved, cwd, {}, true)} title={resolved} {...menu.target}>
               Open file
             </button>
           )}

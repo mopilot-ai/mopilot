@@ -6,7 +6,7 @@ import { fakeStore, one, render } from './support/shell-panels-kit.ts';
 import { stubStore } from './support/stubs.ts';
 import { stubPanels } from './support/side-pane-panels.ts';
 
-const store = fakeStore({ paneTabs: [], paneActive: null, paneFull: false, agentTabs: {}, segments: {} });
+const store = fakeStore({ paneTabs: [], paneActive: null, diffPanel: { open: true }, paneFull: false, agentTabs: {}, segments: {} });
 const calls: unknown[][] = [];
 const exits: Record<string, (code?: number) => void> = {};
 let term: any = null;

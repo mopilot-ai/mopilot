@@ -7,14 +7,14 @@ const { botSettings } = require('../../shared/molly/settings.mjs');
 const { BOT_RUN_ROLES } = require('../../shared/molly/chat.mjs');
 const { agentProblemOf } = require('./undelivered.cjs');
 
-/** One item as the page shows it, with the tail of its events and its links. */
-/** @param {any} store @param {any} item @param {(store: any, botId: string, item: any) => boolean} [cutOffOf] */
-function itemView(store, item, cutOffOf = () => false) {
+/** One item as the page shows it, with the tail of its events and its links; a link to a chat that was deleted says `gone`. */
+/** @param {any} store @param {any} item @param {(chatId: string) => boolean} goneOf @param {(store: any, botId: string, item: any) => boolean} [cutOffOf] */
+function itemView(store, item, goneOf, cutOffOf = () => false) {
   return {
     ...item,
     cutOff: cutOffOf(store, item.botId, item),
     events: store.items.events(item.uid, 12),
-    links: store.items.links(item.uid),
+    links: store.items.links(item.uid).map((l) => (l.kind === 'session' && goneOf(l.ref) ? { ...l, gone: true } : l)),
   };
 }
 
@@ -29,9 +29,10 @@ function activityOf(store, items) {
 
 /**
  * @param {{ bot: any, store: any, fsOps: any, folderOf: (bot: any) => string, chatsFor: (botId: string) => any[], memory: any,
- *           waits: any, suggestions: any, homeMoveOf: (bot: any) => object | null, cutOffOf?: (store: any, botId: string, item: any) => boolean }} o
+ *           waits: any, suggestions: any, homeMoveOf: (bot: any) => object | null, cutOffOf?: (store: any, botId: string, item: any) => boolean,
+ *           goneOf: (chatId: string) => boolean }} o
  */
-function botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf }) {
+function botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf, goneOf }) {
   const folder = folderOf(bot);
   const all = store.items.list(bot.id, { includeClosed: true });
   const open = all.filter((i) => i.status !== 'done' && i.status !== 'canceled');
@@ -49,11 +50,11 @@ function botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggest
     memoryOmitted: loaded.omitted,
     memoryFacts: factsOf(memoryText),
     counts: store.items.counts(bot.id),
-    items: open.map((i) => itemView(store, i, cutOffOf)),
+    items: open.map((i) => itemView(store, i, goneOf, cutOffOf)),
     closed: all
       .filter((i) => i.status === 'done' || i.status === 'canceled')
       .slice(0, 10)
-      .map((i) => itemView(store, i)),
+      .map((i) => itemView(store, i, goneOf)),
     homeMove: homeMoveOf(bot),
     agentProblem: agentProblemOf(store, bot.id),
     chats: chatsFor(bot.id).filter((c) => !BOT_RUN_ROLES.includes(c.role)),
@@ -67,12 +68,12 @@ function botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggest
 }
 
 /** The whole page's data. An empty bots list is a store with no Molly yet. */
-/** @param {{ store: any, fsOps: any, folderOf: (bot: any) => string, chatsFor: (botId: string) => any[], memory: any, waits: any, suggestions: any, homeMoveOf: (bot: any) => object | null, cutOffOf?: (store: any, botId: string, item: any) => boolean }} o */
-function pageView({ store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf }) {
+/** @param {{ store: any, fsOps: any, folderOf: (bot: any) => string, chatsFor: (botId: string) => any[], memory: any, waits: any, suggestions: any, homeMoveOf: (bot: any) => object | null, cutOffOf?: (store: any, botId: string, item: any) => boolean, goneOf: (chatId: string) => boolean }} o */
+function pageView({ store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf, goneOf }) {
   return {
     bots: store.bots
       .list()
-      .map((bot) => botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf })),
+      .map((bot) => botView({ bot, store, fsOps, folderOf, chatsFor, memory, waits, suggestions, homeMoveOf, cutOffOf, goneOf })),
   };
 }
 

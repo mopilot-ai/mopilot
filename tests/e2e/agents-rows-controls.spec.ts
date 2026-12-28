@@ -44,7 +44,7 @@ test.describe('sidebar rows', () => {
       'computerHistory:days': { ok: true, state: history, days: [] },
       'migration:status': [{ id: '2026-10-threads-v2', result: 'failed' }],
       'migration:retry': [{ id: '2026-10-threads-v2', result: 'ok' }],
-      'updates:state': { status: 'waiting', available: { version: '9.9.9' }, waiting: { turns: 1 } },
+      'updates:state': { status: 'waiting', available: { version: '9.9.9' }, waiting: 'wifi' },
       'updates:download': { ok: true },
     });
     await page.reload();
@@ -100,7 +100,7 @@ test.describe('bug report dialog', () => {
   test.use({ harnesses: 'claude' });
 
   test('kinds, Send, Save report to file, Retry, Copy ID, Done and Cancel', async ({ page, harness }) => {
-    await stand(harness, { 'bug:submit': { ok: false, error: 'offline' } });
+    await stand(harness, { 'bug:submit': { ok: false, error: { kind: 'offline', message: "Couldn't reach MoPilot." } } });
     await harness.app.evaluate(({ dialog }, dir) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath: `${dir}/report.md` })) as any;
     }, harness.dir);
@@ -248,7 +248,9 @@ test.describe('archive family dialog', () => {
 
   test('Cancel keeps the chat; Archive all asks main for all of them', async ({ page, harness }) => {
     await chat(page, 'parent chat');
-    const id = (harness.codexLog().find((e) => e.method === 'turn/start')!.params as { threadId: string }).threadId;
+    const started = () => harness.codexLog().find((e) => e.method === 'turn/start')?.params as { threadId: string } | undefined;
+    await expect.poll(() => started()?.threadId).toBeTruthy();
+    const id = started()!.threadId;
     await harness.app.evaluate(({ ipcMain }, id) => {
       const g = globalThis as any;
       g.__family = [];

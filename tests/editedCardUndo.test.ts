@@ -8,9 +8,15 @@ import { createElement, act } from 'react';
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
 
-const store = fakeStore({ threads: {}, runtime: {} });
+const store = fakeStore({ threads: {}, runtime: {}, route: { name: 'thread', id: 'c1' } });
 const marks: unknown[][] = [];
-stubStore({ ...store.exports, sendMessage: async () => true, markTurnUndone: (...args: unknown[]) => marks.push(args) });
+const views: unknown[] = [];
+stubStore({
+  ...store.exports,
+  sendMessage: async () => true,
+  markTurnUndone: (...args: unknown[]) => marks.push(args),
+  openChanges: (scope: unknown) => views.push(scope),
+});
 // the plan and review cards beside it are not under test here
 mock.module('../src/components/thread/PlanCard.tsx', { namedExports: { PlanCard: () => null } });
 mock.module('../src/components/thread/ReviewCard.tsx', { namedExports: { ReviewCard: () => null } });
@@ -76,5 +82,16 @@ test('a patch that fails leaves the turn as it was', async () => {
   await act(async () => one(r.host, '.edited-actions .btn-pill.ghost', 'Undo').click());
   assert.equal(marks.length, 0);
   assert.deepEqual(store.calls.at(-1), ['toast', "Couldn't undo: error: patch failed", 'error']);
+  await r.unmount();
+});
+
+test('View changes and a file’s row open that turn’s changes beside the chat', async () => {
+  const r = await render(card(baseTurn));
+  await act(async () => one(r.host, '.edited-actions .btn-pill', 'View changes').click());
+  await act(async () => one(r.host, '.edited-file').click());
+  assert.deepEqual(views, [
+    { scope: 'turn', turnId: 'h-1', file: undefined },
+    { scope: 'turn', turnId: 'h-1', file: '/repo/notes.txt' },
+  ]);
   await r.unmount();
 });

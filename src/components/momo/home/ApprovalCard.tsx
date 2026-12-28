@@ -96,7 +96,7 @@ export function ApprovalCard({ a, now: fixedNow }: { a: MomoApprovalView; now?: 
       </dl>
       {editing ? (
         <textarea
-          ref={(el) => el?.focus()}
+          autoFocus
           className={styles.field}
           aria-label="Message"
           rows={5}

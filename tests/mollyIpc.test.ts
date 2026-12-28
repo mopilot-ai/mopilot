@@ -155,12 +155,12 @@ test('home folders and the default root are resolved once', async () => {
   fs.rmSync(off.dir, { recursive: true, force: true });
 });
 
-test('a database that cannot open is noted, and the page says it was damaged', async () => {
+test('a database that cannot open is noted, and the page says why, not that it was damaged', async () => {
   const w = world({ realStore: true, realStarter: true });
   fs.mkdirSync(path.join(w.dir, 'molly', 'molly.db'), { recursive: true });
   const state: any = (await w.handlers.get('molly:state')!()).value;
   assert.equal(state.ok, false);
-  assert.equal(state.error.code, 'damaged');
+  assert.equal(state.error.code, 'failed');
   fs.rmSync(w.dir, { recursive: true, force: true });
 });
 

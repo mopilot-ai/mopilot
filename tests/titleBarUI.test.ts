@@ -159,14 +159,15 @@ test('an account needing attention marks the sidebar toggle only while the sideb
 test("without a chat only the new-tab button shows on the right, and a page's own bar may take the title place", async () => {
   reset({ route: { name: 'home' } });
   const { host, unmount } = await render(createElement(TitleBar));
-  assert.ok(host.querySelector('.tb-title') === null && host.querySelector('.titlebar-center > .tb-page'));
-  assert.ok(btn(host, 'Chat actions') === null);
-  assert.ok(host.querySelector('[role=menu]') === null);
+  for (const gone of ['.tb-title', '[aria-label="Chat actions"]', '[role=menu]']) assert.ok(host.querySelector(gone) === null, gone);
+  assert.ok(host.querySelector('.titlebar-center > .tb-page'));
   await click(btn(host, 'New tab'));
   assert.deepEqual(calls, [['openPaneTab', 'browser']]);
-  // a thread route whose chat is not loaded is treated the same
   await set({ route: { name: 'thread', id: 'codex:missing' } });
-  assert.ok(host.querySelector('.tb-title') === null);
+  assert.ok(host.querySelector('.tb-title') === null, 'a thread route whose chat is not loaded is treated the same');
+  // a page with no side pane has no tab to open, and Settings no sidebar to hide
+  const offers = async (name: string) => (await set({ route: { name } }), [!!btn(host, 'New tab'), !!btn(host, 'Toggle sidebar')]);
+  assert.deepEqual([await offers('scheduled'), await offers('settings')].flat(), [false, true, false, false]);
   await unmount();
 });
 

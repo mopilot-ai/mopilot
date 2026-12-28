@@ -68,7 +68,9 @@ export function ComputerUseSettings() {
     return (
       <>
         {warning}
-        <p className="settings-sub settings-lead">Computer use is unavailable.</p>
+        <p className="settings-sub settings-lead" data-setting="instead">
+          Computer use is unavailable.
+        </p>
         <NativeControlStatus surface="computer" />
       </>
     );
@@ -138,6 +140,15 @@ export function ComputerUseSettings() {
     // the bundle ID stays in the box until it is blocked, and something typed meanwhile stays too
     if (await change(`block ${id}`, () => native.computer.setDeny([...st.deny.user, id]))) setDraft((now) => (now === typed ? '' : now));
   };
+  // what a damaged file keeps still applies once it is read again: "No apps yet" would say there is nothing
+  const unread = st.unread && (
+    <div className="config-warning" role="alert">
+      Couldn't read the saved apps.{' '}
+      <button className="btn-pill soft" onClick={() => void load()}>
+        Retry
+      </button>
+    </div>
+  );
   return (
     <>
       {warning}
@@ -209,11 +220,9 @@ export function ComputerUseSettings() {
           ) : undefined
         }
       >
-        {st.grants.global.length ? (
-          st.grants.global.map((g) => <GrantRow key={g.bundleId} g={g} onRemove={() => revoke(null, g)} />)
-        ) : (
-          <Row title="No apps yet" desc="Choose Always allow on a request to add one" />
-        )}
+        {st.grants.global.length
+          ? st.grants.global.map((g) => <GrantRow key={g.bundleId} g={g} onRemove={() => revoke(null, g)} />)
+          : unread || <Row title="No apps yet" desc="Choose Always allow on a request to add one" />}
       </Group>
       <Group title="Allowed in a chat" desc="Available to the named chat.">
         {st.grants.chats.length ? (
@@ -251,6 +260,7 @@ export function ComputerUseSettings() {
             </button>
           </Row>
         ))}
+        {!st.deny.user.length && unread}
         <Row title="Block another app" desc="Enter a bundle ID, such as com.example.app or com.example.*.">
           <input
             className="text-input slim wide"

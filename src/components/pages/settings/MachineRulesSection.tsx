@@ -1,9 +1,7 @@
 // A machine page's Rules: what the owner's document says every chat on the machine may do and when it asks, written whole through the owner's policy and drawn from what main kept. A key the organization fixes is shown disabled with "Managed by <organization>".
-import { useState } from 'react';
-import { toast } from '../../../store/core';
-import { isLocked, obj, saveOwnerDoc, type MachineManaged, type MachineRules, type OwnerDoc } from '../../../lib/machinePageData';
-import { userError } from '../../../../shared/userError.mjs';
+import { isLocked, obj, type MachineManaged, type MachineRules } from '../../../lib/machinePageData';
 import { Group, Row, Select, Toggle } from './Controls';
+import type { OwnerWrites } from './ownerWrites';
 
 const CEILING = [
   { value: 'read-only', label: 'Read only' },
@@ -19,38 +17,25 @@ const DETAIL = [
   { value: 'full', label: 'Full' },
 ] as const;
 
+/** `writes`: the page's one writer. A control writes its own key and shows what the Host kept, never the value it was given. */
 export function MachineRulesSection({
-  doc,
   rules,
   managed,
-  onSaved,
+  writes: { busy, write },
 }: {
-  doc: OwnerDoc;
   rules: MachineRules;
   managed?: MachineManaged;
-  onSaved: (doc: OwnerDoc) => void;
+  writes: OwnerWrites;
 }) {
-  const [busy, setBusy] = useState(false);
-  // a control writes its own key and shows what the Host kept, never the value it was given
-  const write = async (edit: (copy: OwnerDoc) => void) => {
-    setBusy(true);
-    try {
-      onSaved(await saveOwnerDoc(doc, edit));
-    } catch (e) {
-      toast(userError(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
   const lock = (key: string) => (isLocked(managed, key) ? `Managed by ${managed!.org}` : undefined);
-  const off = (key: string) => busy || isLocked(managed, key);
+  const off = (key: string) => ({ disabled: isLocked(managed, key), pending: busy });
   const n = rules.notify;
   const notify = (key: 'needsYou' | 'done' | 'paused', title: string) => (
     <Row title={title} desc={lock('notify')}>
       <Toggle
         label={title}
         on={n[key]}
-        disabled={off('notify')}
+        {...off('notify')}
         onChange={(on) => write((c) => void (c.notify = { ...obj(c.notify), [key]: on }))}
       />
     </Row>
@@ -62,7 +47,8 @@ export function MachineRulesSection({
           label="Most a chat may do"
           value={rules.permissionMax}
           options={CEILING.map((o) => ({ ...o }))}
-          onChange={(v) => !off('permissionMax') && void write((c) => void (c.permissionMax = v))}
+          {...off('permissionMax')}
+          onChange={(v) => void write((c) => void (c.permissionMax = v))}
         />
       </Row>
       <Row title="Pause a run after" desc={lock('approvals')}>
@@ -72,7 +58,8 @@ export function MachineRulesSection({
           options={[...new Set([...PAUSE, rules.pauseMinutes])]
             .sort((a, b) => a - b)
             .map((m) => ({ value: String(m), label: pauseLabel(m) }))}
-          onChange={(v) => !off('approvals') && void write((c) => void (c.approvals = { ...obj(c.approvals), pauseMinutes: Number(v) }))}
+          {...off('approvals')}
+          onChange={(v) => void write((c) => void (c.approvals = { ...obj(c.approvals), pauseMinutes: Number(v) }))}
         />
       </Row>
       {notify('needsYou', 'Notify when a chat needs you')}
@@ -83,14 +70,15 @@ export function MachineRulesSection({
           label="Show in notifications"
           value={n.detail}
           options={DETAIL.map((o) => ({ ...o }))}
-          onChange={(v) => !off('notify') && void write((c) => void (c.notify = { ...obj(c.notify), detail: v }))}
+          {...off('notify')}
+          onChange={(v) => void write((c) => void (c.notify = { ...obj(c.notify), detail: v }))}
         />
       </Row>
       <Row title="Quiet hours" desc={n.quiet ? `${n.quiet.start} to ${n.quiet.end}` : lock('notify')}>
         <Toggle
           label="Quiet hours"
           on={!!n.quiet}
-          disabled={off('notify')}
+          {...off('notify')}
           onChange={(on) =>
             write(
               (c) =>

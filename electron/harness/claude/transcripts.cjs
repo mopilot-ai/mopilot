@@ -21,7 +21,7 @@ const { createSessionRows } = require('./sessionRows.cjs');
 
 const { labeled } = require('../../perf/stalls.cjs');
 
-const { readMessages, readTurnPage, readTail, closeQuietly } = createTranscriptReader({ noteIgnored, labeled });
+const { readMessages, readTurnPage, readTail, holdsText, closeQuietly } = createTranscriptReader({ noteIgnored, labeled });
 
 /**
  * Where each session's transcript was last found, by projects folder and session. Finding one lists every project
@@ -274,6 +274,16 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
     return readMessages(await state.sdk(), file, sessionId, () => state.resumeAt.get(`claude:${sessionId}`), every);
   }
 
+  /**
+   * Whether a session took the message `uuid`: as a prompt of its own, or typed while it worked, which is kept under a uuid of its own and names
+   * this one. (A message that only waited in the CLI's queue is a `commandUuid` there.) The file is searched, not read as a chat.
+   * @param {string} sessionId @param {string} uuid
+   */
+  async function took(sessionId, uuid) {
+    const file = await findTranscript(sessionId);
+    return !!file && holdsText(file, [`"uuid":${JSON.stringify(uuid)}`, `"source_uuid":${JSON.stringify(uuid)}`]);
+  }
+
   const { turns, windowPage, allTurns, recentTurns, replies } = createTurnReads({ state, turnsWorker, findTranscript, readTurnPage });
 
   /**
@@ -456,8 +466,8 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
     allTurns,
     recentTurns,
     stamp,
-    /** the readers of turns a peer takes (electron/session/peerNativeHistory.cjs claudePeerSource) */
-    turnReads: { allTurns, recentTurns },
+    /** what a peer reads: the turns (electron/session/peerNativeHistory.cjs claudePeerSource), and whether a note arrived (peerReceipts.cjs) */
+    peerReads: { allTurns, recentTurns, took },
     replies,
     subagentMessages,
     subagentItems,

@@ -71,7 +71,7 @@ export function useCodexFix(): { text: string; label: string; run: () => void } 
 export function NeedsCodex({ what }: { what: string }) {
   const fix = useCodexFix();
   return (
-    <div className="conn-error" role="status">
+    <div className="conn-error" role="status" data-setting="instead">
       <div className="conn-error-title">Needs Codex</div>
       <p className="login-hint">
         {what} {fix?.text ?? ''}

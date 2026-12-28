@@ -1,6 +1,6 @@
 // The connected computer's notification settings on the phone: when it notifies, which kinds, chat titles in push, quiet hours and, where MoMo is on for the account, MoMo's quiet hours.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { PUSH_SETTINGS } from '../../../shared/remote/pushSettings.mjs';
 import type { MobileRuntime } from '../contracts';
 import { Button, Card, ErrorLine, Field, useStyles, Heading, ToggleRow } from '../components/ui';
@@ -92,8 +92,14 @@ export function MacNotificationSettings({ runtime }: { runtime: MobileRuntime })
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const pending = useRef(0);
   const show = useCallback((s: MacPushSettings) => setSettings((latest.current = s)), []);
+  // the person's Retry, counted
+  const [again, setAgain] = useState(0);
   useEffect(() => {
+    void again;
     let live = true;
+    // what an earlier read said is over: it stood under the settings a later one brought
+    setError(null);
+    setInfo(null);
     loadMacSettings(request).then(
       (s) => live && show(s),
       (e: unknown) => live && (e instanceof Unavailable ? setInfo(e.message) : setError(explain(e))),
@@ -101,7 +107,7 @@ export function MacNotificationSettings({ runtime }: { runtime: MobileRuntime })
     return () => {
       live = false;
     };
-  }, [request, show]);
+  }, [request, show, again]);
   /** The switch moves at once; the Mac's own answer replaces it when no other change is out, and a refusal puts back only this change, with the reason. */
   const save = useCallback(
     (patch: MacPushPatch) => {
@@ -126,7 +132,13 @@ export function MacNotificationSettings({ runtime }: { runtime: MobileRuntime })
   );
   if (!settings) {
     if (info) return <Text style={styles.muted}>{info}</Text>;
-    return error ? <ErrorLine text={error} /> : null;
+    if (!error) return again ? <Text style={styles.muted}>Loading…</Text> : null;
+    return (
+      <View style={{ gap: 8 }}>
+        <ErrorLine text={error} />
+        <Button secondary title="Retry" onPress={() => setAgain((n) => n + 1)} />
+      </View>
+    );
   }
   return (
     <Card>

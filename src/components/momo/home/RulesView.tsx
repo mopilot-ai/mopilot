@@ -48,7 +48,7 @@ function Form({ initial, onDone, label }: { initial: MomoRuleView | null; onDone
       <Refusal failed={failed} />
       <label>
         <span className={styles.meta}>When</span>
-        <input ref={(el) => el?.focus()} className={styles.field} value={text} onChange={(e) => setText(e.target.value)} />
+        <input autoFocus className={styles.field} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <label>
         <span className={styles.meta}>Then</span>

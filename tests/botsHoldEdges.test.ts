@@ -162,8 +162,8 @@ test('the app’s wiring stops a working chat before delete, reads memory after 
   (w.live.controller as any).onFinished({ chatId });
   await w.handlers.get('molly:remove')!(bot.id);
   assert.deepEqual(stopped, [chatId]);
-  assert.equal(((await w.handlers.get('molly:revealCopy')!()) as any).value, true);
-  assert.deepEqual(revealed, [path.join(w.dir, 'molly', 'molly.db')], 'with no copy kept, the store’s own file is shown');
+  assert.equal(((await w.handlers.get('molly:revealCopy')!()) as any).error.message, 'There is no copy to show.');
+  assert.deepEqual(revealed, [], 'the store’s own file is never shown as the copy');
   w.stop();
   fs.rmSync(w.dir, { recursive: true, force: true });
 });
@@ -255,4 +255,28 @@ test('once the Home Chat has switched to the bot’s new agent at its next messa
   w.service.turnEnded(home);
   assert.equal(w.broadcasts.length, opened);
   w.done();
+});
+
+test('the app’s wiring records a background run whose turn failed, was skipped or lost its agent', async () => {
+  const w = ipcWorld();
+  const bot: any = ((await w.handlers.get('molly:state')!()).value as any).bots[0];
+  const controller = w.live.controller as any;
+  const run = async () => ((await w.handlers.get('molly:runNow')!(bot.id, 'look')) as any).value;
+  const note = (id: string) => w.store.runs.get(id).note;
+  const failed = await run();
+  controller.onFailure(failed.chatId, { signal: 'usageLimitExceeded' });
+  controller.onFinished({ chatId: failed.chatId, completed: false });
+  assert.equal(note(failed.id), "The bot's agent is out of usage.");
+  const skipped = await run();
+  controller.onSkipped(skipped.chatId);
+  controller.onFinished({ chatId: skipped.chatId, completed: false });
+  assert.match(note(skipped.id), /needed your approval/);
+  const crashed = await run();
+  controller.onCrash(crashed.chatId);
+  assert.equal(note(crashed.id), 'Its agent quit before it finished.');
+  w.store.db.close();
+  assert.doesNotThrow(() => controller.onSkipped(crashed.chatId));
+  assert.doesNotThrow(() => controller.onCrash(crashed.chatId));
+  w.stop();
+  fs.rmSync(w.dir, { recursive: true, force: true });
 });

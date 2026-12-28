@@ -511,7 +511,7 @@ function createChatSessions({
       }),
       read: (id, options) => readPeerTranscript(id, options),
       readReceipt: createPeerReceiptReader({
-        claudeMessages: (id) => claude.messages(id),
+        claudeTook: (id, uuid) => claude.took(id, uuid),
         acpHistory: (key) => acpHost.history(key),
         codexTurns: (id, options) => codex.threadTurns(id, options),
       }),

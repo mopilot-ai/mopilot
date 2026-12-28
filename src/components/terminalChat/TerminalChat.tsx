@@ -2,7 +2,8 @@
 // of it above: running or exited, and working, waiting or done when the agent's hooks say so. Nothing starts by itself:
 // a chat restored after a restart shows its saved scrollback and offers Resume or Start again.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { chatViewFor } from '../../lib/chatViews';
 import { useStore } from '../../store/core';
 import { TermView } from '../panels/TerminalPanel';
 import { SquareTerminal } from '../ui/icons';
@@ -44,6 +45,18 @@ export function TerminalChat({ threadId, readOnly = false }: { threadId: string;
   const tab = useMemo(() => ({ id: `terminal-chat:${key}`, cwd: '', title: '' }), [key]);
   const transport = useMemo(() => terminalTransport(key), [key]);
   const choices = readOnly ? [] : startChoices(view);
+  const screen = useRef<HTMLDivElement>(null);
+  // Find in chat is the terminal's own find here, which opens in the terminal that has the focus
+  useEffect(() => {
+    const onFind = (event: Event) => {
+      if ((event as CustomEvent<{ threadId?: string }>).detail?.threadId !== threadId) return;
+      if (chatViewFor(threadId) !== screen.current?.parentElement) return;
+      screen.current?.querySelector('textarea')?.focus();
+      window.dispatchEvent(new CustomEvent('workspace-shortcut', { detail: { id: 'terminal-find' } }));
+    };
+    window.addEventListener('find-in-chat', onFind);
+    return () => window.removeEventListener('find-in-chat', onFind);
+  }, [threadId]);
   return (
     <div className="thread-view terminal-chat" data-thread-id={threadId} data-terminal-chat={key}>
       <div className="terminal-chat-bar">
@@ -63,7 +76,7 @@ export function TerminalChat({ threadId, readOnly = false }: { threadId: string;
           </button>
         ))}
       </div>
-      <div className="terminal-chat-body">
+      <div className="terminal-chat-body" ref={screen}>
         <TermView tab={tab} visible transport={transport} onExit={() => undefined} readOnly={readOnly || view?.process !== 'running'} />
       </div>
     </div>

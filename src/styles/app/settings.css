@@ -113,10 +113,12 @@
 .settings-row.clickable:hover .settings-row-title {
   text-decoration: underline;
 }
-/* the row a Settings search hit, or a link to a machine, landed on */
-.settings-row.settings-row-found,
-.machine-item.settings-row-found {
+/* what a Settings search hit, or a link to a machine, landed on: a row, a group's heading or a named part */
+.settings-page .settings-row-found {
   animation: settings-row-found 1.8s ease-out;
+}
+.settings-page .settings-row-found:not(.settings-row, .machine-item) {
+  border-radius: 8px;
 }
 @keyframes settings-row-found {
   0%,
@@ -128,8 +130,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-row.settings-row-found,
-  .machine-item.settings-row-found {
+  .settings-page .settings-row-found {
     animation: none;
     background: var(--accent-soft);
   }

@@ -14,14 +14,19 @@ export const withEffort = (effort: string): Patch => options({ effort });
 /** A permission: its label as the Mac listed it, else the id (the Mac names rows this phone may not set, too). */
 export const withPermission =
   (value: string): Patch =>
-  (c) => ({
-    ...c,
-    options: {
-      ...c.options,
-      permission: value,
-      permissionLabel: c.options.permissions.find((p) => p.id === value)?.label ?? value,
-    },
-  });
+  (c) => {
+    const { permissionRuns: runs, ...options } = c.options;
+    return {
+      ...c,
+      options: {
+        ...options,
+        permission: value,
+        permissionLabel: options.permissions.find((p) => p.id === value)?.label ?? value,
+        // picked while another pick waits it waits too, unless it is the one that runs; after none, whether it waits is the Mac's to say
+        ...(runs && runs.id !== value && { permissionRuns: runs }),
+      },
+    };
+  };
 
 /** A login the chat is pinned to, or null for the agent's own choice (then which login serves is the Mac's to say). */
 export const withAccount =

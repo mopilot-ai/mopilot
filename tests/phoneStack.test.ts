@@ -1,12 +1,15 @@
 // The phone's native stack: which screens sit on which, and a late system dismissal never closes what is open now.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { useContext } from 'react';
 import { act, createElement, createRoot } from './support/phone/component-kit';
 // through variables, so the desktop typecheck does not follow into React Native's global types
 const stackPath = '../mobile/src/stack';
 const nativeStackPath = '../mobile/src/components/NativeStack';
+const ownerPath = '../mobile/src/chat/keyboardOwner';
 const { stackOf } = await import(stackPath);
 const { NativeStack } = await import(nativeStackPath);
+const { OutsideFrame } = await import(ownerPath);
 
 const closed = { momo: false, settings: false, newChat: false, scheduled: false, answer: null, chat: null, top: null, pairing: false };
 const keys = (nav: object) => stackOf({ ...closed, ...nav }).map((route: { key: string }) => route.key);
@@ -94,6 +97,25 @@ test('a pushed screen keeps clear of the status bar and home indicator; Chats an
   delete (globalThis as any).__phonePlatform;
   assert.deepEqual(insetsOf('pairing'), [47, 34]);
   delete (globalThis as any).__safeAreaInsets;
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test('what stands on a page of its own is told that the frame’s lift does not reach it; a pushed screen has the frame’s', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const Told = () => createElement('i', null, String(useContext(OutsideFrame)));
+  const told = async (nav: object) => {
+    const routes = stackOf({ ...closed, ...nav });
+    await act(async () => root.render(createElement(NativeStack, { routes, render: () => createElement(Told), popped: () => {} })));
+    return host.querySelector(`[data-screen="${routes.at(-1).key}"]`)?.textContent;
+  };
+  assert.equal(await told({}), 'false');
+  assert.equal(await told({ chat: 'a', top: 'a' }), 'false');
+  assert.equal(await told({ newChat: true }), 'true');
+  assert.equal(await told({ pairing: true }), 'true');
+  assert.equal(await told({ answer: 'a' }), 'true');
   await act(async () => root.unmount());
   host.remove();
 });

@@ -194,30 +194,34 @@ test('a service that offers bind gets the ports; one without, or whose bind thro
 
 test('through the real wiring: the Host’s agents, the brain the reading turn gives, the main chat’s id and a row posted once', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'momo-seams-'));
-  const mine = path.join(import.meta.dirname, '..', 'host', 'src', 'momoServices', `zz-seams-${process.pid}.mjs`);
+  // never in the Host's own folder: the tests running beside this one read it, and would find a file that is gone a moment later
+  const services = path.join(dir, 'services');
+  fs.mkdirSync(services);
   (globalThis as any).__momoSeams = { deps: null, bound: [] };
   fs.writeFileSync(
-    mine,
+    path.join(services, 'zz-seams.mjs'),
     "export default (deps) => { globalThis.__momoSeams.deps = deps; deps.home.provide('tasks', { bind: (p) => globalThis.__momoSeams.bound.push(p) }); };\n",
   );
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(mine, { force: true });
     delete (globalThis as any).__momoSeams;
   });
   const records = new Map<string, any>();
   const patchMeta = (id: string, patch: object) => records.set(id, { meta: { ...records.get(id)?.meta, ...patch } });
   const sessions: any = { chats: { records, patchMeta }, isolated: () => true, isolate: () => undefined };
-  const home: any = momoHomeFor({
-    paths: { dataDir: path.join(dir, 'data'), configDir: path.join(dir, 'config') },
-    report: () => undefined,
-    sessions,
-    epochs: { current: () => 1 } as any,
-    hidden: createMomoHidden(),
-    hostId: 'home-aaaa-1111',
-    env: { ANTHROPIC_API_KEY: 'test-key', HOME: '/nonexistent-home', XDG_DATA_HOME: '/nonexistent-data' },
-    harnesses: async () => [{ id: 'claude', detected: true, signedIn: true }],
-  });
+  const home: any = momoHomeFor(
+    {
+      paths: { dataDir: path.join(dir, 'data'), configDir: path.join(dir, 'config') },
+      report: () => undefined,
+      sessions,
+      epochs: { current: () => 1 } as any,
+      hidden: createMomoHidden(),
+      hostId: 'home-aaaa-1111',
+      env: { ANTHROPIC_API_KEY: 'test-key', HOME: '/nonexistent-home', XDG_DATA_HOME: '/nonexistent-data' },
+      harnesses: async () => [{ id: 'claude', detected: true, signedIn: true }],
+    },
+    { services },
+  );
   t.after(() => home.close());
   const seen = (globalThis as any).__momoSeams;
   const { check, chat } = seen.bound[0];
@@ -300,14 +304,17 @@ test('through the real wiring: the Host’s agents, the brain the reading turn g
     ['w1:watch:moved'],
   );
   // a Host that reports no agents gives its services none
-  const plain: any = momoHomeFor({
-    paths: { dataDir: path.join(dir, 'plain-data'), configDir: path.join(dir, 'plain-config') },
-    report: () => undefined,
-    sessions,
-    epochs: { current: () => 1 } as any,
-    hidden: createMomoHidden(),
-    hostId: 'home-bbbb-2222',
-  });
+  const plain: any = momoHomeFor(
+    {
+      paths: { dataDir: path.join(dir, 'plain-data'), configDir: path.join(dir, 'plain-config') },
+      report: () => undefined,
+      sessions,
+      epochs: { current: () => 1 } as any,
+      hidden: createMomoHidden(),
+      hostId: 'home-bbbb-2222',
+    },
+    { services },
+  );
   t.after(() => plain.close());
   assert.deepEqual(await seen.deps.harnesses(), []);
 });

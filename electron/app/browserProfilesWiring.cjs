@@ -72,6 +72,8 @@ function createBrowserProfileWiring({ app, safeStorage, live, storage, supported
   const stores = new Map();
   /** profile id or 'default' -> its site permissions */
   const policies = new Map();
+  /** profile id -> what imports wrote into it; one each, since it orders an import's writes and a removal's */
+  const ledgers = new Map();
   const file = (id, name, shared) => (id === 'default' ? path.join(dir(), shared) : path.join(profiles().folder(id), name));
   const loginStore = (id = 'default') => {
     let store = stores.get(id);
@@ -124,14 +126,18 @@ function createBrowserProfileWiring({ app, safeStorage, live, storage, supported
     /** Where an import into a profile writes (import/importer.cjs); null once the profile is deleted. */
     importTarget: (id) => {
       if (!profiles().has(id)) return null;
-      mkdirPrivate(profiles().folder(id));
-      const ledger = new ImportLedger({ file: path.join(profiles().folder(id), 'imports.json') });
+      let ledger = ledgers.get(id);
+      if (!ledger) {
+        mkdirPrivate(profiles().folder(id));
+        ledgers.set(id, (ledger = new ImportLedger({ file: path.join(profiles().folder(id), 'imports.json') })));
+      }
       return { session: () => panels().session(partitionOf(id)), logins: () => loginStore(id), ledger };
     },
     /** A deleted profile's logins, permissions and import ledger, and what was cached of them. */
     forget: (id) => {
       stores.delete(id);
       policies.delete(id);
+      ledgers.delete(id);
       fs.rmSync(profiles().folder(id), { recursive: true, force: true });
     },
     /** Once, before any browser session exists. */

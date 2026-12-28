@@ -22,3 +22,7 @@ The saved rows of a snapshot, the cards a phone is shown, and the page before a 
 - Codex reads pages of turns newest first and stops once enough are in hand. A chat with more than one segment (it switched harness) and ACP chats are read whole.
 - A chat with a saved note that has no turn id is read whole, since such a note goes by its index among all the turns (`notesNeedWholeHistory`).
 - Known difference from a whole read: the cards of a phone come from the last 3 turns, so a question the agent asked in a message long ago and never answered is not offered there (answering one still reads the whole history). In real transcripts the end read equalled the whole read's turns in 72 of 77 windows; the rest differed in how a background task's notification was worded (its kind, status or title), where the task began before the window.
+
+## The list of chats
+
+`chats.recent` hands out the list a page at a time, newest first, and the phone asks for 50. For a phone the chats that wait for the person come before all others, each with the chats it was started from (`waitingFirst`, `electron/app/chromePanelRecent.cjs`), however many chats are newer: the phone shows them on top as Needs input and counts them for its widgets and Live Activities, and one beyond the first page would be a question nobody sees. A search, the archive, the Chrome side panel and the command line keep the order of time.

@@ -1,10 +1,17 @@
-// The chat surface's Expo module: its three views (surface, keyboard dock, mark), their functions and events.
+// The chat surface's Expo module: its three views (surface, keyboard dock, mark), their functions and events, and the menu of something held.
 import ExpoModulesCore
 import UIKit
 
 public final class ChatSurfaceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("MoPilotChatSurface")
+
+    // the place of the choice, -1 for none, -2 where this iOS cannot (nothing was shown then)
+    AsyncFunction("openMenu") { (tag: Int, finger: [Double], floor: Double, title: String, items: [[String: String]], promise: Promise) in
+      let touched = CGPoint(x: finger[0], y: finger[1])
+      let rows = items.map { HeldMenu.Item(title: $0["title"] ?? "", icon: $0["icon"]) }
+      if !HeldMenu.open(beside: tag, finger: touched, floor: CGFloat(floor), title: title, items: rows, ended: { promise.resolve($0) }) { promise.resolve(-2) }
+    }.runOnQueue(.main)
 
     View(ChatSurfaceView.self) {
       Events("onState", "onSettled")
